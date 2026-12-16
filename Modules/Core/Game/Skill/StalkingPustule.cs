@@ -128,6 +128,7 @@ public static partial class Game
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                 accepted = accepted with { StageStarts = false };
             }
+            ChargesOnHit(player, monster, critical, spell: true, criticalUse: criticalRoll, effect: gem.Effect, level: gem.Level, skillStats: gem.Stats);
             CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Stalking Pustule", playerKill: true, skill: gem.Stats);
         }
     }
