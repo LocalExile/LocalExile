@@ -315,6 +315,13 @@ public static partial class Game
             }
             if (hitMonsters.Count == 0) continue;
             snaps++;
+            var own = barnacle.Gem.Stats;
+            var combined = MergeSkillStats(playerStats, own);
+            int Get(uint stat) => combined.GetValueOrDefault(stat);
+            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
+            var ailmentRows = AilmentPanelStats.Compute(new("off_hand", Spell: false),
+                BarnacleSnapBasePacket(player, barnacle.Gem), conversion, Get);
+            var poison = PoisonSettingsFrom(ailmentRows, "off_hand", Get, player: player);
             var session = ProjectilesFor(player);
             int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
                 extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -327,8 +334,11 @@ public static partial class Game
             foreach (var (id, monster) in hitMonsters)
             {
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
-                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                    out bool critical, out var resisted, out _, out _) is not { } accepted)
                     continue;
+                if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
+                    PoisonOnHitLocked(player, monster, resisted, false, critical, playerStats, own, poison, now, rng);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
