@@ -1217,7 +1217,7 @@ public sealed class BreachFortress
         switch (pad.SkillRow)
         {
             case 4: // Heal Ailith
-                state.HitsTaken = Math.Max(0, state.HitsTaken - 7);
+                state.HitsTaken = Math.Max(0, state.HitsTaken - BreachHive.AilithHealSegments);
                 if (state.AilithId != 0)
                 {
                     await SetMonsterStates(player, state.AilithId, ("number_of_hits", state.HitsTaken));

@@ -1220,6 +1220,7 @@ public sealed class BreachHive
     /// League_Chayula folders): the skills used to deal their damage with nothing drawn.</summary>
     const string FlameWallArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/HiveEncounter/ChayulaSkills/PurpleFlameWall/flamewall.ao";
     const string FreezePulseArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/FreezePulse/freeze_pulse.ao";
+    internal const int AilithHealSegments = 6;
     const string DecoyArt = "Metadata/NPC/League/Chayula/ChayulaFarmerClone.ao";
     const string HealArt = "Metadata/Effects/Spells/NPC/League/Chayula/ao/beamcontact.ao";
     const string ShieldArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/AilithShield/ailithshield_01.ao";
@@ -1367,7 +1368,7 @@ public sealed class BreachHive
                 await PlayerOf(player).Tell("Ailith summons a Decoy to distract the Hiveborn!");
                 break;
             case 4: // ChayulaAilithHealDaemon: Heal Ailith
-                hive.HitsTaken = Math.Max(0, hive.HitsTaken - 6);
+                hive.HitsTaken = Math.Max(0, hive.HitsTaken - AilithHealSegments);
                 if (hive.AilithId != 0)
                 {
                     await SetMonsterStates(player, hive.AilithId, ("number_of_hits", hive.HitsTaken));
