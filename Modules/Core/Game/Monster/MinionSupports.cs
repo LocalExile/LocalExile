@@ -112,6 +112,15 @@ public static partial class Game
     static bool MinionMelee(Player player, GolemState.Ability a) =>
         !a.Attack.Spell && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
 
+    static int MinionMeleeRepeats(Player player, GolemState.Golem fighter, GolemState.Ability ability, Func<uint, int> own)
+    {
+        if (own(Stat.DisableAttackRepeats) != 0 || own(Stat.DisableSkillRepeats) != 0) return 0;
+        int native = ability.Effect == 2671 ? Math.Clamp(GolemStat(ability.Stats, Stat.SkillRepeatCount), 0, 8) : 0;
+        int support = MinionMultistrikeMatches(player, fighter, ability.Effect)
+            ? Math.Clamp(own(Stat.BaseMeleeAttackRepeatCount), 0, 3) : 0;
+        return native + support;
+    }
+
     static int MinionNativeSpellRepeats(GolemState.Ability ability) => ability.Effect switch
     {
         3239 => Math.Clamp(GolemStat(ability.Stats, Stat.BaseSpellRepeatCount), 0, 8),
@@ -203,9 +212,7 @@ public static partial class Game
         if (action.RepeatIndex == 0)
         {
             action.Original = original;
-            action.RepeatsRemaining = Own(Stat.DisableAttackRepeats) != 0 || Own(Stat.DisableSkillRepeats) != 0
-                || !MinionMultistrikeMatches(player, fighter, original.Effect) ? 0
-                : Math.Clamp(Own(Stat.BaseMeleeAttackRepeatCount), 0, 3);
+            action.RepeatsRemaining = MinionMeleeRepeats(player, fighter, original, Own);
             action.UseDamageMore = MinionSupportMatches(original.Effect, "SupportRuthless")
                 ? RuthlessBlowMore(MinionRuthlessCounts.GetValue(fighter, _ => []), original.Skill, Own) : 1;
             action.UseAilmentMore = action.UseDamageMore == 1 ? 1
@@ -263,7 +270,7 @@ public static partial class Game
         if (repeat.Generation != fighter.Monster.ActionGeneration || repeat.RepeatsRemaining <= 0 || repeat.Original is not { } a
             || Own(Stat.DisableSkillRepeats) != 0) return false;
         if (a.Attack.Spell ? MinionNativeSpellRepeats(a) <= 0 && !MinionEchoCurrent(player, fighter, repeat)
-            : Own(Stat.BaseMeleeAttackRepeatCount) <= 0 || Own(Stat.DisableAttackRepeats) != 0) return false;
+            : MinionMeleeRepeats(player, fighter, a, Own) <= 0) return false;
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
                 && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key)
