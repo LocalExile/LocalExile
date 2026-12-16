@@ -169,7 +169,7 @@ public static partial class Game
             ReleaseSpectreOfferingLocked(player, fighter, action, now);
             return true;
         }
-        if (action.Ability.Effect is CannibalMoltenStrike or CannibalCremation && SpectreVarietyStartsWith(fighter, FieryCannibal))
+        if (action.Ability.Effect == CannibalMoltenStrike && SpectreVarietyStartsWith(fighter, FieryCannibal))
             return !CannibalEmpowered(player, fighter, now);
         if (action.Ability.Effect == TurtleBoon)
         {

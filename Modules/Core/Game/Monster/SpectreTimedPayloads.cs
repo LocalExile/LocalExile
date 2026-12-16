@@ -7,6 +7,8 @@ public static partial class Game
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
     const int AstralMineMax = 3, NavalGeyserCount = 5;
     const double NavalGeyserContactInterval = .15, NavalGeyserArm = 1;
+    const string CannibalGeyserArt = "Metadata/Effects/Spells/corpse_eruption/CorpseEruptionGroundFX.ao";
+    const string CannibalGeyserProjectile = "Metadata/Projectiles/CorpseEruptionProjectile";
     const string NavalGeyserArt = "Metadata/Effects/Spells/monsters_effects/League_Heist/bosses/admiralDarnaw/geyser.ao";
     const double AstralMineArm = .35, AstralMineChainDelay = .18, PustuleGrowth = .8, MarkerLifetime = 4;
     const string MineMarker = "Metadata/Effects/Spells/barrage_mine/targetzone.ao";
@@ -16,6 +18,7 @@ public static partial class Game
     {
         public GolemState.Ability? EchoImpact;
         public double Next = Arm;
+        public double Spacing;
         public double ChainAt = double.PositiveInfinity;
     }
     sealed class SpectrePayloadSet
@@ -36,11 +39,39 @@ public static partial class Game
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
             return true;
         }
-        if (effect is not (AstralMineCast or PustuleCast or NavalGeyserCast)) return false;
+        if (effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation)) return false;
         if (!GolemCurrent(player, spectre)) return true;
         var markers = SpectreTimedPayloads.GetOrCreateValue(spectre);
         int group = ++markers.Group;
         var at = action.Aim;
+        if (effect == CannibalCremation)
+        {
+            var ability = action.Ability;
+            if (!CannibalEmpowered(player, spectre, now) || action.Victim is not { } corpse
+                || !ReferenceEquals(corpse, player.Area.Monsters.GetValueOrDefault(action.Target)) || !ScavengingCorpse(corpse)
+                || Dist(spectre.Monster.Walk.Position(now), corpse.Walk.Position(now)) > ability.Attack.Range
+                || NamedProjectile(SkillsFor(player), CannibalGeyserProjectile, lobbed: true) is null) return true;
+            var stats = spectre.Monster.Effects;
+            int Own(uint key) => GolemStat(ability.Stats, key);
+            int limit = Own(Stat.CorpseErruptionBaseMaximumNumberOfGeyers);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => stats[key], Own);
+            double rate = 1 + (Own(Stat.CremationFiresProjectilesFasterPlusPctFinal)
+                + stats[Stat.CremationFiresProjectilesFasterPlusPctFinal]) / 100d;
+            int interval = Own(Stat.CremationBaseFiresProjectileEveryXMs);
+            if (limit <= 0 || duration <= 0 || rate <= 0 || interval <= 0) return true;
+            int count = Math.Clamp(Math.Max(1, Own(Stat.BaseNumberOfProjectiles)) + Own(Stat.NumberOfAdditionalProjectiles)
+                + stats.AdditionalProjectiles, 1, 32);
+            at = corpse.Walk.Position(now);
+            corpse.CorpseConsumed = true;
+            corpse.Ignites.RetireCorpse();
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(action.Target), "spectre consumed corpse",
+                WorldId: action.Target, RemovesObject: true));
+            var geysers = markers.Active.Where(m => m.Effect == CannibalCremation).ToArray();
+            foreach (var old in geysers.Take(Math.Max(0, geysers.Length - limit + 1))) RemoveSpectreMarker(player, markers, old);
+            Place(at, CannibalCremation, 0, CannibalGeyserArt, duration, interval / (1000d * rate * count));
+            System.Diagnostics.Debug.Assert(markers.Active.Count(m => m.Effect == CannibalCremation) <= limit);
+            return true;
+        }
         if (effect == NavalGeyserCast)
         {
             var random = AreaRng(player);
@@ -71,7 +102,8 @@ public static partial class Game
         }
         return true;
 
-        void Place((int X, int Y) cell, int impact, double arm, string animation)
+        void Place((int X, int Y) cell, int impact, double arm, string animation,
+            double duration = MarkerLifetime, double spacing = 0)
         {
             _ = ProjectilesFor(player);
             uint id = player.TakeObjectId();
@@ -80,7 +112,7 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id,
                 InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), null, WorldId: id, CreatesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
-            var marker = new SpectreTimedPayload(id, impact, group, cell, now + arm, now + MarkerLifetime);
+            var marker = new SpectreTimedPayload(id, impact, group, cell, now + arm, now + duration) { Spacing = spacing };
             if (action.RepeatCriticalRoll.HasValue && spectre.Abilities.FirstOrDefault(a => a.Effect == impact) is { } hit)
                 marker.EchoImpact = MinionEchoImpact(spectre, action, hit);
             markers.Active.Add(marker);
@@ -99,6 +131,25 @@ public static partial class Game
             }
             if (now < marker.Next || spectre.Abilities.FirstOrDefault(a => a.Effect == marker.Effect) is not { } impact) continue;
             impact = marker.EchoImpact ?? impact;
+            if (marker.Effect == CannibalCremation)
+            {
+                if (NamedProjectile(SkillsFor(player), CannibalGeyserProjectile, lobbed: true) is not { } mortar) continue;
+                int Own(uint key) => GolemStat(impact.Stats, key) + spectre.Monster.Effects[key];
+                double spread = SkillArea.Radius(21, Own, spell: true);
+                int radius = SkillArea.Radius(SkillArea.BaseRadius("Cremation", Own), Own, spell: true);
+                var eruption = impact with { Projectile = mortar, Radius = radius };
+                var random = AreaRng(player);
+                while (marker.Next <= now)
+                {
+                    double angle = random.NextDouble() * Math.Tau;
+                    double range = Math.Max(1, Math.Sqrt(random.NextDouble()) * spread);
+                    var aim = (marker.At.X + (int)Math.Round(Math.Cos(angle) * range),
+                        marker.At.Y + (int)Math.Round(Math.Sin(angle) * range));
+                    GolemLaunch(player, spectre, eruption, aim, marker.Next, releaseFrom: marker.At);
+                    marker.Next += marker.Spacing;
+                }
+                continue;
+            }
             var victims = player.Area.MonstersNear(marker.At, impact.Radius + 8)
                 .Where(pair => pair.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
                     && Dist(pair.Value.Walk.Position(now), marker.At) <= impact.Radius + LivingCollision.Size(pair.Value)).ToArray();

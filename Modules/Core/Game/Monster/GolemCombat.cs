@@ -288,6 +288,15 @@ public static partial class Game
         }
         bool spectre = g.Definition.Kind == "Spectre";
         bool pairedCannibal = spectre && CannibalEmpowered(player, g, now);
+        KeyValuePair<uint, SpawnedMonster> cremationCorpse = default;
+        if (pairedCannibal && g.Abilities.FirstOrDefault(a => a.Effect == CannibalCremation) is { } cremation
+            && GolemReady(g, cremation, now))
+        {
+            // The movement grid indexes living actors. Dead bodies remain in the area table.
+            cremationCorpse = player.Area.Monsters
+                .Where(c => ScavengingCorpse(c.Value) && Dist(here, c.Value.Walk.Position(now)) <= cremation.Attack.Range)
+                .OrderBy(c => Dist(c.Value.Walk.Position(now), target.At)).FirstOrDefault();
+        }
         int targetRadius = Math.Max(0, LivingCollision.Size(target.M));
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
@@ -300,9 +309,10 @@ public static partial class Game
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)
+                && (a.Effect != CannibalCremation || cremationCorpse.Value is not null)
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
-                && distance <= a.Attack.Range + LivingCollision.Size(target.M)
-                && CanHitFromHere(a, clearShot))
+                && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
+                    && CanHitFromHere(a, clearShot)))
             .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
@@ -343,7 +353,10 @@ public static partial class Game
         if (ability.Effect == 10802 && g.Combo >= 3)
             ability = ability with { Attack = ability.Attack with { Seconds = ability.Attack.Seconds / Math.Max(.1,
                 1 + GolemStat(ability.Stats, Stat.BoneGolemAttackSpeedPlusPctFinalAfterThirdComboIndex) / 100.0) } };
-        GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
+        if (ability.Effect == CannibalCremation)
+            GolemReserveLocked(player, g, ability, cremationCorpse.Key, cremationCorpse.Value,
+                cremationCorpse.Value.Walk.Position(now), now);
+        else GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
     }
 
     static bool GolemDashPath(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) to) =>
@@ -923,7 +936,7 @@ public static partial class Game
             {
                 int count = Math.Max(1, GolemStat(a.Stats, Stat.BaseNumberOfProjectiles))
                     + GolemStat(a.Stats, Stat.NumberOfAdditionalProjectiles);
-                GolemLaunch(player, g, a with { Projectile = magma with { Count = count } }, hitAt, now, magmaOrigin: hitAt);
+                GolemLaunch(player, g, a with { Projectile = magma with { Count = count } }, hitAt, now, releaseFrom: hitAt);
             }
             if (landed && !area)
                 GolemMeleeSplashLocked(player, g, a, id, m, now);
@@ -1618,7 +1631,7 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? magmaOrigin = null)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? releaseFrom = null)
     {
         if (a.Projectile is not { } p) return;
         bool nativeNova = nova;
@@ -1626,7 +1639,7 @@ public static partial class Game
             || GolemStat(g.Own, Stat.ProjectilesNova) != 0);
         var session = ProjectilesFor(player);
         var caster = ProjectileSession.Vector(g.Monster.Walk.Position(now));
-        var from = magmaOrigin is { } hitAt ? ProjectileSession.Vector(hitAt) : caster;
+        var from = releaseFrom is { } origin ? ProjectileSession.Vector(origin) : caster;
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         double distance = Math.Max(1, (to - from).Length);
         var owner = session.ActorKey(g.Id, g.Monster);
@@ -1682,12 +1695,13 @@ public static partial class Game
             profile = profile with { ParallelOrigins = new(points, x / unitsPerCell,
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
+        if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
         double[]? projectileSpeeds = null;
         double magmaMore = 1;
-        if (magmaOrigin is not null)
+        if (a.Effect == CannibalMoltenStrike && releaseFrom is not null)
         {
             int Get(uint name) => GolemStat(a.Stats, name) + mods[name];
             int radiusPct = SkillArea.RadiusPercent(Get, spell: false);
@@ -1740,7 +1754,7 @@ public static partial class Game
             double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
                 more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
-            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, magmaOrigin is not null || !contact.IsArea,
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, releaseFrom is not null || !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
                 projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile),
