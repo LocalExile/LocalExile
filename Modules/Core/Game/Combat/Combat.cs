@@ -4339,6 +4339,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused) return false;
             if (cooldownUse is not null ? !cooldownUse.Current(player) : actionToken is int token && !PlayerActionCurrent(player, token)) return false;
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return false;
+            if (melee && !MonsterFlight.IsMeleeReachable(m)) return false;
             if (damageAtContact is not null) damage = damageAtContact();
             hit = HitUnlessBlockedLocked(player, m, damage, playerSource);
             if (hit is { StageStarts: true } staged)
@@ -4639,7 +4640,8 @@ public static partial class Game
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
         DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
-        DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true)
+        DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true,
+        (int X, int Y)? partOrigin = null)
     {
         if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -4739,7 +4741,8 @@ public static partial class Game
         if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
         if (monsterParts is not null && damage > totalImpaleBonus)
-            ProcessMonsterPartHitLocked(player, m, monsterParts, damage - totalImpaleBonus, m.Walk.Position(hitNow), allyAt ?? player.Walk.Position(hitNow), hitNow);
+            ProcessMonsterPartHitLocked(player, m, monsterParts, damage - totalImpaleBonus, m.Walk.Position(hitNow),
+                partOrigin ?? allyAt ?? player.Walk.Position(hitNow), hitNow);
         if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {

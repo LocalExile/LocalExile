@@ -183,6 +183,7 @@ public static partial class Game
             int hitChance = 100;
             if (attack)
             {
+                if (!MonsterFlight.IsMeleeReachable(target)) return false;
                 hitChance = RampageAttackHitChance(player, id, target, accuracy, now);
                 if (!DamageModel.Hits(hitChance, AreaRng(player).Next(100))) return false;
             }

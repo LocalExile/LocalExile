@@ -517,7 +517,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).</summary>
-    public float? FixedElevationZ { get; set; }
+    public float? FixedElevationZ
+    {
+        get;
+        set { if (value is null || float.IsFinite(value.Value)) field = value; }
+    }
     /// <summary>Optional custom stance action/animation key (e.g. <c>"Hover"</c>, <c>"Run"</c>) for encounter/mod drivers.</summary>
     public string? CustomStanceActionKey { get; set; }
     /// <summary>Optional current facing in radians used for directional multi-part hit attribution.</summary>
