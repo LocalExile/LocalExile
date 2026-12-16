@@ -405,14 +405,15 @@ public static partial class Game
 
     // An alternate ailment on the player: its immunity, then the avoidance roll, then its duration on self.
     static void AlternateOnPlayerLocked(Player player, AlternateAilment a, double magnitude, double now, Func<uint, int> get,
-        Random random, int critAvoid = 0, double durationFactor = 1, bool extraScorch = false, uint source = 0)
+        Random random, int critAvoid = 0, double durationFactor = 1, bool extraScorch = false, uint source = 0,
+        double? reflectedSeconds = null)
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(a.Avoid) + get(a.BaseAvoid)
                 + get(Stat.AvoidAllElementalStatusPct) + critAvoid), 100, random))
             return;
-        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
+        double seconds = reflectedSeconds ?? AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude, extraScorch, source) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }
@@ -442,7 +443,7 @@ public static partial class Game
             double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
             if (Quantities.HasOverrides)
                 mag = Math.Clamp(Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]), 0, a.Cap);
-            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random);
+            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random, reflectedSeconds: instance.Until - instance.From);
         }
     }
 
