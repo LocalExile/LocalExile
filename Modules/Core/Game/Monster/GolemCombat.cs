@@ -1734,8 +1734,7 @@ public static partial class Game
             }
             return;
         }
-        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
-            () => new(profile, owner, owner, 1, from, to)
+        ProjectileUse Shot(ProjectileProfile flight) => new(flight, owner, owner, 1, from, to)
             {
                 Payload = offense, ReturnAnchor = canReturn ? owner : null, ProjectileTargets = landings,
                 TargetPierce = !a.Attack.Spell && mods[Stat.AlwaysPierceBurningEnemies] != 0
@@ -1745,8 +1744,30 @@ public static partial class Game
                 TargetSplit = (target, at) => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
                     ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
                         at / (double)ProjectileRuntime.QuantaPerSecond) : 0
-            });
+            };
+        if (SpectreFireSpray(a.Effect))
+        {
+            int count = FireSprayShots(a.Stats);
+            double interval = Math.Max(0, g.Monster.BusyUntil - now) / Math.Max(1, count * (1 - a.Contact));
+            var shot = profile with { HitRule = new(ProjectileHitScope.Emission) };
+            var generation = g.Monster.ActionGeneration;
+            for (int i = 0; i < count; i++)
+            {
+                double releaseAt = now + i * interval;
+                session.Schedule(ProjectileRuntime.Time(releaseAt),
+                    () => GolemCurrent(player, g) && !g.Monster.Dead && g.Monster.ActionGeneration == generation
+                        && MonsterActionFactor(g.Monster, releaseAt) > 0,
+                    () => Shot(shot));
+            }
+            return;
+        }
+        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
+            () => Shot(profile));
     }
+
+    static bool SpectreFireSpray(int effect) => effect is 2358 or 2359;
+    static int FireSprayShots(IReadOnlyDictionary<uint, int> stats) =>
+        1 + Math.Clamp(GolemStat(stats, Stat.SkillRepeatCount), 0, 63);
 
     static void GolemMeteorLocked(Player player, GolemState.Golem g, double now)
     {

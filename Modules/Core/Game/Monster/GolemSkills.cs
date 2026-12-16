@@ -705,6 +705,9 @@ public static partial class Game
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
             projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (SpectreFireSpray(effect) && NamedProjectile(catalog, effect == 2358
+                ? "Metadata/Projectiles/FlameBearerFireSpray" : "Metadata/Projectiles/FlameBearerFireSprayGold") is { } spray)
+                projectile = spray with { AnimationKey = "SpellProjectile" };
             if (effect == SpectreSpiderMortar && projectile is not null)
                 projectile = projectile with { Count = Math.Max(1, 1 + Raw(Stat.NumberOfAdditionalProjectiles)) };
             // Hostile monster profiles use Count as a simultaneous volley. Only the minion launcher
@@ -967,8 +970,15 @@ public static partial class Game
             }
             if (effect == SpectreUnrighteousFire)
                 attack = attack with { Range = radius, Ranged = false };
+            if (SpectreFireSpray(effect))
+            {
+                int shots = FireSprayShots(raw);
+                System.Diagnostics.Debug.Assert(shots == 10 && projectile is not null && Raw(Stat.AlwaysPierce) != 0);
+                attack = attack with { Seconds = attack.Seconds * shots, Range = ActionClasses.SpellActionDistance(effect, Raw) };
+                contactFraction = Math.Clamp(contactFraction ?? .5, .05, 1) / shots;
+            }
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
+                Math.Clamp(contactFraction ?? .5, SpectreFireSpray(effect) ? .001 : .05, 1), projectile, crit)
             { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
