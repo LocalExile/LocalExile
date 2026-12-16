@@ -892,6 +892,17 @@ public static partial class Game
             g.Hazards.Add(discharge);
             return;
         }
+        if (g.Definition.Kind == "Spectre" && a.Effect == 1463
+            && MonsterStormOf(SkillsFor(player), a.Effect, g.Monster.Level) is { } storm)
+        {
+            double scale = a.Radius / Math.Max(1, GolemStat(a.Stats, Stat.ActiveSkillBaseAreaOfEffectRadius));
+            var scaled = storm with { Radius = storm.Radius * scale };
+            var fall = a with { Radius = storm.ImpactRadius * scale };
+            System.Diagnostics.Debug.Assert(fall.Radius > 0 && storm.DelayMs > 0);
+            foreach (var (when, cell) in StormFalls(scaled, now, action.Aim, g.Id, (ushort)action.Generation))
+                g.Pulses.Add(new(fall, cell, when, 1, Once: true) { Next = when });
+            return;
+        }
         if (a.Effect == 9511)
         {
             int count = Math.Clamp(1 + GolemStat(a.Stats, Stat.NumberOfAdditionalArrows)
