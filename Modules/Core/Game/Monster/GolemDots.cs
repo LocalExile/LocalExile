@@ -203,7 +203,14 @@ public static partial class Game
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
             : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
-        int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
+        // Unaffected ailments still expire and count for conditions. Suppress only their
+        // damage, not other sources such as Infernal Legion or Death's Oath.
+        var effects = m.Effects;
+        bool unaffected = effects[Stat.UnaffectedByDamagingAilments] != 0;
+        bool noIgnite = unaffected || effects[Stat.UnaffectedByIgnite] != 0 || effects[Stat.VirtualUnaffectedByIgnite] != 0;
+        bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
+        bool noPoison = unaffected || effects[Stat.BaseUnaffectedByPoison] != 0 || effects[Stat.VirtualUnaffectedByPoison] != 0;
+        int fire = m.Ignites.Advance(to, noIgnite ? 0 : fireFactor * supportReduction, 0, out double? fireAt);
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
         int blessing = ignoresDots ? 0
             : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
@@ -222,6 +229,7 @@ public static partial class Game
                 + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
             aggravation = aggravation * (1 - bleedTakenAsFire) + bleedTakenAsFire * shiftedFire * AggravatedExtra(m, to);
         }
+        if (noBleed) bleedFactor = aggravation = 0;
         int bleed = 0;
         double? bleedAt = null;
         double step = from;
@@ -248,7 +256,7 @@ public static partial class Game
             golem.DeathsOathCarry = amount - Math.Floor(amount);
             if (to >= golem.DeathsOathUntil) ClearGuardianDeathsOathLocked(player, golem);
         }
-        int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
+        int poison = m.Poisons.Advance(to, noPoison ? 0 : chaosFactor, out double? poisonAt);
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
         int affliction = AfflictionDamageLocked(player, golem, from, to, ignoresDots, supportReduction * linkDamageTaken);
