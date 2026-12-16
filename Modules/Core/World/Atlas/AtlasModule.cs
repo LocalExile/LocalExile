@@ -162,7 +162,8 @@ public sealed class AtlasModule : IModule
                 // The normal Atlas nodes (the 100 maps, the Guardians, the Vaal Temple and the T17 nodes), not the recipe nodes
                 // (AtlasNode 140-181: Memory bosses, the Anomalies themselves) and not a Valdo's map.
                 if (node.IsNormalMap && !ValdoMaps.InValdoMap(peer))
-                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer, node.Region, mapRun?.Area.Tier ?? 0);
+                    await AtlasAnomalies.TryDiscoverOnMapCompletion(peer, node.Region, mapRun?.Area.Tier ?? 0,
+                        mapQuantity: mapRun?.Mods.Quantity ?? 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }

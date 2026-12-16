@@ -272,7 +272,7 @@ public static partial class AtlasAnomalies
     /// <c>LQF 1884</c>). <paramref name="guaranteed"/> skips the tier/Voidstone gate and the rolls: it unlocks one Anomaly
     /// (any quadrant when <paramref name="region"/> is negative) for tests.</summary>
     public static async Task<IReadOnlyList<AnomalyDef>> TryDiscoverOnMapCompletion(Player player, int region, int mapTier,
-        Random? rng = null, bool guaranteed = false)
+        Random? rng = null, bool guaranteed = false, int mapQuantity = 0)
     {
         if (_anomalies.Count == 0) return [];
         var random = rng ?? Random.Shared;
@@ -283,7 +283,11 @@ public static partial class AtlasAnomalies
         if (guaranteed)
             eligible = eligible.Count == 0 ? [] : [eligible[random.Next(eligible.Count)]];
         else
-            eligible = eligible.Where(_ => random.Next(100) < ManifestChancePercent).ToList();
+        {
+            // shortcut: scale linearly until the native discovery curve is published.
+            double chancePercent = ManifestChancePercent * Math.Max(0, 1 + mapQuantity / 100.0);
+            eligible = eligible.Where(_ => random.NextDouble() * 100 < chancePercent).ToList();
+        }
         foreach (var anomaly in eligible) await UnlockAnomaly(player, anomaly);
         return eligible;
     }
