@@ -206,6 +206,16 @@ public static partial class Game
     // Melee splash shares a supported ability. Piercing and split shots share a launch snapshot.
     static readonly RuleTable<object, SkillCriticalRoll> BeastChargeUses = new();
 
+    static void RecoverBeastLifeLocked(Player player, BeastCompanions.ActiveBeast beast, long gain)
+    {
+        var m = beast.Monster;
+        uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+        if (m.Life >= ceiling) return;
+        m.Life = (uint)Math.Min(ceiling, m.Life + gain);
+        if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
+        player.Minions.OutputQueue.Add(new([], null, beast.Id, m, PlayerMinions.OutputKind.Life));
+    }
+
     static void BeastChargesOnContact(Player player, BeastCompanions.ActiveBeast beast, SpawnedMonster target,
         MonsterModEffects effects, GolemState.Ability ability, object action, bool melee, bool critical,
         Random random, double now)
@@ -422,6 +432,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(t).Current > 0,
         };
+        if (beast is not null && supported is not null)
+            stun = AllyStunModifiers(stun, effects, supported.Stats, t.Life == t.MaxLife, critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);
@@ -484,13 +496,7 @@ public static partial class Game
             if ((gain > 0 || beastLeech > 0) && player.Beasts.Active is { } recipient && recipient.Id == id
                 && ReferenceEquals(recipient.Monster, m) && HasSourceValidBeastMinion(player))
             {
-                uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
-                if (gain > 0 && m.Life < ceiling)
-                {
-                    m.Life = (uint)Math.Min(ceiling, m.Life + gain);
-                    if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
-                    player.Minions.OutputQueue.Add(new([], null, id, m, PlayerMinions.OutputKind.Life));
-                }
+                if (gain > 0) RecoverBeastLifeLocked(player, recipient, gain);
                 // BeastSupportedAttack rebuilds its combat inputs on every hit. Keep recovery on the persistent body.
                 if (beastLeech > 0 && m.Life < m.MaxLife) GrantMonsterLifeLeech(m, now, beastLeech);
             }
@@ -528,10 +534,13 @@ public static partial class Game
                         return GolemStat(summon, key);
                     return GolemStat(supported.Stats, key);
                 }
+                int gain = stun.LifeGainedOnStun;
                 stun = stun with { OnStun = () =>
                 {
-                    if (ReferenceEquals(player.Beasts.Active, active) && !m.Dead)
-                        ApplyBeastChargeEvent(player, active, effects, new ChargeEvent.Stun(melee, Skill), random, now);
+                    if (!ReferenceEquals(player.Beasts.Active, active) || m.Dead || m.Life == 0) return;
+                    ApplyBeastChargeEvent(player, active, effects, new ChargeEvent.Stun(melee, Skill), random, now);
+                    if (gain > 0 && HasSourceValidBeastMinion(player) && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
+                        RecoverBeastLifeLocked(player, active, gain);
                 } };
             }
             PhantasmsOnHitLocked(player, t, beast.Source, now, random, beast);
