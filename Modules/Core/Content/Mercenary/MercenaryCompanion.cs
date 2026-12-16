@@ -3980,6 +3980,34 @@ public sealed partial class MercenaryModule
             presentation = (presentation ?? new ProjectilePresentation()) with { FlightVisual = flightVisual };
 
         bool creepingFrost = catalog.EffectId(effect) == "CreepingFrostTrapMercenary" && skillStats is not null;
+        MonsterContagion.Cast? soulrend = null;
+        if (effect == 10413 && skillStats is not null)
+        {
+            int Own(uint key) => skillStats.GetValueOrDefault(key) + (supp?.GetValueOrDefault(key) ?? 0);
+            int radius = SkillArea.Radius(SoulrendRadius, Get, spell: true);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => m.Effects[key], Own);
+            double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
+                + Get(Stat.ChaosDamagePlusPct) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+                + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.SoulrendDamagePlusPct);
+            double multiplier = 1 + (Get(Stat.DotMultiplierPlus) + (double)Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+            double dps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
+                * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+            if (dps > 0 && radius > 0 && seconds > 0 && !DamageStats.Prohibited(DamageType.Chaos, Get))
+            {
+                soulrend = new(dps, seconds, radius);
+                const long interval = ProjectileRuntime.TickQuanta;
+                profile = profile with
+                {
+                    Pierce = -1, ContactArea = null, Steering = SoulrendSteering(session),
+                    Pulse = new(SoulrendPulseStage, radius, interval)
+                    {
+                        HitRule = new(ProjectileHitScope.Projectile, ProjectileRepeat.Interval, interval),
+                    },
+                };
+            }
+        }
+
         double fuseAilmentScale = 1;
         var offense = new ObjectProjectileOffense($"mercenary 0x{comp.EntityId:x} {scaledProj.Metadata}", (s, contact) =>
         {
@@ -3991,6 +4019,8 @@ public sealed partial class MercenaryModule
                 || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { } victim || !MinionMayTarget(victim))
                 return ProjectileHitResult.Miss;
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            if (contact.Stage == SoulrendPulseStage && soulrend is not null)
+                return ApplySoulrendDamage(player, contact.Target.Id, victim, soulrend, hitAt);
             var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
                 piercedTarget: !contact.IsArea && contact.PiercesTarget);
             double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
