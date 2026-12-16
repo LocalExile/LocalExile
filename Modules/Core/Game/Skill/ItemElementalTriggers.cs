@@ -28,6 +28,12 @@ public static partial class Game
         var cull = canCull ? Cull.Of(stats, gem.Stats, critical, spell: !attack)
             : new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
             { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
+        if (blockedPct > 0)
+        {
+            ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, chaos, now,
+                cannotKill: cull.CannotKill, skillStats: gem.Stats);
+            return null;
+        }
         if ((critical ? criticalImpale : impale) is { } rules)
             damage = WithImpaleHitLocked(player, target, damage, rolled, critical, appliedMultiplier, rules).Damage;
         var amount = damage;
@@ -483,6 +489,13 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
+                    int blockedPct = 0;
+                    if (spellDamage && MonsterBlocks(monster, rng, spell: true, now, gem.Stats, attacker: playerStats, playerId: player.Id))
+                    {
+                        QueueMonsterTempestShieldLocked(player, monster, now);
+                        blockedPct = MonsterBlockedDamagePct(monster);
+                        if (blockedPct == 0) continue;
+                    }
                     if (!spellDamage)
                     {
                         var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
