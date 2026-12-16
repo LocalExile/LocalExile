@@ -563,6 +563,22 @@ public static class MercenaryEquipment
         return new([], [], new MonsterModEffects(stats));
     }
 
+    static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0) return;
+        stats[Stat.CurrentlyHasOnslaught] = 1;
+        double effect = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100.0);
+        int bonus = UtilityFlasks.Scale(20, effect);
+        if (bonus != 0)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + bonus);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + bonus);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + bonus);
+        }
+        if (stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught) is var avoidChill and not 0)
+            stats[Stat.BaseAvoidChillPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAvoidChillPct) + avoidChill);
+    }
+
     /// <summary>The map's stats on a Mercenary in a map. Faith in Arms, Trarthan Vapours and the Aura Effect / Cooldown
     /// Recovery small nodes ("Mercenaries found in your Maps") apply to encounter/wild Mercenaries and temporary Mercenaries
     /// hired in that map (<paramref name="foundInMap"/>), not permanent Luminary followers brought from the roster. Contract
@@ -580,11 +596,7 @@ public static class MercenaryEquipment
             Add(Stat.BaseCooldownSpeedPlusPct, area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct));
             // shortcut: Onslaught is applied as its BuffDefinitions row 215 stats (no buff icon on the Mercenary).
             if (area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0)
-            {
-                Add(Stat.AttackSpeedPlusPct, 20);
-                Add(Stat.BaseCastSpeedPlusPct, 20);
-                Add(Stat.BaseMovementVelocityPlusPct, 20);
-            }
+                ApplyMercenaryOnslaught(stats);
         }
         if (allied)
         {
@@ -916,6 +928,28 @@ public static class MercenaryEquipment
                 stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
             }
         }
+        if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
+        {
+            watchCharges = true;
+            if (StandardChargesAtMaximum(Held(ChargeType.Endurance), Maximum(ChargeType.Endurance),
+                    converted: false, CountsAsMax(ChargeType.Endurance)))
+                ApplyMercenaryOnslaught(stats);
+        }
+        // Ralakesh's Impatience ("count as having maximum charges"): grant inherent monster charge stats here so
+        // the Defence panel matches combat; SyncMonsterChargeStatsLocked skips counted-max types to avoid double-counting.
+        if (CountsAsMax(ChargeType.Endurance) && Maximum(ChargeType.Endurance) is > 0 and var countedEndurance)
+        {
+            stats[Stat.BaseResistAllElementsPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + 15L * countedEndurance);
+            stats[Stat.BaseAdditionalPhysicalDamageReductionPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct) + 15L * countedEndurance);
+        }
+        if (CountsAsMax(ChargeType.Frenzy) && Maximum(ChargeType.Frenzy) is > 0 and var countedFrenzy)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 5L * countedFrenzy);
+        }
+        if (CountsAsMax(ChargeType.Power) && Maximum(ChargeType.Power) is > 0 and var countedPower)
+            stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
         ApplyEquippedAttributes(stats, mercLevel, conditions);
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);

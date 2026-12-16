@@ -998,6 +998,7 @@ public sealed partial class MercenaryModule
 
                 // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
                 monster.Mods = computed.Mods;
+                RefreshMonsterChargeStatsLocked(player.Area, entityId, monster, AreaTime(player));
                 monster.MaxLife = computed.MaxLife;
                 if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
                 life = monster.Life;

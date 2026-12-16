@@ -105,7 +105,7 @@ public static partial class Game
         || stats.GetValueOrDefault(ItemChargeDamage.TakenPerFrenzy) != 0
         || stats.GetValueOrDefault(ItemChargeDamage.AttackElementalPerPower) != 0;
 
-    static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
+    public static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
         maximum >= 0 && (countsAsMaximum && maximum > 0 || !converted && effective >= maximum);
 
     static bool StandardChargesAtMinimum(int standard, int minimum, int maximum, bool converted) =>

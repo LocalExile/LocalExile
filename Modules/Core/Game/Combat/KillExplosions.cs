@@ -982,7 +982,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         double factor = MinionAreaDamageFactor(fighter.Monster, type, fighter.Own)
             * MinionNecromancerCorpseDamage(fighter.Monster.Effects)
-            * (1 + 0.04 * (fighter.CombatCharges?.Held(ChargeType.Frenzy) ?? 0));
+            * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, fighter.Monster.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;
         double raw = corpse.MaxLife * (percent / 100d) * factor;
         var packet = DamagePacket.Of(type, raw, raw);

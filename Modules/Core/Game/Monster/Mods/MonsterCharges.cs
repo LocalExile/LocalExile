@@ -33,7 +33,7 @@ public static partial class Game
         public double LastMapChargeTickAt = double.NegativeInfinity;
         public bool HasChargedMod, HasEnragingMod;
         public IReadOnlyList<ItemMod>? CheckedMods;
-        public int AppliedEndurance, AppliedFrenzy, AppliedPower;
+        public int AppliedEndurance, AppliedFrenzy, AppliedPower, AppliedCountedMaxMask;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
     }
 
@@ -69,9 +69,15 @@ public static partial class Game
 
     /// <summary>Damage multiplier from active Frenzy charges on <paramref name="m"/> (+4% more damage per charge,
     /// from Monster.ot <c>object_inherent_damage_+%_final_per_frenzy_charge = 4</c>).</summary>
-    public static double MonsterFrenzyDamageFactor(SpawnedMonster m) =>
-        MonsterCharges.TryGetValue(m, out var s) && s.Frenzy > 0
-            ? 1.0 + 0.04 * s.Frenzy : 1.0;
+    public static double MonsterFrenzyDamageFactor(SpawnedMonster m)
+    {
+        int frenzy = MonsterCharges.TryGetValue(m, out var s) ? s.Frenzy : 0;
+        if (!m.Hostile && (frenzy > 0
+            || m.Effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0
+            || m.Effects[ChargeScaling.AllCountAsMaximum] != 0))
+            frenzy = MonsterEffectiveCharges(m, ChargeType.Frenzy);
+        return frenzy > 0 ? 1.0 + 0.04 * frenzy : 1.0;
+    }
 
     /// <summary>Active (Endurance, Frenzy, Power) charge counts on <paramref name="m"/>.</summary>
     public static (int Endurance, int Frenzy, int Power) MonsterChargesOf(SpawnedMonster m) =>
@@ -477,11 +483,16 @@ public static partial class Game
         }
     }
 
-    public static void ExpireCompanionChargesLocked(GameArea area, ActiveCompanion companion, double now)
+    public static void ExpireCompanionChargesLocked(GameArea area, ActiveCompanion companion, double now) =>
+        RefreshMonsterChargeStatsLocked(area, companion.EntityId, companion.Monster, now);
+
+    /// <summary>Reconciles and re-syncs monster charge temporary stats after expiry or base mod changes
+    /// (e.g. equipping/unequipping Ralakesh's Impatience or max-charge modifiers on a companion).</summary>
+    public static void RefreshMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, double now)
     {
-        if (!MonsterCharges.TryGetValue(companion.Monster, out var state)) return;
-        ReconcileMonsterCharges(companion.Monster, state, now);
-        SyncMonsterChargeStatsLocked(area, companion.EntityId, companion.Monster, state, now);
+        if (!MonsterCharges.TryGetValue(m, out var state)) return;
+        ReconcileMonsterCharges(m, state, now);
+        SyncMonsterChargeStatsLocked(area, id, m, state, now);
     }
 
     static void ReconcileMonsterCharges(SpawnedMonster monster, MonsterChargeState state, double now)
@@ -503,6 +514,7 @@ public static partial class Game
         bool hadPower = state.AppliedPower > 0 || state.Power > 0;
         state.Endurance = state.Frenzy = state.Power = 0;
         state.AppliedEndurance = state.AppliedFrenzy = state.AppliedPower = 0;
+        state.AppliedCountedMaxMask = 0;
         if (hadEndurance || hadFrenzy || hadPower)
             m.RemoveTemporaryStats(MonsterChargeStatsKey);
         if (id == 0) return;
@@ -511,11 +523,25 @@ public static partial class Game
         if (hadPower) area.Buffs.Clear(id, PowerChargeBuffRow, id);
     }
 
+    static int MonsterCountedMaxMask(SpawnedMonster m)
+    {
+        if (m.Hostile) return 0;
+        var effects = m.Effects;
+        if (effects[ChargeScaling.AllCountAsMaximum] != 0) return 0b111;
+        int mask = 0;
+        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)] != 0) mask |= 1 << (int)ChargeType.Endurance;
+        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0) mask |= 1 << (int)ChargeType.Frenzy;
+        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Power)] != 0) mask |= 1 << (int)ChargeType.Power;
+        return mask;
+    }
+
     static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
     {
+        int countedMaxMask = MonsterCountedMaxMask(m);
         bool countsChanged = state.Endurance != state.AppliedEndurance
             || state.Frenzy != state.AppliedFrenzy
-            || state.Power != state.AppliedPower;
+            || state.Power != state.AppliedPower
+            || countedMaxMask != state.AppliedCountedMaxMask;
         if (!countsChanged && refreshType is null)
             return;
 
@@ -528,8 +554,13 @@ public static partial class Game
             state.AppliedEndurance = state.Endurance;
             state.AppliedFrenzy = state.Frenzy;
             state.AppliedPower = state.Power;
+            state.AppliedCountedMaxMask = countedMaxMask;
 
-            if (state.Endurance == 0 && state.Frenzy == 0 && state.Power == 0)
+            int tempEndurance = (countedMaxMask & (1 << (int)ChargeType.Endurance)) != 0 ? 0 : state.Endurance;
+            int tempFrenzy = (countedMaxMask & (1 << (int)ChargeType.Frenzy)) != 0 ? 0 : state.Frenzy;
+            int tempPower = (countedMaxMask & (1 << (int)ChargeType.Power)) != 0 ? 0 : state.Power;
+
+            if (tempEndurance == 0 && tempFrenzy == 0 && tempPower == 0)
             {
                 m.RemoveTemporaryStats(MonsterChargeStatsKey);
             }
@@ -537,20 +568,20 @@ public static partial class Game
             {
                 var buf = state.StatBuffer;
                 buf.Clear();
-                if (state.Endurance > 0)
+                if (tempEndurance > 0)
                 {
-                    buf[Stat.BaseResistAllElementsPct] = 15 * state.Endurance;
-                    buf[Stat.BaseAdditionalPhysicalDamageReductionPct] = 15 * state.Endurance;
+                    buf[Stat.BaseResistAllElementsPct] = 15 * tempEndurance;
+                    buf[Stat.BaseAdditionalPhysicalDamageReductionPct] = 15 * tempEndurance;
                 }
-                if (state.Frenzy > 0)
+                if (tempFrenzy > 0)
                 {
-                    buf[Stat.AttackSpeedPlusPct] = 15 * state.Frenzy;
-                    buf[Stat.BaseCastSpeedPlusPct] = 15 * state.Frenzy;
-                    buf[Stat.BaseMovementVelocityPlusPct] = 5 * state.Frenzy;
+                    buf[Stat.AttackSpeedPlusPct] = 15 * tempFrenzy;
+                    buf[Stat.BaseCastSpeedPlusPct] = 15 * tempFrenzy;
+                    buf[Stat.BaseMovementVelocityPlusPct] = 5 * tempFrenzy;
                 }
-                if (state.Power > 0)
+                if (tempPower > 0)
                 {
-                    buf[Stat.CriticalStrikeChancePlusPct] = 200 * state.Power;
+                    buf[Stat.CriticalStrikeChancePlusPct] = 200 * tempPower;
                 }
                 m.SetTemporaryStats(MonsterChargeStatsKey, new Dictionary<uint, int>(buf));
             }
