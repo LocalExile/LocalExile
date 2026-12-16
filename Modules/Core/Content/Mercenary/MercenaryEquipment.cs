@@ -59,7 +59,7 @@ public static class MercenaryEquipment
     internal enum Wearer
     {
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
-        Cursed = 64, Moving = 128,
+        Cursed = 64, Moving = 128, LowLife = 256, FullLife = 512,
     }
 
     static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
@@ -87,6 +87,11 @@ public static class MercenaryEquipment
         if (Needs(Wearer.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= Wearer.Shocked;
         if (Needs(Wearer.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= Wearer.Cursed;
         if (Needs(Wearer.Moving) && m.Walk.Moving(now)) state |= Wearer.Moving;
+        if (Needs(Wearer.LowLife) && !m.Dead && LowLife.Is(m.Life, m.MaxLife,
+            LowLife.Threshold(m.Effects[Stat.LowLifeThresholdPctOverride], m.Effects[Stat.LowLifeThresholdPct])))
+            state |= Wearer.LowLife;
+        if (Needs(Wearer.FullLife) && !m.Dead && CountsAsFullLife(m.Life, m.MaxLife, m.Effects.Stats))
+            state |= Wearer.FullLife;
         return state & watch;
     }
 
@@ -136,6 +141,30 @@ public static class MercenaryEquipment
                 or Stat.PhysicalDamageReductionRatingPctWhileNotMoving
                 or Stat.EvasionRatingPlusPctWhileMoving or Stat.EvasionRatingPlusPctWhileStationary))
             {
+                // Luminary reads spell block and flat regen at contact or recovery time.
+                // Only fold rolls whose consumers need the live equipment totals.
+                uint lifeTarget = id switch
+                {
+                    Stat.DamagePlusPctWhenOnLowLife => Stat.DamagePlusPct,
+                    Stat.CastSpeedPlusPctWhenOnLowLife => Stat.CastSpeedPlusPct,
+                    Stat.CastSpeedPlusPctWhenOnFullLife => Stat.CastSpeedPlusPct,
+                    Stat.AttackSpeedPlusPctWhenOnLowLife => Stat.AttackSpeedPlusPct,
+                    Stat.ElementalResistancePctWhenOnLowLife => Stat.BaseResistAllElementsPct,
+                    Stat.CannotBeStunnedWhenOnLowLife => Stat.BaseCannotBeStunned,
+                    Stat.AvoidIgnitePctWhenOnLowLife => Stat.BaseAvoidIgnitePct,
+                    Stat.AccuracyRatingPlusPctWhenOnLowLife => Stat.AccuracyRatingPlusPct,
+                    Stat.EnergyShieldRegenerationRatePerMinutePctWhileOnLowLife => Stat.BaseEnergyShieldRegenerationRatePerMinutePct,
+                    Stat.MinimumEnduranceChargesWhileOnLowLifePlus => Stat.BaseMinimumEnduranceCharges,
+                    Stat.MinimumPowerChargesWhileOnLowLifePlus => Stat.BaseMinimumPowerCharges,
+                    _ => 0,
+                };
+                if (lifeTarget != 0)
+                {
+                    var threshold = id == Stat.CastSpeedPlusPctWhenOnFullLife ? Wearer.FullLife : Wearer.LowLife;
+                    watched |= threshold;
+                    if ((wearer & threshold) != 0) Add(lifeTarget, value);
+                    continue;
+                }
                 string name = Stats.Name(id);
                 bool resolved = false;
                 if (id is Stat.DamagePlusPctPerShock or Stat.MovementVelocityPlusPctPerShock)
