@@ -4876,6 +4876,7 @@ public sealed partial class MercenaryModule
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         string? nativeProjectile = effect switch
         {
+            938 => "Spark",
             11456 => "SplittingSteel",
             10038 => "ShatteringSteel",
             2262 => "IceShot",
@@ -4902,6 +4903,18 @@ public sealed partial class MercenaryModule
         ProjectileNativeVolley? nativeVolley = off.ProjectilesNova
             ? new() { Nova = true }
             : volleyAngles is not null ? new() { Angles = volleyAngles(count, profile.Range) } : null;
+        if (effect == 938 && skillStats is not null)
+        {
+            double life = SkillDurationModifiers.Seconds(skillStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                m.Effects.Stats.GetValueOrDefault, skillStats.GetValueOrDefault);
+            if (life <= 0) return false;
+            profile = ClientDrawnProfile(player, profile with
+            {
+                CannotReturn = true,
+                NativeVolley = new() { Angles = RandomVolleyAngles(sequence, count, comp.EntityId, toVec - fromVec) },
+            }, Get, sequence, toVec - fromVec, emitter: comp.EntityId);
+            profile = SparkFlight(profile, sequence, comp.EntityId, life, Get(Stat.SparkRandomDurationPct));
+        }
         if (Get(Stat.PowerSiphonBaseFireAtXTargets) is > 0 and var siphonLimit)
         {
             var direction = toVec - fromVec;
