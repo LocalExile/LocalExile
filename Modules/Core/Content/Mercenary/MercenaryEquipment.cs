@@ -744,6 +744,10 @@ public static class MercenaryEquipment
         stats[Stat.Strength] = str;
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
+        int elementalPerDex = stats.GetValueOrDefault(Stat.ElementalDamagePlusPctPer10Dexterity);
+        if (elementalPerDex != 0)
+            stats[Stat.ElementalDamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.ElementalDamagePlusPct)
+                + (long)elementalPerDex * (dex / 10));
         stats[Stat.BaseMaximumLife] = stats.GetValueOrDefault(Stat.BaseMaximumLife) + str / 2;
         int meleeStrBonus = (int)Math.Clamp(DamageStats.StrengthDamageBonus(stat => stats.GetValueOrDefault(stat)), int.MinValue, int.MaxValue);
         if (meleeStrBonus != 0)
