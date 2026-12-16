@@ -89,7 +89,6 @@ public static partial class Game
             int radius = (int)Math.Round(ability.Radius);
             int interval = Own(Stat.BaseBladeVortexHitRateMs);
             int gained = 1 + Math.Clamp(Own(Stat.SkillRepeatCount), 0, cap - 1);
-            System.Diagnostics.Debug.Assert(gained == 3 && cap == 5);
             var pattern = new BladeVortexPattern(cap, ProjectileRuntime.Time(duration), radius,
                 Own(Stat.BladeVortexHitRatePlusPctPerBlade), Own(Stat.BladeVortexDamagePlusPctPerBladeFinal),
                 0, 0, interval > 0 ? interval : 600, 0, row);

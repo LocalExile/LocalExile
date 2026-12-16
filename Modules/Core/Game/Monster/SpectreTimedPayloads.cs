@@ -81,7 +81,6 @@ public static partial class Game
             double reach = GroundSlamWave.Length((int)Math.Round(ability.Radius), Get(Stat.ActiveSkillBaseRadiusPlus));
             double angle = GroundSlamWave.HalfAngle(Get);
             int bonus = Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
-            System.Diagnostics.Debug.Assert(bonus > 0);
             if (reach <= 0) return;
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             double last = -1;

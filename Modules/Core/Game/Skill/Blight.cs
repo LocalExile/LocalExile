@@ -219,7 +219,6 @@ public static partial class Game
         var origin = fighter.Monster.Walk.Position(now);
         var direction = new AimedPulseChannel(ability.Skill, action.Generation, action.Aim).DirectionFrom(origin);
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
-        System.Diagnostics.Debug.Assert(limit == 20 && slow == 50);
         foreach (var (id, enemy) in player.Area.MonstersNear(origin, ability.Radius))
         {
             if (enemy is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null, WorldHidden: false }

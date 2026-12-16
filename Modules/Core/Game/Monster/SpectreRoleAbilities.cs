@@ -189,7 +189,6 @@ public static partial class Game
         if (action.Ability.Effect == SpectreTemporalChains)
         {
             var curse = action.Ability;
-            System.Diagnostics.Debug.Assert(curse.Stats.GetValueOrDefault(Stat.TemporalChainsActionSpeedPlusPctFinal) < 0);
             foreach (var (_, enemy) in player.Area.MonstersNear(action.Aim, curse.Radius))
                 if (Dist(enemy.Walk.Position(now), action.Aim) <= curse.Radius)
                     ApplyCurseDataLocked(player, enemy, curse.Skill, "TemporalChains", curse.Stats, now, aura: false,

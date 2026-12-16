@@ -266,17 +266,17 @@ public static partial class Game
             }
         }
 
-        internal void AddSpectreExplosiveFuse(ProjectileEvent value, long duration,
+        internal void AddSpectreExplosiveFuse(ProjectileEvent value, long duration, int limit,
             Action<ProjectileUse, ProjectileVector, int> impact)
         {
             var use = value.Projectile.Use;
             long expiry = value.At + duration;
+            int stackLimit = Math.Max(1, limit);
             ExplosiveFuses group;
             bool first, immediate = false;
             if (value.HitTarget is { } key && Player.Area.Monsters.TryGetValue(key.Id, out var target)
                 && Key(key.Id, target) == key && !target.Invulnerable)
             {
-                int limit = target.Effects[Stat.MaxFuseArrowOrbs] is > 0 and var max ? max : 5;
                 var fuses = FusedEnemies.GetOrCreateValue(target);
                 lock (fuses)
                 {
@@ -285,7 +285,7 @@ public static partial class Game
                         && ReferenceEquals(candidate.Session, this) && candidate.First.Owner == use.Owner);
                     first = existing is null;
                     group = existing ?? new(this, use, null, value.Position, target, key.Id) { LegacyImpact = impact };
-                    immediate = target.Dead || group.Count + 1 >= limit;
+                    immediate = target.Dead || group.Count + 1 >= stackLimit;
                     group.AddLegacy(immediate ? value.At : expiry);
                     if (immediate) fuses.Remove(group);
                     else if (first) fuses.Add(group);

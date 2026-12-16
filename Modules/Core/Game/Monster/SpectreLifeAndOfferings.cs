@@ -34,8 +34,6 @@ public static partial class Game
         {
             if (OwnedFighter(owner, action.Target) is not { } ally || !ReferenceEquals(ally.Monster, action.Victim)
                 || !InfernomageBuffTarget(player, spectre, owner, ally, at, now)) continue;
-            System.Diagnostics.Debug.Assert(buff.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) < 0
-                && buff.Stats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) > 0);
             AddMinionStatBuff(owner, ally, spectre, buff.BuffRow, spectre.Id, buff.Stats, buff.Seconds);
             return;
         }

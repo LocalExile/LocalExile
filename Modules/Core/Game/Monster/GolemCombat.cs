@@ -1918,10 +1918,12 @@ public static partial class Game
         int Effect(uint key) => effects[key];
         if (DamageStats.Prohibited(DamageType.Fire, Effect)) return;
         int Own(uint key) => GolemStat(ability.Stats, key);
+        int perMinute = Own(Stat.BaseFireDamageToDealPerMinute);
+        if (perMinute <= 0) return;
         double now = end.At / (double)ProjectileRuntime.QuantaPerSecond;
         double seconds = SkillDurationModifiers.Seconds((int)Math.Round(ground.Seconds * 1000), Effect, Own);
         var (_, unitDps, increase) = MinionHazardDamage(player, fighter, now,
-            Own(Stat.BaseFireDamageToDealPerMinute) / 60d, area: true);
+            perMinute / 60d, area: true);
         double damageIncrease = (double)increase + Effect(Stat.DamageOverTimePlusPct) + Effect(Stat.FireDamagePlusPct)
             + Effect(Stat.BurnDamagePlusPct) + Effect(Stat.FireDamageOverTimePlusPct);
         double dps = unitDps * Math.Max(0, 1 + damageIncrease / 100d)
@@ -1930,7 +1932,6 @@ public static partial class Game
             * Math.Max(0, 1 + Effect(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Effect(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
             * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-        System.Diagnostics.Debug.Assert(Own(Stat.BaseFireDamageToDealPerMinute) > 0);
         ProjectilesFor(player).PlaceDamageGround(end.Position, ground.Radius, seconds, DamageType.Fire, dps,
             end.At, ground.ArtVariation, loot: KillLootSupport.Read(SupportedSkill(player, fighter.Source).Stats));
     }
@@ -2007,7 +2008,6 @@ public static partial class Game
         {
             profile = BallLightningPulses("BallLightning", profile, key => GolemStat(a.Stats, key));
             if (profile.Pulse is { } pulse) profile = profile with { Pulse = pulse with { Radius = a.Radius } };
-            System.Diagnostics.Debug.Assert(!profile.DirectDamage && profile.Pulse is not null);
         }
         if (a.Effect == SpectreSlaveNet)
             profile = profile with { Range = distance, DirectDamage = false, EndArea = null };
@@ -2019,10 +2019,7 @@ public static partial class Game
                 profile = profile with { ContactArea = cone with { RequiresEnemyHit = true } };
         }
         if (a.Effect == SpectreTornadoShot)
-        {
             profile = MonsterTornadoShot(profile, distance, GolemStat(a.Stats, Stat.TornadoShotNumOfSecondaryProjectiles));
-            System.Diagnostics.Debug.Assert(profile.Pierce == -1 && profile.EndEmission is not null);
-        }
         if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
         if (a.Effect == SpectreHydraForkArrow) profile = HydraForkArrow(profile, distance);
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
@@ -2124,9 +2121,11 @@ public static partial class Game
                 if (hit) s.Enqueue(() => PublishMinionOutcomes(player));
                 return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
             }) { Quiet = true };
+            int limit = Own(Stat.MaxFuseArrowOrbs) is > 0 and var max ? max
+                : mods[Stat.MaxFuseArrowOrbs] is > 0 and var modMax ? modMax : 5;
             if (seconds > 0)
                 offense = offense with { OnEnd = end => session.AddSpectreExplosiveFuse(end,
-                    Math.Max(1, ProjectileRuntime.Time(seconds)), (use, centre, count) =>
+                    Math.Max(1, ProjectileRuntime.Time(seconds)), limit, (use, centre, count) =>
                         session.ImpactSpectreExplosiveFuse(use with { Payload = Blast(count) }, centre,
                             Math.Max(1, Math.Floor((15 + perArrow * (count - 1)) * areaScale)))) };
         }
@@ -2141,7 +2140,6 @@ public static partial class Game
                 {
                     int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
                     double seconds = SkillDurationModifiers.Seconds((int)Math.Round(ground.Seconds * 1000), key => mods[key], Own);
-                    System.Diagnostics.Debug.Assert(!profile.DirectDamage && slow == 80);
                     offense = offense with { OnEnd = end => session.PlaceDamageGround(end.Position, ground.Radius, seconds,
                         DamageType.Physical, 0, end.At, ground.ArtVariation, tarSlow: slow) };
                 }

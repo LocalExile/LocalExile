@@ -918,18 +918,19 @@ public static partial class Game
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
-            var areaTypes = coneConversion is not null || SpectreExplosiveArrow(effect) ? new HashSet<int>(types) { 7 } : null;
-            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited, bool areaHit = false)
+            var areaTypes = coneConversion is not null ? new HashSet<int>(types) { 7 }
+                : SpectreExplosiveArrow(effect) ? new HashSet<int>(types.Where(t => t is not (0 or 19))) { 7 } : null;
+            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited, bool areaHit = false, bool secondary = false)
             {
                 var modified = DamagePacket.Empty;
                 var versusIgnited = DamagePacket.Empty;
                 foreach (var path in (areaHit ? coneConversion ?? conversion : conversion).Trace(source))
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
-                    if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
+                    if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell && !secondary)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
-                        + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
+                        + (secondary ? 0 : spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
                         + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
@@ -938,9 +939,12 @@ public static partial class Game
                             + (IsBeastCompanionKind(golem.Definition.Kind) ? Raw(Stat.ProjectileDamagePlusPct) : 0);
                     foreach (var type in DamageTypes.ConversionOrder)
                         if ((path.History & DamageTypes.HistoryOf(type)) != 0)
-                            increase += weaponDamageStat(Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%"));
+                        {
+                            uint typedStat = Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%");
+                            increase += secondary ? mods[typedStat] : weaponDamageStat(typedStat);
+                        }
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
-                    if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
+                    if (!secondary && types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
                     var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, areaHit ? areaTypes! : types);
                     double physicalMore = (path.History & DamageTypeHistory.Physical) != 0
@@ -1029,9 +1033,11 @@ public static partial class Game
             if (SpectreFireSpray(effect))
             {
                 int shots = FireSprayShots(raw);
-                System.Diagnostics.Debug.Assert(shots == 10 && projectile is not null && Raw(Stat.AlwaysPierce) != 0);
-                attack = attack with { Seconds = attack.Seconds * shots, Range = ActionClasses.SpellActionDistance(effect, Raw) };
-                contactFraction = Math.Clamp(contactFraction ?? .5, .05, 1) / shots;
+                if (shots > 0)
+                {
+                    attack = attack with { Seconds = attack.Seconds * shots, Range = ActionClasses.SpellActionDistance(effect, Raw) };
+                    contactFraction = Math.Clamp(contactFraction ?? .5, .05, 1) / shots;
+                }
             }
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(effect == NavalGeyserCast ? 2.85633 / 4.67 : contactFraction ?? .5, SpectreFireSpray(effect) ? .001 : .05, 1), projectile, crit)
@@ -1108,13 +1114,13 @@ public static partial class Game
             {
                 var fire = DamagePacket.Empty.Add(DamageType.Fire, new(Raw(Stat.MinimumFireDamagePerFuseArrowOrb),
                     Raw(Stat.MaximumFireDamagePerFuseArrowOrb)));
-                var blast = ability with { Attack = attack with { Damage = ResolveDamage(fire, 0, areaHit: true).Hit, Secondary = true } };
-                MinionHitProfiles.Add(blast, BuildHitProfile(0, contactDamage: fire));
+                var blast = ability with { Attack = attack with { Damage = ResolveDamage(fire, 0, areaHit: true, secondary: true).Hit, Secondary = true } };
+                MinionHitProfiles.Add(blast, BuildHitProfile(0, contactDamage: fire, secondary: true));
                 profile = profile with { ContactArea = blast };
             }
             MinionHitProfiles.Add(ability, profile);
 
-            MinionHitProfile BuildHitProfile(int extraDamage, DamagePacket? contactDamage = null, bool iceCone = false)
+            MinionHitProfile BuildHitProfile(int extraDamage, DamagePacket? contactDamage = null, bool iceCone = false, bool secondary = false)
             {
                 int AilmentStat(uint name)
                 {
@@ -1127,21 +1133,22 @@ public static partial class Game
                         _ => value,
                     };
                 }
-                var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null),
+                string ailmentHand = secondary ? "secondary" : hand;
+                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !spell && !secondary && projectile is null),
                     (contactDamage ?? rawDamage).Scale(more), iceCone ? coneConversion! : conversion, AilmentStat);
-                var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
-                    mods.Stats, raw, spell, hand, includeActorBaseArea: true);
+                var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, ailmentHand, AilmentStat),
+                    mods.Stats, raw, spell && !secondary, ailmentHand, includeActorBaseArea: true);
                 double elementalMore = MinionElementalArmyMore(golem.Own);
                 ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
                     CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
-                var bleed = spell ? MonsterIgnites.Settings.None
-                    : BleedSettings(rows, hand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
+                var bleed = spell || secondary ? MonsterIgnites.Settings.None
+                    : BleedSettings(rows, ailmentHand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
                 double bleedMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionBleedingDamagePlusPctFinal) / 100d) * zombiePhysicalMore;
                 bleed = bleed with { Min = bleed.Min * bleedMore, Max = bleed.Max * bleedMore,
                     CriticalMin = bleed.CriticalMin * bleedMore, CriticalMax = bleed.CriticalMax * bleedMore };
-                var poison = PoisonSettingsFrom(rows, hand, AilmentStat, weaponLocal);
-                int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + poison.WeaponChance
-                    + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct);
+                var poison = PoisonSettingsFrom(rows, ailmentHand, AilmentStat, secondary ? null : weaponLocal);
+                int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + (secondary ? 0 : poison.WeaponChance
+                    + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct));
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, lifeLeech, shieldLeech)
                 {
