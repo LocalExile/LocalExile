@@ -1156,13 +1156,13 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The stat that makes a travel a charge: its user's movement speed while it runs (Shield Charge's).</summary>
-    const uint ChargeStat = Stat.BaseMovementVelocityPlusPct;
+    internal const uint ChargeStat = Stat.BaseMovementVelocityPlusPct;
 
     /// <summary>A charge's farthest run and the radius its end hits within (cells; the player's: ShieldCharge.cs).</summary>
-    const int ChargeDistance = 75, ChargeEndRadius = 16;
+    internal const int ChargeDistance = 75, ChargeEndRadius = 16;
 
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
-    const double ChargeStartDelay = .085;
+    internal const double ChargeStartDelay = .085;
 
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0
     /// reads movement_velocity_+% from its Stats), so its length is the distance over that speed, not the attack time.

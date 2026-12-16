@@ -16,7 +16,19 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? ChillStats;
         public GolemState.Action? Blight;
         public int BlightPulse = 1;
+        public SpectreChargeRun? Charge;
     }
+
+    sealed class SpectreChargeRun(GolemState.Ability ability, (int X, int Y) start, double scale)
+    {
+        public GolemState.Ability Ability { get; } = ability;
+        public (int X, int Y) Start { get; } = start;
+        public (int X, int Y) Previous = start;
+        public double Scale { get; } = scale;
+        public HashSet<uint> PathTargets { get; } = [];
+    }
+
+    static bool SpectreShieldCharge(int effect) => effect is 247 or 250;
     // shortcut: bound the AI's channelling time until the native AI hold condition is available.
     const int SpectreBlightPulses = 5;
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
@@ -158,6 +170,8 @@ public static partial class Game
         PublishEnergyShieldLocked(player, g);
         if (!MinionPowered(player, g, now))
         {
+            if (GolemActionClocks.TryGetValue(g, out var unpowered) && unpowered.Charge is not null)
+                EndSpectreShieldCharge(player, g, unpowered, now, rate: 1);
             if (g.Pending is { Started: true })
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
@@ -176,8 +190,9 @@ public static partial class Game
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
         {
-            if (GolemActionClocks.TryGetValue(g, out var interrupted)
-                && (interrupted.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight))
+            if (GolemActionClocks.TryGetValue(g, out var interrupted) && interrupted.Charge is not null)
+                EndSpectreShieldCharge(player, g, interrupted, now, rate: 1);
+            if (interrupted is not null && (interrupted.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight))
             {
                 GolemActionClocks.Remove(g);
                 m.BusyUntil = now;
@@ -491,6 +506,37 @@ public static partial class Game
                 PlaceCycloneIceLocked(player, timing, from, now);
             }
         }
+        if (SpectreShieldCharge(a.Effect))
+        {
+            int extra = Math.Max(0, GolemStat(a.Stats, Stat.ShieldChargeExtraDistance));
+            double reach = Dist(from, pending.Aim);
+            var direction = (ProjectileSession.Vector(pending.Aim) - ProjectileSession.Vector(from)).Unit;
+            var end = ProjectileSession.Vector(from) + direction * Math.Min(MonsterSkills.ChargeDistance, reach + extra);
+            var destination = ((int)Math.Round(end.X), (int)Math.Round(end.Y));
+            if (!GolemDashPath(player, g.Monster, from, destination))
+            {
+                g.Pending = null;
+                g.Monster.BusyUntil = now;
+                GolemActionClocks.Remove(g);
+                return null;
+            }
+            g.Pending = null;
+            int bonus = GolemStat(a.Stats, MonsterSkills.ChargeStat);
+            int nativeMovement = g.Monster.Mods.Effects.MovementPct;
+            double speed = GolemWalkSpeed(g, now, rate) * Math.Max(.01, 1 + (nativeMovement + bonus) / 100d)
+                / Math.Max(.01, 1 + nativeMovement / 100d);
+            double starts = now + (player.Connection.LockstepClient ? MonsterSkills.ChargeStartDelay : 0);
+            g.Monster.Walk.SetSpeed(speed, starts);
+            g.Monster.Walk.Charge(destination.Item1, destination.Item2, MonsterSkills.ChargeDistance, starts);
+            g.Monster.BusyUntil = Math.Max(starts, g.Monster.Walk.ArrivesAt) + player.LockstepActionTail;
+            SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct, nativeMovement + bonus)]);
+            int AreaStat(uint key) => GolemStat(a.Stats, key) + g.Monster.Mods.Effects[key];
+            timing.Charge = new(a, from, SkillArea.Modifier(AreaStat, spell: false));
+            GolemStartCooldown(g, a, now);
+            return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [a]), []),
+                InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
+                    NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags)];
+        }
         if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
         if (a.Effect == SpectreSolarCannon && double.IsFinite(pending.At))
             ProjectilesFor(player).MarkSpectreSolarCannon(pending, pending.At - now);
@@ -511,6 +557,39 @@ public static partial class Game
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing)) return;
         var m = g.Monster;
+        if (timing.Charge is { } charge)
+        {
+            if (m.ActionGeneration != timing.Generation || m.FlinchUntil > now)
+            {
+                var here = m.Walk.Position(now);
+                m.Walk.Order(here.X, here.Y, now);
+                EndSpectreShieldCharge(player, g, timing, now, rate);
+                return;
+            }
+            var at = m.Walk.Position(now);
+            var start = ProjectileSession.Vector(charge.Previous);
+            var length = ProjectileSession.Vector(at) - start;
+            double pathRadius = Math.Max(1, ShieldChargePathRadius * charge.Scale);
+            double endRadius = Math.Max(pathRadius, ShieldChargeEndRadius * charge.Scale);
+            bool arrived = now >= m.Walk.ArrivesAt;
+            int maxMore = GolemStat(charge.Ability.Stats, Stat.ShieldChargeDamagePlusPctMaximum);
+            double more = Math.Max(0, 1 + maxMore * Math.Min(1, Dist(charge.Start, at) / MonsterSkills.ChargeDistance) / 100d);
+            foreach (var (id, target) in player.Area.MonstersNear(at, length.Length + endRadius + 8).ToArray())
+            {
+                if (!target.Hostile || target.Dead || target.Invulnerable) continue;
+                var position = target.Walk.Position(now);
+                if (!MinionHasClearShot(player, at, position, LivingCollision.Size(target))) continue;
+                var offset = ProjectileSession.Vector(position) - start;
+                var near = offset - length.Unit * Math.Clamp(offset.Dot(length.Unit), 0, length.Length);
+                if (length.Length > 0 && near.Length <= pathRadius + LivingCollision.Size(target) && charge.PathTargets.Add(id))
+                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false);
+                if (arrived && Dist(at, position) <= endRadius + LivingCollision.Size(target))
+                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false);
+            }
+            charge.Previous = at;
+            if (arrived) EndSpectreShieldCharge(player, g, timing, now, rate);
+            return;
+        }
         if (m.ActionGeneration == timing.Generation && timing.Blight is { } blight)
         {
             double interval = timing.Duration / SpectreBlightPulses;
@@ -545,6 +624,16 @@ public static partial class Game
         m.BusyUntil = timing.Clock.Deadline(timing.Duration);
         if (g.Pending is { Started: true } pending && now < pending.At)
             pending.At = timing.Clock.Deadline(timing.Duration * pending.Ability.Contact);
+    }
+
+    static void EndSpectreShieldCharge(Player player, GolemState.Golem g, GolemActionClock timing, double now, double rate)
+    {
+        GolemActionClocks.Remove(g);
+        g.Monster.Walk.ChargesThrough = false;
+        g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
+        SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct, g.Monster.Mods.Effects.MovementPct)]);
+        if (timing.Generation == g.Monster.ActionGeneration)
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, g.Monster, WorldId: g.Id));
     }
 
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)

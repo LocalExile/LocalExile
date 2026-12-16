@@ -950,6 +950,7 @@ public static partial class Game
             }
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
+            if (SpectreShieldCharge(effect)) range = MonsterSkills.ChargeDistance - Math.Max(0, Raw(Stat.ShieldChargeExtraDistance));
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
             if (dominanceSunder) range = DominanceSunderLength;
