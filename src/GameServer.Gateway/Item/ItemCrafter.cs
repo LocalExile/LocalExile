@@ -17,6 +17,24 @@ public static class ItemCrafter
     /// <summary>Mods.dat GenerationType of corruption implicits (Vaal Orb).</summary>
     const int CorruptedImplicit = 5;
 
+    /// <summary>The extra crafting-source categories the catalog exposes besides the normal base pools. Existing pools
+    /// (prefixes, suffixes, bench, influence, corruption, Eldritch, cluster) stay as they were.</summary>
+    static readonly (string Id, string Name)[] ExtraSources =
+    [
+        ("beastcraft", "Beastcrafted"),
+        ("essence", "Essence"),
+        ("incursion", "Incursion (Temple)"),
+        ("veiled", "Veiled"),
+        ("delve", "Delve"),
+        ("synthesis", "Synthesis"),
+        ("elevated", "Elevated influence"),
+        ("recombinator", "Recombinator"),
+        ("enchantment", "Enchantments"),
+        ("map", "Map fragments"),
+        ("special", "Special modifiers"),
+        ("legacy", "Legacy / unreferenced"),
+    ];
+
     /// <summary>Bases a tool can craft: modifiable items with mods (equipment, flasks, jewels, maps …), no gems, stacks or
     /// placeholder rows.</summary>
     public static bool Craftable(ItemCatalog items, ItemCatalog.BaseType t) =>
@@ -104,9 +122,17 @@ public static class ItemCrafter
             baseLines.Add(line);
         }
 
+        var modSources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var legacyMods = new HashSet<string>(StringComparer.Ordinal);
+        var itemDomains = bases.Select(t => t.ModDomain).Append(9).Append(42).ToHashSet();
+        CollectSources(items, itemDomains, mods, modSources, legacyMods);
+
         foreach (var c in bases.Select(t => t.Class).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             yield return new JsonObject { ["type"] = "class", ["id"] = c, ["name"] = classNames.GetValueOrDefault(c, c) };
         foreach (var p in poolLines) yield return p;
+        foreach (var (id, name) in ExtraSources)
+            if (modSources.Values.Any(set => set.Contains(id)))
+                yield return new JsonObject { ["type"] = "source", ["id"] = id, ["name"] = name };
         foreach (var m in mods.Values.OrderBy(m => m.Row))
             yield return new JsonObject
             {
@@ -118,6 +144,8 @@ public static class ItemCrafter
                 ["level"] = m.Level,
                 ["families"] = new JsonArray([.. m.Families.Select(f => JsonValue.Create(f))]),
                 ["tags"] = new JsonArray([.. m.Tags.Order(StringComparer.Ordinal).Select(g => JsonValue.Create(g))]),
+                ["sources"] = new JsonArray([.. (modSources.GetValueOrDefault(m.Id) ?? []).Order(StringComparer.Ordinal).Select(s => JsonValue.Create(s))]),
+                ["legacy"] = legacyMods.Contains(m.Id),
                 ["stats"] = new JsonArray([.. m.Stats.Select((s, i) => (JsonNode)new JsonObject
                 {
                     ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max,
@@ -140,6 +168,112 @@ public static class ItemCrafter
                 };
         foreach (var w in rolls.Words.Where(w => w.List is 1 or 2))
             yield return new JsonObject { ["type"] = "word", ["list"] = w.List, ["key"] = w.Key, ["text"] = w.Text };
+    }
+
+    /// <summary>
+    /// Adds every mod reachable from a 3.29 crafting system to the catalog, with the source(s) that reference it. Normal
+    /// pools keep their own base lines; these sources are global lists the tool filters by name. Zero-weight prefix/suffix
+    /// rows no system references are kept as legacy (hidden by default in tools).
+    /// </summary>
+    static void CollectSources(ItemCatalog items, HashSet<int> itemDomains, Dictionary<string, ModCatalog.Mod> mods,
+        Dictionary<string, HashSet<string>> modSources, HashSet<string> legacyMods)
+    {
+        void Tag(ModCatalog.Mod mod, string source, bool legacy = false)
+        {
+            mods.TryAdd(mod.Id, mod);
+            if (!modSources.TryGetValue(mod.Id, out var set)) modSources[mod.Id] = set = new HashSet<string>(StringComparer.Ordinal);
+            set.Add(source);
+            if (legacy) legacyMods.Add(mod.Id);
+        }
+
+        void TagRow(long row, string source, Func<ModCatalog.Mod, bool>? filter = null)
+        {
+            if (row is <= 0 or > int.MaxValue) return;
+            if (items.Mods.Row((int)row) is not { } mod || !itemDomains.Contains(mod.Domain) || (filter is not null && !filter(mod))) return;
+            Tag(mod, source);
+        }
+
+        void TableRefs(string tableName, string source, Func<string, bool> column, Func<ModCatalog.Mod, bool>? filter = null)
+        {
+            if (!ClientTables.Has(tableName)) return;
+            var table = ClientTables.Table(tableName);
+            var columns = table.Columns.Where(column).ToList();
+            if (columns.Count == 0) return;
+            foreach (var row in table)
+                foreach (string name in columns)
+                {
+                    var value = row.Get(name);
+                    if (value is long l) TagRow(l, source, filter);
+                    else if (value is int i) TagRow(i, source, filter);
+                    else if (value is object[] list)
+                        foreach (var entry in list)
+                            if (entry is long el) TagRow(el, source, filter);
+                            else if (entry is int ei) TagRow(ei, source, filter);
+                }
+        }
+
+        TableRefs("Essences", "essence", c => c.Contains("ModsKey", StringComparison.OrdinalIgnoreCase));
+        TableRefs("BetrayalUpgrades", "veiled", c => c == "ModsKey");
+        TableRefs("DelveCraftingModifiers", "delve", c => c is "AddedModsKeys" or "ForcedAddModsKeys");
+        TableRefs("SynthesisBonuses", "synthesis", c => c == "ModsKey");
+        TableRefs("SynthesisGlobalMods", "synthesis", c => c == "ModsKey");
+        TableRefs("BestiaryFamilies", "beastcraft", c => c == "ModsKeys", m => m.GenerationType is 1 or 2);
+        TableRefs("BestiaryRecipeComponent", "beastcraft", c => c == "ModsKey");
+        TableRefs("CraftingBenchOptions", "enchantment", c => c == "AddEnchantment");
+        TableRefs("CraftingBenchOptions", "bench", c => c == "AddMod");
+        TableRefs("InfluenceModUpgrades", "elevated", c => c == "UpgradedMod");
+        TableRefs("MapFragmentMods", "map", c => c == "ModsKeys");
+        TableRefs("EclipseMods", "special", c => c == "ModsKey");
+        TableRefs("AfflictionEndgameWaveMods", "special", c => c == "ModsKey");
+        TableRefs("AfflictionRewardMapMods", "special", c => c == "ModsKey");
+        TableRefs("AtlasMods", "special", c => c == "ModsKey");
+        TableRefs("RitualRuneTypes", "special", c => c == "ModsKey");
+
+        var beastNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "of Farrul", "of Saqawal", "of Fenumus", "of Craiceann" };
+        string[] incursionArchitects = ["Guatelitzi", "Topotante", "Xopec", "Matatl", "Tacati", "Citaqualotl", "Puhuarte"];
+        foreach (var mod in items.Mods.All)
+        {
+            if (!itemDomains.Contains(mod.Domain)) continue;
+            if (mod.Domain == 9) { Tag(mod, "bench"); continue; }
+            if (mod.GenerationType is 1 or 2 && !mod.SpawnWeights.Any(w => w.Weight > 0))
+            {
+                bool tagged = false;
+                if (mod.EssenceOnly) { Tag(mod, "essence"); tagged = true; }
+                if (mod.Id.Contains("Delve", StringComparison.OrdinalIgnoreCase) || mod.Name is "Subterranean" or "of the Underground")
+                { Tag(mod, "delve"); tagged = true; }
+                if (mod.Id.Contains("Recombinator", StringComparison.OrdinalIgnoreCase) || mod.Name is "of the Sentinel" or "Sentinel's")
+                { Tag(mod, "recombinator"); tagged = true; }
+                if (beastNames.Contains(mod.Name) || mod.Id.Contains("AspectCrafted", StringComparison.OrdinalIgnoreCase))
+                { Tag(mod, "beastcraft"); tagged = true; }
+                if (mod.Id.Contains("EnhancedMod", StringComparison.OrdinalIgnoreCase)
+                    || incursionArchitects.Any(a => mod.Name.Equals(a + "'s", StringComparison.OrdinalIgnoreCase)
+                        || mod.Name.Equals("of " + a, StringComparison.OrdinalIgnoreCase)))
+                { Tag(mod, "incursion"); tagged = true; }
+                if (!tagged) Tag(mod, "legacy", legacy: true);
+            }
+            else if (mod.GenerationType is 10 or 19 or 21 or 22)
+                Tag(mod, "enchantment");
+            else if (mod.GenerationType == 5)
+                Tag(mod, "corrupted");
+            else if (mod.GenerationType is 28 or 29)
+                Tag(mod, "eldritch");
+        }
+
+        foreach (var mod in mods.Values.ToList())
+        {
+            if (modSources.ContainsKey(mod.Id)) continue;
+            string source = mod.GenerationType switch
+            {
+                5 => "corrupted",
+                28 or 29 => "eldritch",
+                10 or 19 or 21 or 22 => "enchantment",
+                3 => "implicit",
+                _ when mod.Domain == 9 => "bench",
+                _ => "normal",
+            };
+            Tag(mod, source);
+        }
     }
 
     /// <summary>
