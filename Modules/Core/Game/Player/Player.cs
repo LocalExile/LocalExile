@@ -1429,6 +1429,12 @@ public static partial class Game
         double effectSeconds = lethe.Seconds(recoveryFrom, now);
         double groundSeconds = lethe.Seconds(now - seconds, now);
         double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
+        double elementalRate = player.Degens.Elemental, fireShare = 1;
+        if (player.NoBurningDamageUntil > recoveryFrom && player.Degens.Fire > 0 && elementalEffectSeconds > 0)
+        {
+            fireShare = DegenSeconds(GuardDamageOverTime(player, DamageType.Fire), lethe, recoveryFrom, now) / elementalEffectSeconds;
+            elementalRate = Math.Max(0, elementalRate - player.Degens.Fire * (1 - fireShare));
+        }
         bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
             && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
         bool typedLightning = player.Degens.Elemental > 0
@@ -1439,6 +1445,7 @@ public static partial class Game
         int chaosOverTime = player.Degens.Other > 0
             ? IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) : 0;
         if (observe || typedLightning || chaosOverTime != 0) player.Degens.GetTypedRates(amounts);
+        amounts[(int)DamageType.Fire] *= fireShare;
 
         // Only the typed part of Other is chaos. Unattributed ground damage has no damage type.
         double legacyRate = player.Degens.Other;
@@ -1451,7 +1458,7 @@ public static partial class Game
         }
         double legacyChaos = legacyRate * groundSeconds * trapTakenFactor;
         chaosGroundDamage = healsChaos ? legacyChaos : 0;
-        elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
+        elementalGroundDamage = elementalRate * elementalEffectSeconds;
         double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
         double legacyChaosDamage = healsChaos ? 0 : legacyChaos;
         // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
@@ -1890,6 +1897,8 @@ public static partial class Game
                     player.LastStunnedOrBlockedStunAt = double.NegativeInfinity;
                     player.LastStoppedTakingDotAt = double.NegativeInfinity;
                     player.TakingDotLastTick = false;
+                    player.LastStoppedTakingFireAt = player.NoBurningDamageUntil = player.TakingHazardFireUntil = double.NegativeInfinity;
+                    player.TakingFireLastTick = false;
                     dotOnset = double.NegativeInfinity;
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
@@ -1992,17 +2001,25 @@ public static partial class Game
                     }
                     if (takingDotNow && !player.TakingDotLastTick) dotOnset = recoveryFrom;
                     player.TakingDotLastTick = takingDotNow;
+                    bool takingFireNow = burnPerSecond > 0 || TakesFireOverTime(player, now);
+                    if (player.TakingFireLastTick && !takingFireNow) player.LastStoppedTakingFireAt = now;
+                    player.NoBurningDamageUntil =
+                        RecoveryStat(Stat.TakeNoFireDamageOverTimeIfStoppedTakingFireDamageOverTimeRecently) != 0
+                            ? player.LastStoppedTakingFireAt + RecentEvents.WindowSeconds : double.NegativeInfinity;
+                    // Fire that takes nothing is not burning damage taken: its end starts no new four seconds.
+                    player.TakingFireLastTick = takingFireNow && now >= player.NoBurningDamageUntil;
                     var lethe = takingDotNow && now < dotOnset + 1 + seconds && RecoveryStat(Stat.KeystoneLetheShade) != 0
                         ? new DamageTakenWindow(dotOnset, dotOnset + 1, .5) : default;
                     double unhingedFinal = Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     double finalTrapTakenFactor = finalTakenFactor * unhingedFinal;
                     double trapTakenFactor = takenFactor * unhingedFinal;
-                    var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
-                        ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    var burnWindow = burnPerSecond > 0 ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    // The ground's elements share a window; what its Fire part takes less is worked out there.
+                    var elementalWindow = player.Degens.Elemental > 0 ? GuardDamageOverTime(player, DamageType.Cold) : default;
                     int burnTakenPct = ActorScale.Saturate((long)RecoveryStat(Stat.BaseDamageTakenPlusPct)
                         + RecoveryStat(Stat.DegenEffectPlusPct));
                     double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now, burnTakenPct))
-                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * finalTakenFactor;
+                        * DegenSeconds(burnWindow, lethe, recoveryFrom, now) * finalTakenFactor;
                     burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);

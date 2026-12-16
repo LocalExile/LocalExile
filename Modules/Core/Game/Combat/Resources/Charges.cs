@@ -26,7 +26,7 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             Owner = player,
-            DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
+            DegenerationDamageTime = type => GuardDamageOverTime(player, type),
             ShareCharges = (type, count, at) => SharePlayerChargesOnGainLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
