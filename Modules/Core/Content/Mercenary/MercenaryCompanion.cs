@@ -4812,6 +4812,7 @@ public sealed partial class MercenaryModule
             10038 => "ShatteringSteel",
             2262 => "IceShot",
             12349 => "VaalIceShot",
+            2859 when attack.IsPlacedDeviceHit => "SpectralThrowAltY",
             _ => null,
         };
         if (nativeProjectile is not null)
@@ -4848,6 +4849,19 @@ public sealed partial class MercenaryModule
             profile = GatewayProjectileSkillProfiles.WithKineticBoltLegs(profile, sequence);
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
+        bool spectralTrap = nativeProjectile == "SpectralThrowAltY";
+        if (spectralTrap)
+        {
+            double thrown = profile.Speed;
+            double deceleration = Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            profile = profile with
+            {
+                Legs = _ => new SpectralThrowLegs(thrown, deceleration),
+                LegLeash = SpectralThrowLegs.Leash(thrown, deceleration),
+                ReturnOvershoot = 0,
+                ReturnSpeedMultiplier = profile.ReturnSpeedMultiplier * SpectralThrowLegs.ReturnSpeedMultiplier,
+            };
+        }
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
 
         var owner = session.ActorKey(comp.EntityId, m);
@@ -5001,6 +5015,12 @@ public sealed partial class MercenaryModule
                 EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                     ? TargetAccuracy.CloseRangeCells : 0,
             Payload = offense,
+            ReturnAnchor = canReturn && !spectralTrap ? owner : null,
+            ReturnPoint = spectralTrap ? fromVec : null,
+            ProjectileTargets = landing?.Targets,
+            ProjectileSpeeds = landing?.Speeds,
+            Sequence = sequence,
+        };
         if (effect == 10882 && emitter is not null)
         {
             int arrows = Math.Clamp(Get(Stat.BaseNumberOfArrows) + Get(Stat.NumberOfAdditionalProjectiles), 0, 256);
