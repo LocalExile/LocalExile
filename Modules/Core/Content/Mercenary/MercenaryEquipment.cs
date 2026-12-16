@@ -716,6 +716,7 @@ public static class MercenaryEquipment
             // The owner being fortified does not grant fortification to the companion.
             ["_while_fortified"] = false,
             ["_while_you_have_fortify"] = false,
+            ["_while_no_life_is_reserved"] = true,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
