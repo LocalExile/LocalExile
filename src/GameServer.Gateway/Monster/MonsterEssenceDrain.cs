@@ -13,8 +13,10 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public uint SourceId { get; init; }
+        public Action<double>? RecoverLife { get; init; }
         public bool FromProxy { get; init; }
-        public double PlayerRegenerationPerSecond => FromProxy ? 0 : DamagePerSecond * LeechPermyriad / 10000;
+        public double PlayerRegenerationPerSecond => FromProxy || RecoverLife is not null ? 0 : DamagePerSecond * LeechPermyriad / 10000;
         public bool CanSpread { get; init; } = true;
         public KillLootSupport Loot { get; init; }
     }

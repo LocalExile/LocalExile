@@ -76,10 +76,15 @@ public static partial class Game
     public static byte[] FlameDashGroundSegment(Player player, ushort skillId, int effect, ushort sequence,
         (int X, int Y) from, (int X, int Y) to)
     {
-        double seconds = FlameDashGroundSeconds(player, skillId, effect);
+        return FlameDashGroundSegment(player, player.Id, skillId, effect, sequence, from, to, FlameDashGroundSeconds(player, skillId, effect));
+    }
+
+    public static byte[] FlameDashGroundSegment(Player player, uint actor, ushort skillId, int effect, ushort sequence,
+        (int X, int Y) from, (int X, int Y) to, double seconds)
+    {
         ushort actionTypeHash = SkillsFor(player).ActionHash(effect) ?? 0x5ccd;
         byte[] tail = new BlobWriter().I32(from.X).I32(from.Y).I32(to.X).I32(to.Y).F32((float)seconds).ToArray();
-        return InstanceProtocol.ActionUpdate(player.Id, actionTypeHash, skillId, sequence, tail);
+        return InstanceProtocol.ActionUpdate(actor, actionTypeHash, skillId, sequence, tail);
     }
 
     public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim) =>

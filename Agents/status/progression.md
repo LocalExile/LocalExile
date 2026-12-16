@@ -39,7 +39,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits. See [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
+  See [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and 33 threshold rows with skill consumers. Native tooltip and ally checks remain.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).

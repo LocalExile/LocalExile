@@ -288,6 +288,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A trap skill (ActiveSkillTypes Trapped): the action throws a trap at its aim, and the trap, set off,
     /// plays this attack from where it lies (Game.MonsterTraps). Null for any other skill.</summary>
     public MonsterAttack? Trap { get; init; }
+    public bool IsPlacedDeviceHit { get; init; }
     /// <summary>A skill whose area lands later than its cast (Storm Call): the action sets a marker at its aim, and the
     /// marker strikes with this attack's area when its time is up (Game.MonsterMarkers). Null for any other skill.</summary>
     public MonsterDelayedStrike? Strike { get; init; }
@@ -1236,6 +1237,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public PhysicalAegisState PhysicalAegis { get; } = new();
     public Func<uint>? CurrentEnergyShield { get; init; }
     public Func<bool>? EnergyShieldFull { get; init; }
+    public Func<int, double, int>? ModifyTakenHitLocked { get; init; }
 
     /// <summary>Asynchronous damage handler for out-of-frame callers; returns actual life damage taken.</summary>
     public Func<Player, int, double, Task<int>>? ApplyDamageAsync { get; init; }

@@ -38,6 +38,17 @@ public static partial class Game
             foreach (var centre in areas)
                 session.PlaceDesecratedGround(centre, gem, more, caster, totem);
         }
+        int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
+        int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
+        byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
+        int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
+        return await SpawnDesecratedCorpses(player, areas, player.Summons.Corpses, count, maximum, level, corpseLifePlusPct, Current);
+    }
+
+    public static async Task<bool> SpawnDesecratedCorpses(Player player, IReadOnlyList<(int X, int Y)> areas,
+        Queue<uint> corpses, int count, int maximum, byte level, int lifePlusPct, Func<bool> current, uint? summoner = null)
+    {
         EnsureSpectreBankLoaded(player);
         var area = player.Area.Monsters.Values.Where(m => m.Variety is { Supported: true } && m.Variety.LifeData.IsUsableAsCorpse(0)
             && m.Rarity != MonsterRarity.Unique && (m.Hostile || player.Summons.Fighters.Values.Any(g => g.Monster == m && g.Definition.Kind == "Spectre")))
@@ -49,20 +60,15 @@ public static partial class Game
             .DistinctBy(v => v.Row)];
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback) pool = [fallback];
         if (pool.Length == 0) return false;
-        int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
-        int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
-        byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
-        int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
-            + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
         int total = count * areas.Count;
-        for (int i = 0; i < total && Current(); i++)
+        for (int i = 0; i < total && current(); i++)
         {
             var centre = areas[i / count];
             double angle = Math.Tau * (i % count) / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, player.Summons.Corpses,
-                maximum, Current, lifePlusPct: corpseLifePlusPct);
+            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses,
+                maximum, current, lifePlusPct: lifePlusPct, summoner: summoner);
         }
         return true;
     }
@@ -127,7 +133,7 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false, int lifePlusPct = 0)
+        bool spectral = false, int lifePlusPct = 0, uint? summoner = null)
     {
         var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
         if (lifePlusPct != 0)
@@ -137,6 +143,7 @@ public static partial class Game
             extraStats: spectral ? [(Stat.IsSpectreCorpse, 1)] : null, ownedInitialDeath: true, placement: placement,
             ownedCurrent: current, owned: (id, corpse) =>
             {
+                corpse.SummonerId = summoner;
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.NoRewards = true;
                 double now = AreaTime(player);
