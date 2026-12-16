@@ -333,10 +333,6 @@ public static class MonsterKitHooks
         if (log) Console.WriteLine(message);
     }
 
-    /// <summary>Applies registered <c>(VarietyId, Effect)</c> attack overrides to a single built kit entry.</summary>
-    public static MonsterKitSkill ApplyAttackOverrides(AttackOverrideContext context, MonsterKitSkill skill) =>
-        ApplyAttackOverrides(context, skill, Volatile.Read(ref kitHooks));
-
     static MonsterKitSkill ApplyAttackOverrides(AttackOverrideContext context, MonsterKitSkill skill, KitHooks hooks)
     {
         ArgumentNullException.ThrowIfNull(skill);
@@ -350,11 +346,8 @@ public static class MonsterKitHooks
             var hook = list[i];
             try
             {
-                if (hook(context, current) is { } next)
-                {
-                    ValidateAttackOverride(next.Attack, next.CooldownSeconds);
-                    current = next;
-                }
+                if (hook(context, current) is { } next && !ReferenceEquals(next, current))
+                    current = SnapshotSkill(next, null);
             }
             catch (Exception ex)
             {
@@ -470,29 +463,16 @@ public static class MonsterKitHooks
         // A read-only view may still wrap a mutable list owned by the caller.
         var normalized = new MonsterKitSkill[kit.Count];
         for (int i = 0; i < normalized.Length; i++)
-        {
-            var entry = kit[i];
-            if (entry is null || entry.Attack is null)
-                throw new ArgumentException($"Kit entry at slot {i} must have a non-null skill and attack.", nameof(kit));
-            ValidateSkillStats(entry.Attack, entry.CooldownSeconds, i);
-            ushort expectedId = (ushort)(0x4000 + i);
-            normalized[i] = entry.Attack.SkillId == expectedId
-                ? entry
-                : entry with { Attack = entry.Attack with { SkillId = expectedId } };
-        }
+            normalized[i] = SnapshotSkill(kit[i], i);
         return Array.AsReadOnly(normalized);
     }
 
-    static void ValidateAttackOverride(MonsterAttack? attack, double cooldownSeconds)
-    {
-        if (attack is null)
-            throw new ArgumentException("AttackOverride returned a MonsterKitSkill with null Attack.");
-        ValidateSkillStats(attack, cooldownSeconds, slot: null);
-    }
-
-    static void ValidateSkillStats(MonsterAttack attack, double cooldownSeconds, int? slot)
+    static MonsterKitSkill SnapshotSkill(MonsterKitSkill skill, int? slot)
     {
         string prefix = slot is int s ? $"Kit entry at slot {s}" : "AttackOverride";
+        if (skill?.Attack is not { } attack)
+            throw new ArgumentException($"{prefix} requires a non-null skill and attack.", nameof(skill));
+        double cooldownSeconds = skill.CooldownSeconds;
         if (attack.Damage is null)
             throw new ArgumentException($"{prefix} Attack.Damage is required.", nameof(attack));
         if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
@@ -503,6 +483,25 @@ public static class MonsterKitHooks
             throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.AreaRadius must be finite and in [0, 10000].");
         if (!double.IsFinite(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400)
             throw new ArgumentOutOfRangeException(nameof(cooldownSeconds), $"{prefix} CooldownSeconds must be finite and in [0, 86400].");
+
+        static IReadOnlyList<MonsterDebuffSpec> Snapshot(IReadOnlyList<MonsterDebuffSpec> specs)
+        {
+            ArgumentNullException.ThrowIfNull(specs);
+            var copy = specs.ToImmutableArray();
+            if (copy.Any(spec => spec is null))
+                throw new ArgumentException("Debuff entries cannot be null.", nameof(specs));
+            return copy;
+        }
+
+        return skill with
+        {
+            Attack = attack with
+            {
+                SkillId = slot is int index ? (ushort)(0x4000 + index) : attack.SkillId,
+                Debuffs = Snapshot(attack.Debuffs),
+                HitDebuffs = Snapshot(attack.HitDebuffs),
+            },
+        };
     }
 
     /// <summary>Clears all registered hooks when the Game module unloads.</summary>

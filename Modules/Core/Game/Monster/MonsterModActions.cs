@@ -3,28 +3,37 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    sealed class TemporaryStatEntry
+    sealed class TemporaryStatEntry(GameArea area, uint id)
     {
         internal static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<string, TemporaryStatEntry>> Entries = new();
         public required AreaTimer Timer;
         public required Action<GameArea, uint> OnLeave;
         public Buff? Visual;
+
+        public bool Owns(GameArea owner, uint entity) => ReferenceEquals(area, owner) && id == entity;
+
+        public void Retire(SpawnedMonster monster)
+        {
+            monster.LeftArea -= OnLeave;
+            Timer.Cancel();
+            if (Visual is not { } visual) return;
+
+            void Clear(GameArea owner) => owner.Buffs.ClearIfCurrent(id, visual);
+
+            // Unloading rules cannot rely on another frame to drain deferred work.
+            if (!area.Driven || area.Owned || CombatLifetime is not { IsActive: true }) Clear(area);
+            else area.Defer(Clear);
+        }
     }
 
-    static bool RemoveTemporaryEntry(GameArea? area, uint id, SpawnedMonster monster, string key, TemporaryStatEntry? expected)
+    static bool RemoveTemporaryEntry(SpawnedMonster monster, string key, TemporaryStatEntry? expected)
     {
         if (!TemporaryStatEntry.Entries.TryGetValue(monster, out var map))
             return expected is null && monster.RemoveTemporaryStats(key);
         lock (map)
         {
             if (expected is not null && map.GetValueOrDefault(key) != expected) return false;
-            if (map.Remove(key, out var entry))
-            {
-                monster.LeftArea -= entry.OnLeave;
-                entry.Timer.Cancel();
-                if (area is not null && entry.Visual is { } visual)
-                    area.Buffs.Clear(id, visual.Row, id, tag: visual.Tag);
-            }
+            if (map.Remove(key, out var entry)) entry.Retire(monster);
             return monster.RemoveTemporaryStats(key) || entry is not null;
         }
     }
@@ -283,6 +292,7 @@ public static partial class Game
         bool Apply(GameArea targetArea)
         {
             if (!CurrentGameWork || rules is not { IsActive: true } || !ReferenceEquals(CombatLifetime, rules)
+                || !ReferenceEquals(monster.ActiveArea, targetArea)
                 || !ReferenceEquals(targetArea.Monsters.GetValueOrDefault(monsterId), monster)
                 || monster.Dead || monster.Life == 0)
                 return false;
@@ -291,12 +301,12 @@ public static partial class Game
             var map = TemporaryStatEntry.Entries.GetOrCreateValue(monster);
             long delay = buffDurationSeconds is double duration ? Math.Max(1L, AreaDelayFrames(duration)) : long.MaxValue;
             TemporaryStatEntry entry = null!;
-            entry = new()
+            entry = new(targetArea, monsterId)
             {
                 OnLeave = (departed, id) =>
                 {
                     if (ReferenceEquals(departed, targetArea) && id == monsterId)
-                        RemoveTemporaryEntry(targetArea, monsterId, monster, sourceKey, entry);
+                        RemoveTemporaryEntry(monster, sourceKey, entry);
                 },
                 Timer = new AreaTimer
                 {
@@ -317,7 +327,7 @@ public static partial class Game
                 else if (CurrentGameWork && rules.IsActive && ReferenceEquals(CombatLifetime, rules))
                     targetArea.Defer(a => ClearMonsterTemporaryStatsOnArea(a, initialFrames, monsterId, monster, sourceKey, entry));
                 else
-                    RemoveTemporaryEntry(targetArea, monsterId, monster, sourceKey, entry);
+                    RemoveTemporaryEntry(monster, sourceKey, entry);
             }
 
             lock (map)
@@ -326,12 +336,13 @@ public static partial class Game
                 if (visualBuffRow is ushort row and > 0)
                 {
                     ushort tag = 0;
-                    if (old?.Visual is { } prior && prior.Row == row) tag = prior.Tag;
+                    if (old?.Visual is { } prior && prior.Row == row && old.Owns(targetArea, monsterId)
+                        && ReferenceEquals(targetArea.Buffs.Get(monsterId, row, monsterId, tag: prior.Tag), prior)) tag = prior.Tag;
                     else
                     {
                         // A countdown can disappear before its owner's expiry callback runs.
                         while (targetArea.Buffs.Has(monsterId, row, monsterId, tag: tag)
-                            || map.Values.Any(e => e.Visual is { } v && v.Row == row && v.Tag == tag))
+                            || map.Values.Any(e => e.Owns(targetArea, monsterId) && e.Visual is { } v && v.Row == row && v.Tag == tag))
                         {
                             if (tag == ushort.MaxValue) return false;
                             tag++;
@@ -343,13 +354,7 @@ public static partial class Game
                 targetArea.Timers.Add(entry.Timer, targetArea.Frame);
                 map[sourceKey] = entry;
                 monster.LeftArea += entry.OnLeave;
-                if (old is not null)
-                {
-                    monster.LeftArea -= old.OnLeave;
-                    old.Timer.Cancel();
-                }
-                if (old?.Visual is { } previous)
-                    targetArea.Buffs.Clear(monsterId, previous.Row, monsterId, tag: previous.Tag);
+                old?.Retire(monster);
                 monster.SetTemporaryStats(sourceKey, snapshot);
                 if (entry.Visual is { } visual) targetArea.Buffs.Set(monsterId, visual);
             }
@@ -385,7 +390,7 @@ public static partial class Game
 
         if (monster.ActiveArea is not { } area)
         {
-            bool removed = RemoveTemporaryEntry(null, monsterId, monster, sourceKey, null);
+            bool removed = RemoveTemporaryEntry(monster, sourceKey, null);
             if (removed) monster.RebuildStats();
             return removed;
         }
@@ -405,9 +410,10 @@ public static partial class Game
     static bool ClearMonsterTemporaryStatsOnArea(GameArea area, AreaFrames? frames, uint id,
         SpawnedMonster monster, string key, TemporaryStatEntry? expected = null)
     {
-        if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)) return false;
+        if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)
+            || (expected is null && !ReferenceEquals(monster.ActiveArea, area))) return false;
         int beforeMovementPct = monster.Effects.MovementPct;
-        if (!RemoveTemporaryEntry(area, id, monster, key, expected)) return false;
+        if (!RemoveTemporaryEntry(monster, key, expected)) return false;
         monster.RebuildStats();
         SyncMonsterStatEffectsChange(area, frames, id, monster, beforeMovementPct, monster.Effects);
         monster.PresentationChanged?.Invoke();

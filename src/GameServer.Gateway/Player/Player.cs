@@ -674,12 +674,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             MarkStats(temporaryLayer);
         }
     }
-    public bool HasTemporaryStats(string key)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(key);
-        var graph = Graph;
-        lock (graph) return temporaryStats.ContainsKey(key);
-    }
     public bool RemoveTemporaryStats(string key)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);

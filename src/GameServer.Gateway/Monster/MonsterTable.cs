@@ -18,10 +18,12 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         set
         {
             area.AssertOwner();
-            if (TryGetValue(id, out var previous) && !ReferenceEquals(previous, value)) Leave(id, previous);
+            if (TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
+            if (previous is not null) Detach(previous);
             base[id] = value;
             Join(id, value);
             area.MonstersVersion++;
+            previous?.OnLeftArea(area, id);
         }
     }
 
@@ -40,28 +42,30 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     {
         area.AssertOwner();
         if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
-        Leave(id, monster);
+        Detach(monster);
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
+        monster.OnLeftArea(area, id);
         return true;
     }
 
     public new void Clear()
     {
         area.AssertOwner();
-        foreach (var (id, monster) in this)
+        var departing = this.ToArray();
+        foreach (var (id, monster) in departing)
         {
-            Leave(id, monster);
+            Detach(monster);
             area.Grid.Remove(new(id));
         }
         base.Clear();
         marked.Clear();
         area.MonstersVersion++;
+        foreach (var (id, monster) in departing) monster.OnLeftArea(area, id);
     }
 
-    void Leave(uint id, SpawnedMonster monster)
+    void Detach(SpawnedMonster monster)
     {
-        monster.OnLeftArea(area, id);
         marked.TryRemove(monster, out _);
         // A transfer can attach the body to the next area before the old table lets go.
         if (!ReferenceEquals(monster.StatsMarked, marked)) return;

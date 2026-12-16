@@ -169,6 +169,14 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate) Stage(new(entity, row, source, auraSource, tag), null);
     }
 
+    /// <summary>Retire only this instance, even if its key was reused before cleanup ran.</summary>
+    public void ClearIfCurrent(uint entity, Buff buff)
+    {
+        var key = KeyOf(entity, buff);
+        lock (gate)
+            if (ReferenceEquals(Current(key), buff)) Stage(key, null);
+    }
+
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
     public bool Has(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0) =>
         Get(entity, row, source, auraSource, tag) is not null;
