@@ -148,8 +148,9 @@ public static partial class Game
                     : null);
 
             Runtime.Schedule(expires, () => RemoveBladestorm(storm));
-            long cadence = Math.Max(1, ProjectileRuntime.Time(interval));
-            SchedulePulse(start + cadence);
+            double attackProgress = 0;
+            long lastStep = start;
+            SchedulePulse(start + ProjectileRuntime.TickQuanta);
 
             bool Current() => Active && !visual.Ended && Player.PlayerLife != 0;
 
@@ -158,6 +159,13 @@ public static partial class Game
                 if (when >= storm.Expires || radius <= 0) return;
                 ScheduleContact(when, Current, () =>
                 {
+                    double liveInterval = WeaponStormAttackSeconds(Player, gem.Id, attack.Hand);
+                    if (!double.IsFinite(liveInterval) || liveInterval <= 0) liveInterval = interval * PlayerActionFactor(Player);
+                    attackProgress += (when - lastStep) / (double)Math.Max(1, ProjectileRuntime.Time(liveInterval));
+                    lastStep = when;
+                    SchedulePulse(when + ProjectileRuntime.TickQuanta);
+                    if (attackProgress < 1) return;
+                    attackProgress -= 1;
                     var centre = storm.Position(when);
                     var hit = AreaSkillHitStrike(Player, gem.Id, gem, centre, centre, immediate: true, sequence,
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0,
@@ -169,7 +177,6 @@ public static partial class Game
                         retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Bladestorm hit must not yield.");
                     hit.GetAwaiter().GetResult();
-                    SchedulePulse(when + cadence);
                 });
             }
         }
