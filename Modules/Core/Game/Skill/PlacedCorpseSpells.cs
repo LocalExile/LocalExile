@@ -252,6 +252,8 @@ public static partial class Game
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
+                if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+                    QueueFlaskTrigger(Player, FlaskEnchantments.Trigger.RareHit);
                 if (playerHit && scavenging) CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
                 if (accepted.StageStarts)
