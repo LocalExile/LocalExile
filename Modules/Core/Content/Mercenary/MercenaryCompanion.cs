@@ -3615,6 +3615,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, effect == 6873, 1);
         if (effect == 8887)
             emittedProjectile = new("Metadata/Projectiles/MercDeceleratingArrow", 1260, false, 2);
+        if (effect == 9771 && SkillsFor(player).Projectile("Metadata/Projectiles/VirulentArrowLesser") is { } menace)
+            emittedProjectile = new("Metadata/Projectiles/VirulentArrowLesser", menace.Speed, false, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4997,7 +4999,7 @@ public sealed partial class MercenaryModule
         bool isBow = !attack.Spell && hand?.IsBow == true && Get(Stat.SkillCanFireArrows) != 0;
 
         var fromVec = ProjectileSession.Vector(from);
-        var toVec = off.ProjectilesNova ? fromVec + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
+        var toVec = off.ProjectilesNova && effect != 9771 ? fromVec + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         if ((toVec - fromVec).Length < 0.5) toVec = fromVec + new ProjectileVector(1, 0);
         double distance = Math.Max(1, (toVec - fromVec).Length);
 
@@ -5070,6 +5072,7 @@ public sealed partial class MercenaryModule
                 Legs = _ => new CompanionDeceleratingArrow(stopRange, speed, deceleration),
             };
         }
+        if (effect == 9771) profile = profile with { Pierce = profile.CannotPierce ? 0 : -1, ContactArea = null };
         if (effect == 12083)
             profile = EyeOfWinterProfile("EyeOfWinter", Get, speed) with { SkipDeniedContacts = true };
         if (nativeProjectile == "BallLightningAltX")
@@ -5322,6 +5325,16 @@ public sealed partial class MercenaryModule
                     },
                 };
             }
+        }
+        if (effect == 9771)
+        {
+            var parentHit = offense.Hit;
+            double more = Math.Max(0, 1 + Get(Stat.VirulentArrowPodProjectileDamagePlusPctFinal) / 100d);
+            var thorn = offense with { Presentation = null,
+                Hit = (s, hit) => parentHit(s, hit with { Multiplier = hit.Multiplier * more }) };
+            offense = offense with { OnSpawn = arrow => session.ScheduleScourgePods(arrow,
+                Math.Clamp(Get(Stat.ScourgeArrowXPodsPerProjectile), 0, 32), Get(Stat.VirulentArrowNumberOfPodProjectiles),
+                0, thorn, Current) };
         }
         var emitterKey = emitter is null ? owner : session.ActorKey(emitter.ObjectId, emitter);
         var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
