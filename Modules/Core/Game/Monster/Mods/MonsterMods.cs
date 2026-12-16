@@ -474,7 +474,30 @@ public static partial class Game
     }
 
     static double MonsterPhysicalReduction(SpawnedMonster m, double physical, double now) =>
-        HitMitigation.PhysicalReduction(Monsters, m, physical, MonsterFlatReduction(m, now, hit: true), MonsterArmourEnabled);
+        HitMitigation.PhysicalReduction(Monsters, m, physical, MonsterFlatReduction(m, now, hit: true), MonsterArmourEnabled, now);
+
+    static int MonsterOvercapAt(SpawnedMonster m, DamageType type, double now)
+    {
+        var resistance = MonsterHitResistance(m, type, default, now);
+        return DamageModel.Overcap(resistance.Value, resistance.Maximum);
+    }
+
+    internal static int MonsterArmourAt(SpawnedMonster m, int basis, double now)
+    {
+        var e = m.Effects;
+        if (e[Stat.NoPhysicalDamageReductionRating] != 0 || e[Stat.YouHaveNoArmourOrEnergyShield] != 0) return 0;
+        bool moving = m.Walk.Moving(now);
+        long flat = (long)m.MaxLife * e[Stat.MaximumLifePctToAddAsMaximumArmour] / 100
+            + (moving ? e[Stat.GlobalPhysicalDamageReductionRatingWhileMoving] : e[Stat.ArmourWhileStationary]);
+        long increased = moving ? 0 : e[Stat.ArmourPlusPctWhileStationary];
+        if (MonsterOnLowLife(m)) increased += e[Stat.ArmourAndEvasionOnLowLifePlusPct];
+        if (e[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
+            increased += MonsterOvercapAt(m, DamageType.Fire, now);
+        double More(uint stat) => Math.Max(0, 1 + e[stat] / 100d);
+        double rating = e.Armour(basis, flat, increased) * More(Stat.ArmourPlusPctFinal)
+            * More(Stat.BasaltFlaskArmourPlusPctFinal) * More(Stat.ArmourPlusPctFinalFromSeismicCryBuff);
+        return AfterCorrosion(m, (int)Math.Min(int.MaxValue, Math.Round(rating)), 5000);
+    }
 
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {
@@ -993,8 +1016,26 @@ public static partial class Game
     static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now,
         Player? attacker = null)
     {
-        if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources))
-            return AfterCorrosion(monster, effects.Evasion(basis), 1000);
+        if (effects[Stat.NoEvasionRating] != 0) return 0;
+        bool moving = monster.Walk.Moving(now);
+        long flat = moving ? effects[Stat.GlobalEvasionRatingPlusWhileMoving] : 0;
+        long increased = moving ? effects[Stat.EvasionRatingPlusPctWhileMoving] : effects[Stat.EvasionRatingPlusPctWhileStationary];
+        if (MonsterOnLowLife(monster))
+        {
+            flat += effects[Stat.EvasionRatingPlusWhenOnLowLife];
+            increased += (long)effects[Stat.EvasionRatingPlusPctWhenOnLowLife] + effects[Stat.ArmourAndEvasionOnLowLifePlusPct];
+        }
+        if (MonsterOnFullLife(monster))
+        {
+            flat += effects[Stat.EvasionRatingPlusWhenOnFullLife];
+            increased += effects[Stat.EvasionRatingPlusPctWhenOnFullLife];
+        }
+        if (effects[Stat.CurrentlyHasOnslaught] != 0) increased += effects[Stat.EvasionRatingPlusPctWhileOnslaughtIsActive];
+        if (effects[Stat.EvasionRatingIncreasedByOvercappedColdResistance] != 0)
+            increased += MonsterOvercapAt(monster, DamageType.Cold, now);
+        int Rating(int penalty) => AfterCorrosion(monster, effects.Evasion(ActorScale.Saturate(basis + flat),
+            ActorScale.Saturate(increased + penalty)), 1000);
+        if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources)) return Rating(0);
 
         int reduced = 0;
         foreach (var (source, at) in sources)
@@ -1008,7 +1049,7 @@ public static partial class Game
                 reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
         if (sources.Count == 0) HitEvasionSources.Remove(monster);
-        return AfterCorrosion(monster, effects.Evasion(basis, reduced), 1000);
+        return Rating(reduced);
     }
 
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)

@@ -538,10 +538,12 @@ public sealed class MonsterModEffects
     }
 
     /// <summary>Final armour rating from the variety's base armour plus flat/increased armour mods.</summary>
-    public int Armour(int baseArmour)
+    public int Armour(int baseArmour) => Armour(baseArmour, 0, 0);
+
+    public int Armour(int baseArmour, long additionalFlat, long additionalIncreased)
     {
-        int flatArmour = this[Stat.BasePhysicalDamageReductionRating];
-        int incPct = this[Stat.PhysicalDamageReductionRatingPlusPct];
+        int flatArmour = ActorScale.Saturate(additionalFlat + this[Stat.BasePhysicalDamageReductionRating]);
+        int incPct = ActorScale.Saturate(additionalIncreased + this[Stat.PhysicalDamageReductionRatingPlusPct]);
         int finalPct = this[Stat.DeterminationAuraArmourPlusPctFinal];
         int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour)
             * Math.Max(0, 1 + incPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
