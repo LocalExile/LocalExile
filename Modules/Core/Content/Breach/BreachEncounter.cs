@@ -689,11 +689,6 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
-    // 3.29.0 patch notes (poewiki Breach): "The number of Monster packs spawned in Unstable Breaches has been reduced by
-    // 25%". The wave curve in SpawnWave comes from a 3.27 recording, so that is a factor on top. (The kill steps come
-    // from a 3.30 capture, which has the patch's +17% progress in them.)
-    const double WaveFactor329 = 0.75;
-
     /// <summary>What an activated stabiliser adds to the kill bar, of the max radius: the 180 of 965 kill score it gave
     /// before the 3.30 ring, of the bar above its start. ESTIMATED; unreached while PlanBreachObjects places no
     /// stabilisers (3.29 Unstable Breaches).</summary>
@@ -979,10 +974,9 @@ public sealed class BreachEncounter
                         if (now < stabiliseAt) break;
                         breach.StabiliseAt = null;
                         breach.Stabilised = true;
-                        // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
-                        // closes at once and takes its monsters with it (live 3.27). A boss roll draws the players in at
-                        // once; he rises when its rares are dead. The roll is committed before any send: a failed send
-                        // or spawn below must not win the Breach without Vruun.
+                        // Every stabilised Breach keeps a final fight with its enraged rares; a boss roll also draws
+                        // players in at once and raises Vruun when those rares die. The roll is committed before any
+                        // send: a failed send or spawn below must not win the Breach without Vruun.
                         bool boss = RollsBoss(runner, breach, atlas);
                         if (boss) (breach.BossSpawned, breach.BossDue) = (true, true);
                         await SetState(runner, breach, Enraged, now);
@@ -992,8 +986,9 @@ public sealed class BreachEncounter
                             // The draw-in is a visual: its failure must not keep the rares from rising.
                             try { await DrawIn(runner, members, breach, atlas); }
                             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: draw-in failed: {e.Message}"); }
-                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         }
+                        // A stabilised Breach always releases its final rares; Vruun, when rolled, rises after they die.
+                        await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         changed = true;
                         break;
                     }
@@ -1167,28 +1162,85 @@ public sealed class BreachEncounter
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x454e5247u)));
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: true);
 
-        // Spawn enraged rare monsters (1 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters)
-        int rares = 1 + atlas.EnrageAdditionalRareMonsters + atlas.AdditionalRareMonsters;
-        if (BreachTables.Packs.Count > 0)
+        // Spawn enraged rare monsters (2 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters;
+        // Clawed Open's +2 makes the four a stabilised Breach releases).
+        int rares = (int)Math.Clamp(
+            2L + Math.Max(0, atlas.EnrageAdditionalRareMonsters) + Math.Max(0, atlas.AdditionalRareMonsters), 2, 32);
+        var pools = BreachTables.Packs
+            .Select(p => p.Entries
+                .Select(e => Monsters.Find(e.Variety.ToString()))
+                .Where(v => v is { Supported: true })
+                .Cast<MonsterCatalog.Variety>()
+                .ToArray())
+            .Where(entries => entries.Length > 0)
+            .ToArray();
+        if (pools.Length == 0) return;
+
+        var layout = runner.Layout;
+        if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
+            encounter.Reach[breach.Index] = reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (breach.X, breach.Y));
+        var used = new HashSet<(int X, int Y)>();
+
+        for (int i = 0; i < rares; i++)
         {
-            for (int i = 0; i < rares; i++)
+            if (unloaded || !Current(runner)) break;
+            var entries = pools[rng.Next(pools.Length)];
+            var variety = entries[rng.Next(entries.Length)];
+            double angle = i * Math.Tau / rares + rng.NextDouble() * 0.4;
+            var at = EnrageRareSpot(layout, reach, breach, angle, used);
+            used.Add(at);
+            uint id = await SpawnMonster(runner, Marked(variety), level, MonsterRarity.Rare, at.X, at.Y,
+                alone: false, extraMods: extra);
+            if (id == 0) continue;
+            breach.Monsters.Add(id);
+            breach.FinalMonsters.Add(id);
+            encounter.AllMonsterIds.TryAdd(id, 0);
+            encounter.OwnedMonsters[id] = breach;
+            if (runner.Area.Monsters.TryGetValue(id, out var monster)
+                || runner.Area.DormantMonsters.TryGetValue(id, out monster))
+                monster.SummonerId = breach.Initiator;
+        }
+    }
+
+    static (int X, int Y) EnrageRareSpot(AreaLayout layout, bool[]? reach, Breach breach, double angle,
+        HashSet<(int X, int Y)> used)
+    {
+        if (layout.Walkable is not { } walkable)
+            return layout.Near(((int)Math.Round(breach.X + Math.Cos(angle) * 20),
+                (int)Math.Round(breach.Y + Math.Sin(angle) * 20)));
+
+        bool Reachable(int x, int y) =>
+            x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+            && (reach is null || reach[y * layout.GridW + x])
+            && layout.WalkableFor(x, y, 1)
+            && !layout.InFeatureArea(x, y);
+
+        (int X, int Y) Cell(double a, double r) =>
+            ((int)Math.Round(breach.X + Math.Cos(a) * r), (int)Math.Round(breach.Y + Math.Sin(a) * r));
+
+        for (int radius = 20; radius >= 4; radius -= 2)
+        {
+            var c = Cell(angle, radius);
+            if (Reachable(c.X, c.Y) && !used.Contains(c)) return c;
+        }
+        for (int step = 1; step < 12; step++)
+        {
+            double alt = angle + step * (Math.PI / 6);
+            for (int radius = 16; radius >= 4; radius -= 4)
             {
-                var pack = BreachTables.Packs[rng.Next(BreachTables.Packs.Count)];
-                if (pack.Entries.Count == 0) continue;
-                var entry = pack.Entries[rng.Next(pack.Entries.Count)];
-                if (Monsters.Find(entry.Variety.ToString()) is not { Supported: true } variety) continue;
-                double angle = i * Math.Tau / Math.Max(1, rares) + rng.NextDouble() * 0.4;
-                var at = runner.Layout.Near(((int)Math.Round(breach.X + Math.Cos(angle) * 20),
-                    (int)Math.Round(breach.Y + Math.Sin(angle) * 20)));
-                uint id = await SpawnMonster(runner, Marked(variety), level, MonsterRarity.Rare, at.X, at.Y,
-                    alone: false, extraMods: extra);
-                if (id == 0) continue;
-                breach.Monsters.Add(id);
-                breach.FinalMonsters.Add(id);
-                encounter.AllMonsterIds.TryAdd(id, 0);
-                encounter.OwnedMonsters[id] = breach;
+                var c = Cell(alt, radius);
+                if (Reachable(c.X, c.Y) && !used.Contains(c)) return c;
             }
         }
+        for (int r = 1; r <= 12; r++)
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
+                    var c = (X: breach.X + dx, Y: breach.Y + dy);
+                    if (Reachable(c.X, c.Y) && !used.Contains(c)) return c;
+                }
+        return walkable(breach.X, breach.Y) ? (breach.X, breach.Y) : layout.Near((breach.X, breach.Y));
     }
 
     /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand once the
@@ -1368,9 +1420,8 @@ public sealed class BreachEncounter
         double age = (now - touched) * atlas.TimeSpeedFactor;
         if (age < 0 || age >= WaveSeconds) return;
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
-        // The curve counts members, so 25% fewer packs is 25% fewer members due (3.29.0, WaveFactor329).
         double packSize = Math.Max(0, 1 + atlas.MonsterQuantityPct / 100.0);
-        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329 * packSize));
+        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * packSize));
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
