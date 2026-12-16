@@ -18,12 +18,12 @@ public static partial class Game
             && (confirmChance is null || EvasionEntropy.ConfirmsCritical(confirmChance.Value, player.AttackAccuracyRandom));
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
         rolled = GameEvents.WithOutgoingDamage(player, stats, target, rolled);
-        (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
+        (damage, _, resisted, takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(target, now, player.Id, stats, gem.Stats));
-        if (critical)
-            damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
-                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
+        appliedMultiplier = critical ? BifurcatedCriticalMultiplier(
+            CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice) : 100;
+        if (critical) damage = DamageModel.CriticalDamage(damage, appliedMultiplier);
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
         if ((critical ? criticalImpale : impale) is { } rules)
             damage = WithImpaleHitLocked(player, target, damage, rolled, critical, appliedMultiplier, rules).Damage;
@@ -510,6 +510,10 @@ public static partial class Game
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                         out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
                         continue;
+                    if (damage > 0 && !accepted.StageStarts)
+                        AilmentsOnHitLocked(player, id, monster, resisted, spell: true, critical, multiplier, playerStats,
+                            gem.Stats, now, rng, sourceEffect: gem.Effect, sourceSkill: skillId, hitOrigin: centre,
+                            blind: BlindHitInput.Capture(playerStats, gem.Stats));
                     if (accepted.StageStarts)
                     {
                         CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
