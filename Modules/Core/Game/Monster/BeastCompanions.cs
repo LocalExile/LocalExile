@@ -133,7 +133,8 @@ public static partial class Game
         if (maximum <= 0) return;
         var charges = BeastCharges.GetOrCreateValue(beast);
         var limits = Charges.LimitsOf(type, Get, charges.Held(type), maximum);
-        bool toMaximum = Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance && ChargeGains.Rolls(chance, AreaRng(player));
+        bool toMaximum = amount >= maximum
+            || Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance && ChargeGains.Rolls(chance, AreaRng(player));
         if (type == ChargeType.Frenzy && Get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
         {
             int after = toMaximum ? maximum : (int)Math.Min(maximum, (long)charges.Effective(type, limits) + amount);
@@ -157,6 +158,27 @@ public static partial class Game
             beast.Monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
         if (Get(Stat.GainFrenzyChargeOnReachingMaximumPowerCharges) != 0)
             GrantBeastChargeLocked(player, beast, ChargeType.Frenzy, 1, now);
+    }
+
+    static void LoseBeastChargesLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type,
+        int amount, double now)
+    {
+        if (!HasSourceValidBeastMinion(player) || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0
+            || !BeastCharges.TryGetValue(beast, out var charges)) return;
+        ExpireBeastChargesLocked(player, beast, now);
+        var effects = beast.Monster.Effects;
+        var limits = Charges.LimitsOf(type, key => effects[key], charges.Held(type), BeastChargeMaximum(player, effects, type));
+        var (before, next) = charges.Lose(type, amount, limits);
+        if (next == before) return;
+        if (next == limits.Minimum)
+        {
+            charges.Set(type, 0, now, limits);
+            player.Area.Buffs.Clear(beast.Id, ChargeBuffs.Row(type), beast.Id);
+        }
+        else
+            player.Area.Buffs.Set(beast.Id, new(ChargeBuffs.Row(type), beast.Id,
+                U68: Buff.Seconds(charges.Remaining(type, now)), Stacks: (ushort)Math.Min(next, ushort.MaxValue)));
+        BeastChargeLossLocked(player, beast, type, before - next, now);
     }
 
     static void BeastChargeLossLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int lost, double now)
