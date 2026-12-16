@@ -117,8 +117,7 @@ public static partial class Game
             int reacted;
             if (phys)
             {
-                int armour = (int)Math.Clamp(Math.Round(CompanionArmour(effects,
-                    companion.CurrentEnergyShield?.Invoke() == 0)), 0, int.MaxValue);
+                int armour = (int)Math.Clamp(Math.Round(CompanionArmourAt(companion, now)), 0, int.MaxValue);
                 reacted = DamageModel.Reduce(basis, DamageModel.ArmourReduction(armour, basis)
                     + effects.PhysicalReduction - CrushReduction(body, now));
             }

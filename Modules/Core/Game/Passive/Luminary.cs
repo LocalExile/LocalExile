@@ -430,12 +430,63 @@ public static partial class Game
 
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
+    static long CompanionGlobalDefences(MonsterModEffects effects) =>
+        (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct]
+        + effects[Stat.CombinedArmourAndEvasionRatingPlusPct];
+
     public static double CompanionArmour(MonsterModEffects effects, bool emptyShield) =>
-        Math.Max(0L, (long)effects[Stat.BasePhysicalDamageReductionRating])
-        * Math.Max(0, 1 + ((long)effects[Stat.PhysicalDamageReductionRatingPlusPct]
-            + effects[Stat.CombinedArmourAndEvasionRatingPlusPct]
-            + (emptyShield ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
-        * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
+        CompanionArmour(effects, emptyShield, 0, 0);
+
+    static double CompanionArmour(MonsterModEffects effects, bool emptyShield, long flat, long increased)
+    {
+        int strength = Math.Max(0, effects[Stat.Strength]);
+        flat += effects[Stat.BasePhysicalDamageReductionRating] + (long)(strength / 2) * effects[Stat.XToArmourPer2Strength];
+        increased += CompanionGlobalDefences(effects) + effects[Stat.PhysicalDamageReductionRatingPlusPct]
+            + (long)(strength / 50) * effects[Stat.ArmourPlusPctPer50Str]
+            + (emptyShield ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0);
+        return Math.Max(0, flat) * Math.Max(0, 1 + increased / 100d)
+            * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100d)
+            * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100d)
+            * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100d);
+    }
+
+    static double CompanionArmourAt(ActiveCompanion companion, double now)
+    {
+        var body = companion.Monster;
+        var effects = body.Effects;
+        bool moving = body.Walk.Moving(now);
+        long flat = moving ? 0 : effects[Stat.ArmourWhileStationary];
+        long increased = moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary];
+        if (now - companion.AttackBlockedAt is >= 0 and <= RecentEvents.WindowSeconds
+            || now - companion.SpellBlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+            flat += effects[Stat.XArmourIfYouHaveBlockedRecently];
+        if (effects[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
+        {
+            var fire = CompanionHitResistance(body, DamageType.Fire, now);
+            increased += DamageModel.Overcap(fire.Value, fire.Maximum);
+        }
+        return CompanionArmour(effects, companion.CurrentEnergyShield?.Invoke() == 0, flat, increased);
+    }
+
+    static int CompanionEvasionAt(SpawnedMonster body, double now)
+    {
+        var effects = body.Effects;
+        bool full = body.MaxLife > 0 && body.Life >= body.MaxLife;
+        long increased = CompanionGlobalDefences(effects) + (Math.Max(0, effects[Stat.Intelligence]) / 10)
+            * ((long)effects[Stat.EvasionPlusPctPer10Intelligence] + effects[Stat.EvasionRatingPlusPctPer10Intelligence]);
+        if (full) increased += effects[Stat.EvasionRatingPlusPctWhenOnFullLife];
+        if (MonsterOnLowLife(body)) increased += effects[Stat.EvasionRatingPlusPctWhenOnLowLife];
+        if (!body.Walk.Moving(now)) increased += effects[Stat.EvasionRatingPlusPctWhileStationary];
+        if (effects[Stat.CurrentlyHasOnslaught] != 0) increased += effects[Stat.EvasionRatingPlusPctWhileOnslaughtIsActive];
+        if (effects[Stat.EvasionRatingIncreasedByOvercappedColdResistance] != 0)
+        {
+            var cold = CompanionHitResistance(body, DamageType.Cold, now);
+            increased += DamageModel.Overcap(cold.Value, cold.Maximum);
+        }
+        int basis = ActorScale.Saturate((long)(Monsters.BaseEvasion(body.Level) ?? 0)
+            + (full ? effects[Stat.EvasionRatingPlusWhenOnFullLife] : 0));
+        return effects.Evasion(basis, ActorScale.Saturate(increased));
+    }
 
     static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now)
     {
@@ -482,7 +533,7 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
-        double armourAtImpact = CompanionArmour(m.Effects, comp.CurrentEnergyShield?.Invoke() == 0);
+        double armourAtImpact = CompanionArmourAt(comp, now);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
@@ -496,7 +547,7 @@ public static partial class Game
             && source.Effects[Stat.GlobalAlwaysHit] == 0 && source.Effects[Stat.ResoluteTechnique] == 0
             && source.Effects[Stat.MapMonstersAlwaysHit] == 0)
         {
-            int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
+            int evasion = CompanionEvasionAt(m, now);
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
             accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
