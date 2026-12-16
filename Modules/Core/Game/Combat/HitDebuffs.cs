@@ -83,7 +83,12 @@ public static partial class Game
         int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
             Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy),
             CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInAshForXSecondsWhenIgnitingEnemy));
-        if (seconds <= 0) return false;
+        return ApplyPolaricAshOnIgniteLocked(m, now, seconds);
+    }
+
+    static bool ApplyPolaricAshOnIgniteLocked(SpawnedMonster m, double now, int seconds)
+    {
+        if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
         m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
         return true;
