@@ -218,7 +218,7 @@ public static class BossKits
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
-        if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
+        if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
             || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
@@ -387,7 +387,7 @@ public static class BossKits
         foreach (bool trigger in new[] { false, true })
             foreach (int effect in candidates)
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
-                    && !Game.IsAttackHitSpell(catalog, effect)
+                    && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
                     && (!IsUnsafeGenericTarget(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
@@ -1016,7 +1016,7 @@ public static class BossKits
                 attack = attack with { Use = use, Range = reach };
                 cooldown = MonsterSkills.UseNativeCooldown(effect) ? cooldown
                     : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
-                    : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
+                    : MonsterSkills.IsCyclone(effect) ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
                     : use.Shape == MonsterSkillShape.Corpse ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);

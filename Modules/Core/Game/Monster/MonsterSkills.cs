@@ -114,7 +114,7 @@ public static partial class MonsterSkills
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
         if (skills.HasType(effect, "Hex") || MonsterMark(effect) != 0) return MonsterSkillShape.Curse;
         // Classic non-channelled monster Cyclone (ActionType Cyclone, 0x00c8) spins along a walk to the target.
-        if (SkillCatalog.ActionTypeId(effect) == "Cyclone" && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
+        if (IsCyclone(effect) && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
@@ -125,6 +125,10 @@ public static partial class MonsterSkills
             return MonsterSkillShape.Self;
         return null;
     }
+
+    /// <summary>A Cyclone that spins along a walk to its target. The one of Lunaris and her sisters (LunarisCyclone) plays the
+    /// action WhirlingCharge, the same walk.</summary>
+    internal static bool IsCyclone(int effect) => effect == 2542 || SkillCatalog.ActionTypeId(effect) == "Cyclone";
 
     /// <summary>Its use, with its stats at the monster's level and its look; null when the skill is a plain hit.</summary>
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
@@ -188,7 +192,7 @@ public static partial class MonsterSkills
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
-                SkillCatalog.ActionTypeId(effect) == "Cyclone" ? 0 : TravelMinRange),
+                IsCyclone(effect) ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
             _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
             {
@@ -673,7 +677,7 @@ public static partial class MonsterSkills
             return;
         }
         bool isCyclone = use.Shape == MonsterSkillShape.Travel
-            && a.Effect is int cycEffect && SkillCatalog.ActionTypeId(cycEffect) == "Cyclone";
+            && a.Effect is int cycEffect && MonsterSkills.IsCyclone(cycEffect);
         if (TowerProjectiles(m.Variety, a.Effect))
         {
             await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
@@ -1320,6 +1324,7 @@ public static partial class MonsterSkills
                 {
                     await MonsterAreaHit(player, id, m, hitAttack, action, currentAt, radius, seq);
                 }
+                await CastCycloneSpells(player, id, m, action, seq);
                 if (nextHit >= arrives) break;
             }
             if (await WaitMonsterActionTime(player, id, m, action, arrives) && trail is not null)

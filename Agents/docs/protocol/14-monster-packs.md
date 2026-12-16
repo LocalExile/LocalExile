@@ -303,6 +303,10 @@ placement algorithms remain unknown.
   on a player, a minion or a companion, rolls the chance and casts it (`Game.RollAttackHitSpellsLocked`), off its own cooldown
   (Izaro's Lieutenant of the Mace 15 s, Terese Napora 1 s, Morgrants 0.3 s, the Beyond demons none). The Storm Calls mark the
   cell that was struck; Glace's Ice Nova goes off round him.
+- A spell with `cast_on_cyclone_contact_%` is no move of its own either: its monster's Cyclone (`cyclone_has_triggered_skill`) casts
+  it at each contact, hit or miss (`Game.CastCycloneSpells`): Chayula, the Sandworn Slaves, the Aspect of Destruction, the Forged
+  Cage Mauler, Lunaris and her sisters of the maps (whose spin is the action WhirlingCharge). Estimates: a contact is each damage tick of the spin; the spell is aimed at the
+  target.
 - **Rarity life:** a magic, rare or unique monster has `monster_life_+%_final_from_rarity` of its rarity's monster mod
   (Mods.dat MonsterMagic2 148, MonsterRare2 390, MonsterUnique2 698) on top of its base life; the Gateway applies it
   and sends the stat and the final `maximum_life` in the monster's Stats (the client applies no modifier itself: with
