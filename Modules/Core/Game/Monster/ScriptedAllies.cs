@@ -56,7 +56,7 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, bool intimidatingExert = false)
     {
         hitCode = 0;
         blocked = false;
@@ -163,6 +163,7 @@ public static partial class Game
                     area: attack.AreaRadius > 0 || skill >= 0 && SkillsFor(player).IsArea(skill))
                 .ForWeapon(weaponLocal).Against(target, now);
             rolls = WithAilmentDoubleDamage(rolls, sourceId, target, now, effects.Stats);
+            rolls = WithIntimidatingCryExert(rolls, intimidatingExert);
             criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, skillStats);
             rolledBase = rolls.RollBeforeCritical(baseHit, random, criticalDouble, out lightningLuck);
         }

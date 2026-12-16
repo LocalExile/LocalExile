@@ -64,6 +64,7 @@ public sealed partial class MercenaryModule
         public bool NextOffHand;
         public readonly HashSet<uint> WitheringStepTargets = [];
         public (double Until, int Radius, int Stacks, double WitherSeconds) WitheringStep;
+        public int IntimidatingExerts;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -200,7 +201,7 @@ public sealed partial class MercenaryModule
 
     sealed record PendingCompanionAttack(MonsterKitSkill Skill, MonsterAttack ScaledAttack, uint TargetId,
         SpawnedMonster Target, (int X, int Y) From, (int X, int Y) Aim, double ContactAt, int Generation,
-        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff, Player? GuardRecipient = null);
+        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff, Player? GuardRecipient = null, bool IntimidatingExert = false);
 
     sealed record BuiltCompanionKit(
         List<MonsterKitSkill> BaseKit,
@@ -2854,8 +2855,11 @@ public sealed partial class MercenaryModule
         // A numbered action, as a monster's (Monsters: m.NextSequence()): its hits name it, so the client plays the
         // skill's own impact art on them.
         ushort sequence = m.NextSequence();
+        bool intimidating = comp.IntimidatingExerts > 0
+            && CompanionAttackCanExert(player, m, skill.Effect, attack, supp);
+        if (intimidating) comp.IntimidatingExerts--;
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
-            travelLanding, sequence, guardRecipient);
+            travelLanding, sequence, guardRecipient, intimidating);
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -2945,9 +2949,9 @@ public sealed partial class MercenaryModule
                 var impact = attack with { Use = null };
                 if (pending.TravelLanding is not null && (SkillsFor(player).EffectId(effect) == "BodyswapMercenary" || SkillCatalog.ActionTypeId(effect) == "LightningWarp"))
                     ApplyCompanionAreaDamageLocked(player, comp, effect, impact, pending.From, radius, now, pending.UseOffHand,
-                        sequence: pending.Sequence);
+                        sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
                 ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
-                    sequence: pending.Sequence);
+                    sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
             }
             return false;
         }
@@ -3029,7 +3033,7 @@ public sealed partial class MercenaryModule
                 ? m.Walk.Position(now)
                 : (!pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
-                sequence: pending.Sequence);
+                sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
             if (SkillsFor(player).EffectId(effect) == "VaalReapMercenary"
                 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } reap)
                 PlaceCompanionBloodGroundLocked(player, comp, effect, center, attack.AreaRadius,
@@ -3056,7 +3060,7 @@ public sealed partial class MercenaryModule
         for (int h = 0; h < hits && !target.Dead && target.Life > 0; h++)
         {
             if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
-                sequence: pending.Sequence)) continue;
+                sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert)) continue;
             anyHit = true;
             if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
         }
@@ -3462,6 +3466,8 @@ public sealed partial class MercenaryModule
                             m.Effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => m.Effects[key]);
                 }
             }
+            if (catalog.EffectId(effect) == "IntimidatingCryMercenary")
+                comp.IntimidatingExerts = Math.Max(0, native?.GetValueOrDefault(Stat.SkillEmpowersNextXMeleeAttacks) ?? 0);
             if (effect == 4836)
                 GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
             if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
@@ -3735,6 +3741,18 @@ public sealed partial class MercenaryModule
                 ApplyWitherStacksLocked(monster, step.Stacks, step.WitherSeconds, k => comp.Monster.Effects[k], now, comp.EntityId);
     }
 
+    static bool CompanionAttackCanExert(Player player, SpawnedMonster monster, int effect, MonsterAttack attack,
+        IReadOnlyDictionary<uint, int>? supports)
+    {
+        var catalog = SkillsFor(player);
+        return !attack.Ranged && !attack.Spell && !attack.Secondary && attack.Summon is null && attack.Trap is null
+            && catalog.IsAttack(effect) && catalog.IsMelee(effect) && !catalog.IsVaal(effect) && !catalog.IsChannelled(effect)
+            && !catalog.IsRetaliation(effect) && !catalog.HasType(effect, "Triggered") && !catalog.HasType(effect, "NeverExertable")
+            && (supports?.GetValueOrDefault(Stat.SkillCannotBeExerted) ?? 0) == 0
+            && (supports?.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) ?? 0) == 0
+            && (!catalog.IsTravel(effect) || monster.Effects[Stat.TravelSkillsCannotBeExerted] == 0);
+    }
+
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
         => comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack ?? fallback;
 
@@ -3908,7 +3926,7 @@ public sealed partial class MercenaryModule
 
     void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0, ushort sequence = 0xffff)
+        uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false)
     {
         if (attack.Damage.IsZero || radius <= 0) return;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
@@ -3919,7 +3937,7 @@ public sealed partial class MercenaryModule
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
-            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence);
+            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert);
         }
     }
 
@@ -3947,7 +3965,7 @@ public sealed partial class MercenaryModule
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
-        CompanionOffence offence, double now, bool isProjectile, ushort sequence = 0xffff)
+        CompanionOffence offence, double now, bool isProjectile, ushort sequence = 0xffff, bool intimidatingExert = false)
     {
         var m = comp.Monster;
         if (m.Dead || target.Dead || target.Life == 0 || !MinionMayTarget(target)
@@ -4034,7 +4052,7 @@ public sealed partial class MercenaryModule
                     player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
                 }
             },
-            skillStats: offence.SkillStats, offHand: offence.OffHand);
+            skillStats: offence.SkillStats, offHand: offence.OffHand, intimidatingExert: intimidatingExert);
 
         if (hit)
         {
