@@ -5797,6 +5797,13 @@ public sealed partial class MercenaryModule
                     iceSession.ScheduleContact(ProjectileRuntime.Time(now), Current,
                         () => iceSession.ReleaseFrostWallRing(comp.EntityId, centre, radius, seconds, team: 2, Current));
             }
+            if (offence.Attack.Effect == 11989 && !target.Dead && target.Life > 0
+                && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && NativeMonsterSkillStats(SkillsFor(player), 11989, m.Level) is { } absolution
+                && RandomRolls.Chance(absolution.GetValueOrDefault(Stat.AbsolutionBlastChanceToSummonOnHittingRareOrUniquePct), 100, rng))
+                QueueCompanionHitSentinelLocked(player, comp, "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudge",
+                    target.Walk.Position(now), absolution.GetValueOrDefault(Stat.BaseMaxNumberOfAbsolutionSentinels),
+                    absolution.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d);
             if (offence.Attack.Effect == 11078 && !target.Dead)
                 QueueCompanionHolyArmamentLocked(player, comp, target, now);
             if (offence.Attack.Effect == 1339 && !target.Dead)
@@ -6583,6 +6590,43 @@ public sealed partial class MercenaryModule
                     PruneWeaponFighters(player, comp, born);
                     comp.WeaponFighters[id] = body;
                     comp.ActiveSummons.Add(new(effect, attack, at, body.ExpiresAt, born + .3) { FiringTotem = body });
+                });
+            await PublishMinionOutcomes(player);
+        });
+    }
+
+    static void QueueCompanionHitSentinelLocked(Player player, CompanionRuntime comp, string family,
+        (int X, int Y) at, int limit, double seconds)
+    {
+        if (limit <= 0 || seconds <= 0 || Monsters.Find(family) is not { Supported: true } variety) return;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && CurrentGameWork && !comp.Closed && !comp.Monster.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        var spot = player.Layout.Near(at);
+        session.EnqueueLater(async () =>
+        {
+            await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, spot.X, spot.Y,
+                friendly: true, instanceOwned: true, unrisen: false, ownedCurrent: Current,
+                ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                owned: (id, sentinel) =>
+                {
+                    double born = AreaTime(player);
+                    var active = comp.WeaponFighters.Values.Where(body => body.Variety == variety && body.ExpiresAt > born
+                        && CompanionFiringTotemAlive(player, body)).OrderBy(body => body.ExpiresAt).ToArray();
+                    foreach (var old in active.Take(Math.Max(0, active.Length + 1 - limit)))
+                    {
+                        comp.WeaponFighters.Remove(old.ObjectId);
+                        if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
+                                WorldId: old.ObjectId, RemovesObject: true));
+                    }
+                    sentinel.SummonerId = comp.EntityId;
+                    sentinel.Aggro = true;
+                    sentinel.AlliedFighter = true;
+                    sentinel.NoRewards = true;
+                    sentinel.ExpiresAt = born + seconds;
+                    PruneWeaponFighters(player, comp, born);
+                    comp.WeaponFighters[id] = sentinel;
                 });
             await PublishMinionOutcomes(player);
         });
