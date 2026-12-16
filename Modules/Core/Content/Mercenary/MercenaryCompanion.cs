@@ -1020,7 +1020,7 @@ public sealed partial class MercenaryModule
                 usedFallbackBaseDamage = true;
             }
         }
-        else if (isAttack && baseAttack.Use is null && !baseAttack.Damage.IsZero)
+        else if (isAttack && !baseAttack.Secondary && baseAttack.Use is null && !baseAttack.Damage.IsZero)
         {
             if (hand is not null && !hand.LocalDamage.IsZero)
             {
@@ -4332,6 +4332,11 @@ public sealed partial class MercenaryModule
 
         if (hit && !m.Dead && !comp.Closed)
         {
+            if (target.Dead && target.Rarity != MonsterRarity.Unique && comp.EffectToSkillRow.ContainsKey(4029)
+                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+                target.Ailments.Shatter();
+            if (target.Dead && target.Ailments.Shattered)
+                QueueCompanionHeraldOfIceLocked(player, comp, targetId, target.Walk.Position(now), now);
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
             ushort flags = MonsterHitFlags(blocked: false, critical: false);
@@ -4811,6 +4816,32 @@ public sealed partial class MercenaryModule
             if (Dist(from, at) <= reach && MeleeArcSight(player, from, at)) allies.Add((peer, companion, companion.EntityId, at));
         }
         return allies.OrderBy(ally => Dist(from, ally.At)).ThenBy(ally => ally.Id);
+    }
+
+    static void QueueCompanionHeraldOfIceLocked(Player player, CompanionRuntime comp, uint victim,
+        (int X, int Y) at, double now)
+    {
+        const int effect = 4029;
+        if (!comp.EffectToSkillRow.ContainsKey(effect)
+            || NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native) return;
+        var damage = DamagePacket.Of(DamageType.Cold, native.GetValueOrDefault(Stat.SecondaryMinimumBaseColdDamage),
+            native.GetValueOrDefault(Stat.SecondaryMaximumBaseColdDamage));
+        if (damage.IsZero) return;
+        var source = comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack
+            ?? BossKits.AttackFor(player, comp.Monster.Variety!, comp.Monster.Level, effect, 0x4000);
+        var explosion = source with { Damage = damage, Secondary = true, Spell = false, Use = null, Hits = 1 };
+        int radius = SkillArea.Radius(native.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius),
+            key => ActorScale.Add(key, comp.Monster.Effects[key], native.GetValueOrDefault(key)), spell: false);
+        if (radius <= 0) return;
+        var session = ProjectilesFor(player);
+        session.ScheduleContact(ProjectileRuntime.Time(now), () => session.Active && !comp.Closed && !comp.Monster.Dead, () =>
+        {
+            double when = ProjectileWorldTime(player);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, explosion, at, radius, when, false,
+                useOverrideBase: true, excludeTarget: victim, lineOfSight: true, unavoidable: true);
+            session.RainArt(ProjectileSession.Vector(at), Art.Animated("herald_of_ice_impact", 0), 1, radius);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     const int CompanionTempestShield = 1571;
