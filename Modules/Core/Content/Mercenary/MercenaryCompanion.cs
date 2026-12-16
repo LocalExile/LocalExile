@@ -1190,6 +1190,12 @@ public sealed partial class MercenaryModule
             Include(selfBuffStats);
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
             var local = attackHit ? hand?.LocalStats : null;
+            var contact = target is not null && companion is not null
+                ? AllyContactDamage(player, companion, target, now, conversionStats, local, AddedStat, attackHit,
+                    attackHit && isMelee, attackHit && attacking.Claw, catalog.EffectId(effect))
+                : default;
+            if (contact.Flat is { } conditional) damage = damage.Add(conditional.Scale(dmgEff));
+            if (contact.ColdAsFire > 0) conversion.AddGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
             TargetStateEffects against = default;
             if (target is not null && TargetStateModifiers.HasAnyHitModifier(key => conversionStats.GetValueOrDefault(key), local))
             {
@@ -1247,11 +1253,14 @@ public sealed partial class MercenaryModule
                 int AilmentStat(uint key) => key switch
                 {
                     Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate((long)AddedStat(key) + 50),
-                    Stat.DamagePlusPct => ActorScale.Saturate(AddedStat(key) + against.AilmentIncreased),
+                    Stat.DamagePlusPct => ActorScale.Saturate(AddedStat(key) + against.AilmentIncreased + contact.AilmentIncrease),
+                    Stat.PhysicalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + contact.Physical),
+                    Stat.FireDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + contact.Fire),
                     Stat.ElementalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + against.ElementalIncreased),
                     _ => AddedStat(key),
                 };
-                var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
+                var ailmentBase = companion is not null && contact.AilmentMore != 1 ? damage.Scale(contact.AilmentMore) : damage;
+                var rows = AilmentPanelStats.Compute(context, ailmentBase, conversion, AilmentStat);
                 if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
                 if (attackHit)
@@ -1273,7 +1282,7 @@ public sealed partial class MercenaryModule
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
-            extraInc += against.HitIncreased;
+            extraInc += against.HitIncreased + contact.HitIncrease;
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
                 extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
             Func<uint, int> hitStat = AddedStat;
@@ -1314,6 +1323,7 @@ public sealed partial class MercenaryModule
 
             // Common More multipliers (Luminary + skill/support *_final)
             double commonMore = against.GeneralMoreFactor;
+            if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
 
@@ -1356,9 +1366,12 @@ public sealed partial class MercenaryModule
             {
                 Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental
                     + (attackHit && hand is not null ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
-                Fire = ActorScale.Saturate((long)weaponIncreases.Fire
+                Cold = ActorScale.Saturate((long)weaponIncreases.Cold + contact.ColdHit),
+                Lightning = ActorScale.Saturate((long)weaponIncreases.Lightning + contact.LightningHit),
+                ChaosMorePct = ActorScale.Saturate((long)weaponIncreases.ChaosMorePct + contact.ChaosMore),
+                Fire = ActorScale.Saturate((long)weaponIncreases.Fire + contact.Fire
                     + (target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0)),
-                Physical = ActorScale.Saturate((long)weaponIncreases.Physical
+                Physical = ActorScale.Saturate((long)weaponIncreases.Physical + contact.Physical
                     + (attackHit && isMelee && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
             };
 
