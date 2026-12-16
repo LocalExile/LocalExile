@@ -7336,13 +7336,10 @@ public sealed partial class MercenaryModule
 
         var attack = summon.BodyAttack;
         summon.NextActAt = now + Math.Max(.05, attack.Seconds);
-        ushort sequence = orb.NextSequence();
-        if (!LaunchCompanionProjectileLocked(player, comp, summon.SourceEffect, attack, bolt, here, target.At, now,
-            useOffHand: false, useOverrideBase: true, sequence: sequence, emitter: orb)) return false;
-        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(orb.ObjectId, here.X, here.Y,
-            target.At.X, target.At.Y, attack.SkillId, sequence, player.MonsterOrderFlags),
-            null, orb.ObjectId, orb, WorldId: orb.ObjectId));
-        return true;
+        // MercenarySoulrendOrb (ritual_chaos_orb.ao) only has emerge/idle/submerge animations, so emit the real
+        // projectile objects from the orb without sending ActionStarted (whose Melee animation fails on the orb).
+        return LaunchCompanionProjectileLocked(player, comp, summon.SourceEffect, attack, bolt, here, target.At, now,
+            useOffHand: false, useOverrideBase: true, sequence: orb.NextSequence(), emitter: orb);
     }
 
     static void GrantCompanionSoulrendLeech(Player player, CompanionRuntime comp, SpawnedMonster target, long damage, double now)
@@ -7472,7 +7469,8 @@ public sealed partial class MercenaryModule
             SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect != 11830 },
             Summon = null, Proxy = true,
         };
-        var skills = BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
+        var skills = effect == 11830
+            ? null : BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
         var at = player.Layout.Near(position);
         bool Current() => CompanionContactCurrent(player, session, comp);
         session.EnqueueLater(async () =>
