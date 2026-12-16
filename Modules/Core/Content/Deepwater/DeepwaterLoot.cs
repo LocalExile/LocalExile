@@ -1238,7 +1238,7 @@ internal static class DeepwaterLoot
                     for (int i = 0; i < rareDrops.Length; i++)
                         roll.Stacks.Add(rareDrops[i]);
                 }
-                if (cr.RareExtraScarab > 0)
+                if (cr.RareExtraScarab > 0 && roll.Monster.Rarity == MonsterRarity.Rare)
                 {
                     var roller = DropsFor(roll.Player);
                     var mods = MapModsOf(roll.Player);
