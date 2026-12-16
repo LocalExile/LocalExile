@@ -239,7 +239,7 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage, double LifeLeech, int PhysicalBeforeResources) report, DamagePacket? lifeAndShieldRecoup = null,
+        out (DamagePacket? Taken, int Damage, double LifeLeech, int PhysicalBeforeResources) report, bool lifeAndShieldRecoup = false,
         bool recoupSuppressed = false, bool blocked = false, bool recoupCritical = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0, 0);
@@ -283,16 +283,6 @@ public static partial class Game
         // the physical share.
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         var kept = TotemsTakeHitLocked(player, nonChaos, chaos, at, playerStats);
-        if (lifeAndShieldRecoup is { } recoup)
-        {
-            if (kept.NonChaos != nonChaos || kept.Chaos != chaos)
-            {
-                double nonChaosShare = nonChaos > 0 ? kept.NonChaos / (double)nonChaos : 1;
-                double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
-                recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
-            }
-            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
-        }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;

@@ -5331,9 +5331,6 @@ public static partial class Game
             if (player.PlayerLife > 0 && !m.Dead && StatOf(Stat.BlockCausesMonsterFleePct) is > 0 and var chance)
                 TryFleeFromHitLocked(player, m, player.Walk.Position(now), chance, now);
         }
-        // A blocked hit recoups the share it deals (ailmentTaken holds it).
-        var recoup = ailmentTaken.Select((_, r) =>
-            new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
         if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
@@ -5344,7 +5341,7 @@ public static partial class Game
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
-            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
+            out var report, lifeAndShieldRecoup: true, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
