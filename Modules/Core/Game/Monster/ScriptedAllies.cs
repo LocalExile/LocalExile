@@ -314,6 +314,7 @@ public static partial class Game
         // Equipment and supports are already in hit effects. Native skill stats are separate.
         int Raw(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0));
         bool fullLifeBeforeHit = MonsterLifeIsFull(target, target.Life);
+        bool cursedBeforeHit = target.HasCurses && target.Curses.HasActive(now);
         var conditions = MinionAilmentConditions(player, target, now, !attack.Spell && !attack.Secondary,
             attack.Spell && !attack.Secondary, critical, fullLifeBeforeHit, chaosDamage, Raw, weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
@@ -406,21 +407,10 @@ public static partial class Game
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
             if (poison.Seconds > 0
-                && (poison.AllDamageWithWeapon || effects[Stat.AllDamageCanPoison] != 0
-                    || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
-                && !CannotBePoisoned(target.Effects)
-                && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
-                    + (critical ? poison.WeaponCriticalChance : 0)
-                    + (rolled[DamageType.Chaos].Min > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
-                && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, random))
-            {
-                var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
-                double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
-                if (ApplyHitPoisonsLocked(target.Poisons, now, dps,
-                    poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]),
-                    additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
-                    player.Area.ActivePoisonMonsters.Add(targetId);
-            }
+                && TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,
+                    effects.Stats, skillStats, poison, now, random, default, out _, out _, playerOwned: false,
+                    cursedBeforeHit: cursedBeforeHit, elementalSkillChance: 0, ownHit: false, scriptedAlly: true))
+                player.Area.ActivePoisonMonsters.Add(targetId);
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var ailmentDamage = ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale);
             int AilmentStat(uint key) => conditions.Adjust(key, PanelStats.Of(key, Raw));

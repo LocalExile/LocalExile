@@ -146,7 +146,7 @@ public static partial class Game
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
-        bool? wasNotChilledBefore = null)
+        bool? wasNotChilledBefore = null, bool scriptedAlly = false)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -180,11 +180,15 @@ public static partial class Game
 
         int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
         if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
-            + (spell
-                ? Get(Stat.SpellsChanceToPoisonOnHitPct)
-                : settings.Secondary ? 0
-                : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
+        // Scripted allies already captured their global and attack or spell chance at release.
+        long chance = scriptedAlly ? settings.Chance
+            : (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance
+                + (spell ? Get(Stat.SpellsChanceToPoisonOnHitPct)
+                    : settings.Secondary ? 0 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct));
+        chance += settings.PlacedChance;
+        if (!spell && !settings.Secondary) chance += (long)settings.WeaponChance + settings.ProjectileChance;
+        if (scriptedAlly && (Get(Stat.GlobalPoisonOnHit) != 0 || !spell && !settings.Secondary && Get(Stat.BaseAttacksPoison) != 0))
+            chance = Math.Max(100, chance);
         if (!spell && !settings.Secondary && settings.MeleeAttack)
         {
             chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
@@ -214,7 +218,7 @@ public static partial class Game
         seconds = duration * MonsterPoisons.SelfDuration(name => target.Effects[name]);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
-        int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
+        int doubleChance = !scriptedAlly && Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
             ? Math.Min(finalChance, 100) : 0;
         if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
             doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
@@ -250,7 +254,7 @@ public static partial class Game
                 ApplyIcefangChillLocked(player, target, now, ChillStat, playerStats, recoverOnNewChill: ownHit);
             }
         }
-        ReservationPoisonLocked(player, now);
+        if (!scriptedAlly) ReservationPoisonLocked(player, now);
         return true;
     }
 

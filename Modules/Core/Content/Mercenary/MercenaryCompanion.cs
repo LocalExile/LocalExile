@@ -1682,16 +1682,19 @@ public sealed partial class MercenaryModule
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
                 if (attackHit && baseAttack.AlwaysBleedsOnHit) bleed = bleed with { Chance = 100 };
-                if (effect is 1087 or 10845 && attackHit)
+                // Equipment and supports can enable poison on other skills too.
+                if (!MonsterPoisons.Prohibited(AilmentStat))
                 {
-                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, attackHit ? hand?.LocalStats : null);
                     if (companion is not null && contact.ChaosMore != 0)
                         poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
                     {
                         Seconds = effect == 1087 ? poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds) : poison.Seconds,
                         Chance = ActorScale.Saturate((long)Get(Stat.BaseChanceToPoisonOnHitPct)
-                            + Get(Stat.ChanceToPoisonOnHitWithAttacksPct)),
+                            + (attackHit ? Get(Stat.ChanceToPoisonOnHitWithAttacksPct)
+                                : baseAttack.Secondary ? 0 : Get(Stat.SpellsChanceToPoisonOnHitPct))),
+                        MeleeAttack = attackHit && isMelee,
                     };
                 }
             }
