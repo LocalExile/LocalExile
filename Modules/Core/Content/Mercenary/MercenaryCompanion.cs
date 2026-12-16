@@ -3342,7 +3342,7 @@ public sealed partial class MercenaryModule
             ExecuteCompanionAllyBuffLocked(player, comp, effect, allySpec, use, now, ref allyStatRefresh);
             return;
         }
-        double duration = Math.Max(2.0, use.Seconds);
+        double duration = use.Seconds > 0 ? use.Seconds : 2.0;
         ushort tag = player.NextBuff++;
 
         if (use.Stats.Count > 0 || use.BuffRow > 0)
