@@ -3617,6 +3617,7 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/MercDeceleratingArrow", 1260, false, 2);
         if (effect == 9771 && SkillsFor(player).Projectile("Metadata/Projectiles/VirulentArrowLesser") is { } menace)
             emittedProjectile = new("Metadata/Projectiles/VirulentArrowLesser", menace.Speed, false, 1);
+        if (effect == 3990) emittedProjectile = new("Metadata/Projectiles/TornadoShotArrow", 2173, false, 2);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -5040,6 +5041,7 @@ public sealed partial class MercenaryModule
             ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
                 with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
+        if (effect == 3990) profile = MonsterTornadoShot(profile with { ContactArea = null }, distance, Get(Stat.TornadoShotNumOfSecondaryProjectiles));
         string? nativeProjectile = effect switch
         {
             5 => "FireballAltX",

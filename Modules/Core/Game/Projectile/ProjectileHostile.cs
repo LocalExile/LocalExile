@@ -717,7 +717,7 @@ public static partial class Game
     /// tornado_shot_num_of_secondary_projectiles secondary arrows around it, as the player's does
     /// (GatewayProjectileSkillProfiles.TornadoShotChildren). A monster's action draws none of its arrows, so these are
     /// the server's objects: before, its two arrows flew on past the aim and never split.</summary>
-    static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
+    public static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
     {
         int secondary = secondaryCount > 0 ? Math.Min(secondaryCount, 16) : 3;
         var child = arrow with
@@ -1087,6 +1087,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileSession, ProjectileDamage, ProjectileHitResult> Hit)
 {
     public Action<(int X, int Y)>? OnLanding { get; init; }
+    public Action<ProjectileEntity>? OnSpawn { get; init; }
     public Action<ProjectileEvent>? OnEnd { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }
