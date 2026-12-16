@@ -1846,7 +1846,11 @@ public static partial class Game
                 * Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal) / 100d),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Cold);
+            if (ArcaneSurgeActive(player, now))
+                more *= Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+        }
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         int inspirationMore = gem.Stats.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
         more *= 1 + Math.Max(0, inspirationMore) * (double)player.SupportGems.InspirationCharges / 100;
