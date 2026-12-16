@@ -168,6 +168,11 @@ public static partial class Game
                     NormalDamageIncrease: increase) { LastAt = now });
             return true;
         }
+        if (action.Ability.Effect == SpectreInfernomageBuff)
+        {
+            ReleaseSpectreInfernomageBuffLocked(player, fighter, action, now);
+            return true;
+        }
         if (action.Ability.Effect == SpectreThicketSlam)
         {
             ProjectilesFor(player).ReleaseSpectreThicketSlam(fighter, action, now);
