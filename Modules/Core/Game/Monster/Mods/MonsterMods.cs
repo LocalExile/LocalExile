@@ -876,6 +876,7 @@ public static partial class Game
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
+        if (minion is not null) increasedTaken += MinionDotIncrease(minion, type, now);
         double factor = (100 - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100.0
             * MonsterDamageTaken(m, spell: false, now, DamageTypes.IsElemental(type), hit: false,
                 chaos: type == DamageType.Chaos, increasedPct: increasedTaken, overTime: true, maimTaken: maimTaken);

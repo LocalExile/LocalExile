@@ -94,6 +94,30 @@ public static partial class Game
         return resistance with { Maximum = (int)Math.Clamp((long)resistance.Maximum + maximum, 0, 90) };
     }
 
+    static double MinionDotIncrease(GolemState.Golem minion, DamageType type, double now)
+    {
+        var m = minion.Monster;
+        var effects = m.Effects;
+        double increase = 0;
+        if (MonsterOnFullLife(m)) increase += effects[Stat.DamageTakenPlusPctOnFullLife];
+        if (MonsterOnLowLife(m)) increase += effects[Stat.DamageTakenPlusPctOnLowLife];
+        if (minion.MaximumShield > 0 && minion.ShieldPool.Full) increase += effects[Stat.DamageTakenPlusPctWhileEsFull];
+        // MonsterDamageTaken adds the current shock. Unaffected actors still count as shocked.
+        if (effects[Stat.UnaffectedByShock] != 0
+            || effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
+            increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (type == DamageType.Physical)
+        {
+            increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
+            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
+        }
+        else if (type == DamageType.Chaos)
+            increase += (long)effects[Stat.ChaosDamageTakenPlusPct] + effects[Stat.ChaosDamageTakenOverTimePlusPct];
+        else if (!m.Walk.Moving(now))
+            increase += effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        return increase;
+    }
+
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now)
     {
         var m = minion.Monster;
@@ -104,8 +128,19 @@ public static partial class Game
             if (m.Walk.Moving(now)) reduction += m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
             factor *= (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
         }
-        if (DamageTypes.IsElemental(type)) factor *= GolemElementalReductionFactor(m.Effects);
-        return factor;
+        double More(uint stat) => Math.Max(0, 1 + m.Effects[stat] / 100d);
+        if (DamageTypes.IsElemental(type))
+            factor *= GolemElementalReductionFactor(m.Effects) * More(Stat.ElementalDamageTakenPlusPctFinal);
+        uint typed = type switch
+        {
+            DamageType.Physical => Stat.PhysicalDamageTakenOverTimePlusPctFinal,
+            DamageType.Fire => Stat.FireDamageTakenOverTimePlusPctFinal,
+            DamageType.Cold => Stat.ColdDamageTakenOverTimePlusPctFinal,
+            DamageType.Lightning => Stat.LightningDamageTakenOverTimePlusPctFinal,
+            _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
+        };
+        return factor * More(Stat.DamageTakenOverTimePlusPctFinal) * More(typed)
+            * GolemSaneDamageFactor(m.Effects, type) * MinionSoulEaterDamageTaken(minion, now);
     }
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
@@ -242,10 +277,9 @@ public static partial class Game
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
         int blessing = ignoresDots ? 0
             : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
-        double sanePhysical = GolemSaneDamageFactor(m.Effects, DamageType.Physical);
         double bleedFactor = ignoresDots ? 0
             : MinionDotTaken(golem, DamageType.Physical, to) * m.Ruptures.More(to) * supportReduction * linkDamageTaken
-                * sanePhysical * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+                * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
                     && m.Bleeds.StackLimitAt(to) == 1 && BleedCountsAsMoving(m, to) ? MovingBleedMultiplier : 1);
         // Advance ranks aggravated bleeds before multiplying by the mitigated
         // factor. Applying resistance or a link to the extra would count it twice.
@@ -274,8 +308,7 @@ public static partial class Game
             step = end;
         } while (step < to);
         SetBleedingExpiryRate(m, to);
-        double chaosFactor = ignoresDots ? 0 : MinionDotTaken(golem, DamageType.Chaos, to) * supportReduction * linkDamageTaken
-            * GolemSaneDamageFactor(m.Effects, DamageType.Chaos);
+        double chaosFactor = ignoresDots ? 0 : MinionDotTaken(golem, DamageType.Chaos, to) * supportReduction * linkDamageTaken;
         double oathEnd = Math.Min(to, golem.DeathsOathUntil);
         int oath = 0;
         if (golem.DeathsOathDps > 0)
