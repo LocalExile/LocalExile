@@ -60,7 +60,7 @@ public static partial class Game
         readonly ConditionalWeakTable<SpawnedMonster, PodDamage> dotRemainders = new();
         sealed class PodDamage { public double Fraction; }
 
-        internal void RainArt(ProjectileVector at, string? ao, double duration, double? radius = null, float rotation = 0,
+        public void RainArt(ProjectileVector at, string? ao, double duration, double? radius = null, float rotation = 0,
             uint? clip = null, (uint Clip, double Seconds)? endClip = null)
         {
             if (ao is not null) Effect((int)Math.Round(at.X), (int)Math.Round(at.Y), ao, ProjectileRuntime.Time(duration), radius,

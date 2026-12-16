@@ -52,6 +52,7 @@ public sealed partial class MercenaryModule
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
+        public bool EarthquakePending;
         public readonly List<CompanionSummon> ActiveSummons = [];
         public int GuardPoolRemaining;
         public int GuardAbsorbPct;
@@ -748,6 +749,8 @@ public sealed partial class MercenaryModule
         for (int i = 0; i < baseKit.Count; i++)
         {
             var entry = baseKit[i];
+            if (entry.Effect == 5463 && entry.Attack.AreaRadius <= 0)
+                baseKit[i] = entry with { Attack = entry.Attack with { AreaRadius = SkillArea.BaseRadius("EarthquakeAltX", _ => 0) } };
             if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
             {
                 var payload = entry.Attack.Trap ?? entry.Attack;
@@ -2978,6 +2981,8 @@ public sealed partial class MercenaryModule
                 : (!pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
                 sequence: pending.Sequence);
+            if (SkillsFor(player).EffectId(effect) == "EarthquakeAltMercenary")
+                ScheduleCompanionEarthquakeLocked(player, comp, pending, center, now);
             if (attack.Ground is { } areaGround)
                 AddCompanionGroundLocked(comp, effect, UnscaledBaseAttack(comp, effect, pending.Skill.Attack), center, Math.Max(attack.AreaRadius, areaGround.Radius), areaGround.Seconds, now);
             return false;
@@ -3780,21 +3785,34 @@ public sealed partial class MercenaryModule
         return true;
     }
 
-    void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
+    static bool ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0, ushort sequence = 0xffff)
+        uint excludeTarget = 0, ushort sequence = 0xffff, bool lineOfSight = false,
+        double ailmentScale = 1, bool immolationExplosion = false, bool unavoidable = false,
+        List<(int X, int Y)>? struck = null, Func<uint, (int X, int Y), bool>? contactFilter = null, DamageType? strikeElement = null,
+        Action<uint>? onHit = null)
     {
-        if (attack.Damage.IsZero || radius <= 0) return;
+        if (attack.Damage.IsZero || radius <= 0) return false;
+        bool landed = false;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
         {
             if (enemyId == excludeTarget || !MinionMayTarget(enemy)) continue;
             var at = enemy.Walk.Position(now);
-            if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))) continue;
-            var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
+            if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))
+                || lineOfSight && !MeleeArcSight(player, center, at) || contactFilter?.Invoke(enemyId, at) == false) continue;
+            var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase, strikeElement);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
-            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence);
+            if (unavoidable) off = off with { IgnoreEvasion = true };
+            if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence,
+                ailmentScale: ailmentScale, immolationExplosion: immolationExplosion))
+            {
+                landed = true;
+                struck?.Add(at);
+                onHit?.Invoke(enemyId);
+            }
         }
+        return landed;
     }
 
     static CompanionOffence EvaluateForEffectLocked(Player player, CompanionRuntime comp, int effect,
@@ -3814,7 +3832,8 @@ public sealed partial class MercenaryModule
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
-        CompanionOffence offence, double now, bool isProjectile, ushort sequence = 0xffff)
+        CompanionOffence offence, double now, bool isProjectile, ushort sequence = 0xffff,
+        double ailmentScale = 1, bool immolationExplosion = false)
     {
         var m = comp.Monster;
         if (m.Dead || target.Dead || target.Life == 0 || !MinionMayTarget(target)
@@ -3860,7 +3879,7 @@ public sealed partial class MercenaryModule
 
         bool attackDamageDealt = false;
         bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
-            projectile: isProjectile,
+            projectile: isProjectile, ailmentScale: ailmentScale,
             baseCritPermyriad: offence.BaseCritPermyriad,
             penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
             hitCode: out byte code, blocked: out _, hitEffects: effects,
@@ -4162,4 +4181,33 @@ public sealed partial class MercenaryModule
         companions.Remove(player);
         return cleanupIds;
     }
+    void ScheduleCompanionEarthquakeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        (int X, int Y) center, double now)
+    {
+        if (comp.EarthquakePending) return;
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Source(uint key) => ActorScale.Add(key, actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
+        int Area(uint key) => ActorScale.Add(key, Source(key), Own(key));
+        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(Own, Source, Area);
+        if (radius <= 0 || hitMore <= 0) return;
+        var session = ProjectilesFor(player);
+        comp.EarthquakePending = true;
+        session.RainArt(ProjectileSession.Vector(center), "Metadata/Effects/Spells/quake_slam/marker_animations.ao", seconds);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ScheduleContact(ProjectileRuntime.Time(now + seconds), Current, () =>
+        {
+            comp.EarthquakePending = false;
+            session.RainArt(ProjectileSession.Vector(center), "Metadata/Effects/Spells/quake_slam/quakeslam_one.ao", .5, radius);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, center, radius,
+                ProjectileWorldTime(player), pending.UseOffHand, damageScale: hitMore, sequence: pending.Sequence,
+                ailmentScale: ailmentMore / hitMore);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+    }
+
 }

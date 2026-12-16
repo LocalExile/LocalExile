@@ -56,7 +56,7 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1)
     {
         hitCode = 0;
         blocked = false;
@@ -301,7 +301,7 @@ public static partial class Game
             int frozenShockChance = attack.Spell && !attack.Secondary
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
                 ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
-            var elementalAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now,
+            var elementalAilments = target.Ailments.Inflict(ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale), critical, AilmentThresholdOf(target), now,
                 name => name == Stat.ChanceToShockPct
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(effects, name),

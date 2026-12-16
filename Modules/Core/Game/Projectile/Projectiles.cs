@@ -412,7 +412,7 @@ public static partial class Game
                 });
         }
 
-        internal void ScheduleContact(long at, Func<bool> valid, Action contact)
+        public void ScheduleContact(long at, Func<bool> valid, Action contact)
         {
             if (!Active) return;
             Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
