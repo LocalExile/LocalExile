@@ -865,6 +865,9 @@ public sealed class RitualEncounter
             var altar = state.Altars[k];
             if (altar.Dead.Contains(id) || Alive(player, id)) continue;
             altar.Dead.Add(id);
+            if (player.Area.Monsters.TryGetValue(id, out var monster)
+                && Distance(monster.Walk.Position(AreaTime(player)), altar.Cell) > radius)
+                continue;
             (died ??= []).Add((k, path, rarity));
         }
         if (died is not null)
