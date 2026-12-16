@@ -3666,17 +3666,16 @@ public sealed partial class MercenaryModule
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
 
-        // Overlay per-skill support stats, active Link crit/accuracy/ignite stats, spell crit and flat accuracy (Zealotry,
-        // Precision) onto m.Mods for ScriptedAllyHitLocked, which reads only the general increases.
-        var savedMods = m.Mods;
-        int spellCrit = offence.Attack.Spell ? comp.Computed.StatValues.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct)
-            + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0) : 0;
-        int flatAccuracy = offence.Attack.Spell ? 0 : comp.Computed.StatValues.GetValueOrDefault(Stat.AccuracyRating);
-        bool hasOverlay = (supportStats is { Count: > 0 }) || spellCrit != 0 || flatAccuracy != 0
-            || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0;
-        if (hasOverlay)
+        // Mods are stepped once per frame. A temporary assignment would be gone before
+        // the next step. Start with the current snapshot, including buffs and curses.
+        var effects = m.Effects;
+        int spellCrit = offence.Attack.Spell ? ActorScale.Saturate((long)effects[Stat.SpellCriticalStrikeChancePlusPct]
+            + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0)) : 0;
+        int localAccuracy = offence.WeaponLocal?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0;
+        if (supportStats is { Count: > 0 } || spellCrit != 0 || localAccuracy != 0
+            || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
-            var merged = new Dictionary<uint, int>(comp.Computed.StatValues);
+            var merged = new Dictionary<uint, int>(effects.Stats);
             void AddStat(uint key, int delta)
             {
                 if (delta != 0) merged[key] = ActorScale.Saturate((long)merged.GetValueOrDefault(key) + delta);
@@ -3688,71 +3687,61 @@ public sealed partial class MercenaryModule
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
             AddStat(Stat.CriticalStrikeChancePlusPct, spellCrit);
-            if (flatAccuracy != 0 && Monsters.BaseAccuracy(m.Level) is > 0 and var baseAccuracy)
-                AddStat(Stat.AccuracyRatingPlusPct, (int)Math.Round((double)flatAccuracy / baseAccuracy
-                    * (100 + merged.GetValueOrDefault(Stat.AccuracyRatingPlusPct))));
-            m.Mods = savedMods with { Effects = new MonsterModEffects(merged) };
+            // MonsterModEffects.Accuracy already reads the global flat rating.
+            AddStat(Stat.AccuracyRating, localAccuracy);
+            effects = new MonsterModEffects(merged);
         }
 
         const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
-        int powerChargeOnRareHit = m.Effects[rareHitCharge];
+        int powerChargeOnRareHit = effects[rareHitCharge];
         if (offence.Attack.Effect is int attackEffect
             && GolemData.TrySkill(SkillsFor(player), attackEffect, comp.Mercenary.Level, out var nativeSkill))
             powerChargeOnRareHit = ActorScale.Saturate((long)powerChargeOnRareHit + nativeSkill.Item2.GetValueOrDefault(rareHitCharge));
 
-        bool hit, attackDamageDealt = false;
-        byte code = 0;
-        try
-        {
-            hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
-                projectile: isProjectile,
-                baseCritPermyriad: offence.BaseCritPermyriad,
-                penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
-                hitCode: out byte hitCode, blocked: out _,
-                cannotCrit: offence.CannotCrit,
-                ignoreEvasion: offence.IgnoreEvasion,
-                ignorePhysicalReduction: offence.IgnorePhysicalReduction,
-                cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
-                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
-                onAttackHit: (mitigated, damage) =>
+        bool attackDamageDealt = false;
+        bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
+            projectile: isProjectile,
+            baseCritPermyriad: offence.BaseCritPermyriad,
+            penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
+            hitCode: out byte code, blocked: out _, hitEffects: effects,
+            cannotCrit: offence.CannotCrit,
+            ignoreEvasion: offence.IgnoreEvasion,
+            ignorePhysicalReduction: offence.IgnorePhysicalReduction,
+            cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
+            weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
+            onAttackHit: (mitigated, damage) =>
+            {
+                attackDamageDealt = true;
+                long gain = (long)effects[Stat.BaseLifeGainPerTarget]
+                    + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
+                if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => effects[key]))
                 {
-                    attackDamageDealt = true;
-                    long gain = (long)m.Effects[Stat.BaseLifeGainPerTarget]
-                        + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
-                    if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
+                    uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+                    if (m.Life < lifeCap)
                     {
-                        uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
-                        if (m.Life < lifeCap)
-                        {
-                            m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
-                            if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
-                            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
-                        }
+                        m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
+                        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
                     }
-                    LeechCompanionAttackLife(comp, target, mitigated, damage, now);
-                },
-                powerChargeOnRareHit: powerChargeOnRareHit,
-                onKill: () =>
+                }
+                LeechCompanionAttackLife(comp, effects, target, mitigated, damage, now);
+            },
+            powerChargeOnRareHit: powerChargeOnRareHit,
+            onKill: () =>
+            {
+                if (effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
+                    && RandomRolls.Chance(frenzyChance, 100, rng))
+                    GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
+                if (effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
+                    && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
                 {
-                    if (m.Effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
-                        && RandomRolls.Chance(frenzyChance, 100, rng))
-                        GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
-                    if (m.Effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
-                        && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
-                    {
-                        var stats = WardBreakEffects.AdrenalineStats;
-                        ushort row = WardBreakEffects.AdrenalineDefinition, tag = player.NextBuff++;
-                        comp.ActiveSelfBuffs.Add(new(0, row, tag, stats, now + seconds));
-                        RebuildCompanionBuffStatsLocked(comp);
-                        player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
-                    }
-                });
-            code = hitCode;
-        }
-        finally
-        {
-            if (hasOverlay) m.Mods = savedMods;
-        }
+                    var stats = WardBreakEffects.AdrenalineStats;
+                    ushort row = WardBreakEffects.AdrenalineDefinition, tag = player.NextBuff++;
+                    comp.ActiveSelfBuffs.Add(new(0, row, tag, stats, now + seconds));
+                    RebuildCompanionBuffStatsLocked(comp);
+                    player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
+                }
+            });
 
         if (hit)
         {
@@ -3834,15 +3823,15 @@ public sealed partial class MercenaryModule
 
     // ---- Taking Damage (Guard / Post-Mitigation / Loyal Bodyguard Diversion), Recoup & Death ----------------------------------
 
-    static void LeechCompanionAttackLife(CompanionRuntime comp, SpawnedMonster target, DamagePacket hit, int damage, double now)
+    static void LeechCompanionAttackLife(CompanionRuntime comp, MonsterModEffects effects, SpawnedMonster target, DamagePacket hit, int damage, double now)
     {
         var body = comp.Monster;
-        int rate = body.Effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
+        int rate = effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
         if (rate <= 0 || body.Life >= body.MaxLife || hit[DamageType.Physical].Min <= 0
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0
-            || body.Effects[Stat.CannotRecoverLife] != 0 || body.Effects[Stat.CannotLeech] != 0
-            || body.Effects[Stat.BaseCannotLeech] != 0 || body.Effects[Stat.CannotLeechLife] != 0
-            || body.Effects[Stat.BaseCannotLeechLife] != 0) return;
+            || effects[Stat.CannotRecoverLife] != 0 || effects[Stat.CannotLeech] != 0
+            || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotLeechLife] != 0
+            || effects[Stat.BaseCannotLeechLife] != 0) return;
         double amount = damage * (hit[DamageType.Physical].Min / hit.MinTotal) * (rate / 10_000d);
         comp.LifeLeech.Configure(now, new(1, body.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d, 1));
         comp.LifeLeech.Grant(now, amount, body.MaxLife, body.MaxLife * LeechLimits.BaseInstancePercent / 100d, attack: true);

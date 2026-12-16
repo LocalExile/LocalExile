@@ -30,6 +30,19 @@ public static partial class Game
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out blocked, null, cannotCrit, ignoreEvasion,
+            ignorePhysicalReduction, cannotInflictAilments, ignite, weaponLocal, bleed, poison, onAttackHit, onKill, powerChargeOnRareHit);
+
+    // The frame snapshot remains shared. Only this contact and its callbacks see the skill's extra stats.
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
+        bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0)
     {
         hitCode = 0;
@@ -38,13 +51,14 @@ public static partial class Game
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
+        var effects = hitEffects ?? source.Effects;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
             UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
-            source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
+            effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
         blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
-            && source.Effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
+            && effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
         if (noDamageNotLowLife)
         {
             if (blocked) return false;
@@ -54,28 +68,30 @@ public static partial class Game
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
         var baseHit = FriendlyHitAgainst(source, attack, target, now);
-        int lightningExtraRolls = source.Effects[Stat.ExtraDamageRollsWithLightningDamage];
+        int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
         var rolledBase = lightningExtraRolls != 0
             ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
             : baseHit.Roll(random);
-        var rolled = MonsterModHit(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
-            () => source.Effects[Stat.NoCriticalStrikeMultiplier] != 0
-                || source.Effects[Stat.CriticalStrikeMultiplierIs100] != 0
-                || source.Effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
+        var rolled = MonsterModHitAgainstTarget(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
+            () => effects[Stat.NoCriticalStrikeMultiplier] != 0
+                || effects[Stat.CriticalStrikeMultiplierIs100] != 0
+                || effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
                 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);
+            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: 0, extraCriticalMultiplier: null,
+            baseCritPermyriad: crit, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(source, now),
+            hitEffects: effects);
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
-        if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(source.Effects));
+        if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
         bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
-        double stunning = attack.Secondary || source.Effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+        double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
-        var stun = new StunHit(stunning, source.Effects[Stat.BaseStunThresholdReductionPlusPct],
-            source.Effects[Stat.BaseStunDurationPlusPct], Melee: melee)
+        var stun = new StunHit(stunning, effects[Stat.BaseStunThresholdReductionPlusPct],
+            effects[Stat.BaseStunDurationPlusPct], Melee: melee)
         {
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
@@ -90,7 +106,7 @@ public static partial class Game
             return false;
         }
         var cull = player.Companion?.EntityId == sourceId
-            ? Cull.Of(source.Effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
+            ? Cull.Of(effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
             ignorePhysicalReduction: ignorePhysicalReduction);
@@ -109,25 +125,25 @@ public static partial class Game
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
         if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
-            && source.Effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
+            && effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
             && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            InflictMonsterBlind(player, targetId, target, now, blindChance, source.Effects[Stat.BlindEffectPlusPct],
-                BlindSeconds(key => source.Effects[key]), random);
+            InflictMonsterBlind(player, targetId, target, now, blindChance, effects[Stat.BlindEffectPlusPct],
+                BlindSeconds(key => effects[key]), random);
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
             hit = hit with { StageStarts = false };
         }
         if (hit.Life > 0 && target.Hostile && player.Companion?.EntityId == sourceId)
-            ItemHexesOnHitLocked(player, target, source.Effects.Stats, now, casterId: sourceId);
+            ItemHexesOnHitLocked(player, target, effects.Stats, now, casterId: sourceId);
         if (hit.Life == 0 && target.Hostile)
         {
             onKill?.Invoke();
-            if (player.Companion?.EntityId == sourceId && source.Effects[Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy] != 0)
+            if (player.Companion?.EntityId == sourceId && effects[Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy] != 0)
                 SpreadShockOnKillLocked(player, target, now);
         }
         bool destroyCorpse = hit.Life == 0 && player.Companion?.EntityId == sourceId
-            && source.Effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
+            && effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source,
             slayer: sourceId, destroyCorpse: destroyCorpse);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
@@ -138,12 +154,12 @@ public static partial class Game
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
             if (poison.Seconds > 0
-                && (poison.AllDamageWithWeapon || source.Effects[Stat.AllDamageCanPoison] != 0
+                && (poison.AllDamageWithWeapon || effects[Stat.AllDamageCanPoison] != 0
                     || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
                 && !CannotBePoisoned(target.Effects)
                 && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
                     + (critical ? poison.WeaponCriticalChance : 0)
-                    + (rolled[DamageType.Chaos].Min > 0 ? source.Effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
+                    + (rolled[DamageType.Chaos].Min > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
                 && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, random))
             {
                 var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
@@ -155,16 +171,16 @@ public static partial class Game
             }
             int frozenShockChance = attack.Spell && !attack.Secondary
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-                ? source.Effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
+                ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
             var elementalAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now,
                 name => name == Stat.ChanceToShockPct
-                    ? ActorScale.Saturate((long)MonsterHitAilmentStat(source.Effects, name) + frozenShockChance)
-                    : MonsterHitAilmentStat(source.Effects, name),
+                    ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
+                    : MonsterHitAilmentStat(effects, name),
                 name => target.Effects[name], random);
             if (player.Companion?.EntityId == sourceId
                 && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
                 ApplyPolaricFrostOnFreezeLocked(target, now,
-                    source.Effects[Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy]);
+                    effects[Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy]);
         }
         return true;
     }
