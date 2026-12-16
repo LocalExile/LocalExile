@@ -13,6 +13,8 @@ public static class PanelStatDefaults
         (Stat.AilmentDamagePlusPctFinalPerAfflictionCharge, 8),
         (Stat.NonDamagingAilmentEffectPlusPctFinalPerAfflictionCharge, 8),
         (Stat.ElementalDamageTakenGoesToEnergyShieldOver4SecondsPctPerAbsorptionCharge, 12),
+        (Stat.PhysicalDamagePctToAddAsColdPerBrineCharge, 4),
+        (Stat.PhysicalDamagePctToAddAsLightningPerBrineCharge, 4),
         // Damaging ailments from critical strikes: +50% to their damage over time multiplier (the wiki's Ignite, Bleeding
         // and Poison), in the panel's critical rows and so in every ailment read from them.
         (Stat.CriticalAilmentDotMultiplierPlus, 50),
