@@ -41,7 +41,9 @@ public static class LeceHandshake
         var map = snapshot.Map;
         var sent = Negotiated(player);
         if (Matches(map.GameplayDigest, sent?.SentGameplayDigest) || Matches(map.Digest, sent?.SentContentDigest)) return null;
-        string why = sent is null ? "missing LECE handshake" : "missing or mismatched LECE content digest";
+        string why = sent is null
+            ? "missing LECE handshake (install or update LECE)"
+            : "missing or mismatched LECE content digest";
         return $"{why}. Expected gameplayContentDigest {map.GameplayDigest ?? "none"} or contentRowMapDigest {map.Digest ?? "none"}. "
             + $"Install the server mods ({string.Join(", ", map.Mods)}) and rebuild the merged cache.";
     }

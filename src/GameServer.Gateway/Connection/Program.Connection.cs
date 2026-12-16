@@ -270,7 +270,14 @@ public partial class Program
                     if (reason is not null)
                     {
                         Console.WriteLine($"[gateway] {remote} content refused: {reason}");
-                        try { await Client.For(player).SendChat(reason); }
+                        try
+                        {
+                            // Before S→C 0x001d the client has no in-game chat HUD (LoadingState FUN_140d54c50);
+                            // S→C 0x0026 Disconnect delivers the refusal message directly to its disconnect UI and log.
+                            await Send(remote, stream, ciphers,
+                                InstanceProtocol.Disconnect(InstanceProtocol.DisconnectErrorCode, reason),
+                                "0x0026 content refused");
+                        }
                         catch (Exception) { /* client may have already closed */ }
                         Client.Release(player);
                         PlayersByCiphers.Remove(ciphers);
