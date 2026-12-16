@@ -935,6 +935,7 @@ public static partial class Game
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             double? contactFraction = dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
+            if (effect == SpectreSolarCannon) contactFraction = 1.4269 / 2.5;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
                 Spell = spell,

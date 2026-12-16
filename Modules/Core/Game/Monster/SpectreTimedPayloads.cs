@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -5,7 +6,51 @@ public static partial class Game
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
-    const int SpectreDelayedBlast = 2731, SpectreFrostBomb = 5362;
+    const int SpectreDelayedBlast = 2731, SpectreFrostBomb = 5362, SpectreSolarCannon = 8467;
+    public sealed partial class ProjectileSession
+    {
+        const string SolarCannonArt = "Metadata/Effects/Spells/monsters_effects/act8/Special_Beam_Cannon/fire/";
+        const double SolarBeamContact = .598517;
+
+        internal void MarkSpectreSolarCannon(GolemState.Action action, double windup)
+        {
+            var at = action.Aim;
+            Effect(at.X, at.Y, SolarCannonArt + "marker.ao", ProjectileRuntime.Time(windup + SolarBeamContact),
+                action.Ability.Radius);
+        }
+
+        internal void ReleaseSpectreSolarCannon(GolemState.Golem spectre, GolemState.Action action, double now)
+        {
+            var at = action.Aim;
+            bool Current() => SpectreStrikeCurrent(spectre) && spectre.Monster.ActionGeneration == action.Generation;
+            Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now)), () =>
+            {
+                if (!Current()) return;
+                Effect(at.X, at.Y, SolarCannonArt + "fire_beam.ao", ProjectileRuntime.Time(1), action.Ability.Radius);
+                Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(SolarBeamContact), () =>
+                {
+                    if (!SpectreStrikeCurrent(spectre)) return;
+                    Effect(at.X, at.Y, SolarCannonArt + "firebeamnova.ao", ProjectileRuntime.Time(.75), action.Ability.Radius);
+                    HitSpectreStrike(spectre, action.Ability, at);
+                });
+            });
+        }
+
+        bool SpectreStrikeCurrent(GolemState.Golem spectre) =>
+            Active && GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
+
+        void HitSpectreStrike(GolemState.Golem spectre, GolemState.Ability impact, (int X, int Y) at)
+        {
+            if (!SpectreStrikeCurrent(spectre)) return;
+            bool hit = false;
+            double now = ProjectileWorldTime(Player);
+            foreach (var (id, target) in Player.Area.MonstersNear(at, impact.Radius + 8).ToArray())
+                if (Dist(target.Walk.Position(now), at) <= impact.Radius + LivingCollision.Size(target))
+                    hit |= GolemHitLocked(Player, spectre, impact, id, target, now);
+            if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+        }
+    }
+
     const int AstralMineMax = 3;
     const double AstralMineArm = .35, AstralMineChainDelay = .18, PustuleGrowth = .8, MarkerLifetime = 4;
     const string MineMarker = "Metadata/Effects/Spells/barrage_mine/targetzone.ao";
@@ -32,6 +77,11 @@ public static partial class Game
             if (spectre.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } impact
                 && action.Ability.Projectile is { } flight)
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
+            return true;
+        }
+        if (effect == SpectreSolarCannon)
+        {
+            ProjectilesFor(player).ReleaseSpectreSolarCannon(spectre, action, now);
             return true;
         }
         if (effect == SpectreFrostBomb)
