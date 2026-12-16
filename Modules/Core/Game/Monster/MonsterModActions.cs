@@ -45,16 +45,14 @@ public static partial class Game
 
     static bool RemoveTemporaryEntry(SpawnedMonster monster, string key, TemporaryStatEntry? expected)
     {
-        if (!TemporaryStatEntry.Entries.TryGetValue(monster, out var map))
-            return expected is null && monster.RemoveTemporaryStats(key);
+        if (!TemporaryStatEntry.Entries.TryGetValue(monster, out var map)) return false;
         lock (map)
         {
-            if (expected is not null && map.GetValueOrDefault(key) != expected) return false;
-            if (map.Remove(key, out var entry)) entry.Retire(monster);
-            bool removed = expected is not null
-                ? monster.RemoveTemporaryStatsIfVersion(key, expected.StatsVersion)
-                : monster.RemoveTemporaryStats(key);
-            return removed || entry is not null;
+            if (!map.TryGetValue(key, out var entry) || expected is not null && entry != expected) return false;
+            map.Remove(key);
+            entry.Retire(monster);
+            monster.RemoveTemporaryStatsIfVersion(key, entry.StatsVersion);
+            return true;
         }
     }
 
@@ -284,6 +282,7 @@ public static partial class Game
     /// syncs walk/slow presentation, and optionally publishes a client-visible buff row (such as an enrage aura). When
     /// <paramref name="buffDurationSeconds"/> is specified, both the visual buff and the temporary stat entry expire
     /// together on the monster's <see cref="GameArea"/> frame clock unless refreshed or cleared earlier.
+    /// Direct stat sources cannot be overwritten by this helper.
     /// Up to 64 mod sources may be active per monster. A full source or visual pool rejects new entries.
     /// Off the driven area thread, true means queued. The area checks identity, lifetime and capacity before applying.</summary>
     public static bool SetMonsterTemporaryStats(
@@ -360,7 +359,7 @@ public static partial class Game
             {
                 if (!ReferenceEquals(monster.Binding, binding)) return false;
                 var old = map.GetValueOrDefault(sourceKey);
-                if (old is null && map.Count >= MaxModStatSources) return false;
+                if (old is null && (map.Count >= MaxModStatSources || monster.TemporaryStats.ContainsKey(sourceKey))) return false;
                 if (visualBuffRow is ushort row and > 0 && global::BuffRows.Of(row) is not null)
                 {
                     ushort tag = 0;
@@ -379,12 +378,19 @@ public static partial class Game
                     entry.Visual = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, tag);
                     if (!targetArea.Buffs.TrySet(monsterId, entry.Visual)) return false;
                 }
+                // Direct writers use the stat graph lock independently of the mod source map.
+                if (monster.SetTemporaryStatsVersioned(sourceKey, snapshot, old?.StatsVersion ?? 0) is not long version)
+                {
+                    if (entry.Visual is { } visual) targetArea.Buffs.ClearIfCurrent(monsterId, visual);
+                    if (old is not null) RemoveTemporaryEntry(monster, sourceKey, old);
+                    return false;
+                }
+                entry.StatsVersion = version;
                 // The entry itself is the generation, even after a key has been removed and reused.
                 targetArea.Timers.Add(entry.Timer, targetArea.Frame);
                 map[sourceKey] = entry;
                 monster.LeftArea += entry.OnLeave;
                 old?.Retire(monster);
-                entry.StatsVersion = monster.SetTemporaryStatsVersioned(sourceKey, snapshot);
             }
             if (!rules.IsActive || !ReferenceEquals(CombatLifetime, rules))
             {
@@ -403,7 +409,7 @@ public static partial class Game
         return true;
     }
 
-    /// <summary>Removes the keyed modifier and only its own visual, regardless of the supplied row.
+    /// <summary>Retires a tracked mod source and removes only its own stat version and visual, regardless of the supplied row.
     /// Off the driven area thread, true means queued pending identity and lifetime checks.
     /// Otherwise returns true if the source was removed.</summary>
     public static bool ClearMonsterTemporaryStats(

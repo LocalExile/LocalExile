@@ -68,6 +68,7 @@ public sealed class AreaBuffs(GameArea area)
     readonly Dictionary<Key, (ushort Instance, Buff Buff, double Ends)> written = [];
     readonly Dictionary<uint, HashSet<Key>> writtenByEntity = [];
     readonly PriorityQueue<(Key Key, ushort Instance), double> expiries = new();
+    int timedCount;
     readonly Dictionary<Key, Buff?> pending = [];
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
@@ -92,14 +93,26 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    void Stage(Key key, Buff? buff)
+    bool Stage(Key key, Buff? buff)
     {
+        // Written instances remain reserved until Publish processes their removals.
+        if (buff is not null && !written.ContainsKey(key) && pending.GetValueOrDefault(key) is null)
+        {
+            const int capacity = MonsterElementalAilments.FirstInstance - 1;
+            int reserved = writtenByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0;
+            if (pendingByEntity.TryGetValue(key.Entity, out var staged) && reserved + staged.Count >= capacity)
+                foreach (var other in staged)
+                    if (pending[other] is not null && !written.ContainsKey(other)) reserved++;
+            if (reserved >= capacity) return false;
+        }
+
         if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
             && (Current(key) is null) != (buff is null))
             Interlocked.Increment(ref changes.Revision);
         pending[key] = buff;
         if (!pendingByEntity.TryGetValue(key.Entity, out var keys)) pendingByEntity[key.Entity] = keys = [];
         keys.Add(key);
+        return true;
     }
 
     ushort next = 1;
@@ -116,7 +129,8 @@ public sealed class AreaBuffs(GameArea area)
 
     void RemoveWrittenLocked(Key key)
     {
-        if (!written.Remove(key)) return;
+        if (!written.Remove(key, out var entry)) return;
+        if (double.IsFinite(entry.Ends)) timedCount--;
         if (writtenByEntity.TryGetValue(key.Entity, out var keys) && keys.Remove(key) && keys.Count == 0)
             writtenByEntity.Remove(key.Entity);
     }
@@ -158,20 +172,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         var key = KeyOf(entity, buff);
         lock (gate)
-        {
-            // Written instances remain reserved until Publish processes their removals.
-            int reserved = writtenByEntity.GetValueOrDefault(entity)?.Count ?? 0;
-            if (!written.ContainsKey(key) && pending.GetValueOrDefault(key) is null)
-            {
-                const int capacity = MonsterElementalAilments.FirstInstance - 1;
-                if (pendingByEntity.TryGetValue(entity, out var keys) && reserved + keys.Count >= capacity)
-                    foreach (var staged in keys)
-                        if (pending[staged] is not null && !written.ContainsKey(staged)) reserved++;
-                if (reserved >= capacity) return false;
-            }
-            Stage(key, buff);
-            return true;
-        }
+            return Stage(key, buff);
     }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
@@ -372,10 +373,21 @@ public sealed class AreaBuffs(GameArea area)
         {
             if (rowObservers?.Remove(entity, out var changes) == true) Interlocked.Increment(ref changes.Revision);
             if (writtenByEntity.Remove(entity, out var wKeys))
-                foreach (var key in wKeys) written.Remove(key);
+            {
+                foreach (var key in wKeys) RemoveWrittenLocked(key);
+                CompactExpiriesLocked();
+            }
             if (pendingByEntity.Remove(entity, out var pKeys))
                 foreach (var key in pKeys) pending.Remove(key);
         }
+    }
+
+    void CompactExpiriesLocked()
+    {
+        if (expiries.Count <= Math.Max(64, timedCount * 2)) return;
+        expiries.Clear();
+        foreach (var (key, entry) in written)
+            if (double.IsFinite(entry.Ends)) expiries.Enqueue((key, entry.Instance), entry.Ends);
     }
 
     static double CountdownRate(Buff buff) => buff.F6c is > 0 and var rate ? rate : 1;
@@ -440,11 +452,17 @@ public sealed class AreaBuffs(GameArea area)
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;
                     SetWrittenLocked(key, (instance, buff, ends));
-                    if (double.IsFinite(ends)) expiries.Enqueue((key, instance), ends);
+                    if (had && double.IsFinite(was.Ends)) timedCount--;
+                    if (double.IsFinite(ends))
+                    {
+                        timedCount++;
+                        expiries.Enqueue((key, instance), ends);
+                    }
                     area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
                 }
                 pending.Clear();
                 pendingByEntity.Clear();
+                CompactExpiriesLocked();
             }
             finally
             {

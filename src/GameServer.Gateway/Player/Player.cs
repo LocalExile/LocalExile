@@ -668,7 +668,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats) =>
         SetTemporaryStatsVersioned(key, stats);
 
-    public long SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats)
+    public long SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats) =>
+        SetTemporaryStatsVersioned(key, stats, null)!.Value;
+
+    /// <summary>With an expected version, writes only an absent key or that version. Returns null on conflict.</summary>
+    public long? SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats, long? expectedVersion)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(stats);
@@ -676,6 +680,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         var graph = Graph;
         lock (graph)
         {
+            if (expectedVersion.HasValue && temporaryStatVersions.TryGetValue(key, out var current)
+                && current != expectedVersion.Value) return null;
             long version = ++temporaryStatsVersion;
             temporaryStatVersions[key] = version;
             if (temporaryStats.TryGetValue(key, out var existing) && ReferenceEquals(existing, stats))
