@@ -1879,17 +1879,12 @@ public static partial class Game
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physicalShare, melee);
-        var stun = new StunHit(stunning,
-            ActorScale.Saturate((long)g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct]
-                + GolemStat(a.Stats, Stat.BaseStunThresholdReductionPlusPct)),
-            g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
-            Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
+        var stun = AllyStunModifiers(new StunHit(stunning, Melee: melee,
+            BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
         {
-            DoubleDurationChance = ActorScale.Saturate((long)effects[Stat.ChanceToDoubleStunDurationPct]
-                + GolemStat(a.Stats, Stat.ChanceToDoubleStunDurationPct)),
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
-        };
+        }, effects, a.Stats, targetWasFullLife, critical);
         if (melee)
         {
             int gain = GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
@@ -1900,6 +1895,8 @@ public static partial class Game
                     if (RandomRolls.Chance(gain, 100, random)) GrantMinionChargeLocked(player, g, ChargeType.Endurance, 1, now);
                 } };
         }
+        if (stun.LifeGainedOnStun is > 0 and var lifeGain)
+            stun = stun with { OnStun = stun.OnStun + (() => RecoverMinionLifeLocked(player, g, lifeGain)) };
         var monsterEffects = g.Monster.Mods.Effects;
         int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
             && MinionShieldLeeching(g, now) ? shockEffect : 0;
