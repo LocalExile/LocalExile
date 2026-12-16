@@ -125,6 +125,9 @@ public static partial class Game
         };
 
         var accuracy = SupportedAccuracy(player, source.Id, matchingHand);
+        int? weaponCritical = matchingHand == AttackHand.Off ? HandWeaponCritical(player, matchingHand, playerStats) : null;
+        int criticalChance = SupportedCriticalChanceFor(player, source.Id, release: true, weaponCritical: weaponCritical);
+        var criticalRoll = CaptureSkillCriticalRoll(player, source.Id);
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -141,13 +144,15 @@ public static partial class Game
                 {
                     EnemyContactsFrom = stats.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                         ? TargetAccuracy.CloseRangeCells : 0,
-                    Payload = new ProjectileOffense(packet, false, 10000, 500, 150, GhostCannonsEffect)
+                    Payload = new ProjectileOffense(packet, false, accuracy.Rating, criticalChance, 150, GhostCannonsEffect)
                     {
                         Effect = gem.Effect,
                         Level = gem.Level,
                         SourceSkill = source.Id,
                         WeaponAttack = false,
                         AccuracyProfile = accuracy,
+                        CriticalRoll = criticalRoll,
+                        SkillStats = gem.Stats,
                     },
                 });
             fired++;
