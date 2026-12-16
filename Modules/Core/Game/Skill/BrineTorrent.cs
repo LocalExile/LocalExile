@@ -68,11 +68,14 @@ public static partial class Game
         if (!session.Active) return;
         int key = CooldownKey(player, torrent.Effect, torrent.Id);
         var cooldown = CooldownStateLocked(player, key, plan, acceptedAt);
-        if (!cooldown.TryUse(acceptedAt, plan)) return;
+        if (!cooldown.Ready) return;
+        bool preventsCooldown = CooldownResetTriggered(player, torrent.Effect, torrent.Id, AreaRng(player));
+        if (!preventsCooldown && !cooldown.TryUse(acceptedAt, plan)) return;
 
         player.CooldownSources[torrent.Effect] = torrent.Id;
         player.SkillReadyAt[key] = acceptedAt + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, torrent.Id, synchronizeProgress: true);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(torrent.Id, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, torrent.Id, synchronizeProgress: true);
         var stats = CharacterPlayerStats(player);
         int Caster(uint stat) => stats.GetValueOrDefault(stat);
         int Own(uint stat) => source.Stats.GetValueOrDefault(stat);
