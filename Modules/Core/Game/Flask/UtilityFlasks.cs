@@ -290,6 +290,7 @@ public static partial class Game
     // turning half their drops into uniques.
     static void CaptureLootAilmentsAtDeath(SpawnedMonster monster, double now)
     {
+        monster.ChilledAtDeath = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
         monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(now);
         monster.FrozenAtDeath = monster.Ailments.FrozenAtDeath(now);
         monster.MaimedAtDeath = EnemyMaimed(monster, now);

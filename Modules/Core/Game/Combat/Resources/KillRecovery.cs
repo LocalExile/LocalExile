@@ -134,8 +134,9 @@ public static partial class Game
         // The corpse keeps its killing hit's ailments (wiki Ailment: they count as killing an affected enemy); a
         // shattered one kept only that it was frozen.
         double now = ProjectileWorldTime(player);
-        var k = session.OnKill.For(m.Ignites.Burning || m.Ignites.DiedBurning, m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            m.Ailments.ShockedAtDeath(now), m.Ailments.FrozenAtDeath(now));
+        var k = session.OnKill.For(m.Ignites.Burning || m.Ignites.DiedBurning,
+            m.ChilledAtDeath ?? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            m.ShockedAtDeath ?? m.Ailments.ShockedAtDeath(now), m.FrozenAtDeath ?? m.Ailments.FrozenAtDeath(now));
         var conditions = session.OnKill.When;
         if (m.CursedAtDeath)
             k = k with
@@ -149,8 +150,15 @@ public static partial class Game
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + conditions.PoisonedLifePct) };
         if (conditions.LifePctPerWither != 0 && m.WitherStacksAtDeath > 0)
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + (long)m.WitherStacksAtDeath * conditions.LifePctPerWither) };
-        k = k with { Life = k.Life + (session.RecoversLife ? m.Curses[Stat.LifeGrantedWhenKilled] + (tincture?.Life ?? 0) : 0),
-            Mana = k.Mana + m.Curses[Stat.ManaGrantedWhenKilled] + (tincture?.Mana ?? 0) };
+        // The curse can transfer before the kill event finishes.
+        var curses = m.CurseStatsAtDeath ?? m.ExistingCurses?.Stats;
+        k = k with
+        {
+            Life = session.RecoversLife && !session.LifeGainOnHitBlocked
+                ? ActorScale.Saturate((long)k.Life + (curses?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0) + (tincture?.Life ?? 0))
+                : k.Life,
+            Mana = ActorScale.Saturate((long)k.Mana + (curses?.GetValueOrDefault(Stat.ManaGrantedWhenKilled) ?? 0) + (tincture?.Mana ?? 0)),
+        };
         if (k.FullLifeChance > 0 && GameServer.Core.World.RandomRolls.Chance(k.FullLifeChance, 100, AreaRng(player)))
             k = k with { LifePct = Math.Max(k.LifePct, 100) };
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
@@ -184,6 +192,7 @@ public static partial class Game
                 ref session.ManaInstantCarry);
         double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
+        if (life < player.PlayerLife || mana < player.PlayerMana || shieldGain > 0) TrimLeechLocked(player);
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;
     }
