@@ -30,7 +30,7 @@ public static partial class Game
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
-        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0)
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0, Action? onNewChill = null)
     {
         hitCode = 0;
         blocked = false;
@@ -156,11 +156,13 @@ public static partial class Game
             int frozenShockChance = attack.Spell && !attack.Secondary
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
                 ? source.Effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
+            bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var elementalAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now,
                 name => name == Stat.ChanceToShockPct
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(source.Effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
+            if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
             if (player.Companion?.EntityId == sourceId
                 && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
                 ApplyPolaricFrostOnFreezeLocked(target, now,

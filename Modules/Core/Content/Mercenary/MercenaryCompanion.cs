@@ -3697,6 +3697,7 @@ public sealed partial class MercenaryModule
                     }
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
+                onNewChill: m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy] > 0 ? RecoverFromChill : null,
                 powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
                 {
@@ -3718,6 +3719,17 @@ public sealed partial class MercenaryModule
         finally
         {
             if (hasOverlay) m.Mods = savedMods;
+        }
+
+        void RecoverFromChill()
+        {
+            if (m.Dead || LifeRecovery.NonLeechBlocked(key => m.Effects[key])) return;
+            uint cap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+            if (m.Life >= cap) return;
+            int pct = m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy];
+            m.Life = (uint)Math.Min(cap, m.Life + (long)m.MaxLife * pct / 100);
+            if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
         }
 
         if (hit)
