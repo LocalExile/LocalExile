@@ -55,6 +55,7 @@ public sealed partial class MercenaryModule
         public readonly List<CompanionGround> ActiveGrounds = [];
         public bool EarthquakePending;
         public CompanionCyclone? Cyclone;
+        public (PendingCompanionAttack Attack, double Interval, double NextPulse, int Stages)? DivineIre;
         public (MonsterAttack FirstHit, int Charges, double Expires)? Immolation;
         public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
@@ -1838,6 +1839,8 @@ public sealed partial class MercenaryModule
 
             if (player.PlayerLife == 0 || grace) goto FlushAsync;
 
+            if (TickCompanionDivineIreLocked(player, comp, here, now)) goto FlushAsync;
+
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
             {
@@ -2908,6 +2911,8 @@ public sealed partial class MercenaryModule
             m.BusyUntil = Math.Max(m.BusyUntil, ends);
             comp.Cyclone = new(admitted, ends, interval, speed, now + interval * .5);
         }
+        else if (skill.Effect == 10492)
+            comp.DivineIre = (admitted, duration, now + duration, 0);
         else comp.PendingAttack = admitted;
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
@@ -4989,6 +4994,69 @@ public sealed partial class MercenaryModule
                     ProjectileWorldTime(player), pending.UseOffHand, sequence: pending.Sequence, contactFilter: covers);
                 session.Enqueue(() => PublishMinionOutcomes(player));
             });
+    }
+
+    static bool TickCompanionDivineIreLocked(Player player, CompanionRuntime comp, (int X, int Y) here, double now)
+    {
+        if (comp.DivineIre is not { } channel) return false;
+        var pending = channel.Attack;
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (pending.Generation != actor.ActionGeneration || now < actor.FlinchUntil || MonsterActionFactor(actor, now) <= 0
+            || NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats)
+        {
+            EndChannel();
+            return false;
+        }
+        if (now < channel.NextPulse) return true;
+
+        int stages = channel.Stages + 1;
+        int radius = SkillArea.Radius(DivineIreBaseRadius,
+            key => ActorScale.Add(key, actor.Effects[key], stats.GetValueOrDefault(key)), spell: true);
+        int count = Math.Max(0, stats.GetValueOrDefault(Stat.DivineTempestBaseNumberOfNearbyEnemiesToZap)
+            + actor.Effects[Stat.DivineTempestNumberOfAdditionalNearbyEnemiesToZap]);
+        double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DivineTempestDamagePlusPctFinalWhileChannelling) / 100d);
+        foreach (var (id, target) in player.Area.MonstersNear(here, radius)
+            .Where(e => MinionMayTarget(e.Value) && DivineIreVisible(player, here, e.Value.Walk.Position(now)))
+            .OrderBy(e => Dist(here, e.Value.Walk.Position(now))).ThenBy(e => e.Key).Take(count).ToArray())
+        {
+            var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, now, false);
+            hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(more) } };
+            if (CommitCompanionSingleHitLocked(player, comp, id, target, hit, now, false, pending.Sequence)
+                && (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                    ? stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingRareUnique) != 0
+                    : RandomRolls.Chance(stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingNormalMagicPctChance), 100, AreaRng(player))))
+                stages++;
+        }
+
+        stages = Math.Min(DivineIreMaxStages, stages);
+        if (stages < DivineIreMaxStages && MinionMayTarget(pending.Target))
+        {
+            player.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(comp.EntityId,
+                [(Stat.DivineTempestCurrentNumberOfStages, stages)]), null, comp.EntityId, actor, WorldId: comp.EntityId));
+            comp.DivineIre = (pending, channel.Interval, now + channel.Interval, stages);
+            return true;
+        }
+
+        var aim = MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
+        var direction = aim == here ? new ProjectileVector(1, 0) : (ProjectileSession.Vector(aim) - ProjectileSession.Vector(here)).Unit;
+        DivineIreReleaseShape(player, effect, stats, actor.Effects.Stats, here, direction, stages, false,
+            (reach, hit, ailments, shape) => ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack,
+                here, reach, now, false, damageScale: hit, sequence: pending.Sequence,
+                ailmentScale: hit > 0 ? ailments / hit : 0,
+                contactFilter: (_, at) => shape(at) && DivineIreVisible(player, here, at)));
+        EndChannel();
+        actor.BusyUntil = Math.Max(actor.BusyUntil, now + .15);
+        return false;
+
+        void EndChannel()
+        {
+            comp.DivineIre = null;
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ChannelFinished(comp.EntityId, pending.Sequence),
+                null, comp.EntityId, actor, WorldId: comp.EntityId));
+            player.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(comp.EntityId,
+                [(Stat.DivineTempestCurrentNumberOfStages, 0)]), null, comp.EntityId, actor, WorldId: comp.EntityId));
+        }
     }
 
 }
