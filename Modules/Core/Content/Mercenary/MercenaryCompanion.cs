@@ -852,7 +852,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null, bool piercedTarget = false)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -1213,6 +1213,7 @@ public sealed partial class MercenaryModule
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
+            if (isBow && piercedTarget && Get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0) extraInc += 50;
             if (Get(Stat.LightRadiusAdditiveModifiersApplyToDamage) != 0) extraInc += Get(Stat.LightRadiusPlusPct);
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
                 extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
@@ -3550,7 +3551,8 @@ public sealed partial class MercenaryModule
                 || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { } victim || !MinionMayTarget(victim))
                 return ProjectileHitResult.Miss;
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement);
+            var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
+                piercedTarget: !contact.IsArea && contact.PiercesTarget);
             double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
@@ -3608,7 +3610,7 @@ public sealed partial class MercenaryModule
 
     static CompanionOffence EvaluateForEffectLocked(Player player, CompanionRuntime comp, int effect,
         MonsterAttack fallbackAttack, SpawnedMonster? target, double now, bool useOffHand, bool useOverrideBase = false,
-        DamageType? strikeElement = null)
+        DamageType? strikeElement = null, bool piercedTarget = false)
     {
         var baseEntry = useOverrideBase
             ? new MonsterKitSkill(effect, fallbackAttack, 0)
@@ -3619,7 +3621,7 @@ public sealed partial class MercenaryModule
             : default;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster);
+            comp.ShieldPool.Current > 0, comp.Monster, piercedTarget);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
