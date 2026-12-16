@@ -316,7 +316,7 @@ public static class RitualOmens
         if (!st.HasLowLifeOmen) return;
         if (player.PlayerMaxLife == 0 || player.PlayerLife * 4 > player.PlayerMaxLife) return;
 
-        // Priority order: Resurgence -> Refreshment -> Adrenaline -> Death's Door -> Death-dancing.
+        // Priority order: Resurgence -> Refreshment -> Adrenaline -> Death-dancing -> Death's Door.
         if (await TryConsumeOmen(player, Resurgence))
         {
             st.NextStatExpiry = st.ResurgenceUntil = now + 4;
@@ -330,17 +330,17 @@ public static class RitualOmens
         {
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
+        else if (await TryConsumeOmen(player, DeathDancing))
+        {
+            st.NextStatExpiry = st.DeathDancingUntil = now + 4;
+            await SendCharacterStats(player, PlayerStatChange.Build);
+        }
         else if (await TryConsumeOmen(player, DeathsDoor))
         {
             st.NextStatExpiry = st.ShadeFormUntil = now + 3;
             player.Area.Buffs.Set(player.Id, new(1018, player.Id, U68: Buff.Seconds(3)));
             await SendCharacterStats(player, PlayerStatChange.Build);
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + 3.0);
-        }
-        else if (await TryConsumeOmen(player, DeathDancing))
-        {
-            st.NextStatExpiry = st.DeathDancingUntil = now + 4;
-            await SendCharacterStats(player, PlayerStatChange.Build);
         }
     }
 
