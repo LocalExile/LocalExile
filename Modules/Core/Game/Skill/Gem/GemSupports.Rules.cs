@@ -1464,6 +1464,18 @@ public static partial class Game
         foreach (var (node, chosen) in player.Character.TattooKeystones)
             if (Program.Passives.Find(node) is not { IsKeystone: true } && Program.Passives.Find(chosen) is { IsKeystone: true })
                 count++;
+        if (player.Character.ClusterPassives.Count == 0) return count;
+        var tree = PassivesFor(player);
+        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
+                || !(tree.JewelNodeForSlot(jewel.X) is { } socket && player.Character.Passives.Contains(socket)
+                    || ClusterSlotOpen(player, jewel.X))
+                || ClusterJewelStats.Keystone(jewel.Item, tree) is null) continue;
+            foreach (ushort id in player.Character.ClusterPassives)
+                if (layout.ByOffset.GetValueOrDefault(id - layout.Base) == ClusterJewelLayout.Kind.Keystone)
+                    count++;
+        }
         return count;
     }
 
