@@ -30,7 +30,28 @@ public sealed class DescendancyCatalog
     /// Bloodline rows share the main ascendancy's points.</summary>
     public const int WildwoodPoints = 8;
 
-    public static int BonusPoints(byte row) => IsWildwood(row) ? WildwoodPoints : 0;
+    static Func<byte, int, int>? _bonusPointsHook;
+
+    /// <summary>A mod's say on the points a descendancy row's own layer gives, from the points the game gives for it
+    /// (<see cref="WildwoodPoints"/> for the Wildwood rows, 0 for the rows that share the main ascendancy): a mod sets
+    /// it when it loads and puts null back when it unloads.</summary>
+    public static Func<byte, int, int>? BonusPointsHook
+    {
+        get => Volatile.Read(ref _bonusPointsHook);
+        set => Volatile.Write(ref _bonusPointsHook, value);
+    }
+
+    public static int BonusPoints(byte row)
+    {
+        int points = IsWildwood(row) ? WildwoodPoints : 0;
+        if (points <= 0 || Volatile.Read(ref _bonusPointsHook) is not { } hook) return points;
+        try { return Math.Clamp(hook(row, points), 0, 10_000); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] DescendancyCatalog.BonusPointsHook failed for row {row}: {ex.Message}");
+            return points;
+        }
+    }
 
     /// <summary>Whether <paramref name="row"/> is one of Affliction's Wildwood specialisations (rows 1..3).</summary>
     public static bool IsWildwood(byte row) => row is >= 1 and <= 3;
