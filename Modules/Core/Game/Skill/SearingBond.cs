@@ -61,7 +61,9 @@ public static partial class Game
         more *= 1 + player.SupportGems.InspirationCharges * (double)source.Stats.GetValueOrDefault(InspirationElementalMore) / 100d;
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
-        if (area) more *= Math.Max(0, 1 + Get(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d);
+        if (area)
+            more *= Math.Max(0, 1 + Get(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
         foreach (uint modifier in SearingBondDamageMore) more *= Math.Max(0, 1 + Get(modifier) / 100d);
         if (lifetap)
             more *= Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportLifetapDamagePlusPctFinalWhileBuffed) / 100d);
