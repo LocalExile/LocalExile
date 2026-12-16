@@ -1747,6 +1747,7 @@ public static partial class Game
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
         if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
+        if (a.Effect == SpectreHydraForkArrow) profile = HydraForkArrow(profile, distance);
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;

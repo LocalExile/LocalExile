@@ -709,6 +709,8 @@ public static partial class Game
             int Raw(uint name) => GolemStat(raw, name);
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
+            if (effect == SpectreHydraForkArrow)
+                projectile = NamedProjectile(catalog, "Metadata/Projectiles/HydraSnipeArrow");
             if (effect == SpectreHydraBarrage
                 && NamedProjectile(catalog, "Metadata/Projectiles/HydraBarrage") is { } barrage)
                 projectile = barrage with { Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles))
