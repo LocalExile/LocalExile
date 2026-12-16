@@ -764,6 +764,7 @@ public static partial class Game
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         double suppressionFactor = 1;
+        bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
         double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
         bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
@@ -781,6 +782,7 @@ public static partial class Game
         {
             int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             suppressionFactor -= prevented / 100d;
+            suppressed = true;
         }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
@@ -830,6 +832,9 @@ public static partial class Game
         int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
         int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
         int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
+        // Preserve the typed hit before Ward and resource routing divide it into separate payments.
+        if (finalDamage > 0 && CompanionDefences.TryGetValue(comp, out var connected))
+            connected.Recovery.Recoup(m, connected.Shield, mitigated, now, suppressed, critical, source.Hostile);
         int absorbedWard = finalDamage - comp.Ward.Damage(finalDamage, now, stat => m.Effects[stat]);
         int wardNonChaos = Math.Min(nonChaosDamage, absorbedWard);
         nonChaosDamage -= wardNonChaos;

@@ -16,6 +16,46 @@ public static partial class Game
         bool low;
 
         TimedLifeRecovery? blockRegen;
+        readonly RecoupRecovery lifeRecoup = new(), shieldRecoup = new();
+
+        internal void Recoup(SpawnedMonster body, EnergyShield shield, DamagePacket taken, double now,
+            bool suppressed, bool critical, bool enemy)
+        {
+            int Get(uint key) => body.Effects[key];
+            long extra = critical ? Get(Stat.DamageTakenFromCriticalsRecoupedAsLifePct) : 0;
+            if (Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct) != 0
+                && body.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+                extra += Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct);
+            if (now - leech.LifeRemovedByFillingAt is >= 0 and <= RecentEvents.WindowSeconds)
+                extra += Get(Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently);
+            double life = UnscaledLifeRecoup(Get, taken, extra);
+            bool convert = Get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0;
+            if (!convert && life > 0 && !LifeRecovery.NonLeechBlocked(Get))
+                lifeRecoup.Add(now, life * RecoupRate(Get, shield: false), LifeRecoupSeconds(Get));
+            if (shield.Maximum == 0 || ShieldRecoupBlocked(Get)) return;
+            double rate = RecoupRate(Get, shield: true);
+            double native = UnscaledShieldRecoup(Get, taken, suppressed);
+            if (convert)
+                shieldRecoup.Add(now, life * rate, LifeRecoupSeconds(Get));
+            else if (Get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
+            {
+                double shared = taken.MinTotal * (long)Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d;
+                native += Math.Max(0, life - shared);
+            }
+            shieldRecoup.Add(now, native * rate, ShieldRecoupSeconds(Get));
+            if (enemy && taken[DamageType.Physical].Min > 0)
+                shieldRecoup.Add(now, shield.Maximum * (Get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits)
+                    / 100d) * rate, 1);
+        }
+
+        public double TakeRecoup(SpawnedMonster body, EnergyShield shield, double now)
+        {
+            int Get(uint key) => body.Effects[key];
+            double es = shieldRecoup.Take(now);
+            if (es > 0 && !ShieldRecoupBlocked(Get))
+                shield.Gain(es, MonsterRecoveryCeiling(body, shield.Current, shield.Maximum));
+            return lifeRecoup.Take(now);
+        }
 
         public void Bind(ActiveCompanion companion, EnergyShield shield, Func<(bool Staff, bool Shield)> equipment) =>
             CompanionDefences.AddOrUpdate(companion, new(this, shield, equipment));
@@ -54,6 +94,8 @@ public static partial class Game
         {
             leech.Clear(now);
             blockRegen?.Clear();
+            lifeRecoup.Clear();
+            shieldRecoup.Clear();
             configured = null;
             killedAt = double.NegativeInfinity;
         }
