@@ -3906,6 +3906,27 @@ public sealed partial class MercenaryModule
                 ProjectileTargets = landing?.Targets,
                 ProjectileSpeeds = landing?.Speeds,
             });
+        else if (effect == 11062 && skillStats is not null)
+        {
+            var caster = m.Effects.Stats;
+            double burnSeconds = SkillDurationModifiers.Seconds(skillStats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
+                caster.GetValueOrDefault, skillStats.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary);
+            var burn = BowRainBurnDamage(null, skillStats, caster, burnSeconds, false, false, false, 1);
+            double more = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
+            var blast = offense with
+            {
+                Hit = (s, hit) =>
+                {
+                    var result = offense.Hit(s, hit with { Multiplier = hit.Multiplier * more });
+                    if (result == ProjectileHitResult.Hit && burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0
+                        && player.Area.Monsters.TryGetValue(hit.Target.Id, out var enemy) && !enemy.Dead)
+                        ApplyConflagrationBurn(player, hit.Target.Id, enemy, burn, ProjectileWorldTime(player));
+                    return result;
+                },
+            };
+            ReleaseConflagration(session, use with { CanEmit = Current }, attack.SkillId, effect, skillStats, caster, 1,
+                false, false, now, blast);
+        }
         else if (effect == 12014 && skillStats is not null)
             ReleaseStormRain(session, use with
             {
