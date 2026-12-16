@@ -54,6 +54,7 @@ public static class MercenaryEquipment
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
+        public int MaxMana { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -977,6 +978,7 @@ public static class MercenaryEquipment
         {
             Weapons = weapons,
             MaxWard = maxWard,
+            MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
     }

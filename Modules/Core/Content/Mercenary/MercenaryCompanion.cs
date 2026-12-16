@@ -887,21 +887,28 @@ public sealed partial class MercenaryModule
         var poison = MonsterPoisons.Settings.None;
         if (!damage.IsZero)
         {
+            // Maximum pools belong to the follower, independent of current life and ward.
+            int AddedStat(uint key) => key switch
+            {
+                Stat.Level => merc.Level,
+                Stat.MaximumLife => (int)Math.Min(int.MaxValue, computed.MaxLife),
+                Stat.MaximumMana => computed.MaxMana,
+                Stat.Ward => (int)Math.Min(int.MaxValue, computed.MaxWard),
+                // The equipment dictionary has not evaluated the recent-critical condition.
+                Stat.MinimumAddedPhysicalDamageIfHaveCritRecently or Stat.MaximumAddedPhysicalDamageIfHaveCritRecently => 0,
+                _ => Get(key),
+            };
+            if (!baseAttack.Secondary)
+                damage = DamageStats.RawAdded(damage, AddedStat, isSpell, dmgEff);
+            else
+                damage = damage.Add(DamageStats.AddGlobalBaseDamage(DamagePacket.Empty, Get).Scale(dmgEff));
+
             foreach (var type in DamageTypes.ConversionOrder)
             {
-                string slug = type.ToString().ToLowerInvariant();
-                long minAdd = Get(Stat.Of($"global_minimum_added_{slug}_damage"));
-                long maxAdd = Get(Stat.Of($"global_maximum_added_{slug}_damage"));
-                if (isAttack)
+                long minAdd = 0, maxAdd = 0;
+                if (isAttack && !baseAttack.Secondary)
                 {
-                    if (type == DamageType.Chaos)
-                    {
-                        int strengthSteps = Math.Max(0, Get(Stat.Strength)) / 80;
-                        minAdd += (long)strengthSteps * Get(Stat.MinimumAddedChaosDamageToAttacksPer50Strength);
-                        maxAdd += (long)strengthSteps * Get(Stat.MaximumAddedChaosDamageToAttacksPer50Strength);
-                    }
-                    minAdd += Get(Stat.Of($"attack_minimum_added_{slug}_damage"));
-                    maxAdd += Get(Stat.Of($"attack_maximum_added_{slug}_damage"));
+                    string slug = type.ToString().ToLowerInvariant();
                     if (hand is not null)
                     {
                         minAdd += Get(Stat.Of($"attack_minimum_added_{slug}_damage_with_weapons"));
@@ -917,11 +924,6 @@ public sealed partial class MercenaryModule
                         minAdd += Get(Stat.Of($"attack_minimum_added_{slug}_damage_with_wands"));
                         maxAdd += Get(Stat.Of($"attack_maximum_added_{slug}_damage_with_wands"));
                     }
-                }
-                else
-                {
-                    minAdd += Get(Stat.Of($"spell_minimum_added_{slug}_damage"));
-                    maxAdd += Get(Stat.Of($"spell_maximum_added_{slug}_damage"));
                 }
                 if (type == DamageType.Fire && linkOff.FireMax > 0)
                 {
