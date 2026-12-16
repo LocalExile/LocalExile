@@ -136,8 +136,10 @@ public static partial class Game
             return;
 
         double pact = lycia?.Generation == channel.Generation ? lycia.Pact.DamageMore : 1;
+        double focus = FocusedChannelMore(now - channel.StartedAt,
+            channel.Source.Stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
         DetonateDeathWishMinionsLocked(player, channel.Skill, channel.Source, [.. channel.MarkedMinions],
-            channel.Stages, now, pact);
+            channel.Stages, now, pact * focus);
     }
 
     /// <summary>Explodes the marked player minions for Death Wish (19% minion max life + spell fire base, scaled by stage).</summary>
