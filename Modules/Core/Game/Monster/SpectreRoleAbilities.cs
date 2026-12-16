@@ -389,9 +389,7 @@ public static partial class Game
             {
                 PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
                     after <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(ChargeType.Endurance), now);
-                if (consumed > 0)
-                    RecoverMinionLifeLocked(player, fighter, (long)consumed
-                        * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+                MinionChargeLossLocked(player, fighter, ChargeType.Endurance, consumed, now);
                 if (after == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
                     && charges.Held(ChargeType.Power) == 0
                     && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)

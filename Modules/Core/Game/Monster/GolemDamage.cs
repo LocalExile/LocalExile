@@ -903,9 +903,12 @@ public static partial class Game
             if (fighter.CombatCharges is not { } charges || charges.Held(gain.Type) is not (> 0 and var held)) continue;
             var limits = Charges.LimitsOf(gain.Type, key => effects[key], held);
             int loss = gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
-            var (_, remaining) = charges.Lose(gain.Type, loss, limits);
-            if (remaining != held)
+            var (before, remaining) = charges.Lose(gain.Type, loss, limits);
+            if (remaining != before)
+            {
                 PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
+                MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
+            }
         }
     }
 

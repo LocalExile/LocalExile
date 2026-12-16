@@ -17,14 +17,20 @@ public static partial class Game
         RefreshGolemLocked(player, spectre, spectre.Player, now);
         if (spectre.Abilities.FirstOrDefault(a => a.Effect == SpectreDischarge) is not { } cast
             || spectre.CombatCharges is not { } charges || !Charges.Types.Any(type => RemovableSpectreCharge(spectre, type, now) > 0)) return;
+        int powerLost = 0, enduranceLost = 0;
         foreach (var type in Charges.Types)
         {
             int count = RemovableSpectreCharge(spectre, type, now);
             if (count == 0) continue;
             var limits = Charges.LimitsOf(type, key => spectre.Monster.Effects[key], charges.Held(type));
-            var (_, after) = charges.Lose(type, count, limits);
+            var (before, after) = charges.Lose(type, count, limits);
             PublishMinionChargeLocked(player, spectre, type, after, charges.ExpiresAt(type), now);
+            if (type == ChargeType.Power) powerLost = before - after;
+            if (type == ChargeType.Endurance) enduranceLost = before - after;
         }
+        // Resolve new charges only after all the charges consumed by this discharge are gone.
+        MinionChargeLossLocked(player, spectre, ChargeType.Endurance, enduranceLost, now);
+        MinionChargeLossLocked(player, spectre, ChargeType.Power, powerLost, now);
         var at = spectre.Monster.Walk.Position(now);
         foreach (var (id, target) in player.Area.MonstersNear(at, cast.Radius + 8).ToArray())
             if (Dist(target.Walk.Position(now), at) <= cast.Radius + LivingCollision.Size(target))
@@ -154,11 +160,13 @@ public static partial class Game
         var (before, count) = charges.Gain(type, Math.Min(amount, limits.Maximum), now, limits, toMaximum);
         if (!shared)
             ShareNearbyActorCharge(owner.Area, monster.Walk.Position(now), type, Math.Max(1, count - before), now);
+        int gained = count;
         bool reached = before < limits.Maximum && count == limits.Maximum;
         if (reached && (type == ChargeType.Power && Get(Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges) != 0
             || type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0))
             (_, count) = charges.Lose(type, int.MaxValue, limits);
         PublishMinionChargeLocked(owner, fighter, type, count, charges.ExpiresAt(type), now);
+        MinionChargeLossLocked(owner, fighter, type, gained - count, now);
         if (!reached || type != ChargeType.Power) return;
         if (Get(Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges) != 0)
             monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
@@ -195,19 +203,35 @@ public static partial class Game
         if (!follows) fighter.CombatCharges = null;
     }
 
+    static void MinionChargeLossLocked(Player player, GolemState.Golem fighter, ChargeType type, int count, double now)
+    {
+        if (count <= 0 || fighter.ChargesFollowOwner || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        foreach (var trigger in ChargeTriggers.OnLoss(type, count, key => fighter.Monster.Effects[key]))
+        {
+            if (trigger.Life > 0) RecoverMinionLifeLocked(player, fighter, trigger.Life);
+            if (trigger.Gain is { } gain)
+                GrantMinionChargeLocked(player, fighter, gain.Type, gain.Count, now, gain.ToMaximum);
+        }
+    }
+
     static void ExpireMinionChargesLocked(Player owner, GolemState.Golem fighter, double now)
     {
         if (fighter.CombatCharges is not { } charges) return;
         bool Due(ChargeType type) => charges.Held(type) > 0 && now >= charges.ExpiresAt(type);
         if (!Due(ChargeType.Endurance) && !Due(ChargeType.Frenzy) && !Due(ChargeType.Power)) return;
-        int endurance = charges.Held(ChargeType.Endurance);
-        foreach (var expired in charges.Expire(now))
+        int Lost(ChargeType type)
         {
-            PublishMinionChargeLocked(owner, fighter, expired, 0, 0, now);
-            if (expired == ChargeType.Endurance)
-                RecoverMinionLifeLocked(owner, fighter, (long)endurance
-                    * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+            if (!Due(type) || fighter.ChargesFollowOwner) return 0;
+            int held = charges.Held(type);
+            var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], held,
+                MinionChargeMaximum(fighter, fighter.Player, fighter.Monster.Effects.Stats, type));
+            return charges.Effective(type, limits) - limits.Minimum;
         }
+        int endurance = Lost(ChargeType.Endurance), power = Lost(ChargeType.Power);
+        foreach (var expired in charges.Expire(now))
+            PublishMinionChargeLocked(owner, fighter, expired, 0, 0, now);
+        MinionChargeLossLocked(owner, fighter, ChargeType.Endurance, endurance, now);
+        MinionChargeLossLocked(owner, fighter, ChargeType.Power, power, now);
         if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
             fighter.CombatCharges = null;
     }
