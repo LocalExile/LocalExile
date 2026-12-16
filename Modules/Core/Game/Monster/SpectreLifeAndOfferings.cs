@@ -4,7 +4,40 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int SpectreFireOffering = 5543, SpectreChaosOffering = 5545, JudgementSkeletonAura = 6860;
-    const int SpectreAidRadius = 60;
+    const int SpectreAidRadius = 60, SpectreInfernomageBuff = 6824;
+
+    static bool TryReserveSpectreInfernomageBuffLocked(Player player, GolemState.Golem spectre, (int X, int Y) at, double now)
+    {
+        if (spectre.Abilities.FirstOrDefault(a => a.Effect == SpectreInfernomageBuff && GolemReady(spectre, a, now)) is not { } spell)
+            return false;
+        var target = AreaPlayers(player).SelectMany(owner => UtilityFighters(owner)
+                .Where(ally => InfernomageBuffTarget(player, spectre, owner, ally, at, now)))
+            .OrderBy(ally => Dist(at, ally.Monster.Walk.Position(now))).ThenBy(ally => ally.Id).FirstOrDefault();
+        if (target is null) return false;
+        GolemReserveLocked(player, spectre, spell, target.Id, target.Monster, target.Monster.Walk.Position(now), now);
+        return true;
+    }
+
+    static bool InfernomageBuffTarget(Player player, GolemState.Golem spectre, Player owner,
+        GolemState.Golem ally, (int X, int Y) at, double now) =>
+        ReferenceEquals(owner.Area, player.Area) && !ReferenceEquals(ally, spectre)
+        && !ally.Monster.Hostile && !ally.Monster.Dead && ally.Monster.Life > 0 && !ally.Monster.EntranceGrace
+        && owner.PlayerLife > 0 && GolemCurrent(owner, ally)
+        && Dist(at, ally.Monster.Walk.Position(now)) <= MonsterSkills.MonsterAllyBuffRange;
+
+    static void ReleaseSpectreInfernomageBuffLocked(Player player, GolemState.Golem spectre, GolemState.Action action, double now)
+    {
+        if (MonsterSkills.UseOf(SkillsFor(player), SpectreInfernomageBuff, spectre.Monster.Level) is not { BuffRow: > 0 } buff)
+            return;
+        var at = spectre.Monster.Walk.Position(now);
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (OwnedFighter(owner, action.Target) is not { } ally || !ReferenceEquals(ally.Monster, action.Victim)
+                || !InfernomageBuffTarget(player, spectre, owner, ally, at, now)) continue;
+            AddMinionStatBuff(owner, ally, spectre, buff.BuffRow, spectre.Id, buff.Stats, buff.Seconds);
+            return;
+        }
+    }
     // ItemisedCorpse specifies the 20% exhaustion threshold and the share healed. Spell cost and recovery rate are
     // modelled estimates until the native AI values can be measured.
     const int SanguimancerSpellLifeCostPct = 10, SanguimancerExhaustedLifePct = 20, SanguimancerRecoveryPctPerSecond = 20;

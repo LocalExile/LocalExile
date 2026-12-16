@@ -520,6 +520,7 @@ public sealed class PlayerWalk
 
     /// <summary>Monotonic counter incremented whenever <see cref="Teleport"/> actually moves the walker to a different cell.</summary>
     public int TeleportCount { get; private set; }
+    public double LastDisplacementAt { get; private set; } = double.NegativeInfinity;
 
     void Put(int x, int y, double now, bool displaced, bool skillTravel = false)
     {
@@ -527,6 +528,7 @@ public sealed class PlayerWalk
         if (from != (x, y))
         {
             TeleportCount++;
+            LastDisplacementAt = now;
             if (skillTravel && TrackDistance)
             {
                 double dx = (double)x - from.Item1, dy = (double)y - from.Item2;
@@ -883,6 +885,7 @@ public sealed class PlayerWalk
         _kept = default;
         _rest = here;
         _restSince = now;
+        if (here != to) LastDisplacementAt = now;
         SettleTravel(now);
         Reached = true;
         _goalReached = true;

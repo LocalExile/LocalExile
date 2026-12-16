@@ -798,8 +798,14 @@ public static partial class Game
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
             projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
+        bool somaticExplosion = effect == SomaticShellEffect;
+        const int somaticExplosionStatSet = 0;
         var areaHitInputs = SupportedHitInputsFor(player, skillId, area: true, weapon: handWeapon, capturedGem: admittedGem,
-            projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
+            projectile: !somaticExplosion, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife,
+            charges: null, nonProjectileStatSet: somaticExplosion ? somaticExplosionStatSet : -1);
+        double areaAddedEffectiveness = somaticExplosion
+            ? SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level, somaticExplosionStatSet).Added / 10000d
+            : AddedEffectiveness(player, gem.Effect, gem.Level);
         string poisonHand = hitInputs?.Secondary == true ? "secondary" : hand;
         if (!spell) otherWarcryExertions += MeleeWarcryTriggersFor(criticalRoll)?.Count ?? 0;
         int totalExertWarcries = spell ? 0 : (cryExerted ? 1 : 0) + otherWarcryExertions + (rallyingDamage.HasValue ? 1 : 0);
@@ -908,7 +914,7 @@ public static partial class Game
                 bow: !spell && WeaponProfileFor(player, activeSet: true).Bow, offHand: swingHand == AttackHand.Off,
                 required: trackTrajectoryDamage, extraIncreased: exertedIncreased, forMarkedTarget: true),
             SpiderArea = areaHitInputs is null ? null : CaptureSpiderDamage(player, areaHitInputs,
-                AddedEffectiveness(player, gem.Effect, gem.Level), context: false, local: local,
+                areaAddedEffectiveness, context: false, local: local,
                 bow: !spell && WeaponProfileFor(player, activeSet: true).Bow, offHand: swingHand == AttackHand.Off,
                 required: trackTrajectoryDamage, extraIncreased: exertedIncreased, forMarkedTarget: true),
             MirageSource = totem is null && Own(Stat.SupportMirageArcherBaseDuration) > 0 ? SupportedSkill(player, skillId) : null,
@@ -1018,7 +1024,8 @@ public static partial class Game
         shot = shot with { IntimidatingCryExerted = cryExerted, OtherWarcryExertions = otherWarcryExertions, RallyingDamage = rallyingDamage };
         if (SkillsFor(player).EffectId(gem.Effect) == "LightningArrowAltX")
             shot = shot with { Electrocution = CaptureElectrocution(Get) };
-        if (GatewayProjectileSkillProfiles.IsIceShot(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is { } coneInputs)
+        if ((somaticExplosion || GatewayProjectileSkillProfiles.IsIceShot(SkillsFor(player).EffectId(gem.Effect)))
+            && areaHitInputs is { } coneInputs)
         {
             shot = shot with
             {
@@ -1031,8 +1038,9 @@ public static partial class Game
                 var rows = SupportedAilmentRowsFrom(coneInputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
                 var ignite = IgniteWithTargetCondition(rows, coneInputs, hand, Get, additionalIncreased, player);
                 return new(WithOverheat(player, skillId, WithIgniteSpread(ignite, playerStats, own, spell, hand)),
-                    WithOverheat(player, skillId, BleedSettings(rows, hand, Get, local, melee: false, bow: true, projectileAttack: true, player: player)),
-                    WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, Get, local, projectileAttack: true, player: player)));
+                    WithOverheat(player, skillId, BleedSettings(rows, hand, Get, local, melee: false, bow: WeaponProfileFor(player, activeSet: true).Bow,
+                        projectileAttack: !somaticExplosion, player: player)),
+                    WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, Get, local, projectileAttack: !somaticExplosion, player: player)));
             }
         }
         if (forbiddenRite)

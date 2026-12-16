@@ -123,6 +123,7 @@ public static partial class Game
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public int TarSlow { get; set; }
             public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
 
             public long End { get; set; } = End;
@@ -300,11 +301,11 @@ public static partial class Game
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
             double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
-            bool desecrated = false)
+            bool desecrated = false, int tarSlow = 0)
         {
-            if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
+            if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null && tarSlow <= 0) return;
             Visual? visual = null;
-            var kind = GroundKindOf(desecrated ? "Desecration" : type switch
+            var kind = GroundKindOf(tarSlow > 0 ? "Tar" : desecrated ? "Desecration" : type switch
             {
                 DamageType.Fire => "Fire",
                 DamageType.Cold => "Maelstorm",
@@ -327,7 +328,20 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem).TarSlow = tarSlow;
+        }
+
+        internal static int TarGroundSlow(GameArea area, SpawnedMonster monster, double now)
+        {
+            if (!monster.Hostile || !DamageGroundsByArea.TryGetValue(area, out var state)) return 0;
+            long at = ProjectileRuntime.Time(now);
+            var point = Vector(monster.Walk.Position(now));
+            int slow = 0;
+            foreach (var ground in state.Grounds)
+                if (ground.TarSlow > slow && ground.Start <= at && at < ground.End
+                    && ActiveDamageGround(ground) && GroundCoversPoint(ground, point, ground.Radius))
+                    slow = ground.TarSlow;
+            return slow;
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
@@ -527,7 +541,7 @@ public static partial class Game
             var exposures = new SortedDictionary<uint, GroundExposure>();
             foreach (var ground in state.Grounds)
             {
-                if (!ActiveDamageGround(ground) || from < ground.Start) continue;
+                if (ground.TarSlow > 0 || !ActiveDamageGround(ground) || from < ground.Start) continue;
                 if (ground.Residue is { } residue)
                     foreach (var (monster, mark) in residue)
                     {
