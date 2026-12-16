@@ -46,18 +46,6 @@ public static class SupportedAttackDamage
         _ => false,
     };
 
-    static readonly (string[] Classes, uint Min, uint Max)[] MeleePhysicalAddedRanges =
-    [
-        (["One Hand Sword", "Thrusting One Hand Sword", "Two Hand Sword"],
-            Stat.AttackMinimumAddedPhysicalDamageWithSwords, Stat.AttackMaximumAddedPhysicalDamageWithSwords),
-        (["One Hand Axe", "Two Hand Axe"],
-            Stat.AttackMinimumAddedPhysicalDamageWithAxes, Stat.AttackMaximumAddedPhysicalDamageWithAxes),
-        (["One Hand Mace", "Two Hand Mace", "Sceptre"],
-            Stat.AttackMinimumAddedPhysicalDamageWithMaces, Stat.AttackMaximumAddedPhysicalDamageWithMaces),
-        (["Staff", "Warstaff"],
-            Stat.AttackMinimumAddedPhysicalDamageWithStaves, Stat.AttackMaximumAddedPhysicalDamageWithStaves),
-    ];
-
     static readonly (DamageType Type, uint Min1, uint Min2, uint Max1, uint Max2)[] BowAddedRanges =
         [.. DamageTypes.ConversionOrder.Select(t => (t,
             Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_bow"),
@@ -187,12 +175,6 @@ public static class SupportedAttackDamage
             if (MatchesMeleeFamily(weapon, family))
                 foreach (var (type, min, max) in ranges)
                     weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));
-        foreach (var (classes, min, max) in MeleePhysicalAddedRanges)
-            if (Array.Exists(classes, itemClass => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, itemClass)))
-            {
-                System.Diagnostics.Debug.Assert(min != max);
-                added = added.Add(DamageType.Physical, new(get(min), get(max)));
-            }
         if (weapon.WieldingWand)
             foreach (var (type, min, max) in WandAddedRanges)
                 weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));

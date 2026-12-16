@@ -1568,6 +1568,7 @@ public static partial class Game
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
+                && !CriticalOnLowLife(player, stats)
                 && PetrifiedBlood.LifeCost(player, manaCost) > 0);
     }
 

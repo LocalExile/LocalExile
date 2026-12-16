@@ -531,9 +531,27 @@ public static partial class Game
 
     public static bool SpendMonsterEnduranceChargeLocked(GameArea area, SpawnedMonster monster, double now)
     {
-        if (!MonsterCharges.TryGetValue(monster, out var state) || state.Endurance <= 0 || now >= state.EnduranceUntil) return false;
-        state.Endurance--;
-        SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now);
+        if (!MonsterCharges.TryGetValue(monster, out var state)) return false;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(area, monster.ObjectId, monster, state, now, ref refreshMask);
+        if (!monster.Hostile && Charges.Converted(ChargeType.Endurance, key => monster.Effects[key]))
+        {
+            if (refreshMask != 0) SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
+            return false;
+        }
+        int floor = monster.Hostile ? 0 : CompanionMinimum(monster.Effects.Stats, ChargeType.Endurance, MonsterChargeMaximum(monster, ChargeType.Endurance));
+        if (state.Endurance <= floor || now >= state.EnduranceUntil)
+        {
+            if (refreshMask != 0) SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
+            return false;
+        }
+        int before = state.Endurance;
+        int next = before - 1;
+        if (next <= floor) next = 0;
+        state.Endurance = next;
+        MonsterChargeLoss(area, monster.ObjectId, monster, state, ChargeType.Endurance, before, next, now, ref refreshMask);
+        if (next > 0) refreshMask |= 1 << (int)ChargeType.Endurance;
+        SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
         return true;
     }
 

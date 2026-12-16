@@ -3660,7 +3660,7 @@ public sealed partial class MercenaryModule
         if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
         comp.SupportStatsByEffect.TryGetValue(effect, out var support);
         int Get(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
-        int charges = MonsterChargesOf(actor).Endurance;
+        int charges = MonsterEffectiveCharges(actor, ChargeType.Endurance);
         int chance = Get(Stat.TectonicSlamSideCrackAdditionalChancePct)
             + charges * Get(Stat.TectonicSlamSideCrackAdditionalChancePctPerEnduranceCharge);
         int area = charges * Get(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
@@ -7793,16 +7793,14 @@ public sealed partial class MercenaryModule
             SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect is not (11830 or 10865 or 2348) },
             Summon = null, Proxy = true,
         };
-        var skills = effect is 10865 or 2348
-            ? BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, attack, 0)])
-            : effect == 11830 ? null : BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
+        var skills = effect == 11830 ? null : BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
         var at = player.Layout.Near(position);
         bool Current() => CompanionContactCurrent(player, session, comp);
         session.EnqueueLater(async () =>
         {
             await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
                 nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
-                extraStats: effect == 10882 ? [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)] : null,
+                extraStats: effect is 10882 or 10865 ? [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)] : null,
                 ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
                 owned: (id, body) =>
                 {

@@ -119,6 +119,7 @@ public static partial class Game
     public static bool TryStartMercenaryFlameLinkLocked(Player peer, SpawnedMonster mercenary, double now, out double seconds)
     {
         seconds = 0;
+        StepMercenaryFlameLinkLocked(peer, now);
         int range = LinkSkills.Range(mercenary.Effects[Stat.LinkSkillRangePlusPct]);
         if (peer.PlayerLife == 0 || peer.Closed || peer.LeavingArea || peer.Links.Incoming is not null
             || Dist(peer.Walk.Position(now), mercenary.Walk.Position(now)) > range

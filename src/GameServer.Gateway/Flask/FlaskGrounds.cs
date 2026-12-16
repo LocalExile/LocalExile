@@ -243,7 +243,8 @@ public static class FlaskGrounds
         }
 
         bool Idle => _grounds.Count == 0 && _blinded.Count == 0 && _profane.Count == 0 && _consecrated is null
-            && !_chaoticMight && !_shieldRegeneration && _maximumChaosResistance == 0 && _stationaryRadius == 0 && _stationary is null;
+            && !_chaoticMight && !_shieldRegeneration && _maximumChaosResistance == 0 && _accuracy == 0
+            && _stationaryRadius == 0 && _stationary is null;
 
         /// <summary>The player's own <see cref="LingerStat"/> configured via <see cref="Configure"/>.</summary>
         public int LingerMs { get { lock (_lock) return _lingerMs; } }

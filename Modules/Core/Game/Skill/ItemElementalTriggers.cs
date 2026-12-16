@@ -34,7 +34,7 @@ public static partial class Game
         {
             int amount = damage;
             bool crit = critical;
-            var components = MonsterTakenComponents(target, resisted, spell: true, now, takenRules);
+            var components = MonsterTakenComponents(target, resisted, spell: !attack, now, takenRules);
             acceptedLeech = () => LeechOnHitTargetLocked(player, target, components, amount, sources, id, crit);
         }
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,

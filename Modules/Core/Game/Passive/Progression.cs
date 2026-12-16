@@ -3225,7 +3225,7 @@ public static partial class Game
             ShieldEvasionPct: Get(Stat.ShieldEvasionRatingPlusPct),
             ShieldEnergyShieldPct: Get(Stat.ShieldMaximumEnergyShieldPlusPct),
             // Despite its name, shield_armour_+% increases all shield defences (native 0x14272b800).
-            // combined_shield_defences_+% is the native derived value, not a second additive source.
+            // DevotionStats maps Militant Faith's per-10-Devotion shield defences onto combined_shield_defences_+%.
             SharedShieldDefencesPct: ActorScale.Saturate((long)Get(Stat.ShieldArmourPlusPct)
                 + Get(Stat.CombinedShieldDefencesPlusPct)),
             NoShieldDefences: Get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
