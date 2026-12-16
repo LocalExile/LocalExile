@@ -217,7 +217,10 @@ public static partial class Game
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
-        var stun = new StunHit(stunning, effects[Stat.BaseStunThresholdReductionPlusPct],
+        int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
+        if (source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
+            threshold = ActorScale.Saturate((long)threshold + (skillStats?.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
+        var stun = new StunHit(stunning, threshold,
             effects[Stat.BaseStunDurationPlusPct], Melee: melee)
         {
             MonsterAttacker = true,
