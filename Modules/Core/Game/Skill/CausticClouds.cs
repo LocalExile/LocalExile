@@ -729,7 +729,12 @@ public static partial class Game
                     monster.LastHitBy = player;
                     CleanupDeadMonsterLocked(area, id, monster);
                     CollectVaalSoulAtDeathLocked(player, monster);
-                    source.Enqueue(() => DotKilled(player, id, monster));
+                    if (winner.Siphoning is not null)
+                    {
+                        OwnedKillLocked(monster, life);
+                        source.Enqueue(() => MonsterKilled(player, id, monster, byMinion: true, byHit: false));
+                    }
+                    else source.Enqueue(() => DotKilled(player, id, monster));
                 }
                 else if (!player.Connection.LockstepClient)
                     source.World(id, InstanceProtocol.LifeUpdate(id, life));
