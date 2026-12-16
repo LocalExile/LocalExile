@@ -808,23 +808,34 @@ public static partial class Game
         double dps = perMin / 60d;
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
+        int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
+        if (DamageStats.Prohibited(type, Get)) return false;
         // Both are Spells in the client's ActiveSkills.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.DamageOverTimeMultiplierPlusWithSpells);
+        double more = Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.CrueltyDamageOverTimePlusPctFinal) / 100d);
         if (isFire)
         {
             increased += (double)Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
                 + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
             multiplier += Get(Stat.FireDotMultiplierPlus);
-            dps *= DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+            more *= DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * Math.Max(0, 1 + Own(Stat.SupportBurningDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportGemElementalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal) / 100d);
         }
         else
         {
             increased += (double)Get(Stat.PhysicalDamagePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
             multiplier += Get(Stat.PhysicalDotMultiplierPlus);
+            more *= Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
         }
         dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
-            * SupportedDotMore(type, Get);
+            * more * SupportedDotMore(type, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(type, dps, duration)).DamagePerSecond;
         if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
