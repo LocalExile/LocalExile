@@ -275,10 +275,12 @@ public static partial class Game
                 double stackMore = VoltaxicBurstStackMore(remainingStacks, spell.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
+                double corpseMore = Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                    * (double)TotemAllowance(Player, gem.Effect, spell.Stats, caster) / 100);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
-                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
+                        damageMore: corpseMore * Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
                         playerOwned: false));
             });
         }
