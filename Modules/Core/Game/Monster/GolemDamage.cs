@@ -356,6 +356,8 @@ public static partial class Game
         if (blocked)
         {
             g.BlockedAt = now;
+            if (!partialBlock && !reflectedPhysical)
+                RecordMinionItemDefence(g, now, spellHit, true, false, false, 0);
             if (effects[Stat.LoseAllPowerChargesOnBlock] != 0 && !g.ChargesFollowOwner
                 && g.CombatCharges is { } charges && charges.Held(ChargeType.Power) is > 0 and var held)
             {
@@ -682,8 +684,12 @@ public static partial class Game
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
+        uint lifeBeforeItemHit = m.Life;
         m.Life = (uint)Math.Max(0, (long)m.Life - damage);
         if (damage > 0) MinionHeldAtOneLife(player, g, now);
+        if (!reflectedPhysical)
+            RecordMinionItemDefence(g, now, spellHit, blocked, suppressed, damageAfterInterception > 0,
+                lifeBeforeItemHit > m.Life ? lifeBeforeItemHit - m.Life : 0);
         if (reflectedPhysical)
         {
             player.Minions.OutputQueue.Add(new([], "minion takes reflected physical damage", g.Id, m, PlayerMinions.OutputKind.Life));
