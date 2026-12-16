@@ -72,20 +72,48 @@ public static partial class Game
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
+    static DamageModel.ResistanceValue MinionDotResistance(SpawnedMonster m, DamageType type, double now,
+        DamageModel.ResistanceValue resistance)
+    {
+        if (type == DamageType.Physical) return resistance;
+        var effects = m.Effects;
+        if (type == DamageType.Lightning && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
+            return resistance with { Value = 0 };
+        if (type == DamageType.Fire && MonsterOnLowLife(m))
+            resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
+                resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
+        if (type == DamageType.Chaos && !m.Walk.Moving(now))
+            resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value + effects[Stat.ChaosDamageResistancePctWhenStationary]) };
+        int maximum = effects[type switch
+        {
+            DamageType.Fire => Stat.BaseMaximumFireDamageResistancePct,
+            DamageType.Cold => Stat.BaseMaximumColdDamageResistancePct,
+            DamageType.Lightning => Stat.BaseMaximumLightningDamageResistancePct,
+            _ => Stat.BaseMaximumChaosDamageResistancePct,
+        }];
+        return resistance with { Maximum = (int)Math.Clamp((long)resistance.Maximum + maximum, 0, 90) };
+    }
+
+    internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now)
+    {
+        var m = minion.Monster;
+        double factor = MonsterDotTaken(m, type, now, null, minion);
+        if (type == DamageType.Physical && m.Effects[Stat.NoPhysicalDamageReduction] == 0)
+        {
+            long reduction = m.Effects.PhysicalReduction;
+            if (m.Walk.Moving(now)) reduction += m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+            factor *= (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
+        }
+        if (DamageTypes.IsElemental(type)) factor *= GolemElementalReductionFactor(m.Effects);
+        return factor;
+    }
+
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
-        var m = minion.Monster;
-        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now)
+        return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
             * GolemMeatShieldDamageFactor(minion);
-        if (type == DamageType.Physical) return factor * (100 - Math.Clamp(m.Effects.PhysicalReduction, 0, 90)) / 100d;
-        var resistance = MonsterHitResistance(m, type, default, now);
-        int additionalMaximum = m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")];
-        if (additionalMaximum != 0)
-            factor *= (100d - DamageModel.Capped(resistance.Value, Math.Clamp(resistance.Maximum + additionalMaximum, 0, 90)))
-                / (100d - DamageModel.Capped(resistance.Value, resistance.Maximum));
-        return DamageTypes.IsElemental(type) ? factor * GolemElementalReductionFactor(m.Effects) : factor;
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage
@@ -202,7 +230,7 @@ public static partial class Game
         double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
-            : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
+            : MinionDotTaken(golem, DamageType.Fire, to) * linkDamageTaken;
         // Unaffected ailments still expire and count for conditions. Suppress only their
         // damage, not other sources such as Infernal Legion or Death's Oath.
         var effects = m.Effects;
@@ -216,8 +244,9 @@ public static partial class Game
             : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
         double sanePhysical = GolemSaneDamageFactor(m.Effects, DamageType.Physical);
         double bleedFactor = ignoresDots ? 0
-            : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken
-                * (100 - m.Effects.PhysicalReduction) / 100d * sanePhysical;
+            : MinionDotTaken(golem, DamageType.Physical, to) * m.Ruptures.More(to) * supportReduction * linkDamageTaken
+                * sanePhysical * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+                    && m.Bleeds.StackLimitAt(to) == 1 && BleedCountsAsMoving(m, to) ? MovingBleedMultiplier : 1);
         double aggravation = ignoresDots ? 0 : AggravatedExtra(m, to) * linkDamageTaken * sanePhysical;
         double bleedTakenAsFire = Math.Clamp(m.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
         if (bleedTakenAsFire > 0)
@@ -244,7 +273,7 @@ public static partial class Game
             step = end;
         } while (step < to);
         SetBleedingExpiryRate(m, to);
-        double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken
+        double chaosFactor = ignoresDots ? 0 : MinionDotTaken(golem, DamageType.Chaos, to) * supportReduction * linkDamageTaken
             * GolemSaneDamageFactor(m.Effects, DamageType.Chaos);
         double oathEnd = Math.Min(to, golem.DeathsOathUntil);
         int oath = 0;

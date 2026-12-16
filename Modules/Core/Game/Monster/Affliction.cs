@@ -102,7 +102,7 @@ public static partial class Game
         }
         if (immune) return 0;
         double since = Math.Max(0, from - affliction.Started);
-        double taken = damageTaken * MonsterDotTaken(body, DamageType.Physical, to) * ((100 - body.Effects.PhysicalReduction) / 100d)
+        double taken = damageTaken * MinionDotTaken(minion, DamageType.Physical, to)
             * MinionSoulEaterDamageTaken(minion, to);
         double damage = affliction.Carry + (AfflictionDamageUnits(elapsed) - AfflictionDamageUnits(since)) * baseRate * taken;
         double whole = Math.Floor(damage);
