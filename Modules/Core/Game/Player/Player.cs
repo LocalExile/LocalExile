@@ -2573,6 +2573,7 @@ public static partial class Game
     static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
         ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+            * Slayer.DamageMore(playerStats.GetValueOrDefault, uniqueTarget: false)
             * UnboundAvatarElementalMore(player, playerStats);
 
     static double ScaleRighteousFireDps(double basis,
