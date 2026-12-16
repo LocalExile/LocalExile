@@ -32,6 +32,7 @@ public sealed partial class MercenaryModule
         public SpawnedMonster? HolyRelic;
         public bool HolyRelicSpawning;
         public double NextRelicNova;
+        public readonly List<(long Expires, ProjectileUse Use)> VenomBlades = [];
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
@@ -670,6 +671,7 @@ public sealed partial class MercenaryModule
         comp.RetiringTrapVisuals.Clear();
         comp.ActiveGrounds.Clear();
         comp.ActiveSummons.Clear();
+        comp.VenomBlades.Clear();
         comp.PendingAttack = null;
         return ids;
     }
@@ -3169,6 +3171,7 @@ public sealed partial class MercenaryModule
                     radius = ShieldChargeEndRadius * EvaluateForEffectLocked(player, comp, effect, attack,
                         null, now, pending.UseOffHand).AreaScaleFactor;
                 }
+            if (effect == 329 && pending.TravelLanding.HasValue) ReleaseCompanionVenomBladesLocked(player, comp, pending.From, landAt);
             if (pending.TravelLanding.HasValue && IsLeapSlam(player, effect))
                 LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
@@ -3319,6 +3322,7 @@ public sealed partial class MercenaryModule
                     chainFrom = chained.At;
                 }
             }
+
         }
 
         if (attack.Ground is { } ground)
@@ -4013,6 +4017,9 @@ public sealed partial class MercenaryModule
                 Fork = Math.Clamp(profile.Fork, 0, 8),
                 ForkAfterDistance = forkDistance,
             };
+        if (effect == 10849)
+            profile = profile with { Returns = true, ReturnOvershoot = 0 };
+
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
@@ -4156,6 +4163,24 @@ public sealed partial class MercenaryModule
             if (duration > 0 && dps > 0 && radius > 0)
                 offense = offense with { OnSpawn = flight => StartCompanionCausticTrail(session, flight, radius, duration, dps, art, Current) };
         }
+        if (effect == 10849 && skillStats is not null)
+        {
+            double lifetime = SkillDurationModifiers.Seconds(skillStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                key => m.Effects[key], skillStats.GetValueOrDefault);
+            int capacity = Math.Clamp(Get(Stat.MaximumNumberOfSnappingAdderProjectiles), 0, 256);
+            if (lifetime > 0 && capacity > 0)
+                offense = offense with
+                {
+                    OnReturn = flight =>
+                    {
+                        if (!Current()) return;
+                        comp.VenomBlades.RemoveAll(blade => blade.Expires <= session.Runtime.Now);
+                        if (comp.VenomBlades.Count < capacity)
+                            comp.VenomBlades.Add((session.Runtime.Now + ProjectileRuntime.Time(lifetime), flight.Use));
+                    },
+                };
+        }
+        var emitterKey = emitter is null ? owner : session.ActorKey(emitter.ObjectId, emitter);
         var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
         {
             Payload = offense,
@@ -5129,6 +5154,43 @@ public sealed partial class MercenaryModule
                 session.RainArt(ProjectileSession.Vector(at), id == 0 ? DarkBargainPlayerAo : DarkBargainSkeletonAo, 1.5, radius);
                 session.Enqueue(() => PublishMinionOutcomes(player));
             });
+        }
+    }
+
+    static void ReleaseCompanionVenomBladesLocked(Player player, CompanionRuntime comp,
+        (int X, int Y) from, (int X, int Y) at)
+    {
+        if (comp.VenomBlades.Count == 0 || NativeMonsterSkillStats(SkillsFor(player), 10849, comp.Monster.Level) is not { } native)
+            return;
+        var session = ProjectilesFor(player);
+        comp.VenomBlades.RemoveAll(blade => blade.Expires <= session.Runtime.Now);
+        int limit = Math.Clamp(native.GetValueOrDefault(Stat.SnappingAdderMaximumProjectilesReleased), 0, 256);
+        int retain = Math.Clamp(native.GetValueOrDefault(Stat.SnappingAdderPctChanceToRetainProjectileOnRelease), 0, 100);
+        double more = Math.Max(0, 1 + native.GetValueOrDefault(Stat.SnappingAdderReleasedProjectileDamagePlusPctFinal) / 100d);
+        var blades = comp.VenomBlades.Take(limit).ToArray();
+        var origin = ProjectileSession.Vector(at);
+        var heading = (origin - ProjectileSession.Vector(from)).Unit;
+        for (int i = 0; i < blades.Length; i++)
+        {
+            var blade = blades[i];
+            if (blade.Use.Payload is not ObjectProjectileOffense shot) continue;
+            if (AreaRng(player).Next(100) >= retain) comp.VenomBlades.Remove(blade);
+            var profile = blade.Use.Profile with
+            {
+                Id = Art.Projectile(VenomGyreReleased, 0), Count = 1,
+                Returns = false, CannotReturn = true, ReturnChancePercent = 0, ReturnRolls = null,
+                ParallelOrigins = null, NativeVolley = null, SequentialDelay = 0,
+            };
+            double progress = i / (double)blades.Length;
+            var direction = heading.Rotate(progress * Math.Tau);
+            var use = blade.Use with
+            {
+                Profile = profile, Origin = origin, Aim = origin + direction * profile.Range,
+                Payload = shot with { OnReturn = null, Hit = (s, hit) => shot.Hit(s, hit with { Multiplier = hit.Multiplier * more }) },
+                ReturnAnchor = null, RadialLaunchOffset = 0, ProjectileSpeeds = null, ProjectileTargets = null, ProjectilePayloads = null,
+            };
+            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(.2 * progress),
+                () => session.Active && !comp.Closed && !comp.Monster.Dead, () => session.ReleaseNow(use));
         }
     }
 
