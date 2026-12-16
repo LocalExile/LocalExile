@@ -120,7 +120,7 @@ public static partial class Game
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             long spacing = Math.Max(1, ProjectileRuntime.Time(interval / count));
             Runtime.Schedule(end, () => { if (geyser.List is not null) RemoveCremationGeyser(geyser); });
-            Runtime.Schedule(Runtime.Now + spacing, Fire);
+            Runtime.Schedule(Runtime.Now, Fire);
 
             void Fire()
             {
