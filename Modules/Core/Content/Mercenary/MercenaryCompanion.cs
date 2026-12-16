@@ -3284,6 +3284,34 @@ public sealed partial class MercenaryModule
         }
         if (attack.Spell) ProjectilesFor(player).CompanionStormOrbOnLightningUse(comp.EntityId, m, effect, now);
 
+        if (effect == 1047 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } shockNova)
+        {
+            var session = ProjectilesFor(player);
+            var area = player.Area;
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? shockNova : MergeSkillStats(shockNova, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && !player.Closed && !player.LeavingArea
+                && ReferenceEquals(player.Area, area) && player.PlayerLife > 0;
+            session.ScheduleShockNova(effect, m.Level, 0, pending.From, pending.Aim, own, m.Effects.Stats, Current, pulse =>
+            {
+                const string pulseSource = "mercenary shock nova pulse";
+                m.SetTemporaryStats(pulseSource, new Dictionary<uint, int>
+                {
+                    [Stat.ChanceToShockPct] = pulse.ExtraShockChance,
+                    [Stat.ShockMaximumMagnitudePlus] = own.GetValueOrDefault(Stat.ShockMaximumMagnitudePlus),
+                });
+                try
+                {
+                    if (ApplyCompanionAreaDamageLocked(player, comp, effect, attack, pulse.Centre, pulse.Radius,
+                        ProjectileWorldTime(player), pending.UseOffHand, damageScale: pulse.DamageMore,
+                        sequence: pending.Sequence, contactFilter: (_, at) => pulse.OutsideInnerRadius(at)))
+                        session.Enqueue(() => PublishMinionOutcomes(player));
+                }
+                finally { m.RemoveTemporaryStats(pulseSource); }
+            }, companion: true);
+            return false;
+        }
+
         if (effect == SteelskinAllyEffect && attack.Use is { } guard)
         {
             if (pending.GuardRecipient is { } recipient
@@ -5190,7 +5218,7 @@ public sealed partial class MercenaryModule
             if (enemyId == excludeTarget || !MinionMayTarget(enemy)) continue;
             var at = enemy.Walk.Position(now);
             if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))
-                || lineOfSight && !MeleeArcSight(player, center, at)) continue;
+                || lineOfSight && !MeleeArcSight(player, center, at) || contactFilter?.Invoke(enemyId, at) == false) continue;
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
