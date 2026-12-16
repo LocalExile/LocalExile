@@ -118,6 +118,7 @@ public static partial class Game
         var profile = new ProjectileProfile(meta?.Id ?? "Metadata/Projectiles/GhostProjectile")
         {
             Count = 1,
+            Pierce = GatewayProjectileModifiers.PierceBudget(stats.GetValueOrDefault, arrowSkill: false),
             Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
             Range = range,
         };

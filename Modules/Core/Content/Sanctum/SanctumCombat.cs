@@ -189,7 +189,8 @@ public static class SanctumCombat
     /// Applies Resolve/Inspiration/Aegis loss from an incoming enemy hit in a Sanctum floor room.
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
-    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, double sanctumDamage, double now, Random rng)
+    public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, double sanctumDamage, double now, Random rng,
+        bool projectileContact = false)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || sanctumDamage <= 0)
             return false;
@@ -213,6 +214,8 @@ public static class SanctumCombat
         // 1. Evasion -> Resolve Avoidance check.
         if (!noDefences && !run.HasEffect("AfflictionNoResolveAvoidance"))
         {
+            int projectileAvoidance = projectileContact ? run.Relics.ProjectileResolveAvoidancePct : 0;
+            if (projectileAvoidance > 0 && rng.NextDouble() * 100 < projectileAvoidance) return false;
             double avoidPct = Math.Min(75.0, EvasionResolveAvoidancePct(evasion) * defences);
             if (avoidPct > 0 && rng.NextDouble() * 100.0 < avoidPct)
             {

@@ -7,6 +7,8 @@ public static partial class Game
     internal const string FuseArrowProjectile = "Metadata/Projectiles/FuseArrow";
     const string ExplosiveArrowExplosion = "Metadata/Effects/Spells/explosivearrow_2/explosion/explosion.ao";
 
+    static bool SpectreExplosiveArrow(int effect) => effect is 1111 or 1114;
+
     static bool IsExplosiveArrow(string? effect) =>
         effect is "ExplosiveArrow" or "ExplosiveArrowAltX" or "ExplosiveArrowAltY" or "ExplosiveArrowRoyale";
 
@@ -48,12 +50,20 @@ public static partial class Game
             Art.AnimatedInPlaceOf(ExplosiveArrowExplosion, context.Variation), damage) { HitInputs = explosion };
     }
 
-    internal sealed class ExplosiveFuses(ProjectileSession session, ProjectileUse first, ExplosiveFuseSpec spec,
+    internal sealed class ExplosiveFuses(ProjectileSession session, ProjectileUse first, ExplosiveFuseSpec? spec,
         ProjectileVector position, SpawnedMonster? target, uint targetId)
     {
         public ProjectileSession Session { get; } = session;
         public ProjectileUse First { get; } = first;
-        public ExplosiveFuseSpec Spec { get; } = spec;
+        public ExplosiveFuseSpec? Spec { get; } = spec;
+        public Action<ProjectileUse, ProjectileVector, int>? LegacyImpact { get; init; }
+        public long LegacyExpiry { get; private set; }
+
+        public void AddLegacy(long expiry)
+        {
+            Count++;
+            LegacyExpiry = expiry;
+        }
         public ProjectileVector Position { get; } = position;
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
@@ -100,7 +110,7 @@ public static partial class Game
             }
 
             var normal = Combine(0);
-            return Spec.Damage.Poison with
+            return Spec!.Damage.Poison with
             {
                 Min = normal.Regular.Min, Max = normal.Regular.Max,
                 CriticalMin = normal.Regular.CriticalMin, CriticalMax = normal.Regular.CriticalMax,
@@ -127,7 +137,7 @@ public static partial class Game
                     hit = hit.Add(fuseHit.Scale(more));
                 }
             }
-            return hit.Scale(Math.Max(0, 1 + Count * Spec.HitPerFuse / 100d));
+            return hit.Scale(Math.Max(0, 1 + Count * Spec!.HitPerFuse / 100d));
         }
     }
 
@@ -230,10 +240,11 @@ public static partial class Game
                 lock (fuses)
                 {
                     fuses.RemoveAll(candidate => !candidate.Session.Active || candidate.Detonated);
-                    first = fuses.Count == 0;
-                    group = first ? CreateGroup() : fuses[0];
+                    var existing = fuses.Find(candidate => candidate.Spec is not null);
+                    first = existing is null;
+                    group = existing ?? CreateGroup();
                     group.Add(shot, fuse);
-                    immediate = group.Count >= group.Spec.Limit || target.Dead;
+                    immediate = group.Count >= group.Spec!.Limit || target.Dead;
                     if (immediate) fuses.Remove(group);
                     else if (first) fuses.Add(group);
                 }
@@ -253,6 +264,55 @@ public static partial class Game
                 else
                     group.Session.QueueDeathDetonation(group);
             }
+        }
+
+        internal void AddSpectreExplosiveFuse(ProjectileEvent value, long duration, int limit,
+            Action<ProjectileUse, ProjectileVector, int> impact)
+        {
+            var use = value.Projectile.Use;
+            long expiry = value.At + duration;
+            int stackLimit = Math.Max(1, limit);
+            ExplosiveFuses group;
+            bool first, immediate = false;
+            if (value.HitTarget is { } key && Player.Area.Monsters.TryGetValue(key.Id, out var target)
+                && Key(key.Id, target) == key && !target.Invulnerable)
+            {
+                var fuses = FusedEnemies.GetOrCreateValue(target);
+                lock (fuses)
+                {
+                    fuses.RemoveAll(candidate => !candidate.Session.Active || candidate.Detonated);
+                    var existing = fuses.Find(candidate => candidate.LegacyImpact is not null
+                        && ReferenceEquals(candidate.Session, this) && candidate.First.Owner == use.Owner);
+                    first = existing is null;
+                    group = existing ?? new(this, use, null, value.Position, target, key.Id) { LegacyImpact = impact };
+                    immediate = target.Dead || group.Count + 1 >= stackLimit;
+                    group.AddLegacy(immediate ? value.At : expiry);
+                    if (immediate) fuses.Remove(group);
+                    else if (first) fuses.Add(group);
+                }
+            }
+            else
+            {
+                if (value.Reason != ProjectileEndReason.Terrain) return;
+                first = true;
+                group = new(this, use, null, value.Position, null, 0) { LegacyImpact = impact };
+                group.AddLegacy(expiry);
+            }
+            if (first)
+            {
+                lock (activeExplosiveFuses) activeExplosiveFuses.Add(group);
+            }
+            long deadline = group.LegacyExpiry;
+            Runtime.Schedule(immediate ? Math.Max(Runtime.Now, value.At) : deadline, () =>
+            {
+                if (immediate || group.LegacyExpiry == deadline) DetonateExplosiveArrow(group, Runtime.Now);
+            });
+        }
+
+        internal void ImpactSpectreExplosiveFuse(ProjectileUse use, ProjectileVector centre, double radius)
+        {
+            Effect((int)Math.Round(centre.X), (int)Math.Round(centre.Y), ExplosiveArrowExplosion, ProjectileRuntime.Time(1), radius);
+            Runtime.Impact(use, centre, new("spectre-explosive-arrow", radius));
         }
 
         static bool ClaimExplosiveFuses(ExplosiveFuses group)
@@ -278,7 +338,13 @@ public static partial class Game
                     centre = Vector(target.Walk.Position(at / (double)ProjectileRuntime.QuantaPerSecond));
             }
 
-            var spec = group.Spec;
+            if (group.LegacyImpact is { } legacyImpact)
+            {
+                legacyImpact(group.First, centre, group.Count);
+                return;
+            }
+
+            var spec = group.Spec!;
             var first = (ProjectileOffense)group.First.Payload!;
             double ailments = Math.Max(0, 1 + group.Count * spec.AilmentPerFuse / 100d);
             var blast = first with
