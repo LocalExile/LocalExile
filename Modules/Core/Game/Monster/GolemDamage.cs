@@ -625,7 +625,9 @@ public static partial class Game
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
             damageAfterInterception += value;
             bool bypass = bypassByBlock ? !blocked : isChaos && !chaosNoBypass;
-            damage += g.ShieldPool.Damage(value, bypass, now);
+            damage += !bypassByBlock && !isChaos
+                ? IncomingResourceDefences.Damage(g.ShieldPool, value, effects[IncomingResourceDefences.BypassStat], now)
+                : g.ShieldPool.Damage(value, bypass, now);
             return value;
         }
 
