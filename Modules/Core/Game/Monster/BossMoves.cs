@@ -54,6 +54,14 @@ public static partial class BossMoves
             : Math.Clamp(stats.GetValueOrDefault(Stat.BaseSpellRepeatCount) + stats.GetValueOrDefault(Stat.SkillRepeatCount), 0, 255);
     }
 
+    /// <summary>The extra casts of a spell that lands as an area, a contact or a marker. Flameblast uses its count as stages;
+    /// channelled spells and totems' summons have none.</summary>
+    public static int AreaRepeats(SkillCatalog catalog, int effect, Func<uint, int> get) =>
+        !catalog.IsSpell(effect) || catalog.IsAttack(effect) || catalog.IsChannelled(effect) || catalog.IsProjectile(effect)
+            || SkillCatalog.ActionTypeId(effect) is not { } type || type is "ChargedBlast" || type != "Arc" && !catalog.IsArea(effect)
+            || get(Stat.DisableSkillRepeats) != 0 ? 0
+            : Math.Clamp(get(Stat.BaseSpellRepeatCount) + get(Stat.SkillRepeatCount), 0, 255);
+
     /// <summary>The barrage a skill fires, or null for a single shot. A repeated spell's shots are one cast
     /// (<paramref name="seconds"/>) apart.</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds)

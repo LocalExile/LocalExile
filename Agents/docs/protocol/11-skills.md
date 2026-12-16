@@ -1569,7 +1569,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   `SpellRepeats` sends the count with the skill and the server repeats its releases (`ScheduleGemProjectile`) and
   area hits (`LaunchProjectile`) a cast time apart, with the use's one cost and critical roll; a new action cancels the
   rest. A monster's projectile spells repeat the same way (`BossMoves.ShotRepeats`): one volley a cast, aimed anew each
-  time, and the monster stays in its action until the last one; its area and contact spells still land once.
+  time, and the monster stays in its action until the last one. Its area and contact spells (`BossMoves.AreaRepeats`) land
+  once a cast where the use was aimed, Fire Nova's later casts with `fire_nova_damage_+%_per_repeat_final` × index
+  (ESTIMATED linear); Flameblast's count is its stages. Whether the client re-aims a repeat is not traced.
   The ordinary Ice Nova replay uses the same timing; see “Ice Nova's ring” above.
   Not modelled: the final-repeat and per-repeat stats (Greater and Awakened Spell Echo), and whether a repeat re-aims
   at a moving target.

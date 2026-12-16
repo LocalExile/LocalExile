@@ -209,8 +209,11 @@ public static partial class Game
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
-        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
+        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null)
+            // The client plays the spell again for each repeat, as the server lands it (AreaSpellRepeats).
+            return LandsOncePerCast(attack) && BossMoves.AreaRepeats(catalog, effect, key => raw.FirstOrDefault(s => s.Item1 == key).Item2)
+                is > 0 and var casts ? [.. own, (Stat.SkillRepeatCount, casts)] : own;
         if (attack.Trap is null)
         {
             int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
@@ -2777,8 +2780,8 @@ public static partial class Game
         }
         m.MeleeClock = null;
         int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)
-            : a.Effect is int repeated && (a.Projectile is not null || ShouldUseOrdinaryMonsterProjectileFlight(a))
-                ? 1 + BossMoves.ShotRepeats(SkillsFor(player), repeated, m.Level) : 1;
+            : 1 + AreaSpellRepeats(player, m, a) + (a.Effect is int repeated && (a.Projectile is not null || ShouldUseOrdinaryMonsterProjectileFlight(a))
+                ? BossMoves.ShotRepeats(SkillsFor(player), repeated, m.Level) : 0);
         m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
@@ -3509,8 +3512,11 @@ public static partial class Game
         if (stanceContact is null && a.Effect is int rain && MonsterBlastRain(rain) && m.Variety is { } archer
             && SkillAnimations.Key(SkillsFor(player), rain, DualWields(archer)) is { } shotKey)
             stanceContact = SkillsFor(player).MonsterContact(archer.Id, shotKey, seq)?.ContactFraction;
+        int repeats = area ? 0 : AreaSpellRepeats(player, m, a);
+        async Task<bool> NextCast(int cast) => await WaitMonsterActionTime(player, id, m, action,
+            startedAt + contactDelay + cast * CastPeriod(player, seconds));
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
-        if (AreaSetup.Runs(player) && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        if (AreaSetup.Runs(player) && repeats == 0 && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
@@ -3708,7 +3714,9 @@ public static partial class Game
             }
             if (a.Effect == ExpeditionEgg && m.Variety?.Row == 9290)
                 await PlaceMonsterMarker(player, id, m, a with { Effect = ExpeditionEggBurst }, strike, areaAim, action, seq);
-            else await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
+            else
+                for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+                    await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
             return false;
         }
         if (a.Projectile is { } projectile)
@@ -3743,6 +3751,10 @@ public static partial class Game
             LaunchMonsterProjectile(player, id, m, a with { Projectile = ordinary }, ordinary, action,
                 projectileAim, sequence: seq, hideVisual: true);
             ReleaseBarrage(player, id, m, a with { Projectile = ordinary }, ordinary, action, seq, seconds, hideVisual: true);
+            double landedNow = AreaTime(player);
+            for (int cast = 1; cast <= repeats; cast++)
+                LaunchMonsterProjectile(player, id, m, RepeatedCast(player, m, a, cast) with { Projectile = ordinary }, ordinary, action,
+                    projectileAim, landedNow + cast * CastPeriod(player, seconds), sequence: seq, hideVisual: true);
             return false;
         }
         if (arcMinion is uint arcTarget)
@@ -3773,10 +3785,10 @@ public static partial class Game
         {
             if (a.Effect == BoarBanditReaveEffect)
             {
-                int repeats = BoarReaveRepeats(SkillsFor(player), m.Level);
+                int reaves = BoarReaveRepeats(SkillsFor(player), m.Level);
                 double period = player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames
                     ? frames * (FrameMs / 1000d) : seconds;
-                for (int hit = 0; hit <= repeats; hit++)
+                for (int hit = 0; hit <= reaves; hit++)
                 {
                     if (hit > 0 && !await WaitMonsterActionTime(player, id, m, action,
                             startedAt + contactDelay + hit * period)) return false;
@@ -3811,14 +3823,16 @@ public static partial class Game
             };
             if (a.Effect == ArchitectBloodExplosion && a.Ground is { } blood && blood.Radius != radius)
                 a = a with { Ground = blood with { Radius = radius } };
-            await MonsterAreaHit(player, id, m, a, action, areaAim, radius, seq, reaveFrom: null);
+            for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+                await MonsterAreaHit(player, id, m, RepeatedCast(player, m, a, cast), action, areaAim, radius, seq, reaveFrom: null);
             if (a.Effect == FleshrendDesecrate)
                 await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
                     () => MonsterActionCurrent(player, id, m, action));
             return false;
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
-        await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
+        for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+            await MonsterContact(player, id, m, action, seq, RepeatedCast(player, m, a, cast), hammerAim: null, strikeAim: beamAim);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
@@ -3830,6 +3844,26 @@ public static partial class Game
             }
         return false;
     }
+
+    static bool LandsOncePerCast(MonsterAttack a) => a is { Projectile: null, Summon: null, Trap: null, Storm: null, Use: null, ComboSteps: null }
+        && !a.IsDischarge;
+
+    // The extra casts of one use of a monster's area, contact or marker spell. Each lands where the use was aimed, as the
+    // client draws it, at the same contact of its own cast.
+    static int AreaSpellRepeats(Player player, SpawnedMonster m, MonsterAttack a)
+    {
+        if (a.Effect is not int effect || !LandsOncePerCast(a)) return 0;
+        var catalog = SkillsFor(player);
+        if (BossMoves.StrikeOf(catalog, effect, m.Level) is not null || MonsterPulse.Applies(effect)) return 0;
+        var stats = GolemData.Skill(catalog, effect, m.Level).Stats;
+        return BossMoves.AreaRepeats(catalog, effect, key => stats.GetValueOrDefault(key));
+    }
+
+    // ESTIMATED: linear in the repeat's index, as Greater Spell Echo's per-repeat stat (GreaterEchoHitMore).
+    static MonsterAttack RepeatedCast(Player player, SpawnedMonster m, MonsterAttack a, int cast) =>
+        cast > 0 && a.Effect is int effect && GolemData.Skill(SkillsFor(player), effect, m.Level).Stats
+            .GetValueOrDefault(Stat.FireNovaDamagePlusPctPerRepeatFinal) is not 0 and var more
+            ? a with { Damage = a.Damage.Scale(Math.Max(0, 1 + cast * (more / 100d))) } : a;
 
     // The length of one cast of a repeated skill on the client: whole frames on lockstep.
     static double CastPeriod(Player player, double seconds) =>
