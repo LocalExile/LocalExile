@@ -556,6 +556,8 @@ public static partial class Game
         if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
             AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
                 + values.GetValueOrDefault(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * 30 / 100));
+        if (golem.Shield == 0)
+            AddStat(Stat.DamagePlusPct, values.GetValueOrDefault(Stat.DamagePlusPctWhenCurrentlyHasNoEnergyShield));
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
         // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither
@@ -1710,11 +1712,12 @@ public static partial class Game
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
-        const uint noShieldMight = Stat.UnholyMightWhileYouHaveNoEnergyShield;
-        bool shieldControlsMight = GolemStat(golem.Gear, noShieldMight) > 0
-            || NecromanticShieldStats(player, playerStats)?.GetValueOrDefault(noShieldMight) > 0;
+        static bool NeedsEmptyShield(IReadOnlyDictionary<uint, int>? stats) =>
+            stats is not null && (stats.GetValueOrDefault(Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0
+                || stats.GetValueOrDefault(Stat.DamagePlusPctWhenCurrentlyHasNoEnergyShield) != 0);
+        bool watchEmptyShield = NeedsEmptyShield(golem.Gear) || NeedsEmptyShield(NecromanticShieldStats(player, playerStats));
         bool shieldWasEmpty = golem.Shield == 0;
-        if (shieldControlsMight) hash.Add(shieldWasEmpty);
+        if (watchEmptyShield) hash.Add(shieldWasEmpty);
         hash.Add(OwnerMaximumPowerCharges(playerStats));
         if (golem.ChargesFollowOwner || GolemStat(playerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0)
             foreach (var (stat, value) in ChargeMaxima.Compute(key => GolemStat(playerStats, key))) hash.Add((stat, value));
@@ -1792,7 +1795,7 @@ public static partial class Game
         if (player.MinionOrigins.TryGetValue(golem.Id, out var origin))
             player.MinionOrigins[golem.Id] = origin with { Object = SyncLifeMaximum(origin.Object, m, maximum) };
         golem.ShieldPool.SetMaximum(NativeEnergyShield(pools.MaximumEnergyShield));
-        if (shieldControlsMight && shieldWasEmpty != (golem.Shield == 0))
+        if (watchEmptyShield && shieldWasEmpty != (golem.Shield == 0))
             m.Mods = GolemModifiers(player, golem, playerStats, now, ownerResistances);
         PublishEnergyShieldLocked(player, golem);
         if (!golem.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal))

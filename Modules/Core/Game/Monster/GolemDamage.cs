@@ -184,7 +184,8 @@ public static partial class Game
     static int GolemBlockChance(Player player, GolemState.Golem golem, bool spell, bool protective, double now, bool projectileContact = false, SpawnedMonster? attacker = null)
     {
         var effects = golem.Monster.Effects;
-        if (!spell && effects[Stat.CannotBlockAttacks] != 0) return 0;
+        if (effects[spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks] != 0
+            || golem.Shield == 0 && effects[Stat.CannotBlockWhileNoEnergyShield] != 0) return 0;
         if (protective && !spell)
         {
             int maximum = Math.Clamp(player.Pools.BlockChanceMax, 0, DamageModel.BlockChanceCap);
