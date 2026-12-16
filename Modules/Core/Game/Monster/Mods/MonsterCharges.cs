@@ -383,6 +383,14 @@ public static partial class Game
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
     }
 
+    public static bool SpendMonsterEnduranceChargeLocked(GameArea area, SpawnedMonster monster, double now)
+    {
+        if (!MonsterCharges.TryGetValue(monster, out var state) || state.Endurance <= 0 || now >= state.EnduranceUntil) return false;
+        state.Endurance--;
+        SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now);
+        return true;
+    }
+
     /// <summary>Steps monster charge expiry and periodic generators (<c>of Endurance</c>, <c>Charged</c>,
     /// <c>Enraging</c>) once per recovery tick (every 0.5 s).</summary>
     public static void StepMonsterChargesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now, Random rng)

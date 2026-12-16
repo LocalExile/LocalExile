@@ -59,6 +59,7 @@ public sealed partial class MercenaryModule
         public int AttackPoolActions;
         /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
         public double LastCombatVoice = double.NegativeInfinity;
+        public int TectonicSlams;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
@@ -3279,7 +3280,7 @@ public sealed partial class MercenaryModule
             if (attack.AreaAtSelf && skill.Effect is not (3306 or 6273 or 12018))
             {
                 actionTargetId = null;
-                if (skill.Effect is not (120 or 4807 or 9569 or 10478 or 10492 or 11074)
+                if (skill.Effect is not (120 or 8976 or 4807 or 9569 or 10478 or 10492 or 11074)
                     && SkillsFor(player).EffectId(skill.Effect) is not (
                         "SunderAltMercenary" or "VolcanicFissureAltMercenary" or "LacerateMercenary"
                         or "RemoteSlamMercenary" or "PerforateMercenary" or "ChainHookAltMercenary"))
@@ -3339,6 +3340,63 @@ public sealed partial class MercenaryModule
             : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
                 attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
         player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
+    }
+
+    static void ReleaseCompanionTectonicSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
+        int charges = MonsterChargesOf(actor).Endurance;
+        int chance = Get(Stat.TectonicSlamSideCrackAdditionalChancePct)
+            + charges * Get(Stat.TectonicSlamSideCrackAdditionalChancePctPerEnduranceCharge);
+        int area = charges * Get(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
+        if (++comp.TectonicSlams == 3)
+        {
+            comp.TectonicSlams = 0;
+            SpendMonsterEnduranceChargeLocked(player.Area, actor, now);
+        }
+        double scale = SkillArea.RadiusMultiplier(area) * (100 + SkillArea.RadiusPercent(Get, spell: false)) / 100d;
+        var paths = TectonicFissures.Plan(pending.From, pending.Aim, pending.Sequence, comp.EntityId,
+            0, chance, false, extra => (float)(scale * SkillArea.RadiusMultiplier(extra)));
+        var session = ProjectilesFor(player);
+        HashSet<uint> seen = [];
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        const double tick = (double)ProjectileRuntime.TickQuanta / ProjectileRuntime.QuantaPerSecond;
+        double duration = paths.Max(path => path.Ends);
+        for (double frame = 0; frame < duration + tick; frame += tick)
+        {
+            double elapsed = Math.Min(frame, duration);
+            session.ScheduleContact(ProjectileRuntime.Time(now + elapsed), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                foreach (var path in paths)
+                {
+                    if (path.Starts > elapsed || path.Ends < elapsed - tick || path.ScanWidth <= 0) continue;
+                    float start = path.DistanceAt(elapsed - tick) - path.SectionLength / 2;
+                    float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
+                    var centre = path.Origin + path.Direction * ((start + end) / 2);
+                    double halfWidth = path.ScanWidth / 2d;
+                    foreach (var (id, enemy) in player.Area.MonstersNear(((int)centre.X, (int)centre.Y), (end - start) / 2 + halfWidth + 8))
+                    {
+                        if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
+                        var cell = enemy.Walk.Position(when);
+                        var offset = new System.Numerics.Vector2(cell.X + .5f, cell.Y + .5f) - path.Origin;
+                        double along = System.Numerics.Vector2.Dot(offset, path.Direction);
+                        double lateral = Math.Abs(offset.X * path.Direction.Y - offset.Y * path.Direction.X);
+                        int size = Math.Max(0, LivingCollision.Size(enemy));
+                        if (along < start - size || along > end + size || lateral > halfWidth + size) continue;
+                        seen.Add(id);
+                        var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, enemy, when, pending.UseOffHand);
+                        CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, when, isProjectile: false,
+                            sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+                    }
+                }
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
@@ -3477,6 +3535,12 @@ public sealed partial class MercenaryModule
         if (effect == 11977)
         {
             ReleaseCompanionVoltaxicBurstLocked(player, comp, pending, now);
+            return false;
+        }
+
+        if (effect == 8976)
+        {
+            ReleaseCompanionTectonicSlamLocked(player, comp, pending, now);
             return false;
         }
 
