@@ -53,7 +53,12 @@ public static partial class Game
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, FriendlyHitAgainst(source, attack, target, now).Roll(random), target.Life, target.MaxLife, random, out bool critical,
+        var baseHit = FriendlyHitAgainst(source, attack, target, now);
+        int lightningExtraRolls = source.Effects[Stat.ExtraDamageRollsWithLightningDamage];
+        var rolledBase = lightningExtraRolls != 0
+            ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
+            : baseHit.Roll(random);
+        var rolled = MonsterModHit(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
             () => source.Effects[Stat.NoCriticalStrikeMultiplier] != 0 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);

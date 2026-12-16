@@ -289,9 +289,12 @@ public static partial class Game
             if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
             if (towerMore != 1) offense = offense.Scale(towerMore);
         }
+        int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
         var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
             ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
-            : offense.Roll(random);
+            : lightningExtraRolls != 0
+                ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
+                : offense.Roll(random);
         int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
             + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
         rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
