@@ -1000,6 +1000,14 @@ public sealed partial class MercenaryModule
         for (int i = 0; i < baseKit.Count; i++)
         {
             var entry = baseKit[i];
+            // DonutCircleMercenary has the centre multiplier and final radius stat but no Area tag.
+            if (entry.Effect == 10045 && entry.Attack.AreaRadius <= 0
+                && NativeMonsterSkillStats(skills, entry.Effect, merc.Level) is { } crush)
+            {
+                int Get(uint key) => crush.GetValueOrDefault(key);
+                int radius = SkillArea.Radius(SkillArea.BaseRadius(skills.EffectId(entry.Effect), Get), Get, spell: false);
+                baseKit[i] = entry = entry with { Attack = entry.Attack with { AreaRadius = radius } };
+            }
             if (entry.Effect == 5463 && entry.Attack.AreaRadius <= 0)
                 baseKit[i] = entry = entry with { Attack = entry.Attack with { AreaRadius = SkillArea.BaseRadius("EarthquakeAltX", _ => 0) } };
             if (entry.Effect == 9569 && entry.Attack.AreaRadius <= 0)
@@ -5743,7 +5751,10 @@ public sealed partial class MercenaryModule
             if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))
                 || lineOfSight && !MeleeArcSight(player, center, at) || contactFilter?.Invoke(enemyId, at) == false) continue;
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase, strikeElement);
-            off = ScaleCompanionOffence(off, damageScale, damageScale * ailmentScale);
+            double more = damageScale;
+            if (attack.DamageMoreAtAreaCentre != 0 && Dist(center, at) <= radius / 3)
+                more *= Math.Max(0, 1 + attack.DamageMoreAtAreaCentre / 100d);
+            off = ScaleCompanionOffence(off, more, more * ailmentScale);
             if (unavoidable) off = off with { IgnoreEvasion = true };
             if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence,
                 intimidatingExert: intimidatingExert, ailmentScale: ailmentScale, immolationExplosion: immolationExplosion))
