@@ -812,7 +812,7 @@ public static partial class Game
             if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attackHit && !melee, Get);
             double taken = Math.Max(0, 1 + (increased + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
             value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * taken
-                * suppressionFactor * fortificationFactor * finalFactor * PlayerDamageTaken.TypedFinalFactor(type, Get)
+                * suppressionFactor * fortificationFactor * finalFactor * AllyFinalHitFactor(m, type, now)
                 * (blocked ? PlayerDamageTaken.BlockedPct(type, Get) / 100d : 1)), 0, int.MaxValue);
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {

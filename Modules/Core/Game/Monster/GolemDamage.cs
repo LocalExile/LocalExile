@@ -649,10 +649,9 @@ public static partial class Game
             if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct]
                 + effects[Stat.BaseElementalDamageTakenWhenHitPlusPct] + (moving ? 0 : stationaryElemental);
             double typeTaken = effects.DamageTaken(spellHit, increase);
-            if (elemental) typeTaken *= Math.Max(0, 1 + effects[Stat.ElementalDamageTakenPlusPctFinal] / 100d);
             value = (int)Math.Round(value * typeTaken * taken
                 * GolemMeatShieldDamageFactor(g)
-                * GolemSaneDamageFactor(effects, type)
+                * AllyFinalHitFactor(m, type, now)
                 * soulDamageTaken
                 * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d));
             if (prevented != 0) value = DamageModel.Suppress(value, prevented);
