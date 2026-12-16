@@ -28,6 +28,7 @@ public static partial class Game
     const int CycloneIceRadius = 4;
     const int SpectreHydraBarrage = 6040;
     const int SpectreSpectralThrow = 2927;
+    const int SpectreColdFlameDash = 4977;
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -1042,6 +1043,31 @@ public static partial class Game
                 g.Monster.Walk.Teleport(centre.X, centre.Y, now);
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, centre.X, centre.Y),
                     null, g.Id, g.Monster, WorldId: g.Id));
+            }
+        }
+        if (a.Effect == SpectreColdFlameDash && g.Definition.Kind == "Spectre")
+        {
+            centre = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, at, action.Aim,
+                SkillsFor(player).BehaviourVariation(a.Effect), LivingCollision.Size(g.Monster));
+            area = true;
+            if (centre != at)
+            {
+                g.Monster.Walk.Teleport(centre.X, centre.Y, now);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, centre.X, centre.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                    null, g.Id, g.Monster, WorldId: g.Id));
+                var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+                int Own(uint key) => GolemStat(a.Stats, key);
+                double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+                int radius = Math.Max(1, SkillArea.Radius(9, stats.GetValueOrDefault, spell: true));
+                int steps = Math.Max(1, (int)Math.Ceiling(Dist(at, centre) / radius));
+                System.Diagnostics.Debug.Assert(Own(Stat.BaseSkillEffectDuration) == 4000);
+                for (int i = 0; i <= steps; i++)
+                {
+                    double fraction = i / (double)steps;
+                    var spot = (at.X + (int)Math.Round((centre.X - at.X) * fraction), at.Y + (int)Math.Round((centre.Y - at.Y) * fraction));
+                    if (player.Layout.WalkableFor(spot.Item1, spot.Item2, 0))
+                        PlaceSkillChillingGroundLocked(player, spot, radius, duration, stats, proxy: true);
+                }
             }
         }
         if (a.Effect == 869)
