@@ -5950,6 +5950,8 @@ public sealed partial class MercenaryModule
             SetStats(player, comp.EntityId, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
         }
 
+        if (!diverted) CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, damage, comp.Recoup, now);
+
         // Guard skill absorption (Molten Shell / Steelskin) before ES & Life
         int remaining = damage;
         if (!diverted && comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
