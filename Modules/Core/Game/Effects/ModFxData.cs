@@ -489,7 +489,7 @@ public static class ModFxData
             {
                 string kind = RequiredString(s, "kind");
                 string key = kind == "always"
-                    ? (s.TryGetProperty("key", out var kEl) && kEl.ValueKind == JsonValueKind.String ? kEl.GetString()! : "")
+                    ? (s.TryGetProperty("key", out var kEl) && kEl.ValueKind == JsonValueKind.String ? kEl.GetString() ?? "" : "")
                     : RequiredString(s, "key");
                 sources.Add((kind, key));
             }

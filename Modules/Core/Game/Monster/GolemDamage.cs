@@ -597,11 +597,13 @@ public static partial class Game
                     Stat.NeverChill when settings.NeverChill => 1,
                     Stat.NeverFreeze when settings.NeverFreeze => 1,
                     Stat.NeverShock when settings.NeverShock => 1,
-                    Stat.ChanceToFreezePct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.FreezeChance),
-                    Stat.ChanceToShockPct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.ShockChance),
+                    Stat.ChanceToFreezePct => settings.FreezeChance,
+                    Stat.ChanceToShockPct => settings.ShockChance,
+                    Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
+                    Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                     Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
                     Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
-                    _ => sourceEffects[stat],
+                    _ => settings.SourceStat(stat),
                 };
                 bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
                 int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)

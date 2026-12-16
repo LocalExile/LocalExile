@@ -496,6 +496,13 @@ public static class UtilityFlasks
         public IEnumerable<Source> Sources(Flasks.Effects running) =>
             [.. _uses.Where(u => Running(u.Effects, running)).SelectMany(u => u.Stats)];
 
+        public IEnumerable<Source> Sources(Flasks.Effects running, double at)
+        {
+            foreach (var use in _uses)
+                if (use.Effects.Any(effect => running.ExpectedEnd(effect, at) > at))
+                    foreach (var stat in use.Stats) yield return stat;
+        }
+
         /// <summary>Whether an effective recovery use currently supplies the requested flag.</summary>
         public bool HasStat(Flasks.Effects running, uint stat, double at)
         {
@@ -554,7 +561,9 @@ public static class UtilityFlasks
         public int SelfChaosDamageLifePctPerMinute { get; set; }
         public int SelfChaosDamageFlatPerMinute { get; set; }
         public IReadOnlyDictionary<uint, int>? LocalStats { get; init; }
-        public double EffectPower { get; init; } = 1;
+        double _effectPower = 1;
+        public double EffectPower { get => _effectPower; init => _effectPower = value; }
+        internal void RetunePower(double power) => _effectPower = power;
         public double PeriodicThrough { get; set; } = Started;
         public double Ends { get; set; } = Ends;
         public double ExpiryRate { get; set; } = 1;
@@ -646,7 +655,7 @@ public static class UtilityFlasks
                 rate = Math.Max(.25, rate);
                 foreach (var effect in _active)
                 {
-                    effect.Ends = RecipientEffectTime.RetimedDeadline(effect.Ends, now, expiryRate, rate);
+                    effect.Ends = RecipientEffectTime.RetimedDeadline(effect.Ends, Math.Max(effect.Started, now), expiryRate, rate);
                     effect.ExpiryRate = rate;
                 }
                 expiryRate = rate;
@@ -669,10 +678,15 @@ public static class UtilityFlasks
             Retune(effect, stats, selfChaosDamageLifePctPerMinute, effect.SelfChaosDamageFlatPerMinute);
 
         public void Retune(Active effect, IReadOnlyList<Source> stats, int selfChaosDamageLifePctPerMinute,
-            int selfChaosDamageFlatPerMinute)
+            int selfChaosDamageFlatPerMinute) =>
+            Retune(effect, stats, selfChaosDamageLifePctPerMinute, selfChaosDamageFlatPerMinute, null);
+
+        public void Retune(Active effect, IReadOnlyList<Source> stats, int selfChaosDamageLifePctPerMinute,
+            int selfChaosDamageFlatPerMinute, double? power)
         {
             lock (_lock)
             {
+                if (power is double value) effect.RetunePower(value);
                 effect.Stats = stats;
                 effect.SelfChaosDamageLifePctPerMinute = selfChaosDamageLifePctPerMinute;
                 effect.SelfChaosDamageFlatPerMinute = selfChaosDamageFlatPerMinute;
@@ -683,6 +697,22 @@ public static class UtilityFlasks
         public Active? Of(uint itemId)
         {
             lock (_lock) return _active.FirstOrDefault(a => a.ItemId == itemId);
+        }
+
+        public bool ActiveAt(uint item, double now)
+        {
+            lock (_lock)
+                foreach (var effect in _active)
+                    if (effect.ItemId == item && effect.Started <= now && now < effect.Ends) return true;
+            return false;
+        }
+
+        public bool HasOnslaughtAt(double now)
+        {
+            lock (_lock)
+                foreach (var effect in _active)
+                    if (effect.ExtraBuff is not null && effect.Started <= now && now < effect.Ends) return true;
+            return false;
         }
 
         public Active? FirstWithLocalStat(uint stat, Func<Active, bool> eligible)
@@ -765,7 +795,7 @@ public static class UtilityFlasks
             lock (_lock)
             {
                 effect.Activation = ++_activation;
-                double ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
+                double ends = expiryRate == 1 ? effect.Ends : effect.Started + (effect.Ends - effect.Started) / expiryRate;
                 if (Quantities.HasOverrides)
                     ends = Quantities.OfDouble("utility_flask_expiry_seconds", ends, s_utilityFlaskExpirySecondsInputs,
                         [effect.Started, effect.Ends, expiryRate]);
@@ -848,14 +878,19 @@ public static class UtilityFlasks
         }
 
         /// <summary>The strongest positive value of one stat without allocating a source snapshot.</summary>
-        public int MaximumStat(uint stat)
+        public int MaximumStat(uint stat) => MaximumStat(stat, null);
+
+        public int MaximumStat(uint stat, double? at)
         {
             lock (_lock)
             {
                 int value = 0;
                 foreach (var effect in _active)
+                {
+                    if (at is double now && (now < effect.Started || now >= effect.Ends)) continue;
                     foreach (var source in effect.Stats)
                         if (source.Stat == stat) value = Math.Max(value, source.Value);
+                }
                 return value;
             }
         }

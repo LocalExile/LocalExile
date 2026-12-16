@@ -252,10 +252,13 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication | add, edit, or remove `ItemDrops.Drop` entries in the list |
 | `InstancePacks` | before the instance draws its map pool | return changed packs, including for empty combat areas |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
+| `StashStackLimit`, `StashTabGrid` | a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues) | the most one cell holds (up to 65,535), or the grid's width and height |
+| `StashDepositTabs` | an item is Ctrl + clicked into the stash | tabs to try before the one the client chose |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
 | `InventoryRefusal`, `InventoryPlacementRefusal` | the held item about to go into an inventory row (C→S 0x2a, 0x4a); `InventoryPlacementRefusal` also carries `Replaced`, the single item swapped onto the cursor if any | a reason refuses it; the first one wins |
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
+| `GemLevelUpClicked` | after the server handled a click on a gem's level-up arrow (C→S 0x31), levelled or not | |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
@@ -269,6 +272,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `AtlasExtraPointsSpent`, `AtlasPresetChanged` | building Atlas passive slots / checking point budgets, and after switching or changing an Atlas preset | `AtlasExtraPointsSpent` deducts extra mod-tree spent points from the shared Atlas point pool; `AtlasPresetChanged` notifies subscribers |
 | `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `GameHooks.AreaPackScale`, `GameHooks.AreaPackDensity` | a new instance's packs are planned, in a map or outside one (kept instances come back as they were) | the `AreaPopulation.PackScale` to use (pack size, extra and upgraded packs) and the scattered-pack density after `InstancePacks`; invalid density changes are ignored. Subscribers chain and must tolerate a retry if the plan changes during loading |
+| `GameHooks.GoldAutoLootRadius` | gold on the ground is picked up by itself | the radius in cells (from `gold_auto_loot_radius`), clamped to 0-1000 |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
 | `ItemExtraMods` | serializing `MagicProperties` or computing item stats, requirements, mod scaling and item-granted skills/supports (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | derived `ItemMod`s applied without mutating `Item.Mods` or persisting synthetic rows; caches key by league and invalidate on unload |
 | `GrantedPassives` | resolving active equipment stats (`EquipmentStatSources`) | extra `PassiveSkillGraphId`s granted by active items or mod state, deduplicated against allocated passives and applied with their stats, attributes (including equipment qualification) and self-buffs |
@@ -281,6 +285,20 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
+
+These hooks are static properties with one holder and no league scope. A mod sets its own when it loads and, when it
+unloads, sets null if the property still holds it:
+
+| Property | Can change |
+|---|---|
+| `PassiveTree.StatsHook`, `PassiveTree.MasteryStatsHook`, `AtlasPassives.StatsHook` | the stats of a passive, a mastery effect or an Atlas passive (kept per node until the hook changes) |
+| `ClusterJewelStats.AlsoGrantHook` | the value of a cluster jewel's "Added Small Passive Skills also grant" mod |
+| `StatCaps.Hook` | a cap the server's code sets itself, by name (Corpse Pact's 200%) |
+| `AscendancyRules.AwardPointsHook` | the ascendancy points a Labyrinth gives; a character that has spent more than the new total does not load |
+| `QuestStaticRewards.BookPointsHook`, `AtlasPointRules.PointsHook` | the passive points a Book of Skill gives, and the Atlas points each source gives |
+| `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
+| `BreachGenesisTree.NodeStatsHook`, `BreachGenesisTree.PointsHook` | a Genesis Tree node's stats, and each sub-tree's earned points and cap |
+| `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
@@ -298,6 +316,7 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `EffectRules.RegisterTrigger(owner, name, onTrigger)` | registers a scoped custom `fx_rules` trigger name and/or attaches an owner-scoped callback to a custom or built-in trigger (`area_enter`, `interval`, `hit`, …) with league/player filtering, zero-alloc `.Any` guard, and table revision invalidation on unload |
 | `EffectRules.RegisterCondition(owner, name, check)`, `RegisterValue`, `RegisterAction`, `RegisterCounter`, `RegisterCounterFamily`, `RuleCounterValue` | owner-scoped `IDisposable` rule extensibility hooks and counter accessors (`counter:<name>` / `RuleCounterValue`) for mods and `ModFxData` overlays; automatically released and invalidated on unload |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
+| `ModFxData.LoadJson` / `EffectRules.Register` / `RuleActions` (`Game`) | data-only `fx_rules.json` overlays (supporting `"always"` sources with optional `"key"`), custom rule kinds, and live rule actions (`summon`, `projectile` via `DamageAttackerLocked` and counter `rule_projectiles`, mercenary-safe `item` mutations, `area` modifiers, and `item_self`/`item_target`/`area` `stats` & `grant` layers) | league-scoped overlays and area/item/projectile rule state clean up on retire, leave, and mod unload |
 
 A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
 `Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads

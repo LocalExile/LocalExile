@@ -46,10 +46,13 @@ public static partial class Game
         if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
             || attacker(Stat.NeverDamagingAilments) != 0) return null;
+        if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)
             + attacker(Stat.ChanceToFreezeShockIgnitePct) + m.Effects[Stat.ChanceToBeIgnitedPct]
             + (attacker(Stat.AlwaysIgnite) != 0 ? 100 : 0));
-        if ((!critical || attacker(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0)
+        if ((!critical || attacker(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0
+                || m.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0)
             && !RandomRolls.Chance(chance, 100, random)) return null;
         double multiplier = 1 + (attacker(Stat.DotMultiplierPlus) + attacker(Stat.FireDotMultiplierPlus) + attacker(Stat.IgniteDotMultiplierPlus)
             + (critical ? attacker(Stat.CriticalAilmentDotMultiplierPlus) + attacker(Stat.CriticalIgniteDotMultiplierPlus) : 0)) / 100.0;
@@ -364,11 +367,16 @@ public static partial class Game
         {
             Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
             Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
+            CriticalNeedsIgniteChance = settings.CriticalNeedsIgniteChance || e[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
         };
     }
 
-    static int AvoidIgnitePct(MonsterModEffects e) =>
-        ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]);
+    static long CriticalAilmentAvoidance(MonsterModEffects e, bool critical) =>
+        critical ? Math.Max(0, e[Stat.AvoidAilmentsPctFromCrit]) : 0;
+
+    static int AvoidIgnitePct(MonsterModEffects e, bool critical = false) =>
+        ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidIgnitePct]
+            + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]);
 
     static bool CannotBeIgnited(MonsterModEffects e) =>
         PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => e[key]);
@@ -382,7 +390,8 @@ public static partial class Game
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
-        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
+        bool igniteCrit = critical && !settings.NeverFromCrit;
+        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
             target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], now + settings.Seconds);
     }
 
@@ -405,8 +414,9 @@ public static partial class Game
         bool maledictionIgnite = playerIgnite
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
+        bool igniteCrit = critical && !settings.NeverFromCrit;
         if (!target.Ignites.TryApply(settings, critical, now,
-                AvoidIgnitePct(e), CannotBeIgnited(e), player.IgniteRandom,
+                AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);

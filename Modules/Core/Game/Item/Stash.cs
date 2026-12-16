@@ -713,7 +713,13 @@ public static partial class Game
         bool anyMoved = false;
         foreach (uint id in ids)
         {
-            foreach (var (tab, affinity) in move.Tabs)
+            // A mod's tabs for the item (GameEvents.StashDepositTabs) come before the ones the client named.
+            var tabs = GameEvents.StashDepositTabs.Any && ItemOf(items, id) is { } depositing
+                && GameEvents.DepositTabsFor(player, stash, depositing) is { Count: > 0 } first
+                ? [.. first.Where(t => t.Tab >= 0 && (t.Tab == InstanceStash.LockerTabIndex || stash.IsShownTab(t.Tab)))
+                    .Select(t => ((ushort)t.Tab, t.Affinity)), .. move.Tabs]
+                : move.Tabs;
+            foreach (var (tab, affinity) in tabs)
             {
                 if (tab == InstanceStash.LockerTabIndex)
                 {
@@ -762,10 +768,22 @@ public static partial class Game
         {
             uint[] ids = [clicked.Id, .. items.Items(row).Where(i => i.Item.TypeHash == clicked.Item.TypeHash && i.Id != clicked.Id).Select(i => i.Id)];
             foreach (uint id in ids)
-                await TryCtrlClickToStash(player, stash, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks", allowCraftingSlot: true);
+                await TryShownTabDeposit(player, stash, tab, id, $"{why} Ctrl + right click, all {ids.Length} stacks");
             return;
         }
-        await TryCtrlClickToStash(player, stash, tab, itemId, why, allowCraftingSlot: true);
+        await TryShownTabDeposit(player, stash, tab, itemId, why);
+    }
+
+    // A Ctrl + click into the tab shown (0xe0): a mod's tabs for the item (GameEvents.StashDepositTabs) come first.
+    static async Task<ItemMoves.Transfer?> TryShownTabDeposit(Player player, AccountStash stash, int tab, uint itemId, string why)
+    {
+        if (GameEvents.StashDepositTabs.Any && ItemOf(ItemsOf(player), itemId) is { } depositing)
+            foreach (var (first, _) in GameEvents.DepositTabsFor(player, stash, depositing))
+                if (first >= 0 && first != tab && stash.IsShownTab(first)
+                    && await TryCtrlClickToStash(player, stash, first, itemId, $"{why} (a mod's tab for it, not {tab})",
+                        allowCraftingSlot: false) is { } rerouted)
+                    return rerouted;
+        return await TryCtrlClickToStash(player, stash, tab, itemId, why, allowCraftingSlot: true);
     }
 
     public static Task CtrlClickToStash(Player player, int tab, uint itemId, string why) =>
@@ -802,6 +820,9 @@ public static partial class Game
         }
         return moved;
     }
+
+    static Item? ItemOf(PlayerInventories items, uint itemId) =>
+        items.RowOf(itemId) is byte row ? items.Items(row).FirstOrDefault(i => i.Id == itemId)?.Item : null;
 
     // An item out of a stash tab into the main inventory (C→S 0xe3 / 0xf5 / 0xf9), a stack onto the inventory's stacks first
     // (ItemMoves.StashToInventory), one transaction.

@@ -702,7 +702,8 @@ public sealed class MonsterModEffects
     public bool CannotBeStunned => this[Stat.BaseCannotBeStunned] > 0;
 
     /// <summary>"Takes no extra damage from critical strikes": a critical hit on it deals its normal damage.</summary>
-    public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0;
+    public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0
+        || this[Stat.VirtualSelfTakeNoExtraDamageFromCriticalStrikes] > 0 || this[Stat.NeverTakeCriticalStrike] > 0;
 
     /// <summary><c>never_take_critical_strike</c>: hits against this monster can never be critical strikes.</summary>
     public bool CannotBeCrit => _cannotBeCrit;

@@ -29,9 +29,20 @@ public static class AbyssJewels
         return item with { Sockets = sockets, Links = normal > 1 ? [(byte)normal, .. Enumerable.Repeat((byte)1, eyes)] : null };
     }
 
+    static readonly string[] AbyssJewelScaledStatInputs = ["base_value", "effect_pct"];
+
+    static int ScaleJewelStat(int value, int effect, bool hasOverrides)
+    {
+        int code = RadiusJewelCatalogue.ScaleEffect(value, effect);
+        return !hasOverrides ? code
+            : (int)Math.Clamp(decimal.Truncate(Quantities.Of("wave11_abyss_jewel_scaled_stat", code,
+                AbyssJewelScaledStatInputs, [value, effect])), int.MinValue, int.MaxValue);
+    }
+
     // Equipment and its socket contents share activation. The projected rolls never change the saved jewel.
     public static IEnumerable<Item> Sources(IEnumerable<Item> active, ItemCatalog catalog)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         foreach (var item in active)
         {
             yield return item;
@@ -44,7 +55,7 @@ public static class AbyssJewels
                     Mods = [.. jewel.Mods.Select(mod => catalog.Mods.ByHash(mod.Hash) is { } row ? mod with
                     {
                         Values = [.. mod.Values.Select((value, n) => n < row.Stats.Count && !row.Stats[n].Local
-                            ? RadiusJewelCatalogue.ScaleEffect(value, effect) : value)],
+                            ? ScaleJewelStat(value, effect, hasOverrides) : value)],
                     } : mod)],
                 };
             }

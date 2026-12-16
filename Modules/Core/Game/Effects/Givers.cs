@@ -172,11 +172,11 @@ public static partial class Game
                 }
                 AddBuff(id, k => map.GetValueOrDefault(k), new Dictionary<string, double> { ["effect"] = effect * 100, ["remaining"] = remaining });
             }
-            if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.ShowsOnslaught)
+            if (HasOnslaught(player))
                 AddBuff("onslaught", _ => 0, NoSourceData);
-            if (player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing)
+            if (player.IsPhasingAt(now))
                 AddBuff("phasing", _ => 0, NoSourceData);
-            if (player.SupportGems.ArcaneSurgeActiveAt(now))
+            if (ArcaneSurgeActive(player, now))
                 AddBuff("arcane_surge", _ => 0, NoSourceData);
             var fort = FortificationOf(player);
             fort.Read(now);

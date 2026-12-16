@@ -238,9 +238,8 @@ public static partial class Game
         return LowLife.Is(player.PlayerLife, player.Pools.Life, threshold, counts);
     }
 
-    /// <summary><c>full_life</c>: the player's life is at maximum (and above zero).</summary>
-    public static bool PlayerIsFullLife(Player player) =>
-        player.Pools.Life > 0 && player.PlayerLife >= player.Pools.Life;
+    public static bool PlayerIsFullLife(Player player) => player.PlayerLife > 0
+        && CountsAsFullLife(player.PlayerLife, player.Pools.Life, CharacterPlayerStats(player));
 
     /// <summary><c>area_is</c>: <c>map</c>, <c>town</c>, <c>hideout</c>, or <c>league_area</c>.</summary>
     public static bool AreaMatchesKind(Player player, CombatEvent e, string kind)
@@ -323,7 +322,7 @@ public static partial class Game
             if (utilityDisabled && source.Thing is Item uItem
                 && ItemsFor(player).ByHash(uItem.TypeHash)?.Class is "UtilityFlask" or "UtilityFlaskCritical")
                 return false;
-            bool utilityOn = !utilityDisabled && (player.UtilityFlaskEffects.Of(source.ItemId) is not null
+            bool utilityOn = !utilityDisabled && (player.UtilityFlaskEffects.ActiveAt(source.ItemId, now)
                 || player.MagebloodBuffs.ContainsKey(source.ItemId));
             return utilityOn || player.FlaskEffects.IsActive(source.ItemId, now);
         }
@@ -334,7 +333,7 @@ public static partial class Game
             var bt = catalog.ByHash(flask.Item.TypeHash);
             string? cls = bt?.Class;
             if (utilityDisabled && cls is "UtilityFlask" or "UtilityFlaskCritical") continue;
-            bool utilityActive = !utilityDisabled && (player.UtilityFlaskEffects.Of(flask.Id) is not null
+            bool utilityActive = !utilityDisabled && (player.UtilityFlaskEffects.ActiveAt(flask.Id, now)
                 || player.MagebloodBuffs.ContainsKey(flask.Id));
             bool recoveryActive = player.FlaskEffects.IsActive(flask.Id, now);
             if (!utilityActive && !recoveryActive) continue;
@@ -365,13 +364,13 @@ public static partial class Game
         switch (key.ToLowerInvariant())
         {
             case "onslaught":
-                if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.ShowsOnslaught) return true;
+                if (HasOnslaught(player)) return true;
                 break;
             case "phasing":
-                if (player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing) return true;
+                if (player.IsPhasingAt(now)) return true;
                 break;
             case "arcane_surge":
-                if (player.SupportGems.ArcaneSurgeActiveAt(now)) return true;
+                if (ArcaneSurgeActive(player, now)) return true;
                 break;
             case "fortify":
             {
@@ -930,7 +929,7 @@ public static partial class Game
                 return fort.Value.Maximum > 0 && fort.Value.Uncapped >= fort.Value.Maximum;
             }
             case "onslaught" or "onslaught_is_active" or "have_onslaught": return PlayerHasBuff(player, "onslaught");
-            case "arcane_surge" or "have_arcane_surge": return player.SupportGems.ArcaneSurgeActiveAt(now);
+            case "arcane_surge" or "have_arcane_surge": return ArcaneSurgeActive(player, now);
             case "focused" or "during_focus": return FocusActive(player);
             case "channelling": return player.PaidChannel is { } channelPay && ChannelPaymentActionCurrent(player, channelPay, now);
             case "not_channelling": return !(player.PaidChannel is { } notChannelPay && ChannelPaymentActionCurrent(player, notChannelPay, now));
@@ -963,9 +962,9 @@ public static partial class Game
             case "leeching": return alive && LeechOf(player).Active(now) is { Life: true } or { Mana: true } or { EnergyShield: true };
             case "using_flask" or "during_flask_effect" or "during_any_flask_effect": return PlayerDuringFlask(player, "any", null);
             case "affected_by_no_flasks": return !PlayerDuringFlask(player, "any", null);
-            case "affected_by_a_life_flask" or "during_life_flask_effect": return alive && player.FlaskEffects.AnyLife;
-            case "affected_by_a_mana_flask": return alive && player.FlaskEffects.AnyMana;
-            case "under_effect_of_life_or_mana_flask": return alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
+            case "affected_by_a_life_flask" or "during_life_flask_effect": return alive && player.FlaskEffects.CategoriesAt(now).Life;
+            case "affected_by_a_mana_flask": return alive && player.FlaskEffects.CategoriesAt(now).Mana;
+            case "under_effect_of_life_or_mana_flask": return alive && player.FlaskEffects.CategoriesAt(now) is { Life: true } or { Mana: true };
             case "on_consecrated_ground": return player.FlaskGrounds.Consecrated;
             case "unarmed": return WeaponProfileFor(player).Unarmed;
             case "shield" or "holding_shield": return WeaponProfileFor(player).Shield;
@@ -980,7 +979,7 @@ public static partial class Game
                 return w.Mace || w.Staff;
             }
             case "unencumbered": return IsUnencumberedSlots(player);
-            case "tincture_active": return alive && player.TinctureEffects.AnyEffective;
+            case "tincture_active": return alive && player.TinctureEffects.AnyActive;
             case "at_max_rage":
             {
                 if (!alive || player.RageRetired) return false;

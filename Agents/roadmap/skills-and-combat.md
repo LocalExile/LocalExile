@@ -6,6 +6,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
+  and area transitions.
+
 - **Aura round trips:** validate the own-aura restriction's native grey-icon prediction and broader
   town/combat/character-switch round trips.
   The suspend/restore lifecycle is LocalExile policy ([11](../docs/protocol/11-skills.md) §10c and §13).
@@ -201,6 +204,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 ### Elemental ailment extensions
 
+- Compare damage ticks across flask cleanses and summon replacement in a party, including overlapping shocks.
 - Check minion ailment durations in the client as overlapping timed grants expire or their owners leave the area.
 
 - Check the sent `virtual_action_speed_+%` and the frozen pose with the real client.

@@ -26,13 +26,33 @@ public sealed class AscendancyRules(AscendancyCatalog catalog)
     public static IReadOnlyList<string> AwardKeys { get; } = Array.AsReadOnly(new[] { "normal", "cruel", "merciless", "eternal" });
     public const int RefundPointsPerAscendancyPoint = 5;
 
+    static Func<string, int, int>? _awardPointsHook;
+
+    /// <summary>The ascendancy points an award (<see cref="AwardKeys"/>) gives, two by default: a mod sets it when it loads
+    /// and puts null back when it unloads. It counts everywhere the earned points do, the saved allocation's check at
+    /// login included: fewer points than a character has spent keep that character from loading until they are back.</summary>
+    public static Func<string, int, int>? AwardPointsHook
+    {
+        get => Volatile.Read(ref _awardPointsHook);
+        set => Volatile.Write(ref _awardPointsHook, value);
+    }
+
     public static int PointsFor(IEnumerable<string> awards)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string award in awards)
             if (!AwardKeys.Contains(award) || !seen.Add(award))
                 throw new AscendancyRuleException($"Unknown or duplicate ascendancy award: {award}");
-        return seen.Count * 2;
+        if (Volatile.Read(ref _awardPointsHook) is not { } hook) return seen.Count * 2;
+        int points = 0;
+        foreach (string award in seen)
+        {
+            int awarded = 2;
+            try { awarded = Math.Clamp(hook(award, 2), 0, 1000); }
+            catch (Exception ex) { Console.WriteLine($"[events] AscendancyRules.AwardPointsHook failed for {award}: {ex.Message}"); }
+            points += awarded;
+        }
+        return points;
     }
 
     /// <summary>Checks the entire allocation on load as well as before every change; never trims/drops saved nodes.</summary>
