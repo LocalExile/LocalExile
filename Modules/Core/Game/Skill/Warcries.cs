@@ -202,6 +202,46 @@ public static partial class Game
         }
     }
 
+    public static void GrantCompanionRallyingCryLocked(Player owner, uint sourceId, SpawnedMonster companion,
+        DamagePacket weapon, IReadOnlyDictionary<uint, int> own, (int X, int Y) at, double now)
+    {
+        var actor = companion.Effects.Stats;
+        int Get(uint key) => ActorScale.Add(key, actor.GetValueOrDefault(key), own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0 || weapon.IsZero) return;
+        int radius = SkillArea.Radius(45, Get, spell: false);
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.GetValueOrDefault, own.GetValueOrDefault);
+        if (seconds <= 0 || radius <= 0) return;
+        int players = (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner)
+            .Count(ally => ally.Area == owner.Area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                && Dist(ally.Walk.Position(now), at) <= radius);
+        int power = WarcryPowerAt(owner, at, radius, now, "RallyingCry", actor, players,
+            NearbyRallyingTotems(owner, at, radius), own, excludeActor: sourceId);
+        double buffEffect = Math.Max(0, 1 + (Get(Stat.WarcryBuffEffectPlusPct) + (double)Get(Stat.SkillBuffEffectPlusPct)
+            + Get(Stat.RallyingCryBuffEffectPlusPct)) / 100);
+        double fraction = Math.Clamp(power, 0, 30) / 5 * own.GetValueOrDefault(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower)
+            * buffEffect / 100d;
+        if (fraction <= 0) return;
+        var values = RallyingCryDamage(weapon, fraction);
+        var gift = new WarcryGrant(owner.Area, RallyingCryBuffRow, sourceId, now + seconds, values, values.Sum(v => (long)v.Value));
+        foreach (var recipient in (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner))
+        {
+            if (recipient.Area != owner.Area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0
+                || Dist(recipient.Walk.Position(now), at) > radius) continue;
+            ReceiveWarcry(owner.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+            UpdateWarcryStats(recipient);
+        }
+        double minionEffect = Math.Max(0, 1 + own.GetValueOrDefault(Stat.RallyingCryBuffEffectOnMinionsPlusPctFinal) / 100d);
+        var minionValues = RallyingCryDamage(weapon, fraction * minionEffect);
+        var ownMinionGift = gift with { Values = minionValues, Strength = minionValues.Sum(v => (long)v.Value) };
+        foreach (var (id, ally) in owner.Area.MonstersNear(at, radius))
+            if (id != sourceId && !ally.Hostile && !ally.Dead && ally.Life > 0
+                && RallyingCryAlly(ally) && !RallyingCryMirage(ally) && Dist(ally.Walk.Position(now), at) <= radius)
+                ReceiveWarcry(owner.Area, id, MinionWarcryGrants.GetOrCreateValue(ally),
+                    ally.SummonerId == sourceId ? ownMinionGift : gift, now);
+    }
+
     static WarcryGrant? ActiveSelfEnduringCry(Player player, double now) =>
         player.PlayerLife > 0 && WarcryGrants.TryGetValue(player, out var grants)
             ? grants.Find(g => g.Area == player.Area && g.Row == EnduringCryBuffRow
@@ -442,9 +482,9 @@ public static partial class Game
         return count;
     }
 
-    static int WarcryPowerAt(Player player, (int X, int Y) at, int radius, double now, string effectId,
+    public static int WarcryPowerAt(Player player, (int X, int Y) at, int radius, double now, string effectId,
         IReadOnlyDictionary<uint, int> stats, int nearbyAllies, int nearbyTotems = 0,
-        IReadOnlyDictionary<uint, int>? own = null)
+        IReadOnlyDictionary<uint, int>? own = null, uint excludeActor = 0)
     {
         int Get(uint key) => own is null ? stats.GetValueOrDefault(key)
             : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key));
@@ -457,7 +497,7 @@ public static partial class Game
             _ => 0
         });
         bool rallying = effectId == "RallyingCry";
-        long nearby = player.Area.Monsters.Values.Where(m => !m.Dead && m.Life > 0
+        long nearby = player.Area.Monsters.Values.Where(m => (excludeActor == 0 || m.ObjectId != excludeActor) && !m.Dead && m.Life > 0
             && (m.Hostile || rallying && RallyingCryAlly(m)) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
         if (rallying) nearby += 5L * nearbyAllies + nearbyTotems;
         return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));

@@ -86,7 +86,7 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1)
     {
         hitCode = 0;
         blocked = false;
@@ -285,7 +285,10 @@ public static partial class Game
         if (player.Companion?.EntityId == sourceId)
         {
             if (hit.Life > 0 && damage > 0)
-                ExposureOnHitLocked(target, key => effects[key], mitigated, now, random);
+                ExposureOnHitLocked(target, skillStats is null
+                    ? key => effects[key]
+                    : key => ActorScale.Saturate((long)effects[key] + skillStats.GetValueOrDefault(key)),
+                    mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
@@ -382,7 +385,7 @@ public static partial class Game
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
                 ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
-            var elementalAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now,
+            var elementalAilments = target.Ailments.Inflict(ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale), critical, AilmentThresholdOf(target), now,
                 name => name == Stat.ChanceToShockPct
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(effects, name),

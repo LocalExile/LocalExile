@@ -118,7 +118,7 @@ public static partial class Game
         }
     }
 
-    static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
         double sourceDamageMore = 1)
     {

@@ -735,7 +735,7 @@ public static partial class Game
             ? ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)
             : player.Area.Monsters.Values.Any(m => ReferenceEquals(m, corpse));
 
-    static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
+    public static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
         bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, string? family = null, bool raisingSpectre = false)
     {
         bool hooked = family is not null && GameEvents.CorpseRaisable.Any;
@@ -783,7 +783,7 @@ public static partial class Game
     }
 
     // The living actor uses the raised body's row, including the old saves that recorded the ordinary monster's row.
-    static MonsterCatalog.Variety RaisedSpectreVariety(MonsterCatalog.Variety corpse)
+    public static MonsterCatalog.Variety RaisedSpectreVariety(MonsterCatalog.Variety corpse)
     {
         int row = SpectreOverrides.GetValueOrDefault(corpse.Row, corpse.Row);
         return (uint)row < (uint)Monsters.All.Count ? Monsters.All[row] : corpse;

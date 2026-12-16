@@ -178,11 +178,13 @@ public static partial class Game
         return now < opportunity.From + RetaliationWindowSeconds(player, skill.Stats);
     }
 
-    static double RetaliationWindowSeconds(Player player, IReadOnlyDictionary<uint, int> own)
+    static double RetaliationWindowSeconds(Player player, IReadOnlyDictionary<uint, int> own) =>
+        RetaliationWindowSeconds(own, PlayerStatValues(player));
+
+    public static double RetaliationWindowSeconds(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> character)
     {
         long milliseconds = own.GetValueOrDefault(Stat.RetaliationBaseUseWindowDurationMs);
         if (milliseconds <= 0) return 0;
-        var character = PlayerStatValues(player);
         milliseconds += (long)own.GetValueOrDefault(Stat.RetaliationSkillAdditionalUseWindowDurationMs)
             + character.GetValueOrDefault(Stat.RetaliationSkillAdditionalUseWindowDurationMs);
         long increased = (long)own.GetValueOrDefault(Stat.RetaliationUseWindowDurationPlusPct)

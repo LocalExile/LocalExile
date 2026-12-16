@@ -228,6 +228,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.PlayerDied.Add(id, OnPlayerDied);
         GameEvents.Resurrected.Add(id, OnPlayerResurrected);
         GameEvents.Kill.Add(id, OnKill);
+        GameEvents.Kill.Add(id, OnCompanionDominatedKill);
         GameEvents.Kill.Add(id, WildKilled);
         GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);
