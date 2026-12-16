@@ -172,7 +172,23 @@ public static partial class Game
 
     static int MinionHeldCharges(GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> values, ChargeType type) =>
-        Math.Min(MinionChargeMaximum(golem, playerStats, values, type), golem.CombatCharges?.Held(type) ?? 0);
+        MinionChargeCount(golem, values, type, MinionChargeMaximum(golem, playerStats, values, type));
+
+    static bool MinionHasChargeMinimum(IReadOnlyDictionary<uint, int> values) =>
+        GolemStat(values, Stat.MinimumFrenzyPowerEnduranceCharges) != 0
+        || GolemStat(values, Stat.BaseMinimumEnduranceCharges) != 0
+        || GolemStat(values, Stat.BaseMinimumFrenzyCharges) != 0
+        || GolemStat(values, Stat.BaseMinimumPowerCharges) != 0;
+
+    static int MinionChargeCount(GolemState.Golem golem, IReadOnlyDictionary<uint, int> values, ChargeType type, int maximum)
+    {
+        int held = golem.CombatCharges?.Held(type) ?? 0;
+        // The owner-following snapshot already contains the owner's minimum. Local minimums
+        // contribute to effects but are never stored as expiring or spendable charges.
+        if (golem.ChargesFollowOwner || !MinionHasChargeMinimum(values)) return Math.Min(maximum, held);
+        int minimum = Charges.LimitsOf(type, key => GolemStat(values, key), held, maximum).Minimum;
+        return Math.Clamp(held, minimum, maximum);
+    }
 
     static int MinionEffectiveCharges(GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> values, ChargeType type)
@@ -180,7 +196,7 @@ public static partial class Game
         int maximum = MinionChargeMaximum(golem, playerStats, values, type);
         return ChargeScaling.CountsAsMaximum(type, key => GolemStat(values, key))
             ? maximum
-            : Math.Min(maximum, golem.CombatCharges?.Held(type) ?? 0);
+            : MinionChargeCount(golem, values, type, maximum);
     }
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
@@ -458,7 +474,7 @@ public static partial class Game
         bool anyCountedMax = MinionCountsAsMax(ChargeType.Endurance)
             || MinionCountsAsMax(ChargeType.Frenzy)
             || MinionCountsAsMax(ChargeType.Power);
-        if (golem.CombatCharges is not null || anyCountedMax)
+        if (golem.CombatCharges is not null || anyCountedMax || MinionHasChargeMinimum(values))
         {
             if (values.ContainsKey(Stat.DamageVsEnemiesOnFullLifePerPowerChargePlusPct)
                 || values.ContainsKey(Stat.DamageVsEnemiesOnLowLifePerPowerChargePlusPct))

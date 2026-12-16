@@ -901,7 +901,8 @@ public static partial class Game
             }
             ExpireMinionChargesLocked(player, fighter, now);
             if (fighter.CombatCharges is not { } charges || charges.Held(gain.Type) is not (> 0 and var held)) continue;
-            var limits = Charges.LimitsOf(gain.Type, key => effects[key], held);
+            var limits = Charges.LimitsOf(gain.Type, key => effects[key], held,
+                MinionChargeMaximum(fighter, fighter.Player, effects.Stats, gain.Type));
             int loss = gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
             var (before, remaining) = charges.Lose(gain.Type, loss, limits);
             if (remaining != before)

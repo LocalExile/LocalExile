@@ -144,8 +144,8 @@ public static partial class Game
         int Get(uint key) => monster.Effects[key];
         if (ChargeTriggers.CannotGain(type, Get)) return;
         var charges = fighter.CombatCharges ??= new();
-        int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-            ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
+        int maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+            ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : ChargeMaxima.Of(type, Get);
         var limits = Charges.LimitsOf(type, Get, charges.Held(type), maximum);
         if (limits.Maximum <= 0) return;
         if (!toMaximum && Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance)
