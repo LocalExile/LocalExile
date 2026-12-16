@@ -1568,7 +1568,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   (`0x141bb3e30`: [sequence, +0x11c, +0x458, +0x2d0, owner]) and the return roll's fourth.
   `SpellRepeats` sends the count with the skill and the server repeats its releases (`ScheduleGemProjectile`) and
   area hits (`LaunchProjectile`) a cast time apart, with the use's one cost and critical roll; a new action cancels the
-  rest. The ordinary Ice Nova replay uses the same timing; see “Ice Nova's ring” above.
+  rest. A monster's projectile spells repeat the same way (`BossMoves.ShotRepeats`): one volley a cast, aimed anew each
+  time, and the monster stays in its action until the last one; its area and contact spells still land once.
+  The ordinary Ice Nova replay uses the same timing; see “Ice Nova's ring” above.
   Not modelled: the final-repeat and per-repeat stats (Greater and Awakened Spell Echo), and whether a repeat re-aims
   at a moving target.
   Lockstep holds a repeated use through all casts; ordinary Fireball/Freezing Pulse cancellation uses the first

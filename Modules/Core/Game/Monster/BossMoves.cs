@@ -44,12 +44,21 @@ public static partial class BossMoves
         ["MerveilIceSpear"] = (4, .18),
     };
 
-    /// <summary>The barrage a skill fires, or null for a single shot.</summary>
-    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
+    /// <summary>The extra casts of a projectile spell: the client's spell action plays again and releases at the same contact
+    /// (11-skills.md, Spell repeats). A channelled skill has none.</summary>
+    public static int ShotRepeats(SkillCatalog catalog, int effect, int level)
     {
-        if (effect == 2361
-            && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
-            return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
+        if (!catalog.IsSpell(effect) || catalog.IsAttack(effect) || catalog.IsChannelled(effect) || !catalog.IsProjectile(effect)) return 0;
+        var stats = Game.GolemData.Skill(catalog, effect, level).Stats;
+        return stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0 ? 0
+            : Math.Clamp(stats.GetValueOrDefault(Stat.BaseSpellRepeatCount) + stats.GetValueOrDefault(Stat.SkillRepeatCount), 0, 255);
+    }
+
+    /// <summary>The barrage a skill fires, or null for a single shot. A repeated spell's shots are one cast
+    /// (<paramref name="seconds"/>) apart.</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds)
+    {
+        if (ShotRepeats(catalog, effect, level) is > 0 and var repeats) return (1 + repeats, Math.Max(.033, seconds));
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 
@@ -59,8 +68,8 @@ public static partial class BossMoves
         effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, static (row, skills) =>
             skills.EffectStats(row, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0), catalog));
 
-    public static bool IsBarrage(SkillCatalog catalog, int effect) =>
-        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
+    public static bool IsBarrage(SkillCatalog catalog, int effect, int level) =>
+        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect, level, 1) is not null;
 
     public const int GreustSpearBarrageEffect = 5623;
     public const int ForemanGroundSlamEffect = 6038;

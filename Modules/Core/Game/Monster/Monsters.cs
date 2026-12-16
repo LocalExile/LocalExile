@@ -2776,7 +2776,9 @@ public static partial class Game
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
         m.MeleeClock = null;
-        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1;
+        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)
+            : a.Effect is int repeated && (a.Projectile is not null || ShouldUseOrdinaryMonsterProjectileFlight(a))
+                ? 1 + BossMoves.ShotRepeats(SkillsFor(player), repeated, m.Level) : 1;
         m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
@@ -3548,15 +3550,20 @@ public static partial class Game
                 return false;
             }
             if (a.Projectile is not null && a.Effect is int barrageEffect
-                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect) is { } pendingBarrage)
+                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds)) is { } pendingBarrage)
                 m.BusyUntil = Math.Max(m.BusyUntil,
                     startedAt + MonsterLaunchDelay(a, contact, seconds) + (pendingBarrage.Count - 1) * pendingBarrage.Seconds + player.LockstepActionTail);
             if (player.Connection.LockstepClient && a.Projectile is { Variation: > 0, Lobbed: false } nativeProjectile)
             {
                 // Like the player's native shot, the monster emits at the end of the frame that crosses contact.
                 // Starting between frames lets the server hit a moving player before the visible flight reaches them.
-                LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim,
-                    LockstepShotAt(startedAt, MonsterLaunchDelay(a, contact, seconds)), seq);
+                double firstShot = MonsterLaunchDelay(a, contact, seconds);
+                LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim, LockstepShotAt(startedAt, firstShot), seq);
+                if (a.Effect is int nativeEffect
+                    && BossMoves.BarrageOf(SkillsFor(player), nativeEffect, m.Level, CastPeriod(player, seconds)) is { } casts)
+                    for (int i = 1; i < casts.Count; i++)
+                        LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, null,
+                            LockstepShotAt(startedAt, firstShot + i * casts.Seconds), seq, turn: true);
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
@@ -3725,16 +3732,7 @@ public static partial class Game
             }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).
             LaunchMonsterProjectile(player, id, m, a, projectile, action, projectileAim, sequence: seq);
-            // A barrage (BossMoves.Barrages: Merveil's Ice Spears): the rest follow from the same cast, each at where
-            // the player then stands, while the action is still the monster's.
-            if (a.Effect is int shotEffect && BossMoves.BarrageOf(SkillsFor(player), shotEffect) is { } barrage)
-            {
-                double releaseNow = AreaTime(player);
-                m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
-                for (int i = 1; i < barrage.Count; i++)
-                    LaunchMonsterProjectile(player, id, m, a, projectile, action, null, releaseNow + i * barrage.Seconds,
-                        sequence: seq, turn: true);
-            }
+            ReleaseBarrage(player, id, m, a, projectile, action, seq, seconds);
             return false;
         }
         // Unresolved actions still carry native counts on the actor. Simulate their hit without inventing
@@ -3744,6 +3742,7 @@ public static partial class Game
             var ordinary = OrdinaryMonsterProjectileInfo(player, m, a);
             LaunchMonsterProjectile(player, id, m, a with { Projectile = ordinary }, ordinary, action,
                 projectileAim, sequence: seq, hideVisual: true);
+            ReleaseBarrage(player, id, m, a with { Projectile = ordinary }, ordinary, action, seq, seconds, hideVisual: true);
             return false;
         }
         if (arcMinion is uint arcTarget)
@@ -3830,6 +3829,24 @@ public static partial class Game
                 await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
             }
         return false;
+    }
+
+    // The length of one cast of a repeated skill on the client: whole frames on lockstep.
+    static double CastPeriod(Player player, double seconds) =>
+        player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames ? frames * (FrameMs / 1000d) : seconds;
+
+    // A barrage (Merveil's Ice Spears) or a spell's repeats (BossMoves.BarrageOf): the rest follow from the same use,
+    // each at where the player then stands, while the action is still the monster's.
+    static void ReleaseBarrage(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, ushort sequence, double seconds, bool hideVisual = false)
+    {
+        if (a.Effect is not int effect
+            || BossMoves.BarrageOf(SkillsFor(player), effect, m.Level, CastPeriod(player, seconds)) is not { } barrage) return;
+        double releaseNow = AreaTime(player);
+        m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
+        for (int i = 1; i < barrage.Count; i++)
+            LaunchMonsterProjectile(player, id, m, a, projectile, action, null, releaseNow + i * barrage.Seconds,
+                sequence: sequence, turn: true, hideVisual: hideVisual);
     }
 
     internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
