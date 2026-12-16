@@ -2126,6 +2126,18 @@ public sealed class ItemDrops
         bool corruptEightMods, bool fromCampaign = false) =>
         MapAtTier(null, null, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign);
 
+    public Drop? OriginatorMapAtTier(int tier, int areaLevel, Random random)
+    {
+        if (maps?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
+            || catalog.Mods.ById("MapZanaInfluenced") is not { } influence) return null;
+        var map = ItemCatalog.Create(type);
+        return new(map with
+        {
+            ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100),
+            Mods = [.. map.Mods, influence.Roll(ModSection.Implicit, random)],
+        }, type);
+    }
+
     public Drop? MapAtTier(MapMods? area, MapBaseRoll? prepare, int tier, int monsterLevel, MonsterRarity monster,
         Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign = false, ItemRarity? forcedRarity = null)
     {
