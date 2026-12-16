@@ -841,6 +841,7 @@ public sealed partial class MercenaryModule
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
         foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "CGEOilGroundSlowMercenary" or "VaalVitalityMercenary"))
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "VaalGraceMercenary" or "VaalArcticArmourMercenary" or "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "CGEOilGroundSlowMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
             int index = baseKit.FindIndex(k => k.Effect == effect);
@@ -3754,19 +3755,21 @@ public sealed partial class MercenaryModule
         }
 
 
-        if (catalog.EffectId(effect) == "VaalVitalityMercenary"
-            && NativeMonsterSkillStats(catalog, effect, m.Level) is { } vitality)
+        if (catalog.EffectId(effect) is ("VaalVitalityMercenary" or "VaalGraceMercenary")
+            && NativeMonsterSkillStats(catalog, effect, m.Level) is { } auraStats)
         {
+            bool grace = effect == 1993;
             comp.SupportStatsByEffect.TryGetValue(effect, out var support);
-            int Own(uint stat) => vitality.GetValueOrDefault(stat) + (support?.GetValueOrDefault(stat) ?? 0);
+            int Own(uint stat) => auraStats.GetValueOrDefault(stat) + (support?.GetValueOrDefault(stat) ?? 0);
             int radius = SkillArea.Radius(AuraCatalog.BaseRadius, k => ActorScale.Add(k, m.Effects[k], Own(k)), spell: true);
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), k => m.Effects[k], Own,
                 SkillDurationModifiers.Kinds.Vaal);
-            int regeneration = Own(Stat.LifeRegenerationRatePerMinutePct);
-            if (radius > 0 && seconds > 0 && regeneration > 0)
+            uint stat = grace ? Stat.ChanceToEvadeAttacksPct : Stat.LifeRegenerationRatePerMinutePct;
+            int amount = Own(stat);
+            if (radius > 0 && seconds > 0 && amount > 0)
             {
-                comp.VaalVitalityAura = new("VaalVitality", global::BuffRows.Find("vaal_aura_life_regen"), radius,
-                    [(Stat.LifeRegenerationRatePerMinutePct, regeneration)])
+                comp.VaalVitalityAura = new PlayerMinions.Aura(grace ? "VaalGrace" : "VaalVitality",
+                    grace ? (ushort)159 : global::BuffRows.Find("vaal_aura_life_regen"), radius, [(stat, amount)])
                 {
                     SharesWithAllies = true,
                     AffectsSource = true,
