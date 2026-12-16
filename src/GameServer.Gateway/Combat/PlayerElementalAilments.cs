@@ -69,6 +69,9 @@ public sealed class PlayerElementalAilments
     sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null)
     {
         public uint? Holder { get; init; }
+        public bool ChillColdTaken { get; init; }
+        public bool ChillLessDealt { get; init; }
+        public int ShockSpread { get; init; }
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -364,6 +367,28 @@ public sealed class PlayerElementalAilments
     }
 
     public double ActionFactor(double now) => TotalActionFactor(now, 0);
+
+    public (int ColdTaken, int LessDealt) ChillDamageModifiers(double now, Func<uint, int> get)
+    {
+        if (get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0 || Immune(Kind.Chill, get))
+            return default;
+
+        lock (effects)
+        {
+            int strongest = 0, coldTaken = 0;
+            bool lessDealt = false;
+            foreach (var effect in effects)
+            {
+                if (effect.Kind != Kind.Chill || effect.From > now || now >= effect.Until) continue;
+                int magnitude = (int)effect.Magnitude;
+                strongest = Math.Max(strongest, magnitude);
+                if (effect.ChillColdTaken) coldTaken = Math.Max(coldTaken, magnitude);
+                lessDealt |= effect.ChillLessDealt;
+            }
+            int sign = get(Stat.ChillEffectIsReversed) != 0 ? -1 : 1;
+            return (sign * coldTaken, lessDealt ? sign * strongest : 0);
+        }
+    }
     // Unaffected by Shock (PoB SelfShockEffect 100% less): the shock stays on the player and in is_shocked, with no effect.
     // increasedPct: the hit's other increased damage taken (from a Blinded enemy), additive with the shock's.
     public double DamageTakenFactor(double now, int increasedPct = 0) => DamageTakenFactor(now, increasedPct, false);
@@ -660,8 +685,9 @@ public sealed class PlayerElementalAilments
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         // A minimum can extend a successful freeze only after the 300 ms check.
         if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
-        if (redirect?.Invoke(magnitude, sourceSeconds) == true) return;
-        effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
+        if (redirect?.Invoke(magnitude, sourceSeconds) == true) return false;
+        effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source)
+            { ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread });
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
         uint prevention = kind switch
@@ -724,6 +750,8 @@ public sealed class PlayerElementalAilments
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
                 AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict);
+                reflected: reflected, chillColdTaken: chillColdTaken, chillLessDealt: chillLessDealt, shockSpread: shockSpread);
+            if (applied && kind == Kind.Shock && chillOnShock is { } chill)
         }
     }
 

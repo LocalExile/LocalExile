@@ -352,6 +352,9 @@ public static partial class Game
                 }
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)kinds * regenerationPerAilment);
             }
+            var (coldTaken, lessDealt) = player.ElementalAilments.ChillDamageModifiers(now, stats.GetValueOrDefault);
+            if (coldTaken != 0) AddTo(stats, Stat.ColdDamageTakenPlusPct, coldTaken);
+            if (lessDealt != 0) stats[DamageStats.ReflectedChillDamageEffect] = lessDealt;
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             if (player.UtilityFlaskEffects.NextExpiry(now) is double utilityFlask) StatsChangeIn(utilityFlask - now);

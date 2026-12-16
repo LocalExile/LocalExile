@@ -68,11 +68,16 @@ public static class DamageStats
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("quill_rain_damage_more", code, QuillRainInputs, [morePct]);
     }
 
+    public static readonly uint ReflectedChillDamageEffect = Stat.Of("virtual_reflected_chill_damage_effect");
+
+    public static double ReflectedChillDamageFactor(Func<uint, int> get) =>
+        Math.Max(0, 1 - get(ReflectedChillDamageEffect) / 200d);
+
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         SkillDotMore(type, get, spell: false, includeCharges: true);
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get, bool spell, bool includeCharges) =>
-        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * WeaponTreeDamageMore(get)
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * ReflectedChillDamageFactor(get) * WeaponTreeDamageMore(get)
         * Math.Max(0, 1 + get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) * (double)get(Stat.NumberOfDifferentMasteries) / 100)
         * (includeCharges ? ChargeEffects.DamageMore(get, spell: spell) : 1d)
         * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
