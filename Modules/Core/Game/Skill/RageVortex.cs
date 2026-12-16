@@ -248,8 +248,9 @@ public static partial class Game
                         {
                             double t0 = Math.Max(0, storm.LastDrainAt - storm.StartedAt);
                             double t1 = t0 + dt;
+                            double acceleration = storm.AccelPctPerSec / 100d;
                             double drained = storm.BaseDrainPerSec
-                                * (dt + (storm.AccelPctPerSec / 100d) * 0.5 * (t1 * t1 - t0 * t0));
+                                * (AcceleratingRageDrainTime(t1, acceleration) - AcceleratingRageDrainTime(t0, acceleration));
                             storm.LastDrainAt = atSec;
                             storm.DrainCarry += drained;
                             int whole = (int)Math.Floor(storm.DrainCarry + 1e-9);
