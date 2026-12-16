@@ -1359,9 +1359,9 @@ public static partial class BreachGenesisTree
             item = item with { ItemLevel = (byte)Math.Clamp(ilvl, 1, 86), Identified = true };
 
             // Lucky sockets/links & random quality.
-            if (baseType is not null)
+            if (baseType is not null && (IsWeaponClass(baseType.Class) || IsArmourClass(baseType.Class)))
             {
-                if (luckySocketRolls > 0 && (IsWeaponClass(baseType.Class) || IsArmourClass(baseType.Class)))
+                if (luckySocketRolls > 0)
                 {
                     var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
                     if (sockets.Count > 0) item = item with { Sockets = sockets, Links = links };
