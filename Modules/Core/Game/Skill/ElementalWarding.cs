@@ -135,6 +135,11 @@ public static partial class Game
 
         if (!packet.IsZero)
         {
+            var context = new AilmentPanelStats.Context("spell", Spell: true);
+            var ignite = WithIgniteSpread(
+                IgniteWithTargetCondition(AilmentPanelStats.Ignite(context, basePacket, conversion, Get, 0),
+                    context, basePacket, conversion, Get, Get, 0, player: player),
+                playerStats, gem.Stats, spell: true, "spell");
             string projectile = chosenElement switch
             {
                 DamageType.Fire => "Metadata/Projectiles/CurseNovaFirePlayer",
@@ -162,6 +167,7 @@ public static partial class Game
                     Effect = gem.Effect,
                     Level = gem.Level,
                     SkillStats = gem.Stats,
+                    Ignite = ignite,
                     CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
                     Penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats),
                     ResistanceMods = HitResistMods(playerStats, gem.Stats),
