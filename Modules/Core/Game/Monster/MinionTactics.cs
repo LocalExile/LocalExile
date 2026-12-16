@@ -129,6 +129,14 @@ public static partial class Game
         && taunter.Taunts.GetValueOrDefault(id) > now && !taunter.Monster.Dead
         && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(taunter.Id), taunter.Monster) ? taunter : null;
 
+    static void RetimeMinionTaunt(Player player, uint id, SpawnedMonster target, double now, double oldRate, double rate)
+    {
+        if (ActiveMinionTaunter(player, id, target, now) is not { } fighter) return;
+        double until = RecipientEffectTime.RetimedDeadline(fighter.Taunts[id], now, oldRate, rate);
+        System.Diagnostics.Debug.Assert(until >= now);
+        fighter.Taunts[id] = until;
+    }
+
     internal static void FeedingFrenzyOnHitLocked(Player player, GolemState.Golem fighter, double now)
     {
         int chance = GolemStat(fighter.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct);
