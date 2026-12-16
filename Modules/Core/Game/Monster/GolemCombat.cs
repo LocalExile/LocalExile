@@ -1419,6 +1419,15 @@ public static partial class Game
                     controlledBlaze, recentIgnites);
                 ApplyMinionDecayLocked(player, g, a, id, target, now);
             }
+            if (damage > 0 && a.Attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
+                && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
+            {
+                double dps = blood.PhysicalPerMinute / 60d
+                    + (hitPacket.MinTotal + hitPacket.MaxTotal) * .5 * blood.AverageHitPercentPerMinute / 6000d;
+                if (dps > 0)
+                    ApplyMonsterCorruptedBloodLocked(player, id, target, a.Skill, blood.Stacks, dps, blood.Seconds, now,
+                        KillLootSupport.Read(Golem), sourceId: g.Id);
+            }
             MinionTauntOnHitLocked(player, g, a, supported.Stats, id, target, now);
             if (damage > 0)
             {

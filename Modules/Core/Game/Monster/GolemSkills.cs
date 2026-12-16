@@ -947,6 +947,7 @@ public static partial class Game
                     || projectile is not null
                     || (!spell && range >= 25 && (Raw(Stat.MainHandBaseMaximumAttackDistance) > 0 || Raw(Stat.MeleeWeaponRangePlus) > 0)),
                 Scripted = true,
+                CorruptedBlood = CorruptedBloodFor(Raw),
                 Release = contact,
             };
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
