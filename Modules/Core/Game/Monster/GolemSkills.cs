@@ -128,6 +128,33 @@ public static partial class Game
         };
     }
 
+    // Owner and skill sources feed the same actor stats. Some consumers read a base stat or a different name.
+    static uint MinionSourceStat(string name) => name[7..] switch
+    {
+        "elemental_resistance_%" => Stat.BaseResistAllElementsPct,
+        "maximum_all_elemental_resistances_%" => Stat.AdditionalMaximumAllElementalResistancesPct,
+        "fire_damage_resistance_%" => Stat.BaseFireDamageResistancePct,
+        "cold_damage_resistance_%" => Stat.BaseColdDamageResistancePct,
+        "lightning_damage_resistance_%" => Stat.BaseLightningDamageResistancePct,
+        "chaos_resistance_%" => Stat.BaseChaosDamageResistancePct,
+        "energy_shield_leech_from_elemental_damage_permyriad" => Stat.BaseEnergyShieldLeechFromElementalDamagePermyriad,
+        "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
+        "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
+        "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
+        "maim_on_hit_%" => Stat.MinionMaimOnHitPct,
+        "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
+        "actor_scale_+%" => Stat.BaseActorScalePlusPct,
+        "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
+        "aggravate_bleeding_on_attack_hit_chance_%" => Stat.BaseAggravateBleedingOnAttackHitChancePct,
+        "life_leech_from_elemental_damage_permyriad" => Stat.BaseLifeLeechFromElementalDamagePermyriad,
+        "stun_threshold_reduction_+%" => Stat.BaseStunThresholdReductionPlusPct,
+        "ailment_damage_+%" => Stat.BaseAilmentDamagePlusPct,
+        "burning_damage_+%" => Stat.BurnDamagePlusPct,
+        "damage_over_time_multiplier_+" => Stat.DotMultiplierPlus,
+        "elemental_bow_damage_+%" => Stat.BowElementalDamagePlusPct,
+        var plain => Stat.Of(plain),
+    };
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
@@ -139,27 +166,7 @@ public static partial class Game
             uint target;
             if (key == Stat.MinionDamagePlusPctPer5Dex) continue; // Already in the owner's minion damage.
             if (name.StartsWith("minion_", StringComparison.Ordinal))
-                target = name[7..] switch
-                {
-                    "elemental_resistance_%" => Stat.BaseResistAllElementsPct,
-                    "maximum_all_elemental_resistances_%" => Stat.AdditionalMaximumAllElementalResistancesPct,
-                    "fire_damage_resistance_%" => Stat.BaseFireDamageResistancePct,
-                    "cold_damage_resistance_%" => Stat.BaseColdDamageResistancePct,
-                    "lightning_damage_resistance_%" => Stat.BaseLightningDamageResistancePct,
-                    "chaos_resistance_%" => Stat.BaseChaosDamageResistancePct,
-                    "energy_shield_leech_from_elemental_damage_permyriad" => Stat.BaseEnergyShieldLeechFromElementalDamagePermyriad,
-                    // The stripped name nothing on the minion reads; the minion reader
-                    // (GolemDamage) takes the base stat.
-                    "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
-                    "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
-                    "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
-                    "maim_on_hit_%" => Stat.MinionMaimOnHitPct,
-                    "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
-                    "actor_scale_+%" => Stat.BaseActorScalePlusPct,
-                    "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
-                    "aggravate_bleeding_on_attack_hit_chance_%" => Stat.BaseAggravateBleedingOnAttackHitChancePct,
-                    var plain => Stat.Of(plain),
-                };
+                target = MinionSourceStat(name);
             else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
                 target = key;
             else continue;
@@ -171,26 +178,8 @@ public static partial class Game
             string name = Stats.Name(key) ?? "";
             // Spell Totem changes the summoning skill, not the actor that skill summons.
             if (name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem") continue;
-            uint id = key;
-            if (name.StartsWith("minion_", StringComparison.Ordinal))
-            {
-                name = name[7..];
-                id = key switch
-                {
-                    Stat.MinionElementalResistancePct => Stat.BaseResistAllElementsPct,
-                    Stat.MinionMaximumAllElementalResistancesPct => Stat.AdditionalMaximumAllElementalResistancesPct,
-                    Stat.MinionChaosResistancePct => Stat.BaseChaosDamageResistancePct,
-                    Stat.MinionChanceToImpaleOnAttackHitPct => Stat.AttacksImpaleOnHitPctChance,
-                    Stat.MinionMaimOnHitPct => Stat.MinionMaimOnHitPct,
-                    Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
-                    Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
-                    Stat.MinionChanceToIgnitePct => Stat.BaseChanceToIgnitePct,
-                    Stat.MinionAggravateBleedingOnAttackHitChancePct => Stat.BaseAggravateBleedingOnAttackHitChancePct,
-                    _ => Stat.Of(name),
-                };
-            }
-            if (key == Stat.MinionAreaOfEffectPlusPct) id = Stat.BaseSkillAreaOfEffectPlusPct;
-            values[id] = values.GetValueOrDefault(id) + value;
+            uint id = name.StartsWith("minion_", StringComparison.Ordinal) ? MinionSourceStat(name) : key;
+            values[id] = ActorScale.Saturate((long)values.GetValueOrDefault(id) + value);
         }
         double now = double.IsNegativeInfinity(at) ? AreaTime(player) : at;
         if (OwnerUsedMinionSkillRecently(player, playerStats, now))
