@@ -377,6 +377,12 @@ public static partial class Game
             baseStrength + addedStrength,
             Math.Max(0, values.GetValueOrDefault(Stat.Dexterity)),
             Math.Max(0, values.GetValueOrDefault(Stat.Intelligence)));
+        if (finalStrength > finalIntelligence && HasAttributeEquipment(golem)
+            && GolemStat(golem.Gear, Stat.DexterityPlusPctIfStrengthHigherThanIntelligence) is int extraDex and not 0)
+        {
+            attributes = attributes with { DexterityPct = ActorScale.Saturate((long)attributes.DexterityPct + extraDex) };
+            finalDexterity = attributes.Apply(dexterity: Math.Max(0, values.GetValueOrDefault(Stat.Dexterity))).Dexterity;
+        }
         if (finalStrength != values.GetValueOrDefault(Stat.Strength)) values[Stat.Strength] = finalStrength;
         if (finalDexterity != values.GetValueOrDefault(Stat.Dexterity)) values[Stat.Dexterity] = finalDexterity;
         if (finalIntelligence != values.GetValueOrDefault(Stat.Intelligence)) values[Stat.Intelligence] = finalIntelligence;
@@ -387,6 +393,7 @@ public static partial class Game
                 && GuardianFortified(player, golem, now);
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
+            AttributeOffenceSources.ApplyCompanionThresholds(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence);
             ApplyEldritchAttributeBonuses(values, golem.Gear, finalStrength, finalDexterity);
             // GolemPools (ES per 5 Str) and GolemDamage (Block per 50 Str) evaluate those two rules from final Strength.
             AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength, includeEnergyShieldAndBlock: false);

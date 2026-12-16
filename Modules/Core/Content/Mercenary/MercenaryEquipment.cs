@@ -1012,8 +1012,7 @@ public static class MercenaryEquipment
             if (hadBlock) stats[Stat.AdditionalBlockPct] = beforeBlock;
             else stats.Remove(Stat.AdditionalBlockPct);
         }
-        if (str >= 200 && Get(Stat.ResistAllElementsPctWith200OrMoreStrength) is int nomadRes and not 0)
-            Add(Stat.BaseResistAllElementsPct, nomadRes);
+        AttributeOffenceSources.ApplyCompanionThresholds(stats, stats, str, dex, intel);
         AttributeOffenceSources.Apply(stats, Program.Stats, str, dex, intel);
         ApplyEldritchCombatSourceBonuses(stats, str, dex, conditions);
 
