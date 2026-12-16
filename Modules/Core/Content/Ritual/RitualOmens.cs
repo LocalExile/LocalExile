@@ -303,6 +303,7 @@ public static class RitualOmens
         if (st.NextStatExpiry > 0 && now >= st.NextStatExpiry)
         {
             st.NextStatExpiry = 0;
+            MarkPlayerStats(player, PlayerStatStep.Subscribers);
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
 
@@ -374,7 +375,10 @@ public static class RitualOmens
             await GameServer.Modules.Shrines.ShrineManager.SpawnReward(player, "Acceleration");
         else if (await TryConsumeOmen(player, Brilliance))
         {
-            st.NextStatExpiry = st.BrillianceUntil = now + 60;
+            int mapRate = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
+            double duration = 60 / RecipientEffectTime.Rate(1, stat => stat == Stat.BuffTimePassedPlusPctOnlyBuffCategory ? mapRate : 0);
+            st.NextStatExpiry = st.BrillianceUntil = now + duration;
+            MarkPlayerStats(player, PlayerStatStep.Subscribers);
             player.Area.Buffs.Set(player.Id, new(2298, player.Id, U68: Buff.Seconds(duration)));
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
