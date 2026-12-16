@@ -1662,7 +1662,7 @@ public static class BlightTowers
                 }
             }
 
-            // Temporal Tower aura (ineffective against Physical-type lanes or unaffected_by_temporal_tower; capped below 100% so enemies crawl rather than deadlock).
+            // Temporal Tower has no effect on its immune lane type.
             MonsterZoneAuras.TryGetValue(m, out var state);
             bool canBeSlowed = (temporalTowers.Count > 0 || state?.TemporalFullSlow > 0) && CanApplyTemporalSlow(d, lane, m);
             int wantTemporalSlow = 0;
@@ -1677,8 +1677,8 @@ public static class BlightTowers
                 }
                 if (bestTemporal >= 0)
                 {
-                    int baseSlow = bestTemporal switch { 0 => 35, 1 => 45, 2 => 55, _ => 65 };
-                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 10, 85);
+                    int baseSlow = bestTemporal switch { 0 => 70, 1 => 80, 2 => 90, _ => 100 };
+                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 0, 100);
                 }
             }
 
