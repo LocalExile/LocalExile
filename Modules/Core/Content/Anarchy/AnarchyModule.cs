@@ -245,11 +245,28 @@ public sealed class AnarchyModule : IModule
         if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
         Exile? exile;
         lock (placed)
-        {
             if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
-            placed.Exiles.Remove(exile.Id);
+        roll.OnAward(() =>
+        {
+            lock (placed) placed.Exiles.Remove(exile.Id);
+        });
+        roll.EquipmentSlots.AddRange(["Body Armour", "Helmet", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring"]);
+        if (Monsters.Find(exile.VarietyId) is { } variety
+            && ClientTables.TableOrNull("MonsterVarieties") is { } varieties && (uint)variety.Row < (uint)varieties.Count
+            && ClientTables.TableOrNull("ItemClasses") is { } classes)
+        {
+            var native = varieties[variety.Row];
+            string? main = HandClass("MainHand_ItemClassesKey"), off = HandClass("OffHand_ItemClassesKey");
+            if (main is not null && ItemDrops.EquipmentClasses.Contains(main)) roll.EquipmentSlots.Add(main);
+            if (off is not null && ItemDrops.EquipmentClasses.Contains(off)) roll.EquipmentSlots.Add(off);
+            else if (main == "Bow" && native.IntOrNull("Back_ItemVisualIdentityKey") is int back
+                && ClientTables.TableOrNull("ItemVisualIdentity") is { } visuals && (uint)back < (uint)visuals.Count
+                && visuals[back].Text("Id")?.Contains("Quiver", StringComparison.OrdinalIgnoreCase) == true)
+                roll.EquipmentSlots.Add("Quiver");
+
+            string? HandClass(string key) => native.IntOrNull(key) is int row && (uint)row < (uint)classes.Count
+                ? classes[row].Text("Id") : null;
         }
-        if (exile is null) return;
         // An exile drops as a rare monster does, more richly: increased × final rarity multipliers (never summed).
         roll.Rarity *= Math.Max(0, 1 + S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) / 100.0)
             * Math.Max(0, 1 + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal) / 100.0);

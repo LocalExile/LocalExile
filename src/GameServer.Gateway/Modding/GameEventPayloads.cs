@@ -346,6 +346,11 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// (with <see cref="Rarity"/>) and the item level its rarity gives, so one may drop magic, rare or unique.</summary>
     public List<string> RolledItems { get; } = [];
 
+    /// <summary>ItemClasses IDs to roll once each as bonus equipment of at least magic rarity. Repeated IDs are separate slots.</summary>
+    public List<string> EquipmentSlots => _equipmentSlots ??= [];
+    List<string>? _equipmentSlots;
+    public IReadOnlyList<string> BonusEquipmentSlots => _equipmentSlots is { } slots ? slots : Array.Empty<string>();
+
     /// <summary>Items to drop as well, as they are: already made and rolled.</summary>
     public List<GameServer.Core.Protocol.Instance.Item> Made { get; } = [];
 

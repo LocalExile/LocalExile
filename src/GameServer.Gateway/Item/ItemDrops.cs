@@ -2669,6 +2669,22 @@ public sealed class ItemDrops
         return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx);
     }
 
+    /// <summary>One bonus equipment slot using eligible level-weighted bases and the kill's rarity chances.</summary>
+    public Drop? RollEquipmentSlot(string itemClass, int monsterLevel, MonsterRarity rarity, Random rng, bool inMap,
+        int increasedRarity, double rarityMultiplier, DropContext? context)
+    {
+        var state = CurrentState();
+        if (!state.Pools.Equipment.TryGetValue(itemClass, out var pool)) return null;
+        var bases = pool.Where(entry => entry.Type.DropLevel <= monsterLevel && (inMap || !entry.Atlas))
+            .Select(entry => entry.Type).ToList();
+        if (bases.Count == 0) return null;
+        var type = PickLevelWeighted(bases, monsterLevel, rng);
+        var chances = KillChances(rarity, increasedRarity, rarityMultiplier) with { Magic = 1 };
+        var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity);
+        return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx,
+            inMap: inMap, useCategoryUniquePool: true, acceptsUniqueBase: candidate => candidate.Class == itemClass);
+    }
+
     static bool RollsRarity(ItemCatalog.BaseType type) => EquipmentClasses.Contains(type.Class) || type.Class is "Jewel" or "AbyssJewel";
 
     static bool IsFlask(ItemCatalog.BaseType type) =>
