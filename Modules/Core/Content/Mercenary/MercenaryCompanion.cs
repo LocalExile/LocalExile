@@ -780,6 +780,14 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
+        // Pure utility and deferred payloads have no immediate hit for the generic kit filter.
+        foreach (int effect in combatEffects)
+        {
+            if (effect != 2843 || baseKit.Any(entry => entry.Effect == effect)) continue;
+            var cast = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count))
+                with { Effect = effect, Spell = true, Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()) };
+            baseKit.Add(new(effect, cast, skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d));
+        }
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
@@ -2693,6 +2701,9 @@ public sealed partial class MercenaryModule
             foreach (var skill in comp.Kit)
                 if (IsBastionProtection(skill.Effect) && IsReady(skill))
                     return (skill, null);
+        foreach (var ward in comp.Kit)
+            if (ward.Effect == 2843 && IsReady(ward) && !HasActiveSelfBuff(comp, ward.Effect, now))
+                return (ward, null);
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -2900,6 +2911,7 @@ public sealed partial class MercenaryModule
             aim = protectionTarget == 0 ? here : ally.At;
             m.Walk.Order(here.X, here.Y, now);
         }
+        else if (skill.Effect == 2843 || attack.Use is { Shape: MonsterSkillShape.Self })
         {
             if (MercenaryTables.AllyBuffOf(SkillsFor(player).EffectId(skill.Effect)) is not null)
             {
@@ -3050,6 +3062,20 @@ public sealed partial class MercenaryModule
             if (session.Active)
                 session.ReleaseFlameWall(comp.EntityId, effect, own, m.Effects.Stats, m.Walk.Position(now), pending.Aim,
                     more: 1, limitSource: comp.EntityId);
+            return false;
+        }
+
+        if (effect == 2843 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } ward)
+        {
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            int Own(uint key) => ward.GetValueOrDefault(key) + (support?.GetValueOrDefault(key) ?? 0);
+            int radius = SkillArea.Radius(MonsterCastShieldRadius, key => ActorScale.Add(key, m.Effects[key], Own(key)), spell: true);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => m.Effects[key], Own);
+            if (seconds > 0 && radius > 0)
+            {
+                StartMonsterCastProximityShieldLocked(player.Area, comp.EntityId, m, now, seconds, friendly: true, radius: radius);
+                comp.ActiveSelfBuffs.Add(new(effect, 0, player.NextBuff++, new Dictionary<uint, int>(), now + seconds));
+            }
             return false;
         }
 
