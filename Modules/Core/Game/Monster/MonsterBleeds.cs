@@ -235,7 +235,6 @@ public static partial class Game
         if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
                 ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
                 player.IgniteRandom, out double perSecond)) return null;
-        target.Bleeds.Stacks = settings.Stacks;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
             BleedAreas.AddOrUpdate(target, new(player.Area, player.Instance, new(player)));
         player.Area.ActiveBleedMonsters.Add(id);
@@ -322,12 +321,12 @@ public static partial class Game
 
     static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
         MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? MovingBleedMultiplier : 1);
+        * (!preventsMovingBonus && m.Bleeds.StackLimitAt(now) == 1 && BleedCountsAsMoving(m, now) ? MovingBleedMultiplier : 1);
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>
     public static double AggravatedExtra(SpawnedMonster m, double now) =>
-        m.Bleeds.Stacks == 1 && !BleedCountsAsMoving(m, now)
+        m.Bleeds.StackLimitAt(now) == 1 && !BleedCountsAsMoving(m, now)
             ? MovingBleedMultiplier - 1 : 0;
 
     static bool HasAlternateElementalAilment(RuleAilments ailments, double now) =>
@@ -365,7 +364,7 @@ public static partial class Game
 
     static void SettleBleedingBeforeIgniteExpiry(SpawnedMonster target, double now)
     {
-        if (target.Bleeds.Burning && target.Bleeds.Stacks == 1 && BleedAreas.TryGetValue(target, out _)
+        if (target.Bleeds.Burning && target.Bleeds.StackLimitAt(now) == 1 && BleedAreas.TryGetValue(target, out _)
             && target.Ignites.NextChangeAt(target.Bleeds.AccruedThrough) <= now)
             SettleBleeding(target, now);
     }
@@ -404,7 +403,7 @@ public static partial class Game
 
     static void SettleBleedingAcrossElementalAilments(SpawnedMonster target, double now)
     {
-        if (target.Bleeds.Stacks == 1 && BleedAreas.TryGetValue(target, out _))
+        if (target.Bleeds.StackLimitAt(now) == 1 && BleedAreas.TryGetValue(target, out _))
         {
             for (double at = target.Bleeds.AccruedThrough; at < now;)
             {
@@ -435,7 +434,7 @@ public static partial class Game
         void Accrue(double end)
         {
             double before = Math.BitDecrement(end);
-            bool movementBonus = target.Bleeds.Stacks == 1;
+            bool movementBonus = target.Bleeds.StackLimitAt(before) == 1;
             bool moving = movementBonus && BleedCountsAsMoving(target, before);
             double taken = MonsterDotTaken(target, DamageType.Physical, before) * target.Ruptures.More(before);
             double movingMult = MovingBleedMultiplier;

@@ -233,6 +233,15 @@ public sealed class MonsterIgnites
     /// <summary>How many of the strongest deal damage at once: 1, or Crimson Dance's 8 for bleeds.</summary>
     public int Stacks { get; set; } = 1;
 
+    public int StackLimitAt(double now)
+    {
+        int limit = Math.Max(1, Stacks);
+        if (hasConcurrentIgnites)
+            foreach (var effect in active)
+                if (effect.From <= now && now < effect.Until) limit = Math.Max(limit, effect.ConcurrentLimit);
+        return limit;
+    }
+
     /// <summary>Whether any active instance was applied at or before <paramref name="maxId"/> (or any active instance when null).</summary>
     public bool HasActiveUpTo(long? maxId)
     {
