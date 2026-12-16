@@ -104,7 +104,10 @@ public static partial class Game
     static HinderModifiers TornadoHinderModifiers(GameArea area, SpawnedMonster monster, double now)
     {
         HinderModifiers strongest = default;
-        if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0) return strongest;
+        if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0
+            || !monster.Hostile || monster.Dead || monster.WorldHidden
+            || (int)Math.Round(30 * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)) <= 0)
+            return strongest;
         long tick = ProjectileRuntime.Time(now);
         var cell = monster.Walk.Position(now);
         var position = new ProjectileVector(cell.X, cell.Y);

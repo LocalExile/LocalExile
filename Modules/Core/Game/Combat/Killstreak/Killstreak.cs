@@ -8,6 +8,8 @@ using GameServer.Core;
 public static partial class Game
 {
     public const ushort KillstreakBuffRow = 2104;
+    // Weak per-victim dedup matching RampageSession.creditedKills: prevents double-counting without pinning corpses.
+    static readonly RuleTable<Player, System.Runtime.CompilerServices.ConditionalWeakTable<object, object>> KillstreakKills = new();
 
     // The cosmetics' own stats that make the streak count (Client/Game.exe virtual_player_gain_mtx_killstreak_stacks).
     static bool IsKillstreakTrackStat(uint stat) => stat is
@@ -44,7 +46,8 @@ public static partial class Game
     static void KillstreakOnKillLocked(Player player, SpawnedMonster target)
     {
         if (!target.Hostile || player.PlayerLife == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.RageRetired || player.Paused || !KillstreakTracked(player) || !player.KillstreakKills.Add(target)) return;
+            || player.RageRetired || player.Paused || !KillstreakTracked(player)
+            || !KillstreakKills.GetOrCreateValue(player).TryAdd(target, target)) return;
         player.Killstreak.GainQualified(KillstreakNow(player));
         PresentStats(player);
     }

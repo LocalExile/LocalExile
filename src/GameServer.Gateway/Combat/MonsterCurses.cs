@@ -97,7 +97,7 @@ public sealed class MonsterCurses(Action? changed = null)
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
     Dictionary<uint, int> stats = [];
     double allAppliedAt = double.NegativeInfinity, firstExpiry = double.PositiveInfinity;
-    bool hasRegenerationReduction, hasHinderRegeneration;
+    bool hasRegenerationReduction, hasHinderRegeneration, hasHinderChaosTaken;
     double nextSoulAt = double.PositiveInfinity;
     bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
@@ -256,7 +256,7 @@ public sealed class MonsterCurses(Action? changed = null)
     /// <summary>The strongest chaos damage taken the running hinders of the curses add.</summary>
     public int HinderChaosDamageTaken(double now)
     {
-        if (!hasHinder) return 0;
+        if (!hasHinderChaosTaken) return 0;
         int pct = 0;
         foreach (var curse in Applications)
             if (curse.HindersFrom <= now && curse.Until > now) pct = Math.Max(pct, curse.HinderChaosTaken);
@@ -691,7 +691,7 @@ public sealed class MonsterCurses(Action? changed = null)
         allAppliedAt = double.NegativeInfinity;
         firstExpiry = double.PositiveInfinity;
         hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasDelayedBuff = hasMalediction = false;
-        hasRegenerationReduction = hasHinderRegeneration = false;
+        hasRegenerationReduction = hasHinderRegeneration = hasHinderChaosTaken = false;
         nextSoulAt = double.PositiveInfinity;
         foreach (var curse in Applications)
         {
@@ -700,7 +700,9 @@ public sealed class MonsterCurses(Action? changed = null)
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
             hasRegenerationReduction |= curse.PreventsLifeRegeneration || curse.LifeRegenerationPct != 0;
             hasHinder |= curse.HinderPct > 0 || curse.LateHinderPct > 0;
-            hasHinderRegeneration |= curse.HinderRegenerationReduction > 0 && double.IsFinite(curse.HindersFrom);
+            bool finiteHinder = double.IsFinite(curse.HindersFrom);
+            hasHinderRegeneration |= curse.HinderRegenerationReduction > 0 && finiteHinder;
+            hasHinderChaosTaken |= curse.HinderChaosTaken > 0 && finiteHinder;
             hasUnnerve |= curse.Unnerves;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.LateDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;

@@ -537,7 +537,7 @@ public static partial class Game
                         if (want) gained[i]++;
                     }
                     if (hinders)
-                        HoldHinderModifiersLocked(m, now, GrantedHinderHold, hindered ? hinderModifiers : default, uint.MaxValue - player.Id);
+                        HoldHinderModifiersLocked(m, now, GrantedHinderHold, hindered ? hinderModifiers : default, GrantedHinderSource(player.Id));
                 }
             }
 
@@ -680,6 +680,7 @@ public static partial class Game
     {
         ForgetRuleTimers(player);
         var showsByKey = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        bool hadHinderGrant = false;
         if (GrantSets.TryGetValue(player, out var set))
         {
             StandingGrant[] standing;
@@ -687,7 +688,10 @@ public static partial class Game
             {
                 standing = set.Standing;
                 foreach (var grant in standing)
+                {
                     if (grant.Shows is ushort row) showsByKey[grant.Key] = row;
+                    if (grant.To is "enemies_area" or "enemies_near" && Hinders(grant.Stats)) hadHinderGrant = true;
+                }
                 foreach (var (key, entry) in set.Timed)
                     if (entry.Shows is ushort row) showsByKey[key.Key] = row;
                 set.Standing = [];
@@ -712,22 +716,30 @@ public static partial class Game
         }
         string prefix = $"fx:{player.Id}:";
         ushort? ShowsOf(string key) => showsByKey.TryGetValue(key, out var row) ? row : null;
-        void Forget(IEnumerable<KeyValuePair<uint, SpawnedMonster>> monsters, bool followLife)
+        void Forget(IEnumerable<KeyValuePair<uint, SpawnedMonster>> monsters, bool followLife, double? endHinderAt = null)
         {
+            uint hinderSource = GrantedHinderSource(player.Id);
             foreach (var (id, m) in monsters)
             {
                 DetachProjectedBundleRulesByPrefix(m, prefix);
-                if (m.TemporaryStats.Count == 0) continue;
-                foreach (string key in m.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
-                    ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
+                bool endedHinder = false;
+                if (m.TemporaryStats.Count > 0)
+                    foreach (string key in m.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                    {
+                        if (Hinders(m.TemporaryStats.GetValueOrDefault(key))) endedHinder = true;
+                        ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
+                    }
+                if (endHinderAt is double at && (hadHinderGrant || endedHinder))
+                    EndHinderModifiersLocked(m, at, hinderSource);
             }
         }
         ClearItemRuleGrantsByPrefix(prefix);
         if (player.Area is { } area)
         {
+            double forgetNow = Math.Max(ProjectileWorldTime(player), area.Time);
             ClearAreaRuleGrantsByPrefix(area, prefix);
-            Forget(area.Monsters, followLife: true);
-            Forget(area.DormantMonsters, followLife: false);
+            Forget(area.Monsters, followLife: true, endHinderAt: forgetNow);
+            Forget(area.DormantMonsters, followLife: false, endHinderAt: forgetNow);
         }
         foreach (var minion in LivingMinions(player))
         {

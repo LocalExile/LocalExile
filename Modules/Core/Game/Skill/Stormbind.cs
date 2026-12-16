@@ -146,7 +146,7 @@ public static partial class Game
     static HinderModifiers StormbindHinderModifiers(GameArea area, SpawnedMonster monster, double at)
     {
         HinderModifiers strongest = default;
-        if (!StormbindFields.TryGetValue(area, out var grid) || grid.Count == 0
+        if (!StormbindFields.TryGetValue(area, out var grid) || grid.Count == 0 || !monster.Hostile
             || !grid.TryGetValue(StormbindCell(monster.Walk.Position(at)), out var runes)) return strongest;
         foreach (var rune in runes)
             if (rune.Hinder > 0 && at < rune.Expires && rune.Owner.Active) strongest = strongest.Strongest(rune.Modifiers);

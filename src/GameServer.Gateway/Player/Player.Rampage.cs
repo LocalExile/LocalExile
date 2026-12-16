@@ -34,8 +34,6 @@ public sealed partial class Player
     // The streak microtransactions show (Killstreak.cs), and the state the client was sent last.
     public RampageState Killstreak { get; } = new([]);
     public RampageState.Value SentKillstreak;
-    /// <summary>The monsters the streak has counted: one whose kill reaches the player twice adds one stack.</summary>
-    public HashSet<object> KillstreakKills { get; } = new(ReferenceEqualityComparer.Instance);
     // Explosion art budget: a burst of kill explosions should not create an effect object for every corpse.
     public double ExplosionArtWindow;
     public int ExplosionArtCount;

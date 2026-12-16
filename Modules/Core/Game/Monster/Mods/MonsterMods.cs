@@ -1046,7 +1046,6 @@ public static partial class Game
             hinder?.ForgetEnded(now);
             return;
         }
-        var hinders = HinderRegenerationOf(m);
         var effects = m.Effects;
         double leechRecovery = 0;
         if (MonsterLifeLeeches.TryGetValue(m, out var leech))
@@ -1094,6 +1093,7 @@ public static partial class Game
                 frostBomb = null;
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+            var hinders = HinderRegenerationOf(m);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
             if (perMinute > 0 || flatPerMinute > 0
                 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))

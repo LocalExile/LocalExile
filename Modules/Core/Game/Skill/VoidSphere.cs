@@ -44,10 +44,14 @@ public static partial class Game
     static HinderModifiers VoidSphereHinderModifiers(GameArea area, SpawnedMonster target, double now)
     {
         HinderModifiers strongest = default;
-        if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0) return strongest;
+        if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+            || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null) return strongest;
+        double effect = Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d);
+        if (effect <= 0) return strongest;
         var at = target.Walk.Position(now);
         foreach (var sphere in spheres.Values)
-            if (sphere.Hinder > 0 && sphere.Active(now) && Dist(at, sphere.Centre) < sphere.Radius)
+            if (sphere.Hinder > 0 && sphere.Active(now) && Dist(at, sphere.Centre) is double distance && distance < sphere.Radius
+                && (int)Math.Round(sphere.Hinder * (1 - distance / sphere.Radius) * effect) > 0)
                 strongest = strongest.Strongest(sphere.Modifiers);
         return strongest;
     }
