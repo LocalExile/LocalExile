@@ -588,6 +588,7 @@ public static partial class Game
         if (spellHit && !attack.CannotBeBlockedDodgedOrSuppressed && spellDodge > 0
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
         bool attackHit = !attack.Spell && !attack.Secondary;
+        bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
         if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
@@ -749,18 +750,10 @@ public static partial class Game
                 && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 ApplyIntimidateLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate,
                     Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
-            if (!attack.Spell && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
-                && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
-                && m.Effects[Stat.MinimumPhysicalDamageToReturnOnBlock] is > 0 and var reflectMin)
-            {
-                int reflectMax = Math.Max(reflectMin, m.Effects[Stat.MaximumPhysicalDamageToReturnOnBlock]);
-                int reflected = reflectMin == reflectMax ? reflectMin : (int)AreaRng(player).NextInt64(reflectMin, (long)reflectMax + 1);
-                ApplyMeleeThornsDamageLocked(player, attacker, source,
-                    DamagePacket.Of(DamageType.Physical, reflected, reflected), now, byMinion: true);
-            }
+            if (actorSource) AllyReturnOnBlockLocked(player, attacker, source, effects, now, random);
             if (!glancing && effects[Stat.BaseBlockPctDamageTaken] <= 0 && effects[Stat.BlockPctDamageTakenFromElemental] <= 0)
             {
+                if (actorSource && melee) AllyMeleeThornsLocked(player, attacker, source, effects, now, 0);
                 RecordIncoming(false, false, 0);
                 CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, false, random, now);
                 ChillAttackerWhenHit();
@@ -777,7 +770,6 @@ public static partial class Game
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
         double fortificationFactor = Math.Min(EnemyFortificationHitFactor(m, now), Math.Max(0, 1 - sharedFortification / 100d));
-        bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
         double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
             + m.Ailments.ChillDamageTakenPct(now) + m.Ailments.FrozenDamageTakenPct(now)
@@ -961,6 +953,8 @@ public static partial class Game
                 AllyContactDebuffsLocked(player, comp.EntityId, m, source, MergeMonsterModAilments(attack.Ailments, source),
                     mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
         }
+        if (actorSource && melee)
+            AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.

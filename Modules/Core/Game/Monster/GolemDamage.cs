@@ -180,6 +180,31 @@ public static partial class Game
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
 
+    static void AllyReturnOnBlockLocked(Player player, uint attacker, SpawnedMonster source,
+        MonsterModEffects effects, double now, Random random)
+    {
+        if (Math.Max(effects[Stat.MinimumPhysicalDamageToReturnOnBlock],
+                effects[Stat.MaximumPhysicalDamageToReturnOnBlock]) is > 0 and var maxReturn
+            && GolemBlockAttackerCurrent(player, attacker, source)
+            && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0)
+        {
+            int minReturn = Math.Clamp(effects[Stat.MinimumPhysicalDamageToReturnOnBlock], 0, maxReturn);
+            int amount = minReturn == maxReturn ? minReturn : (int)random.NextInt64(minReturn, (long)maxReturn + 1);
+            if (amount > 0)
+                ApplyMeleeThornsDamageLocked(player, attacker, source,
+                    DamagePacket.Of(DamageType.Physical, amount, amount), now, byMinion: true);
+        }
+    }
+
+    static void AllyMeleeThornsLocked(Player player, uint attacker, SpawnedMonster source, MonsterModEffects effects,
+        double now, double physicalTaken)
+    {
+        if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
+        int reflectPct = Math.Max(0, effects[Stat.MeleePhysicalDamageTakenPctToDealToAttacker]);
+        int reflected = ActorScale.Saturate((long)physicalTaken * reflectPct / 100);
+        ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true, reflectedPhysical: reflected);
+    }
+
     static bool GolemBlockAttackerCurrent(Player player, uint attacker, SpawnedMonster source) =>
         source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
         && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source);
@@ -578,22 +603,12 @@ public static partial class Game
                 }
                 RecoverMinionShieldLocked(player, g, recovery, now);
             }
-            if (actorSource && !reflectedPhysical
-                && Math.Max(effects[Stat.MinimumPhysicalDamageToReturnOnBlock],
-                    effects[Stat.MaximumPhysicalDamageToReturnOnBlock]) is > 0 and var maxReturn
-                && GolemBlockAttackerCurrent(player, attacker, source)
-                && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0)
-            {
-                int minReturn = Math.Clamp(effects[Stat.MinimumPhysicalDamageToReturnOnBlock], 0, maxReturn);
-                int amount = minReturn == maxReturn ? minReturn : (int)random.NextInt64(minReturn, (long)maxReturn + 1);
-                if (amount > 0)
-                    ApplyMeleeThornsDamageLocked(player, attacker, source,
-                        DamagePacket.Of(DamageType.Physical, amount, amount), now, byMinion: true);
-            }
+            if (actorSource && !reflectedPhysical)
+                AllyReturnOnBlockLocked(player, attacker, source, effects, now, random);
             if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
                 g.ShieldPool.StartRecharge(now, name => effects[name]);
-            if (meleeThornsContact && !partialBlock)
-                ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
+            if (meleeThornsContact && actorSource && !projectileContact && !partialBlock)
+                AllyMeleeThornsLocked(player, attacker, source, effects, now, 0);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
             if (!partialBlock && moltenShell is null && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
@@ -932,12 +947,8 @@ public static partial class Game
                 flags: MonsterHitFlags(blocked, critical), kind: 0x03, code: HitCode(mitigated),
                 angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
-        if (meleeThornsContact)
-        {
-            int reflectPct = Math.Max(0, effects[Stat.MeleePhysicalDamageTakenPctToDealToAttacker]);
-            int reflected = ActorScale.Saturate((long)mitigated[DamageType.Physical].Min * reflectPct / 100);
-            ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true, reflectedPhysical: reflected);
-        }
+        if (meleeThornsContact && actorSource && !projectileContact && (!blocked || partialBlock))
+            AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
