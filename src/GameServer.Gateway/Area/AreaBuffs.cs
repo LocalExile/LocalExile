@@ -93,35 +93,45 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    static bool ValidDuration(Buff buff) => buff.U68 is not uint bits
-        || BitConverter.UInt32BitsToSingle(bits) is > 0 and < float.PositiveInfinity;
+    const int Capacity = MonsterElementalAilments.FirstInstance - 1;
 
-    bool Reserved(Key key) => pending.TryGetValue(key, out var staged) ? staged is not null : written.ContainsKey(key);
+    static bool Valid(Buff buff) => (buff.Row == 0 || BuffRows.Of(buff.Row) is not null)
+        && (buff.F6c is not float rate || float.IsFinite(rate))
+        && (buff.U68 is not uint bits || BitConverter.UInt32BitsToSingle(bits) is > 0 and < float.PositiveInfinity);
 
-    bool Fits(uint entity, int additional)
+    IEnumerable<KeyValuePair<Key, Buff>> LiveLocked(uint entity)
     {
-        const int capacity = MonsterElementalAilments.FirstInstance - 1;
-        int count = (writtenByEntity.GetValueOrDefault(entity)?.Count ?? 0) + additional;
-        if (pendingByEntity.TryGetValue(entity, out var staged) && count + staged.Count > capacity)
+        double now = area.Time;
+        if (writtenByEntity.TryGetValue(entity, out var existing))
+            foreach (var key in existing)
+                if (!pending.ContainsKey(key) && written[key].Ends > now)
+                    yield return new(key, written[key].Buff);
+        if (pendingByEntity.TryGetValue(entity, out var staged))
             foreach (var key in staged)
-            {
-                if (written.ContainsKey(key)) count--;
-                if (pending[key] is not null) count++;
-            }
-        return count <= capacity;
+                if (pending[key] is { } buff) yield return new(key, buff);
     }
 
     bool Stage(Key key, Buff? buff)
     {
-        if (buff is not null && (!ValidDuration(buff) || (!Reserved(key) && !Fits(key.Entity, 1)))) return false;
+        if (buff is not null)
+        {
+            if (!Valid(buff)) return false;
+            int upperBound = (writtenByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0)
+                + (pendingByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0);
+            if (upperBound >= Capacity && Current(key) is null && LiveLocked(key.Entity).Count() >= Capacity) return false;
+        }
+        StageValidated(key, buff);
+        return true;
+    }
 
+    void StageValidated(Key key, Buff? buff)
+    {
         if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
             && (Current(key) is null) != (buff is null))
             Interlocked.Increment(ref changes.Revision);
         pending[key] = buff;
         if (!pendingByEntity.TryGetValue(key.Entity, out var keys)) pendingByEntity[key.Entity] = keys = [];
         keys.Add(key);
-        return true;
     }
 
     ushort next = 1;
@@ -335,20 +345,26 @@ public sealed class AreaBuffs(GameArea area)
     public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs)
     {
         var now = buffs.ToDictionary(b => KeyOf(entity, b));
-        if (now.Values.Any(buff => !ValidDuration(buff))) return;
+        if (now.Values.Any(buff => !Valid(buff))) return;
+        Dictionary<Key, Buff> snapshot;
+        lock (gate) snapshot = LiveLocked(entity).ToDictionary();
+
+        var removals = snapshot.Where(pair => group(pair.Value) && !now.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList();
+        if (snapshot.Count - removals.Count + now.Keys.Count(key => !snapshot.ContainsKey(key)) > Capacity) return;
+        var updates = now.Where(pair => !snapshot.TryGetValue(pair.Key, out var old) || !old.SameBesidesDuration(pair.Value)).ToList();
+
         lock (gate)
         {
-            HashSet<Key> removals = [];
-            if (writtenByEntity.TryGetValue(entity, out var wKeys))
-                foreach (var key in wKeys)
-                    if (!pending.ContainsKey(key) && group(written[key].Buff) && !now.ContainsKey(key)) removals.Add(key);
-            if (pendingByEntity.TryGetValue(entity, out var pKeys))
-                foreach (var key in pKeys)
-                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) removals.Add(key);
-            if (!Fits(entity, now.Keys.Count(key => !Reserved(key)) - removals.Count)) return;
-            foreach (var key in removals) Stage(key, null);
-            foreach (var (key, buff) in now)
-                if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
+            // The predicate may have changed this entity, including replacing a buff under the same key.
+            int count = 0;
+            foreach (var (key, buff) in LiveLocked(entity))
+            {
+                if (!ReferenceEquals(snapshot.GetValueOrDefault(key), buff)) return;
+                count++;
+            }
+            if (count != snapshot.Count || now.Values.Any(buff => !Valid(buff))) return;
+            foreach (var key in removals) StageValidated(key, null);
+            foreach (var (key, buff) in updates) StageValidated(key, buff);
         }
     }
 

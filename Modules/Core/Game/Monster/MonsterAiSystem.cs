@@ -291,7 +291,7 @@ public static partial class Game
                 SyncMonsterStatEffectsChange(area, frames, entity.Value, monster, beforeMovementPct, after);
             });
         }
-        monster.PresentationChanged?.Invoke();
+        NotifyMonsterPresentationChanged(monster);
     }
 
     internal static void SyncMonsterStatEffectsChange(GameArea area, AreaFrames? frames, uint monsterId, SpawnedMonster monster,
