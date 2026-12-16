@@ -54,13 +54,14 @@ public static partial class Game
     /// <summary>The throw at the action's contact: 1 + number_of_additional_traps_to_throw traps toward the aim, the oldest of
     /// the owner's beyond Monster.ot's three (plus number_of_additional_traps_allowed) taken away.</summary>
     static async Task ThrowMonsterTraps(Player player,
-        uint id, SpawnedMonster m, MonsterAttack a, MonsterAttack payload, (int X, int Y) aim)
+        uint id, SpawnedMonster m, MonsterAttack a, MonsterAttack payload, (int X, int Y) aim,
+        (GolemState.Golem Owner, GolemState.Ability Ability)? friendly = null)
     {
         if (a.Effect is not int effect) return;
         var area = player.Area;
         var placed = JeineiCloneArrows.IsTrap(m.Variety, effect) || m.Variety?.Components?.Contains("Mercenary") == true
             ? SharedMonsterTraps.GetOrCreateValue(area) : player.MonsterPlaced;
-        var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
+        var stats = friendly?.Ability.Stats ?? GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int count = Math.Clamp(1 + Get(Stat.NumberOfAdditionalTrapsToThrow), 1, 20);
         int circle = Get(Stat.ThrowTrapsInCircleRadius);
@@ -79,7 +80,8 @@ public static partial class Game
             double landsAt = 0;
             await SendWorldBatch(player, [], admission =>
             {
-                if (!ReferenceEquals(area, player.Area) || !MonsterPresent(player, id, m)) return null;
+                if (!ReferenceEquals(area, player.Area) || (friendly is { } ally
+                    ? !GolemCurrent(player, ally.Owner) || m.Dead : !MonsterPresent(player, id, m))) return null;
                 if (selected is not null)
                 {
                     bool found = false;
@@ -94,7 +96,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 from = m.Walk.Position(now);
                 var bytes = new WorldRecordBuilder(player, admission);
-                var owned = placed.Traps.Values.Where(t => t.Owner == id).OrderBy(t => t.Armed).ToList();
+                var owned = placed.Traps.Values.Where(t => t.Owner == id && (friendly is null || !t.Spent)).OrderBy(t => t.Armed).ToList();
                 for (int k = 0; k + limit <= owned.Count; k++)
                 {
                     placed.Traps.Remove(owned[k].Id);
@@ -103,7 +105,7 @@ public static partial class Game
                 uint trap = player.TakeObjectId();
                 landsAt = now + flight;
                 placed.Traps[trap] = new(trap, id, m, payload, spot, landsAt, landsAt,
-                    landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get)) { Landed = false };
+                    landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get)) { Friendly = friendly };
                 if (!awardedThrow)
                 {
                     awardedThrow = true;
@@ -111,7 +113,7 @@ public static partial class Game
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now);
                 }
                 bytes.Create(trap, InstanceEntities.CreateObject(trap, InstanceEntities.ObjectTypeHash(path),
-                    new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: 1).Blob()));
+                    new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: friendly is null ? (byte)1 : (byte)0).Blob()));
                 bytes.Presentation(trap, InstanceProtocol.EnterWakeZone(trap));
                 if (!player.Connection.LockstepClient)
                     foreach (var record in PlacedThrowRecords(player, trap, from, spot, flight)) bytes.Presentation(trap, record);
@@ -145,6 +147,7 @@ public static partial class Game
     static async Task TickTraps(Player player, MonsterPlacedObjects placed)
     {
         var area = player.Area;
+        List<MonsterPlacedObjects.Trap> friendlyFired = [];
         List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
@@ -157,7 +160,8 @@ public static partial class Game
             foreach (var trap in placed.Traps.Values.ToArray())
             {
                 if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(trap.Id).IsReady) continue;
-                bool owner = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
+                bool owner = trap.Friendly is { } mine ? GolemCurrent(player, mine.Owner)
+                    : ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
                 bool removeOnDeath = (trap.Monster.Dead || trap.Monster.Life == 0)
                     && (JeineiCloneArrows.IsTrap(trap.Monster.Variety, trap.Payload.Effect)
                         || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0);
@@ -175,6 +179,21 @@ public static partial class Game
                     PlacedLandRecords(trap.Id, trap.At, bytes);
                 }
                 if (now < trap.Armed) continue;
+                if (trap.Friendly is { } friendly)
+                {
+                    if (!GolemCurrent(player, friendly.Owner) || friendly.Owner.Monster.Dead || InGracePeriod(player))
+                        continue;
+                    if (!player.Area.MonstersNear(trap.At, trap.TriggerRadius + 8).Any(pair =>
+                        pair.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
+                        && !ArenaHazards.Untargetable(player, pair.Value)
+                        && Dist(pair.Value.Walk.Position(now), trap.At) <= trap.TriggerRadius + LivingCollision.Size(pair.Value)))
+                        continue;
+                    PlacedActionRecords(bytes, trap.Id, trap.At, trap.At, 0x4000, 0xffff, player.MonsterOrderFlags);
+                    trap.Spent = true;
+                    placed.Traps[trap.Id] = trap with { Until = now + trap.Payload.Ground!.Seconds };
+                    friendlyFired.Add(trap);
+                    continue;
+                }
                 var target = entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
                 GolemState.Golem? minion = null;
                 ActiveCompanion? companion = null;
@@ -211,6 +230,24 @@ public static partial class Game
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
+        foreach (var trap in friendlyFired)
+        {
+            var (spectre, ability) = trap.Friendly!.Value;
+            using (ProjectileMutation(player))
+            {
+                if (!GolemCurrent(player, spectre) || spectre.Monster.Dead || InGracePeriod(player)) continue;
+                double now = AreaTime(player);
+                foreach (var (id, target) in player.Area.MonstersNear(trap.At, ability.Radius + 8).ToArray())
+                    if (Dist(target.Walk.Position(now), trap.At) <= ability.Radius + LivingCollision.Size(target))
+                        GolemHitLocked(player, spectre, ability, id, target, now);
+                var (dps, basis, increase) = GolemHazardDamage(player, spectre, now,
+                    GolemStat(ability.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60d, area: true);
+                if (dps > 0)
+                    spectre.Hazards.Add(new(ability.Effect, trap.At, now + trap.Payload.Ground!.Seconds, ability.Radius,
+                        dps, DamageType.Chaos, UnitDamagePerSecond: basis, NormalDamageIncrease: increase) { LastAt = now });
+            }
+            await PublishMinionOutcomes(player);
+        }
         foreach (var (trap, target, minion, companion, singleTarget) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");

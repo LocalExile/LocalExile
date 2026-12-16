@@ -12,6 +12,14 @@ public static partial class Game
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
     internal const int IncursionWaterVortex = 4395;
+    const int SpectreHydraForkArrow = 6185;
+
+    static ProjectileProfile HydraForkArrow(ProjectileProfile profile, double distance)
+    {
+        var child = profile with { Count = 2, SpreadRadians = Math.PI / 3, Range = Math.Max(10, profile.Range / 2) };
+        return profile with { Range = Math.Min(profile.Range, distance),
+            EndEmission = new(child) { ExcludeImpactTarget = true } };
+    }
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -289,12 +297,7 @@ public static partial class Game
             };
         }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
-        if (a.Effect == 6184)
-        {
-            var child = profile with { Count = 2, SpreadRadians = Math.PI / 3, Range = Math.Max(10, profile.Range / 2) };
-            profile = profile with { Range = Math.Min(profile.Range, distance),
-                EndEmission = new(child) { ExcludeImpactTarget = true } };
-        }
+        if (a.Effect == 6184) profile = HydraForkArrow(profile, distance);
         string? shieldShard = projectile.Metadata switch
         {
             "Metadata/Projectiles/ChattersShieldThrow" => "Metadata/Projectiles/ChattersShieldThrowSecondary",

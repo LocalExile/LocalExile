@@ -88,8 +88,11 @@ public static partial class Game
 
         var catalog = ItemsFor(player);
         long armour = 0, evasion = 0, shield = 0;
-        foreach (var item in guardian.Equipment.Values)
+        bool twoHanded = guardian.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } hand
+            && GuardianWeaponUsesBothHands(hand, catalog);
+        foreach (var (slot, item) in guardian.Equipment)
         {
+            if (twoHanded && slot == PlayerInventories.Offhand1) continue;
             var values = GuardianDefences(item, catalog);
             armour += values.Armour;
             evasion += values.Evasion;
@@ -168,6 +171,15 @@ public static partial class Game
         if (ground is null) return gear.Count > 0 ? new(0, null, gear, guardian) : null;
         byte slot = Slot(ground.Item);
         if (slot == 0) return null;
+        if (guardian is not null)
+        {
+            var catalog = ItemsFor(player);
+            if (slot == PlayerInventories.Weapon1 && GuardianWeaponUsesBothHands(ground.Item, catalog))
+                gear.Remove(PlayerInventories.Offhand1);
+            else if (slot == PlayerInventories.Offhand1 && gear.GetValueOrDefault(PlayerInventories.Weapon1) is { } hand
+                && GuardianWeaponUsesBothHands(hand, catalog))
+                gear.Remove(PlayerInventories.Weapon1);
+        }
         gear[slot] = ground.Item;
         return new(id, ground, gear, guardian);
     }
@@ -196,11 +208,14 @@ public static partial class Game
     static bool SpiritGuardsAnimatedWeapon(GolemState.Golem fighter) =>
         fighter.Definition.Id == "AnimateWeapon" && fighter.Weapon is { Melee: false };
 
-    static IReadOnlyList<VisibleItem> SummonLooks(Player player, GolemState.Golem fighter)
+    static bool GuardianWeaponUsesBothHands(Item item, ItemCatalog catalog) =>
+        WeaponTypeDamage.TwoHanded(catalog.ByHash(item.TypeHash)?.Class) || UsesBothHandSlots(item, catalog.Mods);
+
+    static IReadOnlyList<VisibleItem> SummonLooks(Player player, IEnumerable<KeyValuePair<byte, Item>> gear)
     {
         var items = ItemsFor(player);
         var looks = new List<VisibleItem>();
-        foreach (var (row, item) in fighter.Equipment)
+        foreach (var (row, item) in gear)
         {
             if (!SummonVisibleSlots.TryGetValue(row, out byte slot) || items.ByHash(item.TypeHash) is not { } baseType) continue;
             ushort visual = items.IsVisual(item.VisualIdentity) ? item.VisualIdentity : baseType.VisualIdentity;

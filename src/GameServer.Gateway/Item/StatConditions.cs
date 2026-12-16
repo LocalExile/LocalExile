@@ -1180,7 +1180,8 @@ public static class StatConditions
         // Evil Eye tests the recipient of the curse; the caster need not be cursed.
         if (statId == "enemies_damage_taken_+%_while_cursed") return static _ => State.None;
         // Suppression reads this coefficient at hit time because an earlier hit can empty the shield in the same frame.
-        if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
+        if (statId is FullShieldSuppression or "spell_and_attack_block_chance_is_lucky_if_blocked_recently"
+            || IsRecipientRule(statId)) return static _ => State.None;
         // Numbing Elixir shares an internal suffix, but per 3.29 stat_descriptions curse effect gates on any Mana Flask
         // and non-damaging ailment effect gates on any Life Flask.
         if (statId == "curse_effect_on_self_+%_while_under_effect_of_life_or_mana_flask")

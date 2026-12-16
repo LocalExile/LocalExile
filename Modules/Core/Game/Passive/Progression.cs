@@ -2367,7 +2367,9 @@ public static partial class Game
             sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + retaliationArmour);
         ConditionalItemPools.GetOrCreateValue(player).AppliedEverlastingSacrifice = ActiveEverlastingSacrifice(player) is not null;
-        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
+        conditional.AppliedBlockLuckRecently = sources.GetValueOrDefault(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) != 0
+            && player.RecentEvents.Happened(StatConditions.Blocked, conditionalNow);
+        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes, conditional.AppliedBlockLuckRecently);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
@@ -3087,7 +3089,8 @@ public static partial class Game
     // block nodes when a shield is equipped, critical strike chance and multiplier, and reservation efficiency and aura
     // effect.
 
-    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons, AttributeModifiers attributes)
+    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons,
+        AttributeModifiers attributes, bool blockedRecently = false)
     {
         int Get(uint k) => stats.GetValueOrDefault(k);
         int allRes = Get(Stat.BaseResistAllElementsPct);
@@ -3210,9 +3213,8 @@ public static partial class Game
         // "+X to Armour and Evasion Rating" (the Vanguard Belt implicit, the bench and Jun belt crafts) is one stat that
         // adds X to each rating.
         long armourAndEvasion = Get(Stat.BasePhysicalDamageReductionAndEvasionRating);
-        int luckyIfBlocked = Get(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) != 0 ? 1 : 0;
-        long attackBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.AttackBlockLuck) + Get(Stat.BaseAttackBlockLuck) + luckyIfBlocked;
-        long spellBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.SpellBlockLuck) + Get(Stat.BaseSpellBlockLuck) + luckyIfBlocked;
+        long attackBlockLuck = PlayerHitMitigation.BlockLuck(Get, spell: false, blockedRecently);
+        long spellBlockLuck = PlayerHitMitigation.BlockLuck(Get, spell: true, blockedRecently);
         decimal lifeMorePct = Get(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
         int reservedBloodLifeMore = Get(Stat.UniqueJewelReservedBloodMaximumLifePlusPctFinal);
         lifeMorePct = (100m + lifeMorePct) * (100m + reservedBloodLifeMore) / 100m - 100m;

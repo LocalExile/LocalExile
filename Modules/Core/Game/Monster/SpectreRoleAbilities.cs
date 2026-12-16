@@ -8,13 +8,18 @@ public static partial class Game
     const string FrozenCannibal = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Hailrake/";
     const string FieryCannibal = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Firefury/";
     const int CannibalGlacialHammer = 1016, CannibalGlacialCascade = 3342, CannibalIceCrash = 4823, CannibalIceNova = 7601;
+    const string CannibalMoltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
     const int CannibalMoltenStrike = 3756, CannibalCremation = 8817;
     const string SerpentWarrior = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Basalisk";
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
+    const int NavalGeyserCast = 11591, NavalGeyserSpawn = 11601, NavalGeyserImpact = 11605;
     const int NavalCannonFire = 10349, NavalCannonImpact = 7603, SlashingHorrorEnrage = 3361;
     const int SpectreMoltenShell = 1587;
     const int TentacleSnipe = 8069, TentacleSnipeAhead = 8070, SpectreTemporalChains = 1144, SpectreBlight = 5858;
     static bool TentacleSnipeParent(int effect) => effect is TentacleSnipe or TentacleSnipeAhead;
+    const int ZarokhNova = 10579, ZarokhNovaCentre = 7690, ZarokhNovaRing = 7691;
+    const int ZarokhCentreRadius = 15, ZarokhRingInner = 20, ZarokhRingOuter = 40;
+    const int NavalTidalWave = 11593, NavalTidalImpact = 11595;
     const int SecretPoliceDaggersCast = 8003,
         SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
     const int EyrieArcherTrickshot = 8124, EyrieArcherScatter = 1858,
@@ -33,10 +38,10 @@ public static partial class Game
 
     static bool SpectreShoulderMortar(int effect) => effect is 9992 or 9994;
 
-    static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
+    static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalTidalWave or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
-        or ThunderbirdScreechCast or ThunderbirdDashCast
+        or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -68,9 +73,9 @@ public static partial class Game
                 && distance >= GolemStat(ability.Stats, Stat.ProjectileMinimumRange) : ability.Effect == SerpentSword;
         if (SpectreVarietyStartsWith(fighter, "Metadata/Monsters/LeagueBetrayal/BetrayalSecretPolice2"))
             return ability.Effect == SecretPoliceDaggersCast;
-        if (ability.Effect is SerpentShroud or NavalCannonImpact
+        if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalTidalImpact or ZarokhNovaCentre or ZarokhNovaRing or NavalGeyserSpawn or NavalGeyserImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
-            or DemonHarpyScreechImpact or RhexScreechImpact
+            or DemonHarpyScreechImpact or RhexScreechImpact or EldritchEyeBeam
             or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
             or ThunderbirdDashGt1 or ThunderbirdDashGt2 or ThunderbirdDashZap
             or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3 or 1840 or 1841 or 1842 or 1843
@@ -144,6 +149,7 @@ public static partial class Game
             var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, now - fighter.BlockedAt is >= 0 and <= 4);
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
+        if (action.Ability.Effect == EldritchEyeChannel) return true;
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
         if (action.Ability.Effect == MonsterSkills.ProximityShieldEffect)
         {
@@ -240,7 +246,7 @@ public static partial class Game
             ReleaseSpectreOfferingLocked(player, fighter, action, now);
             return true;
         }
-        if (action.Ability.Effect is CannibalMoltenStrike or CannibalCremation && SpectreVarietyStartsWith(fighter, FieryCannibal))
+        if (action.Ability.Effect == CannibalMoltenStrike && SpectreVarietyStartsWith(fighter, FieryCannibal))
             return !CannibalEmpowered(player, fighter, now);
         if (action.Ability.Effect == TurtleBoon)
         {
@@ -288,11 +294,46 @@ public static partial class Game
             }
             return true;
         }
+        if (action.Ability.Effect == ZarokhNova)
+        {
+            ReleaseZarokhNovaLocked(player, fighter, action, now);
+            return true;
+        }
+        if (action.Ability.Effect == NavalTidalWave)
+        {
+            if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalTidalImpact) is { } wave)
+                ProjectilesFor(player).ReleaseSpectreTidalWave(fighter, wave, action.Aim, now);
+            return true;
+        }
         if (action.Ability.Effect != NavalCannonFire) return false;
-        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact
-            && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
-            GolemLaunch(player, fighter, MinionEchoImpact(fighter, action, impact with { Projectile = payload }), action.Aim, now);
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact)
+            ProjectilesFor(player).ReleaseSpectreCannonBarrage(fighter, MinionEchoImpact(fighter, action, impact), action.Aim, now);
         return true;
+    }
+
+    static void ReleaseZarokhNovaLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        var start = fighter.Monster.Walk.Position(now);
+        if (MonsterSkills.Landing(player, fighter.Monster, start, action.Aim) is not { } landing
+            || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(start, landing, sight, 1)
+            || ClientPathfinder.Line(start, landing).Any(player.Barrier.Contains)) return;
+        if (start != landing)
+        {
+            fighter.Monster.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.Teleport(fighter.Id,
+                landing.X, landing.Y), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+        }
+        foreach (var hit in fighter.Abilities.Where(a => a.Effect is ZarokhNovaCentre or ZarokhNovaRing))
+        {
+            double inner = hit.Effect == ZarokhNovaRing ? hit.Radius * ZarokhRingInner / ZarokhRingOuter : 0;
+            foreach (var (id, target) in player.Area.MonstersNear(landing, hit.Radius + 8).ToArray())
+            {
+                double distance = Dist(target.Walk.Position(now), landing);
+                int size = LivingCollision.Size(target);
+                if (distance - size <= hit.Radius && distance + size >= inner)
+                    GolemHitLocked(player, fighter, hit, id, target, now);
+            }
+        }
     }
 
     static bool TryReserveWarlordImmortalCallLocked(Player player, GolemState.Golem spectre, (int X, int Y) here, double now)
@@ -441,7 +482,7 @@ public static partial class Game
             if (!victim.Dead && Dist(victim.Walk.Position(now), at) <= burst.Radius && !player.Area.MonstersNear(at, burst.Radius + 8)
                 .Any(e => e.Key == id)) GolemHitLocked(player, fighter, burst, id, victim, now);
         }
-        if (hit.Attack.Spell || victim.Poisons.Stacks(now) == 0
+        if (hit.Attack.Spell && !SpectreShoulderMortar(hit.Effect) || victim.Poisons.Stacks(now) == 0
             || fighter.Abilities.FirstOrDefault(a => a.Effect == SerpentShroud) is not { } shroud
             || !GolemReady(fighter, shroud, now) || fighter.Hazards.Any(h => h.Effect == SerpentShroud && h.Until > now)) return;
         double duration = GolemStat(shroud.Stats, Stat.BaseSkillEffectDuration) / 1000d;

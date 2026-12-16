@@ -1352,7 +1352,7 @@ public static partial class MonsterSkills
 
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
     /// barriers; null when no valid cell exists (cancelling the travel).</summary>
-    static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    internal static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
     {
         int size = Math.Max(0, LivingCollision.Size(m));
         double dx = from.X - playerAt.X, dy = from.Y - playerAt.Y, d = Math.Sqrt(dx * dx + dy * dy);

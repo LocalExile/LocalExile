@@ -282,16 +282,24 @@ public static partial class Game
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
-        if (golem.Definition.Kind == "AnimatedGuardian" && !golem.Equipment.ContainsKey(3))
+        if (golem.Definition.Kind == "AnimatedGuardian"
+            && !golem.Equipment.ContainsKey(PlayerInventories.Offhand1)
+            && !(golem.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } guardianWeapon
+                && GuardianWeaponUsesBothHands(guardianWeapon, ItemsFor(player))))
         {
             AddStat(Stat.ColdDamagePlusPct, GolemStat(golem.Gear, Stat.ColdDamagePlusPctWhileOffHandIsEmpty));
             AddStat(Stat.BaseSpellSuppressionChancePct, GolemStat(golem.Gear, Stat.SpellSuppressionChancePctWhileOffHandEmpty));
         }
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
+        {
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+            AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife));
+        }
+        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } full && MonsterOnFullLife(full))
+            AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
         if (MinionShockedRecently(golem, at))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
-        if (golem.Monster is { Life: > 0 } fighter && fighter.Life == fighter.MaxLife)
+        if (golem.Monster is { } fighter && MonsterOnFullLife(fighter))
         {
             AddStat(Stat.BaseEvasionRating, GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife));
             AddStat(Stat.BaseMovementVelocityPlusPct, GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife));
@@ -689,7 +697,10 @@ public static partial class Game
         int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
         int ignitedIncrease = GolemStat(playerStats, Stat.MinionDamageAgainstIgnitedEnemiesPlusPct)
             + Own(Stat.MinionDamageAgainstIgnitedEnemiesPlusPct);
-        foreach (var (effect, index) in (variety.GrantedEffects ?? []).Select((e, i) => (e, i)))
+        IEnumerable<int> granted = variety.GrantedEffects ?? [];
+        if (golem.Definition.Kind == "Spectre" && granted.Contains(NavalTidalWave))
+            granted = granted.Append(NavalTidalImpact);
+        foreach (var (effect, index) in granted.Select((e, i) => (e, i)))
         {
             var (skillLevel, raw, multiplier, crit) = GolemData.Skill(catalog, effect, level);
             if (effect == ElementalHitCloneShot)
@@ -704,7 +715,18 @@ public static partial class Game
             int Raw(uint name) => GolemStat(raw, name);
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
-            projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (effect == SpectreSpark
+                && (catalog.VariationProjectileInfo(effect) ?? NamedProjectile(catalog, "Metadata/Projectiles/Spark")) is { } spark)
+                projectile = spark with { Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles))
+                    + Raw(Stat.NumberOfAdditionalProjectiles)) };
+            if (effect == SpectreHydraForkArrow)
+                projectile = NamedProjectile(catalog, "Metadata/Projectiles/HydraSnipeArrow");
+            if (effect == SpectreHydraBarrage
+                && NamedProjectile(catalog, "Metadata/Projectiles/HydraBarrage") is { } barrage)
+                projectile = barrage with { Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles))
+                    + Raw(Stat.NumberOfAdditionalProjectiles)) };
+            if (effect != CannibalMoltenStrike)
+                projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
             if (SpectreExplosiveArrow(effect)) projectile ??= NamedProjectile(catalog, FuseArrowProjectile);
             if (effect == SpectreSlaveNet) projectile ??= BossKits.ArtShot(catalog, effect, level);
             // MinerThrowFire uses the lantern's target-location projectile without a SkillArtVariations entry.
@@ -723,9 +745,10 @@ public static partial class Game
             if (projectile is { SpiralAngle: not 0 } && Raw(Stat.NumberOfProjectilesOverride) <= 0
                 && Raw(Stat.BaseNumberOfProjectilesInSpiralNova) is > 0 and var spiralCount)
                 projectile = projectile with { Count = Math.Max(projectile.Count, spiralCount + Raw(Stat.NumberOfAdditionalProjectiles)) };
-            if (effect != 9511 && !spell && (variety.RangedWeapon || golem.Weapon is { Melee: false }))
+            if (effect is not (9511 or NeedleHorrorRainOfSpines) && !spell && (variety.RangedWeapon || golem.Weapon is { Melee: false }))
                 projectile ??= new(golem.Weapon is { WieldingWand: true } ? OrdinaryRangedAttack.Wand : OrdinaryRangedAttack.Arrow, 750, false, 2);
-            bool projectileSkill = projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect);
+            bool projectileSkill = effect != CannibalMoltenStrike
+                && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
             double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d) * (1 + (spell ? mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] : mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)) / 100.0);
@@ -772,7 +795,9 @@ public static partial class Game
                     damage = damage.Add(DamageType.Lightning, new(0, golem.MaximumShield * lightningFromShield / 100d));
                 damage = damage.Scale(multiplier);
             }
-            if (effect == 5268 && damage.MaxTotal <= 0)
+            if (!spell && golem.Definition.Kind == "Spectre" && effect == 324 && Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0)
+                damage = damage.Scale(2);
+            if (effect is 5268 or 1119 or 1120 && damage.MaxTotal <= 0)
             {
                 var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
                 damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(multiplier);
@@ -949,8 +974,12 @@ public static partial class Game
                 if (!variety.RangedWeapon && Raw(Stat.MeleeWeaponRangePlus) is > 0 and var extraRange) range += extraRange;
             }
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
+            if (effect == EldritchEyeChannel) range = EldritchEyeBeamLength;
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (SpectreShieldCharge(effect)) range = MonsterSkills.ChargeDistance - Math.Max(0, Raw(Stat.ShieldChargeExtraDistance));
+            if (effect == ZarokhNova) range = Math.Max(Raw(Stat.LeapSlamMinimumDistance),
+                variety.AggroRange * (1 + Raw(Stat.SpellMaximumActionDistancePlusPct) / 100d));
+            if (SpectreIncaLaser(effect)) range = 105;
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
             if (dominanceSunder) range = DominanceSunderLength;
@@ -958,7 +987,9 @@ public static partial class Game
                 zombieSlam ? Own(Stat.ZombieSlamAreaOfEffectPlusPct) : 0);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
-            double? contactFraction = dominanceSunder
+            double? contactFraction = SpectreIncaLaser(effect) ? VaalOversoul.LaserContactFraction
+                : effect == ZarokhNova ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction ?? 2.612 / 3.333
+                : dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
             if (TentacleSnipeParent(effect)) contactFraction = catalog.MonsterContact(variety.Id, "Snipe", MonsterActionSequence)?.ContactFraction ?? .233;
             if (effect == SpectreThicketSlam) contactFraction = catalog.MonsterContact(variety.Id, "GroundSlam", MonsterActionSequence)?.ContactFraction ?? 833d / 1500;
@@ -971,6 +1002,7 @@ public static partial class Game
                     || projectile is not null
                     || (!spell && range >= 25 && (Raw(Stat.MainHandBaseMaximumAttackDistance) > 0 || Raw(Stat.MeleeWeaponRangePlus) > 0)),
                 Scripted = true,
+                CorruptedBlood = CorruptedBloodFor(Raw),
                 Release = contact,
             };
             int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
@@ -1002,7 +1034,7 @@ public static partial class Game
                 contactFraction = Math.Clamp(contactFraction ?? .5, .05, 1) / shots;
             }
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contactFraction ?? .5, SpectreFireSpray(effect) ? .001 : .05, 1), projectile, crit)
+                Math.Clamp(effect == NavalGeyserCast ? 2.85633 / 4.67 : contactFraction ?? .5, SpectreFireSpray(effect) ? .001 : .05, 1), projectile, crit)
             { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
@@ -1196,10 +1228,14 @@ public static partial class Game
     {
         bool dominanceSunder = AscendedDominanceSunder(effect);
         double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (effect == NavalGeyserImpact) radius += 10;
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : effect == SpectreTemporalChains ? 22 : effect == SpectreBlight ? 26
             : effect == SpectreDelayedBlast ? 14
             : effect == SpectreThicketSlam ? GroundSlamWave.GenericAreaRadius : effect == SpectreBladeVortex ? 14
+            : effect == 1074 ? ShockNovaRadius : effect == SpectreLightningWarp ? 16
+            : effect == SpectreCausticTrap ? 16 : effect == NavalCannonImpact ? 20
+            : effect == ZarokhNovaCentre ? ZarokhCentreRadius : effect == ZarokhNovaRing ? ZarokhRingOuter
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));
@@ -1220,13 +1256,17 @@ public static partial class Game
             var row = GolemData.Skill(SkillsFor(player), ability.Effect, level);
             var stats = new Dictionary<uint, int>(ability.Stats);
             foreach (var (key, value) in ability.Attack.InPlaceSkillStats()) stats[key] = value;
+            if (SpectreIncaLaser(ability.Effect)) stats[Stat.SkillRepeatCount] = 0;
             foreach (var (type, range) in ability.Attack.Damage.Components)
             {
                 string kind = ability.Attack.Spell ? "spell" : "attack", slug = type.ToString().ToLowerInvariant();
                 if (Stats.Key($"{kind}_minimum_base_{slug}_damage") is uint min) stats[min] = (int)range.Min;
                 if (Stats.Key($"{kind}_maximum_base_{slug}_damage") is uint max) stats[max] = (int)range.Max;
             }
-            if (SkillsFor(player).FindByRow(ability.Skill, ability.Effect, row.Level, [.. stats.Select(p => (p.Key, p.Value))]) is { } skill)
+            IReadOnlyList<(uint, int)> published = [.. stats.Select(p => (p.Key, p.Value))];
+            if (ability.Effect is EldritchEyeChannel or EldritchEyeBeam)
+                published = WithBehaviourVariation(player, ability.Effect, published);
+            if (SkillsFor(player).FindByRow(ability.Skill, ability.Effect, row.Level, published) is { } skill)
                 result.Add(skill);
         }
         return result;
@@ -1329,9 +1369,11 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
-            || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0)
-            hash.Add(golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife);
+            || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
+            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0)
+            hash.Add(golem.Monster is { } full && MonsterOnFullLife(full));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0

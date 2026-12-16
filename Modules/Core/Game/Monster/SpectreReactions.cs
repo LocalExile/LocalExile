@@ -4,7 +4,49 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int MeatsackCausticCloud = 5687;
-    const int EldritchEyeBeam = 7605;
+    const int EldritchEyeChannel = 7604, EldritchEyeBeam = 7605;
+    const double EldritchEyeBeamLength = 65, EldritchEyeStartSeconds = 1.25, EldritchEyeLoopSeconds = .5;
+    const double EldritchEyeEndSeconds = 2.799, EldritchEyeActionSeconds = 3.25;
+
+    static bool StopEldritchEyeChannelLocked(Player player, GolemState.Golem g, double now)
+    {
+        if (!GolemActionClocks.TryGetValue(g, out var timing) || timing.ChannelAim is null) return false;
+        timing.ChannelAim = null;
+        if (now >= g.Monster.FlinchUntil)
+            player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(g.Id, timing.ChannelSequence),
+                .. InstanceProtocol.ActionEnded(g.Id)], null, g.Id, g.Monster, WorldId: g.Id));
+        return true;
+    }
+
+    static void TickEldritchEyeChannelLocked(Player player, GolemState.Golem g, GolemActionClock timing,
+        (int X, int Y) aim, double now)
+    {
+        double time = timing.Clock.Elapsed(now) * EldritchEyeActionSeconds / timing.Duration;
+        if (time >= EldritchEyeEndSeconds)
+        {
+            StopEldritchEyeChannelLocked(player, g, now);
+            return;
+        }
+        if (time < EldritchEyeStartSeconds + timing.ChannelContacts * EldritchEyeLoopSeconds
+            || g.Abilities.FirstOrDefault(a => a.Effect == EldritchEyeBeam) is not { } beam) return;
+        timing.ChannelContacts = 1 + (int)((time - EldritchEyeStartSeconds) / EldritchEyeLoopSeconds);
+        System.Diagnostics.Debug.Assert(timing.ChannelContacts is >= 1 and <= 4);
+        var from = g.Monster.Walk.Position(now);
+        double length = Dist(from, aim);
+        if (length <= 0) return;
+        double dx = (aim.X - from.X) / length, dy = (aim.Y - from.Y) / length;
+        foreach (var (id, victim) in player.Area.MonstersNear(from, EldritchEyeBeamLength + 15).ToArray())
+        {
+            if (victim is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }) continue;
+            var to = victim.Walk.Position(now);
+            double x = to.X - from.X, y = to.Y - from.Y, along = x * dx + y * dy;
+            double size = LivingCollision.Size(victim);
+            if (along < 0 || along > EldritchEyeBeamLength + size || Math.Abs(x * dy - y * dx) > 7.5 + size
+                || !MinionHasClearShot(player, from, to, (int)size)) continue;
+            GolemHitLocked(player, g, beam, id, victim, now);
+        }
+    }
+
     const int EldritchEyeShockExplosion = 7606;
 
     static void SpectreDamagedLocked(Player player, GolemState.Golem spectre, double now, Random random)

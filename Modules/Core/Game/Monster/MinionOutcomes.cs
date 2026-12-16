@@ -26,7 +26,16 @@ public static partial class Game
                 RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
                     ?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
-                minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
+                var effects = fighter.Monster.Effects;
+                long rarity = effects[Stat.BaseItemFoundRarityPlusPct];
+                if (!damageOverTime && !secondary && fighter.Definition.Kind == "Clone")
+                {
+                    if (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+                        rarity += effects[Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked];
+                    if (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(now))
+                        rarity += effects[Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen];
+                }
+                minionGearIir = Math.Max(0, ActorScale.Saturate(rarity));
                 if (fighter.Definition.Kind == "AnimatedGuardian")
                     DirectGuardianKills.AddOrUpdate(monster, fighter);
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);

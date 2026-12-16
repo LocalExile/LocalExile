@@ -4909,6 +4909,14 @@ public static partial class Game
         return blockChance;
     }
 
+    static bool RollPlayerBlock(Player player, int chance, IReadOnlyDictionary<uint, int> stats, double now, bool spell)
+    {
+        long luck = PlayerHitMitigation.BlockLuck(stats.GetValueOrDefault, spell,
+            player.RecentEvents.Happened(StatConditions.Blocked, now));
+        bool forceLucky = spell ? player.ForceSpellBlockLucky : player.ForceAttackBlockLucky;
+        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
+    }
+
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
     internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
@@ -5130,9 +5138,7 @@ public static partial class Game
         {
             if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
             int blockChance = PlayerBlockChanceAgainst(player, m, stats, map, now, a.Spell, projectile, attackHit);
-            return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
-                a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
-                a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
+            return RollPlayerBlock(player, blockChance, stats, now, a.Spell);
         }
         int overwhelmChance = m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance];
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0

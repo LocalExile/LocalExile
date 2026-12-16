@@ -545,7 +545,6 @@ public static partial class Game
         var sparkOrigin = use.Emitter.Id == player.Id
             ? ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond))
             : use.Origin;
-        double speed = use.Profile.Speed;
         bool unpredictable = SkillsFor(player).EffectId(gem.Effect) == "SparkAltY";
         var shot = (ProjectileOffense)use.Payload!;
         // The proxy's Actor action does not draw Spark. Give its simulated legs a flight object and the art's own clip.
@@ -559,14 +558,19 @@ public static partial class Game
         {
             Origin = sparkOrigin,
             Payload = shot,
-            Profile = use.Profile with
-            {
-                Legs = i => new SparkLegs(sequence, i, use.Emitter.Id, life, randomDuration, speed, repeatsLeft, unpredictable),
-                // 0x141b38c00: a spark ends 150 cells from where it started.
-                LegLeash = SkillsFor(player).EffectId(gem.Effect) == TwisterEffect ? 0 : 150
-            }
+            Profile = SparkFlight(use.Profile, sequence, use.Emitter.Id, life, randomDuration, repeatsLeft, unpredictable,
+                leash: SkillsFor(player).EffectId(gem.Effect) != TwisterEffect)
         };
     }
+
+    static ProjectileProfile SparkFlight(ProjectileProfile profile, ushort sequence, uint owner, double life,
+        int randomDuration, uint repeatsLeft = 0, bool unpredictable = false, bool leash = true) =>
+        profile with
+        {
+            Legs = i => new SparkLegs(sequence, i, owner, life, randomDuration, profile.Speed, repeatsLeft, unpredictable),
+            // 0x141b38c00: a spark ends 150 cells from where it started.
+            LegLeash = leash ? 150 : 0,
+        };
 
     // What a projectile the client draws itself takes from the client's own rules, so a hit lands where it is drawn:
     // its range (slot 0x600, 0x141ba8d60: projectile_maximum_range_override, else 50 with the Reclaimed Malevolence
