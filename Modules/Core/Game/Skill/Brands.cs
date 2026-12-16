@@ -2097,7 +2097,7 @@ public static partial class Game
             long brandCdMs = 0;
             void StoreBrandReadyAt(double value) => triggerState.ReadyAt[spellGem.Effect] = value;
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
-                options: new()
+                triggerbotsMayReplaceOrigin: true, options: new()
                 {
                     FrostblinkRecovery = bonus =>
                     {
