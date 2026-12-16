@@ -3891,6 +3891,10 @@ public sealed partial class MercenaryModule
         double speed = Math.Max(1.0, ProjectileSpeed.CellsPerSecond(scaledProj.Speed, Get, Get));
         double maxRange = scaledProj.Lobbed ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
         double splashRadius = Math.Max(scaledProj.AreaRadius, off.Attack.AreaRadius);
+        bool lightningArrow = effect is 1943 or 1944;
+        int extraTargets = lightningArrow ? Get(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0;
+        int nearbyRadius = lightningArrow
+            ? SkillArea.Radius(Math.Max(18, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)), Get, spell: false) : 0;
 
         var baseProfile = new ProjectileProfile(scaledProj.Metadata)
         {
@@ -3905,7 +3909,8 @@ public sealed partial class MercenaryModule
             SkipDeniedReturnContacts = true,
             ExcludeTurnaroundTarget = true,
             ReturnOvershoot = 150,
-            ContactArea = !scaledProj.Lobbed && splashRadius > 0 ? new("mercenary splash", splashRadius) : null,
+            ContactArea = !lightningArrow && !scaledProj.Lobbed && splashRadius > 0 ? new("mercenary splash", splashRadius) : null,
+            ContactTargets = extraTargets > 0 && nearbyRadius > 0 ? new("lightning-arrow-targets", extraTargets, nearbyRadius) : null,
             EndArea = scaledProj.Lobbed ? new("mercenary mortar", Math.Max(10, splashRadius)) : null,
             EndAreaReasons = scaledProj.Lobbed
                 ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
