@@ -187,10 +187,10 @@ public static partial class Game
             return damage <= 0 ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Physical, damage,
                 now, now, stats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
         }
-        if (damage > 0) damage *= MonsterPrideTakenFactorLocked(player, now);
+        if (damage > 0) damage *= MonsterPrideTakenFactorLocked(player, now) * TypedDotFinalFactor(DamageType.Physical, Get);
         int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-            typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct)
+            typedIncreasedPct: TypedDotIncreasedPct(DamageType.Physical, Get)
                 + (player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
             reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerNonChaosOverTime(player, DamageType.Physical, whole, now, Get);

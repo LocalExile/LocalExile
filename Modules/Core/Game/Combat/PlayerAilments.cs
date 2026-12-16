@@ -369,11 +369,12 @@ public static partial class Game
                 damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
                     source => DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player), focalSourceFactor,
+                    letheFactor * TypedDotFinalFactor(DamageType.Fire, Get), PaidChannelSuppressesShock(player), focalSourceFactor,
                     igniteBoundaries, BlindTaken);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+                    typedIncreasedPct: TypedDotIncreasedPct(DamageType.Fire, Get),
                     reductionPct: ChargeEffects.Reduction(Get).Elemental);
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
@@ -886,13 +887,25 @@ public static partial class Game
 
     static int TypedDotIncreasedPct(DamageType type, Func<uint, int> get, bool inCausticCloud = false) => type switch
     {
-        DamageType.Physical => get(Stat.PhysicalDamageTakenPlusPct),
+        DamageType.Physical => ActorScale.Saturate((long)get(Stat.PhysicalDamageTakenPlusPct)
+            + get(Stat.BasePhysicalDamageOverTimeTakenPlusPct) + get(Stat.PhysicalDamageOverTimeTakenPlusPct)),
         DamageType.Fire => get(Stat.FireDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Cold => get(Stat.ColdDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Lightning => get(Stat.LightningDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Chaos => IncomingResourceDefences.ChaosOverTimeIncreasedPct(get, inCausticCloud),
         _ => 0,
     };
+
+    // The generic DoT multiplier is registered by GameModule. Only the final type belongs here.
+    static double TypedDotFinalFactor(DamageType type, Func<uint, int> get) =>
+        PlayerDamageTaken.TypedFinalFactor(type, get) * Math.Max(0, 1 + get(type switch
+        {
+            DamageType.Physical => Stat.PhysicalDamageTakenOverTimePlusPctFinal,
+            DamageType.Fire => Stat.FireDamageTakenOverTimePlusPctFinal,
+            DamageType.Cold => Stat.ColdDamageTakenOverTimePlusPctFinal,
+            DamageType.Lightning => Stat.LightningDamageTakenOverTimePlusPctFinal,
+            _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
+        }) / 100d);
 
     static double BaseOverTimeFactor(DamageType type, Func<uint, int> get, bool inCausticCloud)
     {
@@ -1072,7 +1085,7 @@ public static partial class Game
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
-            part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
+            part *= TypedDotFinalFactor(type, Get);
             ref double carry = ref (typedCarry is null ? ref player.NonChaosDotTakenCarry : ref typedCarry[(int)type]);
             int whole = PlayerTakenOverTime(player, part, Get, ref carry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud)

@@ -190,12 +190,11 @@ public static partial class Game
                 from, now, playerStats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
         }
         double factor = immune ? 0 : DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
+            * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor * TypedDotFinalFactor(DamageType.Chaos, Get);
         int damage = state.Damage.Advance(now, factor);
         if (!state.Damage.Burning) DecayIcon(player, state, now);
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
-                + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: TypedDotIncreasedPct(DamageType.Chaos, Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, now, playerStats);
     }
