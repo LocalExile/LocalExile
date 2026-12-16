@@ -685,6 +685,20 @@ public static partial class Game
             // Beast companions use the native monster planner, which adds the combined speed itself.
             bool beast = IsBeastCompanionKind(golem.Definition.Kind);
             if (!beast) AddStat(Stat.AttackSpeedPlusPct, values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct));
+            else
+            {
+                // Normal minions read these from their owner in GolemDamage and GolemCombat.
+                // Beast companions instead use the monster's block, armour and regeneration inputs.
+                long Source(uint key) => (long)Get(key) + GolemStat(golem.Own, key);
+                AddStat(Stat.MonsterBaseBlockPct, ActorScale.Saturate(Source(Stat.MinionBlockPct)));
+                AddStat(Stat.BaseSpellBlockPct, ActorScale.Saturate(Source(Stat.MinionAdditionalSpellBlockPct)));
+                AddStat(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(Source(Stat.MinionPhysicalDamageReductionRating)));
+                AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate(60 * Source(Stat.MinionLifeRegenerationRatePerSecond)));
+                AddStat(Stat.BaseDamageTakenPlusPct, ActorScale.Saturate(Source(Stat.MinionDamageTakenPlusPct)));
+                int defences = ActorScale.Saturate(MinionArmourAndEvasionIncrease(values.GetValueOrDefault));
+                AddStat(Stat.PhysicalDamageReductionRatingPlusPct, defences);
+                AddStat(Stat.EvasionRatingPlusPct, defences);
+            }
             values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
             if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
             {
