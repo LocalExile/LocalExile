@@ -822,6 +822,8 @@ public static partial class Game
                             damage, new Dictionary<uint, int>(gem.Stats), reserve?.Flat ?? 0, reserve?.Percent ?? 0,
                             context.Life, context.Efficiency)
                         {
+                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
+                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
                             LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
@@ -911,7 +913,7 @@ public static partial class Game
         }
     }
 
-    static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
+    internal static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
     {
         if (!player.Placed.All.Remove(placed.Id)) return;
         RemoveEnemyMineAura(player.Area, placed.Id);
@@ -1356,6 +1358,8 @@ public static partial class Game
             var placement = new PlacedSkills.Placed(id, mine.Skill, mine.Effect, point, false, land, until,
                 mine.Damage, mine.Own, 0, 0, false, 0)
             {
+                        TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
+                            : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
                 LandAt = land, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
                 Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
                 EnemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0,
