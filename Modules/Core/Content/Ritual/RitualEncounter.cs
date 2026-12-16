@@ -135,6 +135,7 @@ public sealed class RitualEncounter
         // Cached area/Atlas/Scarab stats for this instance.
         public int TributePct;
         public int TributeMorePct;           // Immutable Dogma: map_ritual_tribute_+%_final_from_atlas_keystone
+        public int AstrolabeRewardPct;
         public int UniqueTributeMorePct;     // Answered Appeals: map_unique_monster_tribute_multiplier_final_+%
         public int AdditionalRerolls;        // map_ritual_additional_reward_rerolls
         public int FreeRerolls;              // map_ritual_number_of_free_rerolls
@@ -388,12 +389,29 @@ public sealed class RitualEncounter
         string owner = instance.Map?.Owner is { Length: > 0 } mapOwner ? mapOwner : CharacterName(player);
         bool immutableDogma = S(Stat.AtlasKeystoneImmutableDogma) != 0;
         bool arbitraryTenets = S(Stat.AtlasKeystoneArbitraryTenets) != 0;
+        int astrolabeTier = S(Stat.MapAstrolabeRitualMonsterRewardAndDifficulty) * S(Stat.MapAtlasMissionNumCompletedMapsInRegion);
+        // Use the existing Runic Astrolabe tuning for each completed Shaped Region map.
+        int astrolabeRewardPct = astrolabeTier * 25;
+        var modSet = RitualTables.RuneModSet(rune, level);
+        if (astrolabeTier > 0)
+        {
+            var baseMods = modSet ?? MonsterModSet.None;
+            modSet = baseMods with
+            {
+                Effects = baseMods.Effects
+                    .Plus(MonsterModCatalog.EncounterLifeStat, astrolabeTier * 30)
+                    .Plus(Stat.DamagePlusPct, astrolabeTier * 20)
+                    .Plus(Stat.BaseItemFoundQuantityPlusPct, astrolabeRewardPct)
+                    .Plus(Stat.BaseItemFoundRarityPlusPct, astrolabeRewardPct),
+            };
+        }
         var state = new State
         {
             Owner = owner,
             Seed = area.Seed,
             Level = level,
-            ModSet = RitualTables.RuneModSet(rune, level),
+            ModSet = modSet,
+            AstrolabeRewardPct = astrolabeRewardPct,
             TributePct = S(Stat.MapRitualTributePlusPct),
             TributeMorePct = S(Stat.MapRitualTributePlusPctFinalFromAtlasKeystone) + (immutableDogma ? 100 : 0),
             UniqueTributeMorePct = S(Stat.MapUniqueMonsterTributeMultiplierFinalPlusPct),
@@ -1316,6 +1334,8 @@ public sealed class RitualEncounter
                 double gained = baseTribute * Math.Max(0, 100 + incPct) / 100.0;
                 if (state.TributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.TributeMorePct) / 100.0;
+                if (state.AstrolabeRewardPct > 0)
+                    gained *= (100 + state.AstrolabeRewardPct) / 100.0;
                 if (m.Rarity == MonsterRarity.Unique && state.UniqueTributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.UniqueTributeMorePct) / 100.0;
                 state.Tribute += (int)gained;
