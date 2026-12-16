@@ -428,8 +428,15 @@ public sealed partial class DelveModule
         WorldOf(modPlayer).CharacterData.Change(DepthKey,
             text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
         if (!trip.TryComplete(false)) return;
+            // shortcut: exact tier factors are unpublished, replace these estimates when measured.
+            double chamberFactor = attempt.Plan.DestinationFeature switch
+            {
+                >= 14 and <= 17 => 1.5,
+                >= 18 and <= 20 => 2.0,
+                _ => 1.0,
+            };
         uint totalAzurite = attempt.Plan.Reward
-            ? (uint)(AzuriteBase.Value + Math.Max(0, trip.Depth - 1) * AzuritePerDepth.Value)
+            ? (uint)Math.Round((AzuriteBase.Value + Math.Max(0, trip.Depth - 1) * AzuritePerDepth.Value) * chamberFactor)
             : 0u;
         player.Instance.SetState(DestinationFlag(modPlayer));
         var at = state.CrawlerCell;
