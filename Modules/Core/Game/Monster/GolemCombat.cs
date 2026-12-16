@@ -103,9 +103,18 @@ public static partial class Game
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
-            regen += (GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct)
-                + (MonsterOnLowLife(m) ? GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) : 0))
-                / 6000d;
+        {
+            // Percentage regeneration is removed from GolemModifiers and accrued here over elapsed time.
+            double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
+            if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
+            if (g.CombatCharges is { } charges)
+            {
+                perMinute += (long)charges.Held(ChargeType.Endurance) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerEnduranceCharge);
+                perMinute += (long)charges.Held(ChargeType.Frenzy) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerFrenzyCharge);
+                perMinute += (long)charges.Held(ChargeType.Power) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerPowerCharge);
+            }
+            regen += perMinute / 6000d;
+        }
         double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
             + (MonsterOnLowLife(m) ? RecoveryStat(Stat.LifeRegenerationRatePerMinuteWhileOnLowLife) / 60d : 0)
