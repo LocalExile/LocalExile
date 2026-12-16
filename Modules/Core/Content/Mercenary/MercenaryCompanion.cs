@@ -1195,6 +1195,7 @@ public sealed partial class MercenaryModule
         var skillStats = native.Item2;
         double baseMult = double.IsFinite(native.Item3) ? Math.Max(0.1, native.Item3) : 1.0;
         double dmgEff = MercenaryTables.DamageEffectiveness(effect, merc.Level);
+        int frenzyCharges = effect == 367 && companion is not null ? MonsterEffectiveCharges(companion, ChargeType.Frenzy) : 0;
         if (!double.IsFinite(dmgEff) || dmgEff < 0) dmgEff = 1.0;
 
         int Get(uint stat) => avatar && stat == Stat.DealNoNonFireDamage ? 1 : ActorScale.Saturate(
@@ -1688,7 +1689,8 @@ public sealed partial class MercenaryModule
             int trauma = linkOff.Trauma;
             long traumaMore = (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma)
                 + Math.Min(200, (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTraumaCapped));
-            double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d);
+            double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d)
+                * Math.Max(0, 1 + frenzyCharges * (double)Get(Stat.FrenzySkillAttackDamagePlusPctFinalPerFrenzyCharge) / 100);
             if (effect == 12226 && target is not null && FlaskRecovery.LowLife(target.Life, target.MaxLife))
                 commonMore = MulMore(commonMore, selfBuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) ?? 0);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
@@ -1827,6 +1829,7 @@ public sealed partial class MercenaryModule
             int geplSpeedMult = MercenaryTables.AttackSpeedMultiplierPct(effect, merc.Level);
             if (geplSpeedMult != 0) speedMore *= Math.Max(0.2, 1.0 + geplSpeedMult / 100.0);
             speedMore *= Math.Max(0.2, 1.0 + Get(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
+            speedMore *= Math.Max(.2, 1 + frenzyCharges * (double)Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) / 100);
             if (isMelee)
             {
                 speedMore *= Math.Max(0.2, 1.0 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0);
@@ -5784,6 +5787,8 @@ public sealed partial class MercenaryModule
                 target.Ailments.Shatter();
             if (target.Dead && target.Ailments.Shattered)
                 QueueCompanionHeraldOfIceLocked(player, comp, targetId, target.Walk.Position(now), now);
+            if (offence.Attack is { Effect: 367, Spell: false, Secondary: false })
+                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, 1, allowFriendly: true);
             if (offence.Attack.Effect == 1005 && !target.Dead
                 && NativeMonsterSkillStats(SkillsFor(player), 1005, m.Level) is { } iceCageNative
                 && CompanionProjectileSessionLocked(player, now) is { } iceSession)
