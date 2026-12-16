@@ -221,24 +221,8 @@ public static class MercenaryEquipment
                 && recent.Contains(StatConditions.KilledEnemy)
             || rolls.GetValueOrDefault(Stat.PhasingIfBlockedRecently) > 0 && recent.Contains(StatConditions.Blocked)))
         {
-            void Apply(uint input, uint output)
-            {
+            foreach (var (input, output) in global::Game.PhasingEquipment)
                 if (rolls.GetValueOrDefault(input) is int amount and not 0) Add(output, amount);
-            }
-            Apply(Stat.MovementVelocityPlusPctWhilePhasing, Stat.BaseMovementVelocityPlusPct);
-            Apply(Stat.EvasionRatingPlusPctWhilePhasing, Stat.EvasionRatingPlusPct);
-            Apply(Stat.ProjectilesPierceWhilePhasing, Stat.AlwaysPierce);
-            Apply(Stat.ProjectilesPierceXAdditionalTargetsWhileYouHavePhasing, Stat.ProjectileBaseNumberOfTargetsToPierce);
-            Apply(Stat.EvasionRatingPlusWhilePhasing, Stat.BaseEvasionRating);
-            Apply(Stat.DamageTakenPlusPctWhilePhasing, Stat.BaseDamageTakenPlusPct);
-            Apply(Stat.NumberOfAdditionalChainsForProjectilesWhilePhasing, Stat.NumberOfChains);
-            Apply(Stat.AvoidPhysicalDamagePctWhilePhasing, Stat.AvoidPhysicalDamagePct);
-            Apply(Stat.AttackSpeedPlusPctWhilePhasing, Stat.AttackSpeedPlusPct);
-            Apply(Stat.AvoidElementalAilmentsPctWhilePhasing, Stat.AvoidAllElementalStatusPct);
-            Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidFireDamagePct);
-            Apply(Stat.AvoidProjectilesWhilePhasingPctChance, Stat.BaseAvoidProjectilesPctChance);
-            Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidColdDamagePct);
-            Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidLightningDamagePct);
         }
         if (watched != Wearer.None) ApplyFlaggedItemStats(stats, current);
         return keys is null ? [] : [.. keys];

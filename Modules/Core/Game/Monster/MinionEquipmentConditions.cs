@@ -10,6 +10,7 @@ public static partial class Game
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
+        Phasing = 262144,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
         Leech = LifeLeech | ShieldLeech,
@@ -163,11 +164,33 @@ public static partial class Game
         if (cursed) events.Record(StatConditions.KilledCursedEnemy, now);
     }
 
+    // The mercenary and animated guardian consume the same combat modifiers during phasing.
+    static readonly (uint Source, uint Target)[] PhasingEffects =
+    [
+        (Stat.MovementVelocityPlusPctWhilePhasing, Stat.BaseMovementVelocityPlusPct),
+        (Stat.EvasionRatingPlusPctWhilePhasing, Stat.EvasionRatingPlusPct),
+        (Stat.ProjectilesPierceWhilePhasing, Stat.AlwaysPierce),
+        (Stat.ProjectilesPierceXAdditionalTargetsWhileYouHavePhasing, Stat.ProjectileBaseNumberOfTargetsToPierce),
+        (Stat.EvasionRatingPlusWhilePhasing, Stat.BaseEvasionRating),
+        (Stat.DamageTakenPlusPctWhilePhasing, Stat.BaseDamageTakenPlusPct),
+        (Stat.NumberOfAdditionalChainsForProjectilesWhilePhasing, Stat.NumberOfChains),
+        (Stat.AvoidPhysicalDamagePctWhilePhasing, Stat.AvoidPhysicalDamagePct),
+        (Stat.AttackSpeedPlusPctWhilePhasing, Stat.AttackSpeedPlusPct),
+        (Stat.AvoidElementalAilmentsPctWhilePhasing, Stat.AvoidAllElementalStatusPct),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidFireDamagePct),
+        (Stat.AvoidProjectilesWhilePhasingPctChance, Stat.BaseAvoidProjectilesPctChance),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidColdDamagePct),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidLightningDamagePct),
+    ];
+    public static ReadOnlySpan<(uint Source, uint Target)> PhasingEquipment => PhasingEffects;
+
     // Equipment refresh replaces the dictionary. Cache its dependencies, never the wearer's current state.
     sealed class MinionGearConditions
     {
         public readonly GearEffect[] Effects;
         readonly GearCondition watch;
+        readonly GearCondition phasingTriggers;
+        readonly bool phaseOnLowLife;
 
         public MinionGearConditions(IReadOnlyDictionary<uint, int> gear)
         {
@@ -180,6 +203,16 @@ public static partial class Game
             }
             if (gear.GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0)
                 watch |= GearCondition.BeenHit;
+            if (gear.GetValueOrDefault(Stat.GainPhasingIfEnemyKilledRecently) > 0) phasingTriggers |= GearCondition.Killed;
+            if (gear.GetValueOrDefault(Stat.PhasingIfBlockedRecently) > 0) phasingTriggers |= GearCondition.Blocked;
+            phaseOnLowLife = gear.GetValueOrDefault(Stat.GainPhasingWhileYouHaveLowLife) > 0;
+            if (phaseOnLowLife || phasingTriggers != GearCondition.None)
+                foreach (var (source, target) in PhasingEffects)
+                {
+                    if (gear.GetValueOrDefault(source) == 0) continue;
+                    (relevant ??= []).Add(new(GearCondition.Phasing, source, target));
+                    watch |= GearCondition.Phasing | phasingTriggers;
+                }
             Effects = relevant?.ToArray() ?? [];
         }
 
@@ -224,6 +257,9 @@ public static partial class Game
                 Check(GearCondition.TakenSpellDamage, StatConditions.TakenSpellDamage);
                 Check(GearCondition.TakenDamage, StatConditions.TakenDamage);
             }
+            if (Needs(GearCondition.Phasing) && ((state & phasingTriggers) != 0
+                || phaseOnLowLife && m is not null && MonsterOnLowLife(m)))
+                state |= GearCondition.Phasing;
             return state & watch;
         }
     }
