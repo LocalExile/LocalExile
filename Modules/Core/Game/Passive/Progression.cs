@@ -1445,7 +1445,8 @@ public static partial class Game
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
         MasteryCounts.ApplyRecharge(passives, nodes, tree);
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
-        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
+        var reflectedRings = RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).ToArray();
+        if (reflectedRings.FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];
         if (treeJewels.Count > 0)
         {
@@ -1785,6 +1786,8 @@ public static partial class Game
                     int value = ItemModStats.LocalValue(equipped.Item, catalog.Mods, key);
                     factor *= Math.Max(0m, 100m + value) / 100m;
                 }
+            foreach (var ring in reflectedRings)
+                factor *= Math.Max(0m, 100m + ItemModStats.LocalValue(ring, catalog.Mods, key)) / 100m;
             if (factor != 1)
                 sources[key] = (int)Math.Clamp(decimal.Round((factor - 1) * 100, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
         }
