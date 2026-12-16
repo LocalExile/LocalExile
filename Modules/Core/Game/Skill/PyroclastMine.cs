@@ -85,7 +85,7 @@ public static partial class Game
         {
             At = mine.At,
             // Changing the radius wakes zone membership when the mine arms beside a stationary enemy.
-            Radius = () => !showsBuff || EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
+            Radius = () => EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
             Reach = id => area.Monsters.GetValueOrDefault(id.Value) is
                 { Dead: false, Life: > 0, OwnerId: null } monster
                 && (!pyroclast || monster.Hostile && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
@@ -94,7 +94,11 @@ public static partial class Game
             {
                 if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
                 EnemyMineAuraRecipients.GetOrCreateValue(target)[mine.Id] = aura!;
-                if (exposure < 0) PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
+                if (exposure < 0)
+                {
+                    PresentElementExposureLocked(area, id.Value, target, 0, area.Time);
+                    player.RecentEvents.Record("inflicted_exposure", area.Time);
+                }
                 if (doubleDamage > 0)
                     area.Buffs.Keep(id.Value, new(HighImpactMineBuff, mine.Id, 0x4000, Values: [(uint)doubleDamage]));
                 if (criticalChance > 0)
