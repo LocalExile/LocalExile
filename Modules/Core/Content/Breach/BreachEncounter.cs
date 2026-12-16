@@ -689,11 +689,6 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
-    // 3.29.0 patch notes (poewiki Breach): "The number of Monster packs spawned in Unstable Breaches has been reduced by
-    // 25%". The wave curve in SpawnWave comes from a 3.27 recording, so that is a factor on top. (The kill steps come
-    // from a 3.30 capture, which has the patch's +17% progress in them.)
-    const double WaveFactor329 = 0.75;
-
     /// <summary>What an activated stabiliser adds to the kill bar, of the max radius: the 180 of 965 kill score it gave
     /// before the 3.30 ring, of the bar above its start. ESTIMATED; unreached while PlanBreachObjects places no
     /// stabilisers (3.29 Unstable Breaches).</summary>
@@ -992,8 +987,9 @@ public sealed class BreachEncounter
                             // The draw-in is a visual: its failure must not keep the rares from rising.
                             try { await DrawIn(runner, members, breach, atlas); }
                             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: draw-in failed: {e.Message}"); }
-                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         }
+                        // A stabilised Breach always releases its final rares; Vruun, when rolled, rises after they die.
+                        await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         changed = true;
                         break;
                     }
@@ -1167,8 +1163,9 @@ public sealed class BreachEncounter
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x454e5247u)));
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: true);
 
-        // Spawn enraged rare monsters (1 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters)
-        int rares = 1 + atlas.EnrageAdditionalRareMonsters + atlas.AdditionalRareMonsters;
+        // Spawn enraged rare monsters (2 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters;
+        // Clawed Open's +2 makes the four a stabilised Breach releases).
+        int rares = 2 + atlas.EnrageAdditionalRareMonsters + atlas.AdditionalRareMonsters;
         if (BreachTables.Packs.Count > 0)
         {
             for (int i = 0; i < rares; i++)
@@ -1368,9 +1365,8 @@ public sealed class BreachEncounter
         double age = (now - touched) * atlas.TimeSpeedFactor;
         if (age < 0 || age >= WaveSeconds) return;
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
-        // The curve counts members, so 25% fewer packs is 25% fewer members due (3.29.0, WaveFactor329).
         double packSize = Math.Max(0, 1 + atlas.MonsterQuantityPct / 100.0);
-        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329 * packSize));
+        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * packSize));
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
