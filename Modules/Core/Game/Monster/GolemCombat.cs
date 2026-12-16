@@ -29,6 +29,7 @@ public static partial class Game
     const int SpectreHydraBarrage = 6040;
     const int SpectreSpectralThrow = 2927;
     const int SpectreColdFlameDash = 4977;
+    const int SpectreIceShield = 2339;
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -258,6 +259,7 @@ public static partial class Game
         { SkitterStepLocked(player, g, here, owner, now); return; }
         if (g.Definition.Kind == "HolyRelic")
         { GolemFollowLocked(player, g, owner, now); return; }
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectreIceShield(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectrePrideLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreOverchargeLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
@@ -853,6 +855,19 @@ public static partial class Game
             return;
         }
         var a = action.Ability; var at = g.Monster.Walk.Position(now);
+        if (a.Effect == SpectreIceShield && g.Definition.Kind == "Spectre")
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+            ushort row = BuffRows.Find("new_arctic_armour");
+            System.Diagnostics.Debug.Assert(row != 0 && Own(Stat.ChillEnemyWhenHitDurationMs) == 500);
+            if (row != 0)
+                AddMinionStatBuff(player, g, g, row, g.Id, new Dictionary<uint, int>
+                {
+                    [Stat.ChillEnemyWhenHitDurationMs] = Own(Stat.ChillEnemyWhenHitDurationMs),
+                }, seconds);
+            return;
+        }
         if (ReleaseAscendedSentinelAttack(player, g, action, at, now)) return;
         if (g.Definition.Kind == ItemHarbingerFamily)
         {

@@ -337,7 +337,7 @@ public static partial class Game
                 if (attack.Spell) history.Spell = now;
                 else history.Attack = now;
             }
-            if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now);
+            if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now, actorSource ? attacker : 0);
             if (source.Hostile && !reflectedPhysical && !partialBlock)
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
             if (actorSource && !reflectedPhysical
@@ -681,7 +681,7 @@ public static partial class Game
                 if (removedShield > 0 && g.ShieldPool.Spend(removedShield)) PublishEnergyShieldLocked(player, g);
             }
         }
-        GolemWhenHitLocked(player, g, source, now);
+        GolemWhenHitLocked(player, g, source, now, actorSource && !reflectedPhysical ? attacker : 0);
         if (m.Life > 0)
         {
             if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
@@ -747,11 +747,25 @@ public static partial class Game
         return true;
     }
 
-    static void GolemWhenHitLocked(Player player, GolemState.Golem golem, SpawnedMonster source, double now)
+    static bool TryReserveSpectreIceShield(Player player, GolemState.Golem fighter, (int X, int Y) here, double now)
+    {
+        if (fighter.Monster.Effects[Stat.ChillEnemyWhenHitDurationMs] > 0
+            || fighter.Abilities.FirstOrDefault(a => a.Effect == SpectreIceShield && GolemReady(fighter, a, now)) is not { } shield
+            || !player.Area.MonstersNear(here, 35).Any(pair => pair.Value is { Hostile: true, Dead: false, Invulnerable: false }))
+            return false;
+        GolemReserveLocked(player, fighter, shield, 0, null, here, now);
+        return true;
+    }
+
+    static void GolemWhenHitLocked(Player player, GolemState.Golem golem, SpawnedMonster source, double now, uint attacker)
     {
         if (golem.Monster.Life > 0) BeginGolemSaneRegeneration(golem, now);
         if (source.Dead || !source.Hostile) return;
         int Own(uint stat) => golem.Monster.Effects[stat];
+        if (attacker != 0 && Own(Stat.ChillEnemyWhenHitDurationMs) is > 0 and var milliseconds
+            && GolemBlockAttackerCurrent(player, attacker, source))
+            InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                milliseconds / 1000d, now, Own, name => source.Effects[name], stated: 10));
         int groundLevel = golem.Definition.Kind == "AnimatedGuardian"
             && golem.Equipment.TryGetValue(PlayerInventories.Helmet, out var helmet)
             ? ItemModStats.LocalValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayCastLevelXShockGroundWhenHit)
