@@ -132,10 +132,14 @@ public static partial class Game
         }
         if (fighter.Definition.Kind == "AnimatedGuardian")
             fighter.Gear = new(GuardianItemStats(fighter, catalog, flags));
-        else if (flags is not null)
-            fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
         else
-            fighter.Gear = new(WornItemSum(player, items));
+        {
+            // Expand only after selecting the clone's inherited items. Other player sockets stay with the owner.
+            var sources = AbyssJewels.Sources(items, catalog);
+            fighter.Gear = flags is not null
+                ? new(ItemModStats.Sum(sources, catalog.Mods, subject: new(Flags: flags)))
+                : new(WornItemSum(player, sources));
+        }
         var equipped = items as IReadOnlyList<Item> ?? items.ToArray();
         if (inheritGloves)
         {
