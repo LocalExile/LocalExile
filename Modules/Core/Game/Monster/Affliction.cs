@@ -144,6 +144,7 @@ public static partial class Game
         now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
         || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
             && AfflictedMinions.TryGetValue(minion, out _)
+        || (stats ?? minion.Monster?.Effects.Stats) is { } effects && GolemStat(effects, Stat.BaseShouldHaveOnslaughtFromStat) != 0
         || GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
             && minion.Monster is { } wearer && MonsterOnLowLife(wearer)
         || MinionAtMaximumEnduranceOnslaught(minion, ownerStats, stats);

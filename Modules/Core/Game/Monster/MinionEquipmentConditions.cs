@@ -4,13 +4,13 @@ using GameServer.Core.World;
 public static partial class Game
 {
     [Flags]
-    enum GearCondition
+    enum GearCondition : ulong
     {
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64,
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
-        Phasing = 262144,
+        Phasing = 262144, MaximumFortification = 1UL << 34,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
         Leech = LifeLeech | ShieldLeech,
@@ -23,6 +23,9 @@ public static partial class Game
     [
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BaseEvasionRating),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Fortified, Stat.ArmourPlusWhileYouHaveFortify, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Fortified, Stat.GainOnslaughtWhileYouHaveFortify, Stat.BaseShouldHaveOnslaughtFromStat),
+        new(GearCondition.MaximumFortification, Stat.AttackAndCastSpeedPlusPctWhileYouHaveFortify, Stat.AttackAndCastSpeedPlusPct),
         new(GearCondition.Fortified, Stat.AttackSpeedWhileFortifiedPlusPct, Stat.AttackSpeedPlusPct),
         new(GearCondition.Fortified, Stat.AreaOfEffectPlusPctWhileFortified, Stat.BaseSkillAreaOfEffectPlusPct),
         new(GearCondition.Fortified, Stat.MeleeWeaponRangePlusWhileFortified, Stat.MeleeWeaponRangePlus),
@@ -223,6 +226,13 @@ public static partial class Game
             var m = fighter.Monster;
             var state = GearCondition.None;
             if (Needs(GearCondition.Fortified) && GuardianFortified(player, fighter, now)) state |= GearCondition.Fortified;
+            if (Needs(GearCondition.MaximumFortification) && m is not null)
+            {
+                int maximum = FortificationState.Maximum(m.Effects[Stat.BaseMaxFortification]);
+                if (maximum > 0 && (MinionFortification.TryGetValue(fighter, out var fort) && fort.Read(now).Current >= maximum
+                    || MinionFortificationStacksLocked(player, fighter, m.Walk.Position(now), now) >= maximum))
+                    state |= GearCondition.MaximumFortification;
+            }
             if (Needs(GearCondition.LifeLeech) && MinionLifeLeeches.TryGetValue(fighter, out var leech) && leech.Timed.Active(now))
                 state |= GearCondition.LifeLeech;
             if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
