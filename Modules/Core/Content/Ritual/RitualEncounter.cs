@@ -121,6 +121,7 @@ public sealed class RitualEncounter
     public sealed class State
     {
         public readonly List<Altar> Altars = [];
+        public readonly Guid DeferredArea = Guid.NewGuid();
         public string Owner = "";
         public int Seed;
         public int Level;
@@ -456,7 +457,7 @@ public sealed class RitualEncounter
         bool isOwner = IsOwner(player, state);
         if (isOwner)
         {
-            RitualFavours.TickDeferredCooldowns(player);
+            RitualFavours.AdvanceDeferredArea(state.Owner);
             state.OwnerDeferredApplied = true;
         }
         RitualFavours.EnsureOffers(player, state, includeDeferred: isOwner);

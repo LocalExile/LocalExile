@@ -24,7 +24,8 @@ public static class RitualFavours
         int BuyCost,
         int OriginalCost,
         int CooldownMaps,
-        int MissedCount);
+        int MissedCount,
+        Guid? OfferedIn = null);
 
     public sealed class Offer
     {
@@ -55,36 +56,55 @@ public static class RitualFavours
         catch (JsonException) { return []; }
     }
 
-    static bool ChangeDeferred(Player player, Func<List<DeferredEntry>, bool> mutate) =>
-        PersonalStashOf(player).ChangeModuleData(DeferredDataKey, raw =>
+    static bool ChangeDeferred(string character, Func<List<DeferredEntry>, bool> change) =>
+        CharacterSaves.ChangeModuleData(character, DeferredDataKey, raw =>
         {
             var list = ParseDeferred(raw);
-            return mutate(list) ? JsonSerializer.Serialize(list, Json) : null;
+            return change(list) ? JsonSerializer.Serialize(list, Json) : null;
         });
 
     public static List<DeferredEntry> LoadDeferred(Player player) => LoadDeferred(CharacterName(player));
 
-    public static void SaveDeferred(Player player, List<DeferredEntry> list)
+    static List<DeferredEntry> LoadDeferred(string character) =>
+        ParseDeferred(CharacterSaves.ModuleData(character, DeferredDataKey));
+
+    /// <summary>Settles ignored offers and advances deferral cooldowns when a new Ritual area is populated.</summary>
+    public static void AdvanceDeferredArea(string character) => ChangeDeferred(character, list =>
     {
-        string encoded = JsonSerializer.Serialize(list, Json);
-        PersonalStashOf(player).ChangeModuleData(DeferredDataKey, _ => encoded);
+        bool changed = false;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var entry = list[i];
+            if (entry.OfferedIn is null && entry.CooldownMaps <= 0) continue;
+            if (entry.OfferedIn is not null && entry.CooldownMaps == 0)
+                entry = MissDeferredOffer(entry);
+            if (entry is null) list.RemoveAt(i);
+            else list[i] = entry with { OfferedIn = null, CooldownMaps = Math.Max(0, entry.CooldownMaps - 1) };
+            changed = true;
+        }
+        return changed;
+    });
+
     }
 
-    /// <summary>Decrements cooldown counters for deferred items once when a new Ritual area is populated.</summary>
-    public static void TickDeferredCooldowns(Player player) =>
-        ChangeDeferred(player, list =>
+    static void MarkDeferredOffersSeen(RitualEncounter.State state)
+    {
+        var keys = state.Offers.Where(offer => offer.Revealed && !offer.Purchased && !offer.DeferredThisPage)
+            .Select(offer => offer.DeferredKey).OfType<Guid>().ToHashSet();
+        if (keys.Count == 0) return;
+        ChangeDeferred(state.Owner, list =>
         {
             bool changed = false;
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i].CooldownMaps > 0)
-                {
-                    list[i] = list[i] with { CooldownMaps = list[i].CooldownMaps - 1 };
-                    changed = true;
-                }
+                var entry = list[i];
+                if (entry.CooldownMaps != 0 || entry.OfferedIn is not null || !keys.Contains(entry.Key)) continue;
+                list[i] = entry with { OfferedIn = state.DeferredArea };
+                changed = true;
             }
             return changed;
         });
+    }
 
     // ---- Page generation & packing -------------------------------------------------------------------------------------
 
@@ -688,6 +708,7 @@ public static class RitualFavours
                 newlyRevealed.Add(offer);
             }
         }
+        if (state.Completed == 1) MarkDeferredOffersSeen(state);
         if (newlyRevealed.Count == 0) return;
         uint rev = ++state.ShopRevision;
         var removedIds = newlyRevealed.Where(o => o.Corpse is null).Select(o => o.ItemId).ToList();
@@ -718,6 +739,7 @@ public static class RitualFavours
             if (encounter.IsOwner(player, state) && !state.OwnerDeferredApplied)
                 await ApplyOwnerDeferredAsync(player, state, encounter);
             EnsureOffers(player, state, includeDeferred: encounter.IsOwner(player, state));
+            if (state.Completed == 0 && encounter.IsOwner(player, state)) MarkDeferredOffersSeen(state);
             await SyncSavedRewardsInventory(player);
             await SendShopState(player, state, openWindow: true, fromAltar: fromAltar);
             if (!ClientHasQuestFlag(player, "RitualRewardsSeen"))
@@ -752,9 +774,16 @@ public static class RitualFavours
                 return true;
             }
 
+            List<DeferredEntry>? deferred = null;
+            if (offer.DeferredKey is Guid key)
+            {
+                deferred = LoadDeferred(state.Owner);
+                if (!deferred.Any(entry => entry.Key == key && entry.OfferedIn == state.DeferredArea)) return true;
+            }
+
             var items = ItemsOf(player);
             bool expandedAllowed = ExpandedInventoryGranted(player);
-            var purchase = BuyOffer(player, items, offer, buy, expandedAllowed);
+            var purchase = BuyOffer(player, items, offer, buy, expandedAllowed, state.DeferredArea);
             if (purchase.Status == BuyStatus.AlreadyClaimed)
             {
                 offer.Purchased = true;
@@ -816,7 +845,7 @@ public static class RitualFavours
     // The character receives the item and the character loses the deferred entry in one save. Tribute,
     // the in-memory offer and the client's inventory are updated only after that transaction commits.
     static BuyOutcome BuyOffer(Player player, PlayerInventories items,
-        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed) =>
+        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area) =>
         Saves.Atomically(() =>
         {
             bool expanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
@@ -854,7 +883,7 @@ public static class RitualFavours
                     storedBuyCost = 0;
                     int idx = deferred.FindIndex(d => d.Key == key);
                     if (idx < 0) return false;
-                    if (deferred[idx].CooldownMaps > 0)
+                    if (deferred[idx].OfferedIn != area || deferred[idx].CooldownMaps > 0)
                     {
                         status = BuyStatus.AlreadyDeferred;
                         storedBuyCost = deferred[idx].BuyCost;
@@ -949,7 +978,7 @@ public static class RitualFavours
                 {
                     int idx = deferred.FindIndex(d => d.Key == existingKey);
                     if (idx < 0) { alreadyClaimed = true; return false; }
-                    if (deferred[idx].CooldownMaps > 0)
+                    if (deferred[idx].OfferedIn != state.DeferredArea || deferred[idx].CooldownMaps > 0)
                     {
                         alreadyDeferred = true;
                         storedBuyCost = deferred[idx].BuyCost;
@@ -1034,25 +1063,16 @@ public static class RitualFavours
 
             // Process un-deferred deferred items from the outgoing page: increase cost by 10% (capped at original) or expire if red warning.
             // Skip entries whose stored CooldownMaps > 0 (already deferred or penalized in another kept instance).
-            bool deferredChanged = ChangeDeferred(player, deferred =>
+            bool deferredChanged = ChangeDeferred(CharacterName(player), deferred =>
             {
                 bool changed = false;
                 foreach (var offer in state.Offers)
                 {
                     if (offer.DeferredKey is not Guid dkey || offer.Purchased || offer.DeferredThisPage) continue;
                     int idx = deferred.FindIndex(d => d.Key == dkey);
-                    if (idx < 0 || deferred[idx].CooldownMaps > 0) continue;
-                    var entry = deferred[idx];
-                    if (entry.MissedCount >= 2)
-                    {
-                        deferred.RemoveAt(idx);
-                    }
-                    else
-                    {
-                        int penalty = RitualTables.DeferDiscount(entry.OriginalCost);
-                        int raised = Math.Min(entry.OriginalCost, entry.BuyCost + penalty);
-                        deferred[idx] = entry with { BuyCost = raised, MissedCount = entry.MissedCount + 1, CooldownMaps = 1 };
-                    }
+                if (idx < 0 || deferred[idx].OfferedIn != state.DeferredArea || deferred[idx].CooldownMaps > 0) continue;
+                if (MissDeferredOffer(deferred[idx]) is { } raised) deferred[idx] = raised;
+                else deferred.RemoveAt(idx);
                     changed = true;
                 }
                 return changed;
@@ -1064,6 +1084,7 @@ public static class RitualFavours
             var oldIds = state.Offers.Where(o => !o.Purchased && (o.Corpse is null || o.Revealed)).Select(o => o.ItemId).ToList();
             var rng = new Random(HashCode.Combine(state.Seed, state.RerollsUsed, 0x5245524F));
             state.Offers = GeneratePage(player, state, rng, isReroll: true);
+            MarkDeferredOffersSeen(state);
             var newItems = BuildInventoryItems(state);
             uint rev = ++state.ShopRevision;
             var rerollChange = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, oldIds, newItems, NpcShops.Manager);
@@ -1113,7 +1134,7 @@ public static class RitualFavours
     {
         if (state.OwnerDeferredApplied || !encounter.IsOwner(owner, state)) return;
         state.OwnerDeferredApplied = true;
-        TickDeferredCooldowns(owner);
+        AdvanceDeferredArea(CharacterName(owner));
         if (state.RerollsUsed > 0 || state.Offers.Any(o => o.Purchased || o.DeferredThisPage)) return;
         if (state.Offers.Count > 0
             && (state.Level < RitualTables.MinDeferAreaLevel || !LoadDeferred(owner).Any(d => d.CooldownMaps <= 0)))
