@@ -743,6 +743,17 @@ public static class MercenaryEquipment
         var bonuses = LuminaryBonusesOf(player);
         var clientStats = new Dictionary<uint, int>();
 
+        // Level-based item bonuses use the hireling's level, even in a lower-level area.
+        void AddPerLevel(uint source, uint target)
+        {
+            if (stats.TryGetValue(source, out int coefficient) && coefficient != 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + (long)coefficient * mercLevel);
+        }
+        AddPerLevel(Stat.AttackDamagePlusPctPerLevel, Stat.AttackDamagePlusPct);
+        AddPerLevel(Stat.SpellDamagePlusPctPerLevel, Stat.SpellDamagePlusPct);
+        AddPerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
+        AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
+
         // Permanent mercenary Luminary scaling & client mirror stats (temporary mercenaries never receive Luminary bonuses)
         if (isPermanent)
         {
