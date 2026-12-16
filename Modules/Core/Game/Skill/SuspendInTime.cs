@@ -22,7 +22,7 @@ public static partial class Game
 
     sealed record SuspendedAreaSpell(SupportedGem Source, SupportedHitInputs HitInputs,
         int CriticalChance, int? CriticalVsBlind, GroundCritical? CriticalVsGround, int CriticalMultiplier,
-        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null);
+        int CriticalExtraRolls, int ExtraDamageRolls, uint Actor = 0, (int X, int Y)? Origin = null, int Art = 0);
 
     public sealed partial class ProjectileSession
     {
@@ -72,7 +72,7 @@ public static partial class Game
             {
                 ReleaseNow(use with { Emitter = ActorKey(id, body), Payload = replay });
                 return Task.FromResult(0L);
-            });
+            }, art: shot.ArtVariation);
         }
 
         readonly record struct Suspension(SuspendInTimeSource Grant, IReadOnlyDictionary<uint, int> Owner,
@@ -98,11 +98,12 @@ public static partial class Game
         internal void SuspendAreaSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, int radius,
             IReadOnlyList<(int X, int Y)> extraAreas, double damageMore,
-            double hitAndAilmentMore, int addedChaos, DischargeUse? discharge)
+            double hitAndAilmentMore, int addedChaos, DischargeUse? discharge, int? publishedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos, discharge) is not { } snapshot)
                 return;
+            int art = publishedArt ?? SuspendedSpellArt(gem.Effect, spell, WornSkillArt(Player, gem.Gem));
             QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, async (id, body) =>
             {
                 bool Current() => Active && Player.PlayerLife > 0
@@ -111,10 +112,10 @@ public static partial class Game
                 Task Land((int X, int Y) to) => AreaSkillHitForUse(null, Player, gem.Id, gem, from, to, immediate: true,
                     sequence: 0xffff, damageMore: damageMore, criticalRoll: critical, radiusOverride: radius,
                     triggeredCurrent: Current, discharge: discharge, scheduledSession: this,
-                    hitAndAilmentMore: hitAndAilmentMore * suspension.More, suspendedSpell: snapshot with { Actor = id });
+                    hitAndAilmentMore: hitAndAilmentMore * suspension.More, suspendedSpell: snapshot with { Actor = id, Art = art });
                 await Task.WhenAll(extraAreas.Prepend(aim).Select(Land));
                 return 0;
-            });
+            }, art);
         }
 
         SuspendedAreaSpell? CaptureSuspendedAreaSpell(ushort skill, SupportedGem spell, bool area, int addedChaos,
@@ -141,7 +142,7 @@ public static partial class Game
 
         internal void SuspendArcSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SupportedGem spell, (int X, int Y) origin, (int X, int Y) aim, uint target, SacrificeUse? sacrifice,
-            double damageMore, double hitAndAilmentMore, int extraChains)
+            double damageMore, double hitAndAilmentMore, int extraChains, int art)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: false, sacrifice?.AddedChaos() ?? 0) is not { } snapshot)
@@ -171,8 +172,11 @@ public static partial class Game
                         suspendedSpell: saved)));
                 await Task.WhenAll(contacts);
                 return 0;
-            });
+            }, art);
         }
+
+        int SuspendedSpellArt(int effect, SupportedGem spell, int? wornArt) =>
+            SkillArtBase.Variation(SkillsFor(Player), effect, wornArt, spell.Stats.GetValueOrDefault(Stat.SkillArtVariation));
 
         void ReplayDelayedMirageHit((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SuspendedAreaSpell saved, (int X, int Y) at, int radius, SkillCriticalRoll critical, Func<bool> current,
@@ -191,7 +195,7 @@ public static partial class Game
         }
 
         void QueueSuspendedMirage(Suspension source, int effect, int level, IReadOnlyDictionary<uint, int> stats,
-            (int X, int Y) from, (int X, int Y) aim, Func<uint, SpawnedMonster, Task<long>> replay)
+            (int X, int Y) from, (int X, int Y) aim, Func<uint, SpawnedMonster, Task<long>> replay, int art)
         {
             var grant = source.Grant;
             string cls = Player.Character.ClassRow switch
@@ -206,6 +210,10 @@ public static partial class Game
                 [Stat.ManaCost] = 0,
             };
             var catalog = SkillsFor(Player);
+            int originalArt = payload.GetValueOrDefault(Stat.SkillArtVariation);
+            // The unparented skill row has its own bounds; separately spawned effects can keep their skin.
+            int actorArt = SkillArtBase.ProxyVariation(catalog, effect, art, originalArt);
+            if (actorArt != originalArt) payload[Stat.SkillArtVariation] = actorArt;
             if (catalog.FindByRow(SuspendedSpellId, effect, level, [.. payload.Select(kv => (kv.Key, kv.Value))])
                 is not { } skill) return;
             if (suspendedMirages is { Count: > 0 } previous

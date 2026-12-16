@@ -1,37 +1,119 @@
 /// <summary>
-/// The skill_art_variation a skill draws at with no skill effect worn; a worn effect's own value adds to it.
-/// Holy Sweep's art (SkillArtVariations <c>sweep</c>: Default, NoEffect, Holy, Zana, Sirius, Abyssal) keeps the old
-/// Sweep's variations at 0 and 1, and its hammers (<c>sweep_hammer_fall</c>) have no row there: the base hammer
-/// (HolySweepHammerFall) is Holy (2), and the effects' values (Originator's 1, Awakener's 2, Abyssal 3) are the Zana (3),
-/// Sirius (4) and Abyssal (5) hammers above it. Each hit's 0x1af makes the client draw the hammer, and at 0 it crashed
-/// ("failed trying to access data from index 3 of skill art data (sweep:0, )": art slot 3 at variation 0).
+/// The skill_art_variation a player's skill sends: the skill's own (GrantedEffects <c>__col23</c>,
+/// <see cref="SkillCatalog.ArtVariation"/>) plus the worn effect's value. The client takes the sent value as it is
+/// (network stats do not add the skill's own), and the effects' values count from the skill's: Arc's own is 10
+/// (SkillArtVariations <c>arc</c>: WithCurve), and Celestial Arc Effect's -2 lands on Celestial (8); sent alone it
+/// crashed the client ("failed trying to access data from index 0 of skill art data (arc:-2, )"). Holy Sweep's own is
+/// 2 (Holy); its hammers (<c>sweep_hammer_fall</c>) have rows only at 2-5, and at 0 the client crashed
+/// ("index 3 of skill art data (sweep:0, )").
 /// </summary>
 public static class SkillArtBase
 {
-    // GrantedEffects Ids of the player gems: Holy Sweep, Holy Sweep of Hammerfalls and the unused SweepAltY.
-    static readonly Dictionary<string, int> Bases = new(StringComparer.Ordinal)
+    /// <summary>Legacy Id-only lookup for callers without a catalog (Holy Sweep only).</summary>
+    public static int Variation(string? effectId, int worn)
     {
-        ["Sweep"] = 2, ["SweepAltX"] = 2, ["SweepAltY"] = 2,
-    };
+        if (effectId is not ("Sweep" or "SweepAltX" or "SweepAltY")) return worn;
+        long art = 2L + worn;
+        return art is >= 2 and < 6 ? (int)art : 2;
+    }
 
-    /// <summary>The skill_art_variation the skill sends: its base plus the worn effects' (0 when none is worn).</summary>
-    public static int Variation(string? effectId, int worn) =>
-        (effectId is not null && Bases.TryGetValue(effectId, out int b) ? b : 0) + worn;
+    /// <summary>A worn effect takes precedence over a contributed skill stat. Without a worn effect, a nonzero stat
+    /// keeps its original meaning as a final index, except Holy Sweep where it remains an offset.
+    /// Arc validates that index against its known range; Ground Slam and Sunder reject known missing art.
+    /// Zero bases retain the supplied value:
+    /// the named variant lists are not bounds on existing cosmetic and stat mappings. For positive bases,
+    /// invalid offsets normally keep the skill's own art. An authored base outside its known range falls back to zero.
+    /// Xoph Molten Shell and Tul Tornado retain their authored animated art with no offset and otherwise use the offset directly.</summary>
+    public static int Variation(SkillCatalog skills, int effectRow, int? worn, int stat = 0) =>
+        Resolve(skills, effectRow, worn ?? stat, contributed: worn is null && stat != 0)!.Value;
 
-    /// <summary>The skill_art_variation a player's skill sends, as the client expects it: the effect's own base
-    /// (GrantedEffects' art variation column, <see cref="SkillCatalog.ArtVariation"/>) plus the worn effects'. The worn
-    /// value counts from that base: Arc's base is 10 (WithCurve) and its effects give -6 (PurpleMTX, 4), -4 (Automaton),
-    /// -3 (Sulphite) and -2 (Celestial); Ice Spear's 3, Leap Slam's 19, Firestorm's 30 and Sunder's 5 work the same way.
-    /// Sent alone, a negative worn value crashed the client ("failed trying to access data from index 0 of skill art data
-    /// (arc:-6, )"). A sum outside the skill's art variants (SkillArtVariations.Variants) falls back to the worn value,
-    /// then to 0 (the default art); a skill with no art row keeps a nonnegative legacy variation.</summary>
-    public static int Variation(SkillCatalog catalog, int effect, int worn)
+    /// <summary>The worn-only call that mods built against the earlier signature bind to.</summary>
+    public static int Variation(SkillCatalog catalog, int effect, int worn) => Variation(catalog, effect, (int?)worn);
+
+    static int? Resolve(SkillCatalog skills, int effectRow, int offset, bool proxy = false, bool contributed = false)
     {
-        if (catalog.ArtVariantCount(effect) is not int count || count <= 0)
-            return Math.Max(0, Variation(catalog.EffectId(effect), worn));
-        int own = catalog.ArtVariation(effect);
-        if (own == 0 && catalog.EffectId(effect) is { } id && Bases.TryGetValue(id, out int known)) own = known;
-        static bool Valid(int v, int n) => v >= 0 && v < n;
-        return Valid(own + worn, count) ? own + worn : Valid(worn, count) ? worn : 0;
+        string? id = skills.EffectId(effectRow);
+        bool sweep = id is "Sweep" or "SweepAltX" or "SweepAltY";
+        bool arc = id is "Arc" or "ArcAltX" or "ArcAltY" or "VaalArc";
+        bool groundSlam = id is "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam";
+        bool sunder = id is "Sunder" or "SunderAltX" or "SunderAltY" or "SunderRoyale";
+        bool firestorm = id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
+        int own = skills.AuthoredArtVariation(effectRow) ?? id switch
+        {
+            "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling" => 3,
+            "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova" => 4,
+            "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX" => 1,
+            _ when sunder => 5,
+            _ when firestorm => 30,
+            _ => 0,
+        };
+        // The animated slots contain these authored variants even though the names lists omit them.
+        if (id == "GraftSkillXophMoltenShell" && own == 8 || id == "GraftSkillTulTornado" && own == 2)
+            return proxy ? null : offset == 0 ? own : offset;
+        int? count = skills.ArtVariantCount(effectRow);
+        // The shipped Sunder rows reserve 2–4 and all use DefaultPlayer (5).
+        if (sunder && own is >= 2 and <= 4) own = count is null or > 5 ? 5 : 0;
+        // Keep the shipped safe ranges if the local index is cut short or the base is missing.
+        if (sweep)
+        {
+            count = 6;
+            if (own < 2 || own >= count) own = 2;
+        }
+        else if (arc)
+        {
+            if (count is null or < 14) count = 14;
+            if (own <= 0 || own >= count) own = 10;
+            if (contributed) return offset >= 0 && offset < count ? offset : own;
+        }
+        else if (id is "SolartwineBlindingNova" or "BitingBraidNova")
+        {
+            // simple_nova_spell names only Default; its animated slot actually supplies 0–2.
+            return own is 1 or 2 ? own : id == "BitingBraidNova" ? 2 : 1;
+        }
+        else if (own == 30 && count <= 30 && firestorm)
+            count = null;
+        if (count is null)
+        {
+            // These actions have no SkillArtVariations row. Only the shipped bases and skin offsets are known.
+            return id switch
+            {
+                "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova" =>
+                    contributed ? (offset is 1 or 2 or 4 or 5 or 6 ? offset : 4)
+                        : (own == 4 && offset is -3 or -2 or 1 or 2 ? 4 + offset : 4),
+                "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX" =>
+                    contributed ? (offset is 1 or 2 ? offset : 1)
+                        : (own == 1 && offset == 1 ? 2 : 1),
+                _ when firestorm && own > 0 => proxy ? null : 30,
+                _ => proxy ? null : own == 0 ? (groundSlam && offset == 1 ? 0 : offset) : own,
+            };
+        }
+        if (contributed && !sweep)
+        {
+            // A final index outside a positive-base skill's named range has no art on the client.
+            // Blood is named in the Ground Slam list but lacks the ancestral impact and cluster rows.
+            if (own == 0) return groundSlam && offset == 1 ? 0 : offset;
+            if (own >= count) return 0;
+            if (offset < 0 || offset >= count) return own;
+            if (sunder && offset is >= 2 and <= 4) return own;
+            if (groundSlam && offset == 1) return own;
+            return offset;
+        }
+        if (own == 0) return proxy ? null : groundSlam && offset == 1 ? 0 : offset;
+        if (own >= count) return proxy ? null : 0;
+        long art = (long)own + offset;
+        if (art < 0 || art >= count) return own;
+        if (sweep && art < 2) return own;
+        if (sunder && art is >= 2 and <= 4) return own;
+        if (groundSlam && art == 1) return own;
+        return (int)art;
+    }
+
+    /// <summary>Carry resolved art to a separate actor only where the positive base gives it a known range.
+    /// Else keep the actor's original stat. In particular, zero-base player cosmetics may be sparse or signed.</summary>
+    public static int ProxyVariation(SkillCatalog skills, int effectRow, int resolved, int original)
+    {
+        if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0) return original;
+        // Check the candidate through the same range and sparse-slot rules used for a worn offset.
+        return resolved >= 0 && Resolve(skills, effectRow, resolved - own, proxy: true) == resolved ? resolved : own;
     }
 }

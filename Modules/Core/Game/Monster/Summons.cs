@@ -178,12 +178,12 @@ public static partial class Game
             var artIdByGrantedEffect = new Dictionary<int, string>();
             foreach (var row in ClientTables.Table("SkillArtVariations"))
             {
-                if (row.Ints("MonsterVarieties") is not [int mvArtRow, ..]
+                if (SkillCatalog.ReadSkillArtLinks(row, "MonsterVarieties") is not [int mvArtRow, ..]
                     || !mvArtIdByRow.TryGetValue(mvArtRow, out string? artId))
                     continue;
-                foreach (int activeSkill in row.Ints("ActiveSkill"))
+                foreach (int activeSkill in SkillCatalog.ReadSkillArtLinks(row, "ActiveSkill"))
                     artIdByActiveSkill.TryAdd(activeSkill, artId);
-                foreach (int grantedEffect in row.Ints("GrantedEffect"))
+                foreach (int grantedEffect in SkillCatalog.ReadSkillArtLinks(row, "GrantedEffect"))
                     artIdByGrantedEffect.TryAdd(grantedEffect, artId);
             }
             var artIdByEffectId = new Dictionary<string, string>(StringComparer.Ordinal);

@@ -199,6 +199,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal uint? KillerId { get; init; }
     public ushort? ActionSequence { get; init; }
     public IReadOnlyDictionary<uint, int> SkillStats { get; init; } = new Dictionary<uint, int>();
+    internal int ArtVariation { get; init; }
     internal int ScourgePods { get; init; }
     internal bool ScourgePodsPerProjectile { get; init; }
     internal Game.SomaticShellApplications? SomaticApplications { get; init; }

@@ -133,8 +133,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the same caster’s others.
   A normal Storm Call totem places and retires its own markers.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
-  Docs: [23](../docs/protocol/23-microtransactions.md) Â§3.
+- Player skill art combines the skill's own variation with the worn effect's offset. Docs: [23](../docs/protocol/23-microtransactions.md) §3.
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or

@@ -1078,12 +1078,16 @@ public static partial class Game
         // Its tooltip's Reservation (ReservationDisplayStats.cs).
         AddReservationDisplayStats(player, id, stats);
         // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
+        uint artKey = Stat.SkillArtVariation;
+        int rawArt = stats.GetValueOrDefault(artKey);
+        int? wornArt = null;
         bool appliedSkillCosmetic = false;
         foreach (var (key, worn) in skillCosmetics)
             if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
                 foreach (var (k, v) in fx.Stats)
                 {
                     stats[k] = v;
+                    if (k == artKey) wornArt = v;
                     appliedSkillCosmetic = true;
                 }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
@@ -1094,13 +1098,9 @@ public static partial class Game
             && CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), SkillsFor(player).CooldownBypassType(effect, level))
             && CooldownBypass.PowerOverride is var overrideKey)
             stats[overrideKey] = 1;
-        // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's 2, Arc's 10).
-        if (Stat.SkillArtVariation is var artKey)
-        {
-            int art = SkillArtBase.Variation(SkillsFor(player), effect, stats.GetValueOrDefault(artKey));
-            if (art != 0) stats[artKey] = art;
-            else stats.Remove(artKey);
-        }
+        // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Arc's 10, Holy Sweep's 2).
+        int art = SkillArtBase.Variation(SkillsFor(player), effect, wornArt, rawArt);
+        if (art != stats.GetValueOrDefault(artKey)) stats[artKey] = art;
         // The Fissure support's companion uses the radial VolcanicSlam behaviour.
         if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) != 0)
             stats[Stat.SkillBehaviourVariation] = 2;

@@ -114,7 +114,7 @@ public static partial class Game
 
         void SuspendBladefall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
             (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, BladefallPattern pattern,
-            double damageMore, double hitAndAilmentMore)
+            double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (pattern.Count <= 0 || SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
@@ -140,7 +140,7 @@ public static partial class Game
                     ReplayDelayedMirageHit(gem, hit, volley.At, volley.Radius, critical, Current,
                         damageMore * volley.More, hitAndAilmentMore * suspension.More);
                 }
-            });
+            }, art: suspendedArt);
         }
     }
 }

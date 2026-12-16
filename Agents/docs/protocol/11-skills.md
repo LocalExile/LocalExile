@@ -964,7 +964,8 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   skill: on the monster's Stats component it also stops its Move action from pathing (the monsters stood still).
 - **A monster's skill art is on its record too.** GrantedEffects `__col23` is the effect's `skill_art_variation`
   (SkillArtVariations' Variants of its skill: Izaro's Upheaval 5 `Ornaments`, his Leap Slam 5 `LabyrinthBoss`); without
-  it his Upheaval drew Glacial Cascade's ice (live). `SkillCatalog.ArtVariation`; only Izaro's records send it so far.
+  it his Upheaval drew Glacial Cascade's ice (live). `SkillCatalog.ArtVariation`. A player's skill sends it plus the worn
+  effect's value ([23](23-microtransactions.md) §3).
 - **A skill played in place leaves the walk running** on a predictive client too. A Move ends it, but the client refuses a
   Move under 3 cells from the monster (`0x141949a20`), and then the walk goes on through the cast: measured up to 119
   cells (`trace-sync.js`), and the next order puts the monster back on the server's cell. An Upheaval or a VollCharge aimed
@@ -2017,7 +2018,8 @@ Blocked 0x197 updates are dropped. A moving Predictive channel can then reach it
 
 **Storm Call** (`StormCall.cs`, `StormCallMarkers.cs`): each landing (the aim, a Spell Cascade area, a Spell Echo
 repeat) sets a marker that strikes its area when the skill duration ends, and that strike also calls down every other
-marker out; quality's chance strikes a new marker on cast. Marker and impact are server art from the worn skin.
+marker out; quality's chance strikes a new marker on cast. Storm Call and Vaal Storm Call capture the resolved skill
+art for their server-created marker and impacts.
 
 **Multi-strike** (`SkillMultiStrike.cs`, `GemAttackStrikeGap`): a gem attack whose StatSet carries
 `base_skill_number_of_additional_hits` repeats its whole sweep once per extra strike (Double Strike: 1). Each strike

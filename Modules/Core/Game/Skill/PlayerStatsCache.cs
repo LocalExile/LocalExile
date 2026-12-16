@@ -881,12 +881,17 @@ public static partial class Game
     /// <summary>A stat of the skill as the client last received it in the skill list (0 when the skill went without it),
     /// null when the skill was not sent. The client times some effects by the skill's stats it holds, not the
     /// character's current ones (Hammerfalls' waves).</summary>
-    public static int? SentSkillStat(Player player, ushort skillId, uint stat)
+    public static int? SentSkillStat(Player player, ushort skillId, uint stat) =>
+        SentSkillStat(player, skillId, stat, effect: null);
+
+    static int? SentSkillStat(Player player, ushort skillId, uint stat, int? effect)
     {
         if (!(stat is var key) || !SentSkillLists.TryGetValue(player, out var sent)) return null;
+        var catalog = effect.HasValue ? SkillsFor(player) : null;
         lock (sent)
         {
             if (sent.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill) return null;
+            if (catalog is not null && catalog.EffectsPerLevel((int)skill.EffectsPerLevelRow)?.Effect != effect) return null;
             foreach (var (k, value) in skill.Stats ?? []) if (k == key) return value;
             return 0;
         }

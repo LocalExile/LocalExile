@@ -60,6 +60,13 @@ public static partial class Game
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
             var intensity = CastingIntensity(Player, gem.Id);
+            bool draw = triggered || placedHit is not null;
+            var suspendedAreas = !draw && totem is null ? suspendExtraAreas : null;
+            bool ice = SkillsFor(Player).EffectId(gem.Effect) == IcestormEffect;
+            int artVariation = !ice && (suspendedAreas is not null || draw)
+                ? SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
+                    ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem))
+                : 0;
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
             Runtime.Schedule(release, () =>
@@ -74,16 +81,15 @@ public static partial class Game
                     {
                         [SkillArea.Increase] = ActorScale.Saturate((long)area.GetValueOrDefault(SkillArea.Increase) + (long)perRepeat * repeat)
                     };
-                string? effect = SkillsFor(Player).EffectId(gem.Effect);
-                bool ice = effect == IcestormEffect;
-                bool emitArt = ice || triggered || placedHit is not null;
+                bool emitArt = ice || draw;
                 bool CanImpact() => Active && (allowDead || Player.PlayerLife > 0) && sacrifice.Current
                     && (placedHit is null && totem is null || current());
                 if (!ice)
                 {
                     var pattern = FirestormAtRelease(gem.Effect, source, playerStats, placedArea);
-                    if (suspendExtraAreas is not null && !triggered && placedHit is null && totem is null)
-                        SuspendFirestorm(gem, source, aim, suspendExtraAreas, pattern, damageMore, beidatMore);
+                    (string Storm, string Large, string Small)? art = draw ? FirestormArt(artVariation) : null;
+                    if (suspendedAreas is not null)
+                        SuspendFirestorm(gem, source, aim, suspendedAreas, pattern, damageMore, beidatMore, artVariation);
                     ReleaseFirestorm(pattern, aim, firestorms, emitArt, CanImpact, (at, hitRadius, more) =>
                     {
                         if (placedHit is { } proxy)
@@ -98,7 +104,7 @@ public static partial class Game
                             triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         });
-                    });
+                    }, art);
                     return;
                 }
                 int radius = SkillRadius(Player, area, spell: true, gem.Effect);
@@ -163,7 +169,8 @@ public static partial class Game
         }
 
         long ReleaseFirestorm(FirestormPattern pattern, (int X, int Y) aim, List<FallingStormRun> storms,
-            bool emitArt, Func<bool> current, Action<(int X, int Y), int, double> hit)
+            bool emitArt, Func<bool> current, Action<(int X, int Y), int, double> hit,
+            (string Storm, string Large, string Small)? art = null)
         {
             if (pattern.SingleMeteor)
             {
@@ -184,7 +191,8 @@ public static partial class Game
             long end = Runtime.Now + duration;
             long spacing = Math.Max(1, ProjectileRuntime.Time(pattern.Interval));
             if (emitArt)
-                Effect(aim.X, aim.Y, FirestormStormArt, duration, pattern.Spread, captureRemoval: remove => run.RemoveArt = remove);
+                Effect(aim.X, aim.Y, art?.Storm ?? FirestormStormArt, duration, pattern.Spread,
+                    captureRemoval: remove => run.RemoveArt = remove);
             ScheduleImpact(Runtime.Now + spacing, pattern.LargeFirst);
             Runtime.Schedule(end, () => storms.Remove(run));
             return end;
@@ -211,7 +219,8 @@ public static partial class Game
             void ImpactAt((int X, int Y) at, int radius, double more, bool large)
             {
                 if (emitArt)
-                    Effect(at.X, at.Y, large ? FirestormImpactArt : FirestormSmallImpactArt, ProjectileRuntime.Time(.4), radius);
+                    Effect(at.X, at.Y, large ? art?.Large ?? FirestormImpactArt : art?.Small ?? FirestormSmallImpactArt,
+                        ProjectileRuntime.Time(.4), radius);
                 hit(at, radius, more);
             }
 
@@ -224,14 +233,20 @@ public static partial class Game
             }
         }
 
+        internal static (string Storm, string Large, string Small) FirestormArt(int variation) =>
+            (Art.Animated("fire_storm_big_meteor", variation) ?? FirestormStormArt,
+                Art.Animated("fire_storm_big_impact", variation) ?? FirestormImpactArt,
+                Art.Animated("fire_storm_impact", variation) ?? FirestormSmallImpactArt);
+
         void SuspendFirestorm((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
             (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, FirestormPattern pattern,
-            double damageMore, double hitAndAilmentMore)
+            double damageMore, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
 
             var from = Player.Walk.Position(ProjectileWorldTime(Player));
+            var art = FirestormArt(suspendedArt);
             QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
             {
                 bool Current() => Active && Player.PlayerLife > 0
@@ -241,13 +256,13 @@ public static partial class Game
                 var storms = new List<FallingStormRun>();
                 long end = Runtime.Now;
                 foreach (var centre in extraAreas.Prepend(aim))
-                    end = Math.Max(end, ReleaseFirestorm(pattern, centre, storms, emitArt: true, Current, Impact));
+                    end = Math.Max(end, ReleaseFirestorm(pattern, centre, storms, emitArt: true, Current, Impact, art));
                 return Task.FromResult(end);
 
                 void Impact((int X, int Y) at, int radius, double more) =>
                     ReplayDelayedMirageHit(gem, saved, at, radius, critical, Current, damageMore * more,
                         hitAndAilmentMore * suspension.More);
-            });
+            }, art: suspendedArt);
         }
         public void ClearCompanionIcestorms()
         {

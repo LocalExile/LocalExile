@@ -321,7 +321,7 @@ public static partial class Game
 
         void SuspendFrostWall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
             (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, FrostWallPattern pattern,
-            SacrificeUse sacrifice, double hitAndAilmentMore)
+            SacrificeUse sacrifice, double hitAndAilmentMore, int suspendedArt)
         {
             if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
                 || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot)
@@ -345,7 +345,7 @@ public static partial class Game
                             1, hitAndAilmentMore * contact.More * suspension.More,
                             targetFilter: contact.Covers, onDirectHit: contact.Hit)));
                 return Task.FromResult(end);
-            });
+            }, art: suspendedArt);
         }
 
         static void PushFromFrostWall(Player player, SpawnedMonster monster, ProjectileVector section,

@@ -101,11 +101,12 @@ public static partial class Game
                     var crit = CaptureSkillCriticalRoll(Player, squad.Skill);
                     var use = CaptureGemProjectile(Player, this, squad.Skill, gem, aim, crit, from: from,
                         capturedSkill: captured, fromMirage: true);
+                    var shot = (ProjectileOffense)use.Payload!;
                     var emitter = new ProjectileActorKey(actor, Player.ProjectileEpoch);
                     Runtime.Release(use with
                     {
-                        Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed, Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
-                        Payload = MirageShot((ProjectileOffense)use.Payload!),
+                        Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed, Profile = MirageDrawn(use.Profile, shot.ArtVariation),
+                        Payload = MirageShot(shot),
                     });
                 });
             }
