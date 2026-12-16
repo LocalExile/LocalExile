@@ -128,6 +128,7 @@ public static partial class Game
         int? weaponCritical = matchingHand == AttackHand.Off ? HandWeaponCritical(player, matchingHand, playerStats) : null;
         int criticalChance = SupportedCriticalChanceFor(player, source.Id, release: true, weaponCritical: weaponCritical);
         var criticalRoll = CaptureSkillCriticalRoll(player, source.Id);
+        var leech = HitLeechSources(playerStats, attack: true, gem.Stats, matchingWeapon.LocalSources);
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -153,6 +154,7 @@ public static partial class Game
                         AccuracyProfile = accuracy,
                         CriticalRoll = criticalRoll,
                         SkillStats = gem.Stats,
+                        Leech = leech,
                     },
                 });
             fired++;
