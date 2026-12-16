@@ -2168,6 +2168,7 @@ public static partial class Game
         var skill = accepted.Stats;
         if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian"
             && fighter.Monster.Effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0
+            && fighter.Monster.Effects[Stat.AddPowerChargeOnHitPct] == 0
             && GolemStat(skill, Stat.AddFrenzyChargeOnSkillHitPct) == 0
             && GolemStat(skill, Stat.AddPowerChargeOnSkillHitPct) == 0
             && GolemStat(skill, Stat.AddEnduranceChargeOnSkillHitPct) == 0

@@ -117,6 +117,7 @@ public static partial class Game
         "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
         "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
         "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
+        "chance_to_gain_power_charge_on_hit_%" => Stat.AddPowerChargeOnHitPct,
         "maim_on_hit_%" => Stat.MinionMaimOnHitPct,
         "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
         "actor_scale_+%" => Stat.BaseActorScalePlusPct,
@@ -1275,8 +1276,13 @@ public static partial class Game
                 CorruptedBlood = CorruptedBloodFor(Raw),
                 Release = contact,
             };
-            int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
+            long cooldownRecovery = (long)GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
+            if (spell || catalog.IsAttack(effect))
+            {
+                uint typed = spell ? Stat.MinionSpellCooldownRecoveryPlusPct : Stat.MinionAttackCooldownRecoveryPlusPct;
+                cooldownRecovery += (long)GolemStat(playerStats, typed) + Own(typed);
+            }
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
             if (golem.Definition.Kind == "Purity" || SentinelNativeType(golem.Definition.Kind) != 0)
                 cooldownRecovery += GolemStat(playerStats, Stat.SentinelMinionCooldownSpeedPlusPct);
