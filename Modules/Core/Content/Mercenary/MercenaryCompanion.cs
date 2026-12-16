@@ -25,6 +25,7 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<int, Dictionary<uint, int>> SupportStatsByEffect = [];
         public ushort[] LastSentSkillIds { get; set; } = [];
         public readonly Dictionary<int, double> Cooldowns = [];
+        public double DivineRetributionUntil;
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public PlayerMinions.Aura? SmiteAura;
@@ -403,6 +404,7 @@ public sealed partial class MercenaryModule
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
+            OnBlockLocked = now => OpenCompanionRetributionLocked(player, runtime, now),
             CurrentEnergyShield = () => runtime.ShieldPool.Current,
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
@@ -2629,13 +2631,24 @@ public sealed partial class MercenaryModule
         return null;
     }
 
+    const int CompanionDivineRetribution = 12478;
+
+    static void OpenCompanionRetributionLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (!comp.Kit.Any(skill => skill.Effect == CompanionDivineRetribution)
+            || NativeMonsterSkillStats(SkillsFor(player), CompanionDivineRetribution, comp.Monster.Level) is not { } native)
+            return;
+        comp.DivineRetributionUntil = now + RetaliationWindowSeconds(native, comp.Monster.Effects.Stats);
+    }
+
     static (MonsterKitSkill? Skill, (int X, int Y)? TravelLanding) ChooseCompanionSkillLocked(
         Player player, CompanionRuntime comp, (int X, int Y) here, double distance,
         SpawnedMonster target, (int X, int Y) targetAt, double now)
     {
         var catalog = SkillsFor(player);
         int targetSize = Math.Max(0, LivingCollision.Size(target));
-        bool IsReady(MonsterKitSkill s) => !comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt;
+        bool IsReady(MonsterKitSkill s) => (s.Effect != CompanionDivineRetribution || now < comp.DivineRetributionUntil)
+            && (!comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt);
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -2823,6 +2836,7 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
+        if (skill.Effect == CompanionDivineRetribution) comp.DivineRetributionUntil = 0;
 
         if (skill.CooldownSeconds > 0)
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;

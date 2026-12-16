@@ -1207,6 +1207,8 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public double AttackBlockedAt { get; set; } = double.NegativeInfinity;
     public double SpellBlockedAt { get; set; } = double.NegativeInfinity;
 
+    public Action<double>? OnBlockLocked { get; init; }
+
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
 
