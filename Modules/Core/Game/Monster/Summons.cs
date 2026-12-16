@@ -1793,7 +1793,8 @@ public static partial class Game
             stats[Stat.DamagePlusPct] = ActorScale.Saturate((long)GolemStat(stats, Stat.DamagePlusPct) + (long)amount * live);
     }
 
-    static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now)
+    static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now,
+        Dictionary<string, int>? byFamily = null)
     {
         // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
         // summon, a golem, a reservation minion, an elemental relic. A permanent one has no duration.
@@ -1803,6 +1804,11 @@ public static partial class Game
             if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Summons.Until.TryGetValue(id, out double until) && now < until)
             {
                 minions++;
+                if (byFamily is not null)
+                {
+                    string family = fighter.Definition.Kind == "VaalSkeleton" ? "Skeleton" : fighter.Definition.Kind;
+                    byFamily[family] = byFamily.GetValueOrDefault(family) + 1;
+                }
                 if (double.IsPositiveInfinity(until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, until);
             }
@@ -1829,21 +1835,21 @@ public static partial class Game
 
     static void AddSummonCounts(Player player, StatMap stats)
     {
-        foreach (var (rarity, count) in new[] { (MonsterRarity.Normal, Stat.NumberOfDominatedNormalMonsters),
-            (MonsterRarity.Magic, Stat.NumberOfDominatedMagicMonsters), (MonsterRarity.Rare, Stat.NumberOfDominatedRareMonsters) })
-            stats[count] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == "Dominating" + rarity && !g.Monster.Dead);
-        if (Stat.NumberOfDominatedVaalMonsters is var ascended)
-            stats[ascended] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == "VaalDomination" && !g.Monster.Dead);
-        if (Stat.NumberOfDominatedMonsters is var dominated)
-            stats[dominated] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) && !g.Monster.Dead);
+        // Use the same lifetime and life checks for the family rows and total.
+        // An expired summon may remain registered until the next cleanup pass.
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var (minions, permanent, _) = ActiveMinionCounts(player, AreaTime(player), counts);
         foreach (var (kind, key) in SummonCountNames)
-            stats[key] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == kind && !g.Monster.Dead && g.Monster.Life > 0);
-        var (minions, permanent, _) = ActiveMinionCounts(player, AreaTime(player));
+            stats[key] = counts.GetValueOrDefault(kind);
+        stats[Stat.NumberOfDominatedMonsters] = counts.GetValueOrDefault("DominatingNormal")
+            + counts.GetValueOrDefault("DominatingMagic") + counts.GetValueOrDefault("DominatingRare");
         stats[Stat.NumberOfActiveMinions] = minions;
         stats[Stat.NumberOfActivePermanentMinions] = permanent;
     }
     static readonly IReadOnlyDictionary<string, uint> SummonCountNames = new Dictionary<string, uint>
     {
+        ["DominatingNormal"] = Stat.NumberOfDominatedNormalMonsters, ["DominatingMagic"] = Stat.NumberOfDominatedMagicMonsters,
+        ["DominatingRare"] = Stat.NumberOfDominatedRareMonsters, ["VaalDomination"] = Stat.NumberOfDominatedVaalMonsters,
         ["Absolution"] = Stat.NumberOfActiveAbsolutionSentinels, ["VaalAbsolution"] = Stat.NumberOfActiveVaalAbsolutionSentinels,
         ["Phantasm"] = Stat.NumberOfActivePhantasms, ["Zombie"] = Stat.NumberOfActiveZombies, ["Spectre"] = Stat.NumberOfActiveSpectres,
         ["Skeleton"] = Stat.NumberOfActiveSkeletons, ["RagingSpirit"] = Stat.NumberOfActiveRagingSpirits, ["HolyRelic"] = Stat.NumberOfActiveRelics,
