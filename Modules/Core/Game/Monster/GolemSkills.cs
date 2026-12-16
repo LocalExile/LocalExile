@@ -299,6 +299,8 @@ public static partial class Game
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
         if (MinionShockedRecently(golem, at))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
+        if (golem.Definition.Kind == "AnimatedGuardian" && (golem.Monster?.Ignites.IgnitedAt(now) == true))
+            AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhileIgnited));
         if (golem.Monster is { } fighter && MonsterOnFullLife(fighter))
         {
             AddStat(Stat.BaseEvasionRating, GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife));
@@ -1360,6 +1362,8 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
+        if (golem.Definition.Kind == "AnimatedGuardian" && GolemStat(golem.Gear, Stat.DamagePlusPctWhileIgnited) != 0)
+            hash.Add(golem.Monster.Ignites.IgnitedAt(now));
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0)
