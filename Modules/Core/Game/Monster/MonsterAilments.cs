@@ -1177,9 +1177,9 @@ public static partial class Game
                 UniqueEffectsOnHit(player, m, playerStats, chance, critical, now, random);
         }
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
+        if (playerHit && playerAilmentOwned) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         if (playerHit)
         {
-            RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
             if (m.Hostile)
                 for (int i = 0; i < alternate.Count; i++)
                     player.RecentEvents.Record(alternate[i].A.Kind switch
