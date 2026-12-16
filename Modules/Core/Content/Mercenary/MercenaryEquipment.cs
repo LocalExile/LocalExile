@@ -504,27 +504,19 @@ public static class MercenaryEquipment
         const int DuelBaseChaosResPct = 15;
 
         var stats = MercenaryTables.EvaluateExtraStats(build, level, areaLevel);
-        // A duel starts without the owner's fortification or presence flags.
-        var conditions = new Dictionary<string, bool>
-        {
-            ["_while_fortified"] = false,
-            ["_while_you_have_fortify"] = false,
-        };
-        var modStats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods, subject: new(Flags: conditions));
-        foreach (var (k, v) in modStats)
-            stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        var loadout = ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
 
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
-        foreach (var worn in equipment)
+        foreach (var (row, slot) in loadout.Equipment)
         {
-            var item = worn.Item;
+            var item = slot.Item;
             if (Program.Items.ByHash(item.TypeHash) is not { } bt || !bt.Components.Contains("Armour")) continue;
             var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
             gearArmour += itemArm;
             gearEvasion += itemEva;
             gearEs += itemEs;
             gearBlock += itemBlock;
-            if (worn.Slot == MercenaryGear.OffHand && bt.ClassRow == MercenaryTables.ShieldClassRow)
+            if (row == PlayerInventories.Offhand1 && bt.ClassRow == MercenaryTables.ShieldClassRow)
                 AddShieldConversions(stats, itemArm, itemEva, itemEs);
         }
         if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
@@ -534,7 +526,7 @@ public static class MercenaryEquipment
                 (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + DuelEncounterLifeMorePct) / 100);
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
-        ApplyEquippedAttributes(stats, level, conditions);
+        ApplyEquippedAttributes(stats, level, loadout.Conditions);
 
         // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%),
         // plus monster_no_additional_player_scaling = 1 so party member count does not inflate mercenary life.
@@ -553,6 +545,94 @@ public static class MercenaryEquipment
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
         MonsterModEffects.FoldArmourAndEvasion(stats);
         return new([], [], new MonsterModEffects(stats));
+    }
+
+    static void AddLocalStat(Dictionary<uint, int> stats, Item item, uint key)
+    {
+        int value = ItemModStats.LocalValue(item, Program.Items.Mods, key);
+        if (value != 0) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+    }
+
+    // Both the encounter and the follower use the equipment rows of the items they actually wear.
+    static ((byte Row, InventoryItem Item)[] Equipment, Item[] Equipped,
+        ConditionalHandSlots Hands, IReadOnlyDictionary<string, bool> Flags, IReadOnlyDictionary<string, bool> Conditions)
+        ApplyEquipmentMods(Dictionary<uint, int> stats, IReadOnlyList<InventoryItem> items, Presence nearby, bool duel)
+    {
+        var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
+        if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
+            && ItemModStats.LocalValue(slot.i.Item, Program.Items.Mods, Stat.LocalRingDisableOtherRing) != 0) is >= 0 and var exclusive)
+            equipment = equipment.Where((slot, index) => index == exclusive
+                || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
+        var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
+        var rings = ConditionalRings(equipment);
+        var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
+        var conditions = new Dictionary<string, bool>
+        {
+            // The owner being fortified does not grant fortification to the companion.
+            ["_while_fortified"] = false,
+            ["_while_you_have_fortify"] = false,
+            [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
+            [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
+        };
+        var counts = EquipmentConditionValues(equipment, Program.Items);
+        var main = equipment.Where(e => e.Item1 == PlayerInventories.Weapon1).Select(e => e.i).ToArray();
+        var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
+        var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
+            static _ => false, Program.Items, activeSet: true, static () => false);
+        foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
+        var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);
+        // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
+        // an equipment slot for influence, unique item and corruption requirements.
+        var sources = AbyssJewels.Sources(equipped, Program.Items).ToArray();
+        var subject = new StatConditions.Subject(
+            DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+            OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
+            Value: key => counts.TryGetValue(key, out int value) ? value : null,
+            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), Flags: flags, NamedConditions: NamedItemConditionSuffixes,
+            InfluencedEquipment: equipped,
+            // The hired companion hit builder reads these stats directly.
+            DeferFold: duel ? null : static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
+                or "unique_ignite_chance_%_when_in_main_hand");
+        var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
+        foreach (var (k, v) in modStats)
+            stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        if (sources.Length > equipped.Length)
+        {
+            AbyssJewels.Count(sources, Program.Items, Stats, stats);
+            ApplyAbyssJewelBonuses(stats);
+            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+            void AddPool(uint target, uint perJewel)
+            {
+                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
+                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
+            }
+            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
+            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
+        }
+        const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
+        if (stats.ContainsKey(conflux)
+            && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(conflux);
+        ItemStatAliases.Apply(stats);
+        if (rings.Left is not null || rings.Right is not null)
+            ApplyRingSlotStats(equipment, NoInactive, null, Program.Items, subject, stats);
+        void Polaric(Item? ring, Item? opposite, uint key)
+        {
+            if (ring is null) return;
+            var source = ReflectsOtherRing(ring, Program.Items.Mods) ? opposite : ring;
+            if (source is null || ReflectsOtherRing(source, Program.Items.Mods)) return;
+            AddLocalStat(stats, source, key);
+        }
+        Polaric(rings.Left, rings.Right, Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
+        Polaric(rings.Right, rings.Left, Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy);
+        ApplyItemLocalRows(equipment, NoInactive, Program.Items.Mods, stats);
+        // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
+        EmptySocketPools.Apply(equipped, stats);
+        // Per-item rules read only the sockets on the item that owns the roll.
+        EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
+        EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
+        EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
+        return (equipment, equipped, hands, flags, conditions);
     }
 
     static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
@@ -694,72 +774,8 @@ public static class MercenaryEquipment
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
-        var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
-        if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
-            && ItemModStats.LocalValue(slot.i.Item, Program.Items.Mods, Stat.LocalRingDisableOtherRing) != 0) is >= 0 and var exclusive)
-            equipment = equipment.Where((slot, index) => index == exclusive
-                || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
-        var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
-        var rings = ConditionalRings(equipment);
-        var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
+        var (equipment, equipped, hands, flags, conditions) = ApplyEquipmentMods(stats, items, nearby, duel: false);
         var watched = RequiredPresence(equipped);
-        var conditions = new Dictionary<string, bool>
-        {
-            // The owner being fortified does not grant fortification to the companion.
-            ["_while_fortified"] = false,
-            ["_while_you_have_fortify"] = false,
-            [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
-            [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
-        };
-        var counts = EquipmentConditionValues(equipment, Program.Items);
-        var main = equipment.Where(e => e.Item1 == PlayerInventories.Weapon1).Select(e => e.i).ToArray();
-        var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
-        var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
-            static _ => false, Program.Items, activeSet: true, static () => false);
-        foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
-        var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);
-        // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
-        // an equipment slot for influence, unique item and corruption requirements.
-        var sources = AbyssJewels.Sources(equipped, Program.Items).ToArray();
-        var subject = new StatConditions.Subject(
-            DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
-            OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
-            Value: key => counts.TryGetValue(key, out int value) ? value : null,
-            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), Flags: flags, NamedConditions: NamedItemConditionSuffixes,
-            InfluencedEquipment: equipped,
-            // The hit builder reads these dual-wield and striking-hand stats directly.
-            DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
-                or "unique_ignite_chance_%_when_in_main_hand");
-        var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
-        foreach (var (k, v) in modStats)
-            stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
-        if (sources.Length > equipped.Length)
-        {
-            AbyssJewels.Count(sources, Program.Items, Stats, stats);
-            ApplyAbyssJewelBonuses(stats);
-            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
-            void AddPool(uint target, uint perJewel)
-            {
-                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
-                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
-            }
-            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
-            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
-        }
-        const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
-        if (stats.ContainsKey(conflux)
-            && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
-            stats.Remove(conflux);
-        ItemStatAliases.Apply(stats);
-        if (rings.Left is not null || rings.Right is not null)
-            ApplyRingSlotStats(equipment, NoInactive, null, Program.Items, subject, stats);
-        ApplyItemLocalRows(equipment, NoInactive, Program.Items.Mods, stats);
-        // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
-        EmptySocketPools.Apply(equipped, stats);
-        // Per-item rules read only the sockets on the item that owns the roll.
-        EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
-        EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
-        EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
             foreach (var (k, v) in receivedAuras)
@@ -767,11 +783,6 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
-        void AddRingStat(Item ring, uint local, uint global)
-        {
-            int value = ItemModStats.LocalValue(ring, Program.Items.Mods, local);
-            if (value != 0) stats[global] = ActorScale.Saturate((long)stats.GetValueOrDefault(global) + value);
-        }
         long gearWard = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
@@ -816,27 +827,13 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
-            if (equipRow is PlayerInventories.Ring1 or PlayerInventories.Ring2)
-            {
-                var source = ReflectsOtherRing(item, Program.Items.Mods)
-                    ? equipRow == PlayerInventories.Ring1 ? rings.Right : rings.Left
-                    : item;
-                if (source is not null && !ReflectsOtherRing(source, Program.Items.Mods))
-                {
-                    uint polaric = equipRow == PlayerInventories.Ring1
-                        ? Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy
-                        : Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
-                    AddRingStat(source, polaric, polaric);
-                }
-            }
             if (equipRow == PlayerInventories.Boots)
             {
                 const uint nearbyScorch = Stat.LocalDisplayNearbyEnemiesScorched;
                 const int nearbyScorchTemplate = 471;
                 int scorch = ItemModStats.LocalAuraParameter(item, Program.Items.Mods, nearbyScorchTemplate, nearbyScorch);
                 if (scorch != 0) stats[nearbyScorch] = scorch;
-                const uint deathWalk = Stat.LocalDisplayTriggerDeathWalkOnEquipLevel;
-                AddRingStat(item, deathWalk, deathWalk);
+                AddLocalStat(stats, item, Stat.LocalDisplayTriggerDeathWalkOnEquipLevel);
             }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
