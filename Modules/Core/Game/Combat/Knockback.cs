@@ -26,7 +26,7 @@ static partial class Game
     /// Mists' humanoid, for one) nor a mod in its own row whose stats say nothing may shove it (Dominus, Malachai,
     /// Avarius, Vilenta … act bosses that are immune by mod only; BossMods), and not granted
     /// <c>cannot_be_knocked_back</c> by a mod it was spawned or upgraded with.</summary>
-    internal static bool KnockbackAllowed(SpawnedMonster m, double now) =>
+    public static bool KnockbackAllowed(SpawnedMonster m, double now) =>
         m.Hostile && !m.Dead && m.Life > 0 && !m.StageRunning && !m.Scripted && !m.Asleep
         && m.Variety is not ({ MovementSpeed: 0 } or { Immobile: true })
         && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0
@@ -37,7 +37,7 @@ static partial class Game
     /// to <paramref name="cells"/> along the knockback direction, stopping at the first unwalkable/barrier cell so the
     /// monster never tunnels through walls; reversed knockback clamps pull distance before overlapping
     /// <paramref name="from"/>.</summary>
-    internal static (int X, int Y)? KnockbackDestination((int X, int Y) from, (int X, int Y) at, double cells,
+    public static (int X, int Y)? KnockbackDestination((int X, int Y) from, (int X, int Y) at, double cells,
         Func<int, int, bool> walkable, bool reversed = false, int minSeparation = 0)
     {
         double dx = at.X - from.X, dy = at.Y - from.Y;
@@ -113,7 +113,7 @@ static partial class Game
         CommitKnockback(m, to, now, area: null);
 
     /// <summary>The ordinary path: a known area also releases the executor and cadence the interrupted action owns.</summary>
-    internal static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, GameArea area) =>
+    public static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, GameArea area) =>
         CommitKnockback(m, to, now, area);
 
     static void CommitKnockback(SpawnedMonster m, (int X, int Y) to, double now, GameArea? area)

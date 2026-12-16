@@ -399,7 +399,8 @@ public static partial class Game
     // (base 28, hitting monsters not already hit by Kind 1).
     const double ShieldChargePollSeconds = 0.016;
     const double ShieldChargeConeCos = 0.573576436351046; // cos(55°)
-    const int ShieldChargePathRadius = 8, ShieldChargeEndRadius = 16, ShieldChargeWaveRadius = 28;
+    public const int ShieldChargePathRadius = 8, ShieldChargeEndRadius = 16;
+    const int ShieldChargeWaveRadius = 28;
 
     // After the use's echo: distance-driven path hits while the server's walk runs, the arrival hit + forward cone wave
     // where it arrives, and guaranteed speed cleanup on interruption (a later charge takes over with its own run).

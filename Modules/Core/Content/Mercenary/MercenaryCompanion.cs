@@ -180,6 +180,12 @@ public sealed partial class MercenaryModule
         public readonly bool HasVisual = hasVisual;
         public readonly bool ExpiresToTrigger = expiresToTrigger;
     }
+    sealed class CompanionShieldCharge((int X, int Y) start)
+    {
+        public (int X, int Y) Previous = start;
+        public readonly HashSet<uint> PathTargets = [];
+    }
+
     sealed class CompanionGround(MonsterAttack attack, int effect, (int X, int Y) at, double radius,
         double expiresAt, double nextTickAt)
     {
@@ -204,7 +210,8 @@ public sealed partial class MercenaryModule
 
     sealed record PendingCompanionAttack(MonsterKitSkill Skill, MonsterAttack ScaledAttack, uint TargetId,
         SpawnedMonster Target, (int X, int Y) From, (int X, int Y) Aim, double ContactAt, int Generation,
-        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff, Player? GuardRecipient = null);
+        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff, Player? GuardRecipient = null,
+        CompanionShieldCharge? Charge = null, uint ProtectionTarget = 0);
 
     sealed record BuiltCompanionKit(
         List<MonsterKitSkill> BaseKit,
@@ -1844,14 +1851,16 @@ public sealed partial class MercenaryModule
             {
                 if (pending.Generation != m.ActionGeneration)
                 {
+                    if (pending.Charge is not null) m.Walk.Order(here.X, here.Y, now);
                     comp.PendingAttack = null;
                 }
-                else if (now >= pending.ContactAt)
+                else
                 {
+                    if (pending.Charge is not null) SweepCompanionShieldChargeLocked(player, comp, pending, here, now);
+                    if (now < pending.ContactAt) goto FlushAsync;
                     comp.PendingAttack = null;
                     launchedProjectile |= CommitCompanionSkillLocked(player, comp, pending, now, ref spawns, ref removals, ref allyStatRefresh);
                 }
-                else goto FlushAsync;
             }
 
             if (now < m.BusyUntil || now < m.FlinchUntil) goto FlushAsync;
@@ -2894,7 +2903,8 @@ public sealed partial class MercenaryModule
         {
             aim = land;
             actionTargetId = null;
-            m.Walk.Teleport(land.X, land.Y, now);
+            if (skill.Effect == 214) m.Walk.Charge(land.X, land.Y, (int)Dist(here, land) + 1, now);
+            else m.Walk.Teleport(land.X, land.Y, now);
         }
         else
         {
@@ -2910,8 +2920,14 @@ public sealed partial class MercenaryModule
         // A numbered action, as a monster's (Monsters: m.NextSequence()): its hits name it, so the client plays the
         // skill's own impact art on them.
         ushort sequence = m.NextSequence();
+        var charge = skill.Effect == 214 && travelLanding is not null ? new CompanionShieldCharge(here) : null;
+        if (charge is not null)
+        {
+            contactAt = Math.Max(contactAt, m.Walk.ArrivesAt);
+            m.BusyUntil = Math.Max(m.BusyUntil, contactAt);
+        }
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
-            travelLanding, sequence, guardRecipient);
+            travelLanding, sequence, guardRecipient, charge, protectionTarget);
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -3020,6 +3036,13 @@ public sealed partial class MercenaryModule
         {
             var landAt = pending.TravelLanding ?? m.Walk.Position(now);
             double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
+                if (pending.Charge is not null)
+                {
+                    landAt = m.Walk.Position(now);
+                    m.Walk.ChargesThrough = false;
+                    radius = ShieldChargeEndRadius * EvaluateForEffectLocked(player, comp, effect, attack,
+                        null, now, pending.UseOffHand).AreaScaleFactor;
+                }
             if (pending.TravelLanding.HasValue && IsLeapSlam(player, effect))
                 LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
@@ -4625,6 +4648,37 @@ public sealed partial class MercenaryModule
                 session.PlaceCausticGround(last, radius, duration, dps, art);
             }
             Schedule();
+        }
+    }
+
+    static void SweepCompanionShieldChargeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        (int X, int Y) here, double now)
+    {
+        var charge = pending.Charge!;
+        if (charge.Previous == here) return;
+        var start = ProjectileSession.Vector(charge.Previous);
+        var movement = ProjectileSession.Vector(here) - start;
+        charge.Previous = here;
+        int effect = pending.Skill.Effect;
+        var attack = pending.ScaledAttack;
+        var scale = EvaluateForEffectLocked(player, comp, effect, attack, null, now, pending.UseOffHand).AreaScaleFactor;
+        double radius = ShieldChargePathRadius * scale;
+        foreach (var (id, enemy) in player.Area.MonstersNear(here, movement.Length + radius + 8).ToArray())
+        {
+            if (!MinionMayTarget(enemy) || charge.PathTargets.Contains(id)) continue;
+            var at = enemy.Walk.Position(now);
+            var relative = ProjectileSession.Vector(at) - start;
+            var offset = relative - movement.Unit * Math.Clamp(relative.Dot(movement.Unit), 0, movement.Length);
+            int body = LivingCollision.Size(enemy);
+            if (offset.Length > radius + body || !MeleeArcSight(player, here, at)) continue;
+            charge.PathTargets.Add(id);
+            var hit = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, pending.UseOffHand);
+            if (!CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, now, isProjectile: false,
+                sequence: pending.Sequence) || !KnockbackAllowed(enemy, now)) continue;
+            var behind = ((int)Math.Round(at.X - movement.Unit.X * 4), (int)Math.Round(at.Y - movement.Unit.Y * 4));
+            if (KnockbackDestination(behind, at, 4,
+                (x, y) => player.Layout.WalkableFor(x, y, body) && !player.Barrier.Contains((x, y))) is { } pushed)
+                KnockbackCommitLocked(enemy, pushed, now, player.Area);
         }
     }
 
