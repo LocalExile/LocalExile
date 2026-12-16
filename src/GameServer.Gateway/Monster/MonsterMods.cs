@@ -375,15 +375,29 @@ public sealed class MonsterModEffects
 
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
+        int Get(uint key) => this[key];
+        // Decay and burning ground are not ailments. Check the final type, and keep
+        // increased damage additive and the generic and typed DoT multipliers together.
         string name = type.ToString().ToLowerInvariant();
-        double totalInc = (double)this[Stat.DamagePlusPct] + this[Stat.Of(name + "_damage_+%")]
-            + this[Stat.DamageOverTimePlusPct] + extraIncreased;
-        double dotMulti = (double)this[Stat.Of("damage_over_time_multiplier")]
-            + this[Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier")];
+        if (DamageStats.Prohibited(type, Get) || Get(Stat.DealNoDamage) != 0
+            || Get(Stat.DealNoDamageOverTime) != 0 || Get(Stat.BaseDealNoDamageOverTime) != 0
+            || Get(Stat.Of($"deal_no_{name}_damage")) != 0 || Get(Stat.Of($"deal_no_{name}_damage_over_time")) != 0)
+            return 0;
+        double totalInc = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.Of(name + "_damage_+%"))
+            + Get(Stat.DamageOverTimePlusPct) + extraIncreased
+            + (GameServer.Core.World.DamageTypes.IsElemental(type) ? Get(Stat.ElementalDamagePlusPct) : 0)
+            + (type == DamageType.Fire ? Get(Stat.BurnDamagePlusPct) : 0)
+            + (type == DamageType.Lightning ? 0 : Get(Stat.Of(name + "_damage_over_time_+%")));
+        // Retain the server-only keys for custom modules alongside the client's stat ids.
+        double dotMulti = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.Of(name + "_dot_multiplier_+"))
+            + Get(Stat.Of("damage_over_time_multiplier")) + Get(Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier"));
         int rarityMore = this[Stat.MonsterRarityDamagePlusPctFinal];
         int mapMore = this[MonsterModCatalog.MapHiddenDamageStat];
         int rarityMinus = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
-        double extraMore = More(_moreDamage);
+        double extraMore = More(_moreDamage)
+            * Math.Max(0, 1 + Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.TricksterDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap) / 100d);
         double code = Math.Max(0, perSecond) * Math.Max(0, 1 + totalInc / 100d)
             * Math.Max(0, 1 + dotMulti / 100d)
             * Math.Max(0, 1 + rarityMore / 100d)
