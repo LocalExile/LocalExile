@@ -8,7 +8,11 @@ public static partial class Game
 {
     sealed class GolemWanderClock { public double Next; }
     static readonly RuleTable<GolemState.Golem, GolemWanderClock> GolemWander = new();
-    sealed class GolemStuckState { public double StuckSince = double.NaN; public (int X, int Y) LastProgressPos; }
+    sealed class GolemStuckState
+    {
+        public double StuckSince = double.NaN, LastCheck = double.NegativeInfinity;
+        public (int X, int Y) LastProgressPos;
+    }
     static readonly RuleTable<GolemState.Golem, GolemStuckState> GolemStuck = new();
     sealed record GolemActionClock(int Generation, ActionTimeClock Clock, double Duration)
     {
@@ -623,28 +627,28 @@ public static partial class Game
     static void CheckMinionStuckLocked(Player player, GolemState.Golem g, (int X, int Y) here, bool shouldMove, double now)
     {
         var stuck = GolemStuck.GetOrCreateValue(g);
-        if (!shouldMove || Dist(here, stuck.LastProgressPos) >= 2)
+        const double delay = 0.75;
+        bool interrupted = now - stuck.LastCheck > delay;
+        stuck.LastCheck = now;
+        var walk = g.Monster.Walk;
+        if (!shouldMove || walk.MovementBlocked(now) || interrupted || Dist(here, stuck.LastProgressPos) >= 2)
         {
             stuck.LastProgressPos = here;
             stuck.StuckSince = double.NaN;
             return;
         }
-        bool stagnant = !g.Monster.Walk.Moving(now) || g.Monster.Walk.Destination == here;
-        if (stagnant)
-        {
-            if (double.IsNaN(stuck.StuckSince)) stuck.StuckSince = now;
-            else if (now - stuck.StuckSince >= 0.75)
-            {
-                int size = Math.Max(0, LivingCollision.Size(g.Monster));
-                var at = NextToPlayer(player, size, g.Id);
-                g.Monster.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, g.Monster.Walk.Speed, size, false);
-                g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
-                stuck.LastProgressPos = at;
-                stuck.StuckSince = double.NaN;
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), "golem unstuck teleport", g.Id, g.Monster, WorldId: g.Id));
-            }
-        }
-        else stuck.StuckSince = double.NaN;
+        // Each 0.5 s retry can start a path whose first step a body then blocks. Give the step
+        // a chance to land, but keep the stall time until the follower actually makes progress.
+        if (walk.Moving(now) && walk.Destination != here) return;
+        if (double.IsNaN(stuck.StuckSince)) stuck.StuckSince = now;
+        if (now - stuck.StuckSince < delay) return;
+        int size = Math.Max(0, LivingCollision.Size(g.Monster));
+        var at = NextToPlayer(player, size, g.Id);
+        g.Monster.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walk.Speed, size, false);
+        g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
+        stuck.LastProgressPos = at;
+        stuck.StuckSince = double.NaN;
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), "golem unstuck teleport", g.Id, g.Monster, WorldId: g.Id));
     }
 
     static void GolemFollowLocked(Player player, GolemState.Golem g, (int X, int Y) owner, double now)
