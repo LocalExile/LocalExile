@@ -44,6 +44,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public int HinderRegenerationReduction { get; init; }
         public int HinderChaosTaken { get; init; }
         public int TransferChance { get; init; }
+        public Magnitude? TransferMarkMagnitude { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
         public bool PreventsEnergyShieldRecharge { get; init; }
