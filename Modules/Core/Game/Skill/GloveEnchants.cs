@@ -288,6 +288,7 @@ public static partial class Game
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
+        var leech = HitLeechSources(playerStats, isAttack, gem.Stats, local, melee: weapon?.Melee == true);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
@@ -297,7 +298,8 @@ public static partial class Game
                 continue;
             uint lifeBefore = monster.Life;
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, isAttack, critChance,
-                baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage, out bool critical, out var resisted) is not { } accepted)
+                baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage, out bool critical, out var resisted, out _, out _,
+                leech) is not { } accepted)
                 continue;
             var stun = OwnerStun(player, gem.Effect, monster, damage, resisted, melee: false,
                 spell: !isAttack, critical, playerStats, gem.Stats, lifeBefore, localStunReduction: 0, weaponClass: "");
