@@ -2231,10 +2231,11 @@ public static partial class Game
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
             int meleeMore = SecondSightCriticalMore(player, playerStats, !projectileContact && skills.IsMelee(gem.Effect));
+            int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
+            double siphonFactor = siphonPerCharge == 0 ? 1
+                : 1 + (double)siphonPerCharge * StandardChargeCount(player, ChargeType.Power) / 100;
             if (captureAttackChance is not null)
             {
-                int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
-                double siphonFactor = 1 + (double)siphonPerCharge * Player(Stat.CurrentPowerCharges) / 100;
                 captureAttackChance(additional =>
                 {
                     int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own, meleeMore);
@@ -2243,8 +2244,8 @@ public static partial class Game
             }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own, meleeMore);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
-            if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
-                chance = (int)Math.Clamp(chance * (1 + (double)siphon * Player(Stat.CurrentPowerCharges) / 100), 0, 10_000);
+            if (siphonPerCharge != 0)
+                chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
             return DisplayedCriticalChance(player, chance, Player);
         }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
