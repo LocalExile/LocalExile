@@ -187,6 +187,18 @@ public static class SanctumRelics
                     case Stat.SanctumMapRevealExtraRoomEachFloor: b.AdditionalRoomsRevealed += value; break;
                     case Stat.MapSanctumRelicDropChancePlusPct: b.IncreasedRelicQuantityPct += value; break;
                     case Stat.MapSanctumAvoidResolveDamageFromProjectileHitsPlusPct: b.ProjectileResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumAvoidResolveDamageFromMeleeHitsPlusPct: b.MeleeResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumAvoidResolveDamageIfHitRecentlyChancePct: b.RecentlyHitResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumResolveDamageReductionBasedOnPlusPctOfArmour: b.MitigationArmourPct += value; break;
+                    case Stat.MapSanctumResolveDamageReductionDoubledWhenHitChancePct: b.DoubleMitigationChancePct += value; break;
+                    case Stat.MapSanctumResolveAegisAbsorptionPlusPct: b.IncreasedResolveAegisPct += value; break;
+                    case Stat.MapSanctumResolveAegisRecoveryRatePlusPct: b.AegisRecoveryRatePct += value; break;
+                    case Stat.MapSanctumMonsterDamageTakenPlusPct: b.MonsterDamageTakenPct += value; break;
+                    case Stat.MapSanctumGuardDamageTakenPlusPct: b.GuardDamageTakenPct += value; break;
+                    case Stat.MapSanctumBossDamageTakenPlusPct: b.BossDamageTakenPct += value; break;
+                    case Stat.MapSanctumMonsterSanctumDamagePlusPct: b.MonsterResolveDamagePct += value; break;
+                    case Stat.MapSanctumGuardSanctumDamagePlusPct: b.GuardResolveDamagePct += value; break;
+                    case Stat.MapSanctumBossSanctumDamagePlusPct: b.BossResolveDamagePct += value; break;
                 }
             }
         }

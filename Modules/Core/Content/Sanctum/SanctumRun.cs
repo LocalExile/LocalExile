@@ -295,10 +295,22 @@ public sealed class SanctumRun
         ReducedMerchantPricesPct = Scale(AltarBonuses.ReducedMerchantPricesPct),
         IncreasedRelicQuantityPct = Scale(AltarBonuses.IncreasedRelicQuantityPct),
         ProjectileResolveAvoidancePct = Scale(AltarBonuses.ProjectileResolveAvoidancePct),
+        MeleeResolveAvoidancePct = Scale(AltarBonuses.MeleeResolveAvoidancePct),
+        RecentlyHitResolveAvoidancePct = Scale(AltarBonuses.RecentlyHitResolveAvoidancePct),
+        MitigationArmourPct = Scale(AltarBonuses.MitigationArmourPct),
+        DoubleMitigationChancePct = Scale(AltarBonuses.DoubleMitigationChancePct),
+        IncreasedResolveAegisPct = Scale(AltarBonuses.IncreasedResolveAegisPct),
+        AegisRecoveryRatePct = Scale(AltarBonuses.AegisRecoveryRatePct),
+        MonsterDamageTakenPct = Scale(AltarBonuses.MonsterDamageTakenPct),
+        GuardDamageTakenPct = Scale(AltarBonuses.GuardDamageTakenPct),
+        BossDamageTakenPct = Scale(AltarBonuses.BossDamageTakenPct),
+        MonsterResolveDamagePct = Scale(AltarBonuses.MonsterResolveDamagePct),
+        GuardResolveDamagePct = Scale(AltarBonuses.GuardResolveDamagePct),
+        BossResolveDamagePct = Scale(AltarBonuses.BossResolveDamagePct),
         EquippedRelicCount = AltarBonuses.EquippedRelicCount,
     };
 
-    int Scale(int value) => (int)Math.Floor(value * RelicEffect);
+    int Scale(int value) => (int)Math.Truncate(value * RelicEffect);
 
     /// <summary>The Relics' Maximum Resolve follows <see cref="RelicEffect"/> when it changes.</summary>
     void AdjustRelicMaxResolve(double before)
@@ -711,6 +723,18 @@ public sealed class SanctumRun
         public int ReducedMerchantPricesPct { get; set; }
         public int IncreasedRelicQuantityPct { get; set; }
         public int ProjectileResolveAvoidancePct { get; set; }
+        public int MeleeResolveAvoidancePct { get; set; }
+        public int RecentlyHitResolveAvoidancePct { get; set; }
+        public int MitigationArmourPct { get; set; }
+        public int DoubleMitigationChancePct { get; set; }
+        public int IncreasedResolveAegisPct { get; set; }
+        public int AegisRecoveryRatePct { get; set; }
+        public int MonsterDamageTakenPct { get; set; }
+        public int GuardDamageTakenPct { get; set; }
+        public int BossDamageTakenPct { get; set; }
+        public int MonsterResolveDamagePct { get; set; }
+        public int GuardResolveDamagePct { get; set; }
+        public int BossResolveDamagePct { get; set; }
         public int EquippedRelicCount { get; set; }
     }
 }

@@ -171,14 +171,15 @@ public static class SanctumCombat
         }
 
         int maxEs = (int)player.EnergyShield.Maximum;
-        int cap = (int)Math.Round(EnergyShieldResolveAegis(maxEs) * DefencesMultiplier(run));
+        var relics = run.Relics;
+        int cap = (int)Math.Round(EnergyShieldResolveAegis(maxEs) * DefencesMultiplier(run) * (1 + relics.IncreasedResolveAegisPct / 100.0));
         if (run.MaxAegis != cap)
         {
             run.MaxAegis = cap;
             if (!run.AegisBroken) run.CurrentAegis = Math.Min(run.CurrentAegis == 0 ? cap : run.CurrentAegis, cap);
         }
 
-        if (run.AegisBroken && cap > 0 && now - run.LastResolveLossAt >= SanctumRun.AegisRechargeSeconds)
+        if (run.AegisBroken && cap > 0 && now - run.LastResolveLossAt >= SanctumRun.AegisRechargeSeconds / (1 + relics.AegisRecoveryRatePct / 100.0))
         {
             run.AegisBroken = false;
             run.CurrentAegis = cap;
@@ -190,7 +191,7 @@ public static class SanctumCombat
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
     public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, double sanctumDamage, double now, Random rng,
-        bool projectileContact = false)
+        bool projectileContact = false, bool meleeHit = false)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || sanctumDamage <= 0)
             return false;
@@ -207,15 +208,18 @@ public static class SanctumCombat
 
         bool noDefences = HasNoResolveDefences(run);
         double defences = DefencesMultiplier(run);
+        var relics = run.Relics;
         var stats = CharacterPlayerStats(player);
-        int armour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRating);
+        int armour = (int)Math.Min(int.MaxValue, stats.GetValueOrDefault(Stat.PhysicalDamageReductionRating) * (1 + relics.MitigationArmourPct / 100.0));
         int evasion = stats.GetValueOrDefault(Stat.EvasionRating);
 
         // 1. Evasion -> Resolve Avoidance check.
         if (!noDefences && !run.HasEffect("AfflictionNoResolveAvoidance"))
         {
-            int projectileAvoidance = projectileContact ? run.Relics.ProjectileResolveAvoidancePct : 0;
-            if (projectileAvoidance > 0 && rng.NextDouble() * 100 < projectileAvoidance) return false;
+            // The event of a hit comes before it is recorded, so "recently" is about the hits before this one.
+            int relicAvoidance = (projectileContact ? relics.ProjectileResolveAvoidancePct : 0) + (meleeHit ? relics.MeleeResolveAvoidancePct : 0)
+                + (relics.RecentlyHitResolveAvoidancePct > 0 && player.RecentEvents.Happened(StatConditions.BeenHit, now) ? relics.RecentlyHitResolveAvoidancePct : 0);
+            if (relicAvoidance > 0 && rng.NextDouble() * 100 < relicAvoidance) return false;
             double avoidPct = Math.Min(75.0, EvasionResolveAvoidancePct(evasion) * defences);
             if (avoidPct > 0 && rng.NextDouble() * 100.0 < avoidPct)
             {
@@ -223,7 +227,8 @@ public static class SanctumCombat
             }
         }
 
-        // 2. Armour -> Resolve Mitigation.
+        // 2. Armour -> Resolve Mitigation ("% chance for Resolve Mitigation to be doubled when Hit by an Enemy").
+        if (rng.Next(100) < relics.DoubleMitigationChancePct) defences *= 2;
         double mitPct = noDefences || run.HasEffect("AfflictionNoResolveReduction")
             ? 0.0
             : Math.Min(75.0, ArmourResolveMitigationPct(armour) * defences);
@@ -510,6 +515,22 @@ public static class SanctumCombat
         if (run.HasEffect("BoonPlayerMoreDamage")) more *= 1 + Value("BoonPlayerMoreDamage", 50) / 100.0;
         if (run.HasEffect("AfflictionLessDamage")) more *= Math.Max(0, 1 + Value("AfflictionLessDamage", -40) / 100.0);
         return more;
+    }
+
+    /// <summary>Relics: "Monsters / Guards / Bosses take % increased Damage" (a Guard or a Boss is a Monster too).</summary>
+    public static int DamageTakenPct(SanctumRun run, string varietyId)
+    {
+        var relics = run.Relics;
+        return relics.MonsterDamageTakenPct + (SanctumTables.IsGuard(varietyId) ? relics.GuardDamageTakenPct : 0)
+            + (SanctumTables.IsBoss(varietyId) ? relics.BossDamageTakenPct : 0);
+    }
+
+    /// <summary>Relics: the change (%) of the Resolve that a hit of this monster costs.</summary>
+    public static int ResolveDamagePct(SanctumRun run, string varietyId)
+    {
+        var relics = run.Relics;
+        return relics.MonsterResolveDamagePct + (SanctumTables.IsGuard(varietyId) ? relics.GuardResolveDamagePct : 0)
+            + (SanctumTables.IsBoss(varietyId) ? relics.BossResolveDamagePct : 0);
     }
 
     static bool HasNoResolveDefences(SanctumRun run) =>

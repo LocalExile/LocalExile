@@ -820,5 +820,5 @@ mode 12 reason 0 without mode 10.
 Relic modifiers are read by stat, not by the modifier's Id (`SanctumRelics.ApplyRelicMods`): the client calls Inspiration "shield" and
 Aureus "gold" there. They are summed when the Sanctum starts and kept in the run (`RelicBonuses`); moving Relics later changes nothing.
 "At the start of each Floor" counts the first floor, and an avoided Affliction is not gained, so nothing that reacts to gaining one
-runs. The modifiers about Resolve Aegis, Resolve Mitigation, avoiding Resolve loss from melee Hits and damage to or from monsters,
-Guards and bosses are not read yet.
+runs. "Monsters" in a modifier means every monster of the room, so a Guard or a boss gets that modifier and its own; minibosses are
+bosses. Damage taken is a stat on the monster from its spawn; the Resolve cost of a hit is changed when it lands.

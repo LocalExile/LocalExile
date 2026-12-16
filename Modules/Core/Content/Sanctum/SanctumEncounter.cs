@@ -1127,7 +1127,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var variety = Monsters.Find(SanctumTables.LyciaTrueFormBossId);
         if (variety is not null)
         {
-            uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety));
+            // Of what the run does to monsters only the Relics' Damage taken is put on her.
+            int taken = LoadRun(player) is { } run ? SanctumCombat.DamageTakenPct(run, variety.Id) : 0;
+            uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety),
+                extraMods: taken == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = taken })));
             if (id != 0)
             {
                 session.ObjectiveMonsters.Add(id);
@@ -1148,7 +1151,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// Rare rolls one more modifier) and the stats on top:
     /// Spiked Shell 50% more and Sanguine Vial 30% less Maximum Life (map_monsters_life_+%, "more"/"less": an increase
     /// that scales with the monster's own), Fiendish Wings (30% attack, cast and movement speed; action speed not slowed
-    /// below base), Viscous Ichor (20% reduced Action Speed), Rusted Mallet (always Knockback, increased distance).</summary>
+    /// below base), Viscous Ichor (20% reduced Action Speed), Rusted Mallet (always Knockback, increased distance), and the
+    /// Relics' increased Damage taken.</summary>
     static (MonsterModSet? Mods, MonsterModSet? Extra) RoomMonsterMods(Player player, MonsterCatalog.Variety variety, int level,
         MonsterRarity rarity, SanctumRun? run)
     {
@@ -1167,6 +1171,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             stats[Stat.BaseMovementVelocityPlusPct] = speed;
             stats[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
         }
+        if (SanctumCombat.DamageTakenPct(run, variety.Id) is int taken and not 0) stats[Stat.BaseDamageTakenPlusPct] = taken;
         if (run.HasEffect("BoonMonsterReducedActionSpeed")) stats[Stat.ActionSpeedMinusPct] = Value("BoonMonsterReducedActionSpeed", 20);
         if (run.HasEffect("AfflictionMonstersKnockback"))
         {
@@ -1494,7 +1499,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         double at = AreaTime(player);
         int aureusBefore = run.Aureus;
         double damage = MemberResolveDamage(player, owner, HitSanctumDamage(player, m, attack));
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, attack.ProjectileContact);
+        if (m.Variety is { } variety) damage *= Math.Max(0, 1 + SanctumCombat.ResolveDamagePct(run, variety.Id) / 100.0);
+        bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !attack.ProjectileContact;
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, attack.ProjectileContact, melee);
         if (!blocked && !failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
         SaveRun(owner, run);
         Observe(SyncAfterHit(owner, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
