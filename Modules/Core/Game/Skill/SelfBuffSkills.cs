@@ -130,6 +130,7 @@ public static partial class Game
     sealed class SelfBuffSet
     {
         public SelfBuff? PhaseRun, PhaseRunDamage, BloodRage;
+        public double PhaseRunSecondarySeconds;
         public EnergyBladeState? EnergyBlade;
     }
     static readonly RuleTable<Player, SelfBuffSet> SelfBuffs = new();
@@ -254,8 +255,10 @@ public static partial class Game
         int consumed = removable > 0 && preserve > 0 && RandomRolls.Chance(preserve, 100, AreaRng(player)) ? 0 : removable;
         if (consumed > 0) charges.State.Lose(ChargeType.Frenzy, consumed, charges.Limits(ChargeType.Frenzy));
         int perCharge = Own(Stat.SkillEffectDurationPlusPctPerRemovableFrenzyCharge);
-        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat,
-            key => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0));
+        int WithFrenzy(uint key) => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, WithFrenzy);
+        set.PhaseRunSecondarySeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+            PlayerStat, WithFrenzy, SkillDurationModifiers.Kinds.Secondary);
         var buff = set.PhaseRun ??= new();
         double now = AreaTime(player);
         buff.Skill = skillId;
@@ -281,10 +284,6 @@ public static partial class Game
         if (!SelfBuffs.TryGetValue(player, out var set) || set.PhaseRun is not { } run || run.Skill == skillId) return;
         double now = AreaTime(player);
         if (now >= run.Until) return;
-        var own = SupportedSkill(player, run.Skill).Stats;
-        var playerStats = CharacterPlayerStats(player);
-        double damageSeconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSecondarySkillEffectDuration),
-            key => GolemStat(playerStats, key), key => GolemStat(own, key));
         var used = SupportedSkill(player, skillId);
         bool meleeAttack = attackSeconds.HasValue
             || used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
