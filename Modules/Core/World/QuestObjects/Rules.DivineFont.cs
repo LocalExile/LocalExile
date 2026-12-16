@@ -356,6 +356,7 @@ static partial class QuestobjectsRules
         var pool = new List<(ItemCatalog.BaseType Type, ItemCatalog.GemVariant Variant)>();
         if (sameGemOnly)
         {
+            if (gemType.IsSupport || gemType.IsVaal || source.GemVariant != 0) return [];
             foreach (var v in gemType.Variants)
                 if (v.Creatable && v.Index > 0 && v.Index != source.GemVariant && !v.Name.StartsWith("Vaal ", StringComparison.Ordinal))
                     pool.Add((baseType, v));
