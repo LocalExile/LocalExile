@@ -28,6 +28,7 @@ public sealed partial class MercenaryModule
         public readonly AvatarOfFireRotation Avatar = new();
         public readonly Dictionary<uint, SpawnedMonster> FormationBallistas = [];
         public bool FormationSpawning;
+        public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public PlayerMinions.Aura? SmiteAura;
@@ -640,6 +641,9 @@ public sealed partial class MercenaryModule
         foreach (var (id, totem) in comp.FormationBallistas)
             if (RetireCompanionSentinelLocked(player, id, totem)) ids.Add(id);
         comp.FormationBallistas.Clear();
+        foreach (var (id, fighter) in comp.WeaponFighters)
+            if (RetireCompanionSentinelLocked(player, id, fighter)) ids.Add(id);
+        comp.WeaponFighters.Clear();
         foreach (var s in comp.ActiveStrikes)
             if (s.HasVisual && s.MarkerId != 0) ids.Add(s.MarkerId);
         foreach (var t in comp.ActiveTraps)
@@ -3060,6 +3064,9 @@ public sealed partial class MercenaryModule
             return launched;
         }
 
+        if (effect == 12349)
+            QueueCompanionSharpshootersLocked(player, comp, pending, now);
+
         // 8. Projectiles (fire real server projectiles on ProjectileSession against hostiles!)
         if (attack.Projectile is { } projectile)
         {
@@ -4471,6 +4478,71 @@ public sealed partial class MercenaryModule
             }
             finally { comp.FormationSpawning = false; }
         });
+    }
+
+    static async Task SpawnCompanionWeaponFighter(Player player, CompanionRuntime comp, string path, MonsterAttack attack,
+        (int X, int Y) from, double seconds, int limit, bool weaponOnly = false)
+    {
+        if (seconds <= 0 || limit <= 0 || attack.Effect is not int effect || Monsters.Find(path) is not { Supported: true } variety) return;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !comp.Closed
+            && !comp.Monster.Dead && player.Companion?.EntityId == comp.EntityId;
+        if (!Current()) return;
+        var items = PlayerInventories.MercenaryRowForKey(comp.Mercenary.Key) is byte row ? ItemsOf(player).Items(row) : [];
+        var looks = MercenaryEquipment.VisualsFromItems(comp.Kind, comp.Build, items);
+        if (weaponOnly) looks = [.. looks.Where(look => look.Slot == 2)];
+        var skills = BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(effect, attack, 0)]);
+        var at = player.Layout.Near(from);
+        uint spawned = await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, instanceOwned: true, ownedCurrent: Current, ownedSkills: skills, ownedLooks: looks, nonBlocking: true,
+            ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+            owned: (id, fighter) =>
+            {
+                double born = AreaTime(player);
+                foreach (var (oldId, old) in comp.WeaponFighters.ToArray())
+                    if (old.Dead || old.ExpiresAt <= born || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(oldId), old))
+                        comp.WeaponFighters.Remove(oldId);
+                var sameKind = comp.WeaponFighters.Where(pair => pair.Value.Variety?.Id == path)
+                    .OrderBy(pair => pair.Value.ExpiresAt).ToArray();
+                for (int i = 0; i <= sameKind.Length - limit; i++)
+                {
+                    var (oldId, old) = sameKind[i];
+                    if (RetireCompanionSentinelLocked(player, oldId, old))
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(oldId), "Mercenary fighter replaced",
+                            WorldId: oldId, RemovesObject: true));
+                    comp.WeaponFighters.Remove(oldId);
+                }
+                fighter.Attack = attack;
+                fighter.SummonerId = comp.EntityId;
+                fighter.Aggro = fighter.AlliedFighter = fighter.NoRewards = fighter.DamageImmune = true;
+                fighter.ExpiresAt = born + seconds;
+                comp.WeaponFighters[id] = fighter;
+            });
+        if (spawned != 0) await PublishMinionOutcomes(player);
+    }
+
+    static void QueueCompanionSharpshootersLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 12349;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int count = Math.Clamp(stats.GetValueOrDefault(Stat.MaximumNumberOfVaalIceShotMirages), 0, 24);
+        double seconds = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.Effects.Stats.GetValueOrDefault, stats.GetValueOrDefault);
+        if (count == 0 || seconds <= 0) return;
+        var attack = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, null, now, pending.UseOffHand).Attack;
+        if (attack.Projectile is not { } projectile) return;
+        var shot = attack with { Projectile = projectile with { Count = 1 }, Ground = null, Summon = null };
+        var session = ProjectilesFor(player);
+        var origin = actor.Walk.Position(now);
+        double rear = Math.Atan2(origin.Y - pending.Aim.Y, origin.X - pending.Aim.X);
+        for (int i = 0; i < count; i++)
+        {
+            double angle = rear + (count == 1 ? 0 : i / (double)(count - 1) - .5) * Math.Tau / 3;
+            var (sin, cos) = Math.SinCos(angle);
+            var spot = (origin.X + (int)Math.Round(cos * 10), origin.Y + (int)Math.Round(sin * 10));
+            session.EnqueueLater(() => SpawnCompanionWeaponFighter(player, comp, "Metadata/Monsters/Mirage/RangerMirage",
+                shot, spot, seconds, count));
+        }
     }
 
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
