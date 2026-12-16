@@ -500,6 +500,7 @@ public static partial class Game
         {
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
+            RemovePlayerAlternateElementalAilments(player, now);
         }
         int recoverPct = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenGainingAdrenaline);
         if (recoverPct > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault))
