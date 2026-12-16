@@ -3622,6 +3622,8 @@ public sealed partial class MercenaryModule
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
             () => new(profile, owner, owner, 1, fromVec, toVec)
             {
+                EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
+                    ? TargetAccuracy.CloseRangeCells : 0,
                 Payload = offense,
                 ReturnAnchor = canReturn ? owner : null,
                 ProjectileTargets = landing?.Targets,
