@@ -33,10 +33,11 @@ public static partial class Game
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, int>? tattooEffect = null)
     {
         var result = new Dictionary<uint, int>();
-        int PerTattoo(string name, int value)
+        int PerTattoo(string name, int value, bool perAllocatedCopy = false)
         {
             var copies = tattoos.Where(kv => allocated.Contains(kv.Key) && kv.Value == name).ToArray();
-            return copies.Sum(kv => RadiusJewelCatalogue.ScaleEffect(value, tattooEffect?.GetValueOrDefault(kv.Key) ?? 0));
+            int scaled = copies.Sum(kv => RadiusJewelCatalogue.ScaleEffect(value, tattooEffect?.GetValueOrDefault(kv.Key) ?? 0));
+            return perAllocatedCopy ? copies.Length * scaled : scaled;
         }
         void Add(uint stat, int value)
         {
@@ -44,7 +45,7 @@ public static partial class Game
         }
         foreach (var (name, stat, value) in JourneyTattoos)
         {
-            int total = PerTattoo(name, value);
+            int total = PerTattoo(name, value, perAllocatedCopy: true);
             if (total != 0) Add(stat, total);
         }
         bool ancestral = tattoos.Any(kv => allocated.Contains(kv.Key)

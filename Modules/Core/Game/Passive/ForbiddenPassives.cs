@@ -16,6 +16,7 @@ public static class ForbiddenPassives
         public object? Mods;
         public int ClassRow;
         public int Allocation;
+        public AscendancyIdentity? Selection;
         public ushort? Node;
     }
 
@@ -29,10 +30,12 @@ public static class ForbiddenPassives
         var mods = Game.ItemsFor(player).Mods;
         int classRow = player.Character.ClassRow;
         int allocation = AllocationHash(player.Character);
+        var selection = player.Character.MainAscendancy.Selection;
         var memo = Memos.GetOrCreateValue(player);
         lock (memo)
             if (ReferenceEquals(memo.Items, items) && memo.Mutations == mutations && ReferenceEquals(memo.Tree, tree)
-                && ReferenceEquals(memo.Mods, mods) && memo.ClassRow == classRow && memo.Allocation == allocation)
+                && ReferenceEquals(memo.Mods, mods) && memo.ClassRow == classRow && memo.Allocation == allocation
+                && Equals(memo.Selection, selection))
                 return memo.Node;
         // Read before computing: an inventory change during the scan leaves a stale count, so the next call recomputes.
         ushort? node = Compute(player, items, tree, mods);
@@ -44,6 +47,7 @@ public static class ForbiddenPassives
             memo.Mods = mods;
             memo.ClassRow = classRow;
             memo.Allocation = allocation;
+            memo.Selection = selection;
             memo.Node = node;
         }
         return node;
@@ -73,6 +77,7 @@ public static class ForbiddenPassives
         var jewels = items.Items(PlayerInventories.PassiveJewels);
         if (jewels.Count < 2) return null;
         var character = player.Character;
+        if (Game.SuppressOrdinaryJewels(player, tree, character.MainAscendancy.Selection)) return null;
         var ordinary = character.Passives;
         var socketed = jewels.Where(e => Game.IsNormalJewel(e.Item)
                 && (tree.JewelNodeForSlot(e.X) is ushort socket && ordinary.Contains(socket) || Game.ClusterSlotOpen(player, e.X)))

@@ -327,8 +327,17 @@ public sealed partial class UniqueCatalog
     public uint? NameWord(Definition definition) =>
         Identity(definition)?.Word;
 
-    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable.</summary>
-    public Item? Create(string name, Random random) => Find(name) is { } definition ? Create(definition, random) : null;
+    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable. When
+    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Dissolution of the Flesh and
+    /// other multi-base uniques), a random one is chosen so callers by name reach the whole base pool.</summary>
+    public Item? Create(string name, Random random)
+    {
+        if (Find(name) is not { } definition) return null;
+        string key = NameKey(name);
+        var exact = All.Where(d => NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact.Length > 1) definition = exact[random.Next(exact.Length)];
+        return Create(definition, random);
+    }
 
     /// <summary>The item of one definition, which tells apart the bases of a unique with several.</summary>
     public Item? Create(Definition definition, Random random)
