@@ -248,6 +248,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
+    public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }

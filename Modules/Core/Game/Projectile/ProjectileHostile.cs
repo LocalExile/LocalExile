@@ -1038,6 +1038,7 @@ public static partial class Game
             Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
+            ProjectileContact = !contact.IsArea,
         };
     }
 }
