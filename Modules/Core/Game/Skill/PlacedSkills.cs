@@ -1413,6 +1413,7 @@ public static partial class Game
         bool pyroclast = IsPyroclastMine(effect);
         double radius = SkillRadius(player, placed.Own, spell: true, placed.Effect);
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
+        bool searingBond = IsSearingBond(player, placed.Effect);
         if (IsSiphoningTrap(effect))
         {
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
@@ -1619,7 +1620,7 @@ public static partial class Game
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand || brandsurge
+            && (searingBond || TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand || brandsurge
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall
@@ -1651,6 +1652,13 @@ public static partial class Game
                         session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
                             worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow trap landing");
                     });
+            }
+            else if (searingBond)
+            {
+                bool CanPlace() => session.Active && Current();
+                session.Enqueue(() => CanPlace() && TotemVariety(player, placed.Effect, gem.Stats) is { } variety
+                    ? CreateTotem(player, placed.Skill, placed.Effect, payload.Level, variety, placed.At, CanPlace)
+                    : Task.CompletedTask);
             }
             else if (TriggerSummonSpell(player, gem))
                 session.Enqueue(() => ReleaseTriggeredSummon(player, session, placed.Skill, placed.At, Current,

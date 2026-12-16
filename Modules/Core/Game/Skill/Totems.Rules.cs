@@ -167,8 +167,9 @@ public static partial class Game
     {
         var supported = SupportedSkill(player, skill);
         if (supported.Stats.GetValueOrDefault(Stat.IsTotem) == 0) return true;
-        return PlacedKind(supported) is (false, false)
-            && TotemVariety(player, effect, supported.Stats) is not null && TotemLimit(player, skill) > 0
+        bool searingBond = IsSearingBond(player, effect);
+        if (PlacedKind(supported) is not (false, false) && !searingBond) return false;
+        return TotemVariety(player, effect, supported.Stats) is not null && TotemLimit(player, skill) > 0
             && (TotemAuras.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
                 || NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(effect) is not null
                 // A dedicated totem skill the local path runs (TotemUseLocked): its own hit, the corpse meal or the taunt.
@@ -177,7 +178,7 @@ public static partial class Game
                 // the hit lookup below is never paid on SpellTotemCurrent's per-tick check for them.
                 || SkillsFor(player).HasType(effect, TotemSkillType) && !NativeProjectileTotem(player, effect)
                     && GolemStat(supported.Stats, Stat.IsRangedAttackTotem) == 0
-                    && (TotemDoesSomething(player, effect) || IsSearingBond(player, effect))
+                    && (TotemDoesSomething(player, effect) || searingBond)
                 || SpellTotemEffect(player, effect) && TotemCastSeconds(player, skill) is not null
                 || BallistaPathAvailable(player, skill)
                 || EarthbreakerPathAvailable(player, skill));
