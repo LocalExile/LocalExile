@@ -73,7 +73,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
 
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "Transitionable", "InteractionAction", "MinimapIcon",
         "TriggerableBlockage", "Chest", "Stats", "ObjectMagicProperties", "NPC", "Movement", "StateMachine", "HarvestWorldObject",
-        "HeistRewardDisplay", "Pointer", "Buffs", "Functions", "ControlZone", "Preload"];
+        "HeistRewardDisplay", "Pointer", "Buffs", "Functions", "ControlZone", "Preload", "LimitedLifespan"];
 
     /// <summary>Whether <see cref="Blob"/> can write a type with these deserialized components.</summary>
     public static bool CanSerialize(IReadOnlyList<string> components) =>

@@ -18,6 +18,10 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     /// <summary>The Labyrinth's graph pass, for a Labyrinth area.</summary>
     public LabyrinthPass? Labyrinth { get; init; }
 
+    /// <summary>Optional terrain-plugin hook (such as <c>AzmeriPlugin::OnCreateTileGraph</c>) run after parsing the
+    /// <c>.tgr</c> and before <see cref="Prepare"/>.</summary>
+    public Action<TileGraph>? BeforePrepare { get; init; }
+
     /// <summary>The area's TSI override (WorldAreas +0x192), the master in place of the graph's.</summary>
     public string? Master { get; init; }
 
@@ -133,6 +137,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     {
         Graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         if (orientation != 0) throw new NotSupportedException($"turning a tile graph (orientation {orientation}) is not ported");
+        BeforePrepare?.Invoke(Graph);
         SideAreaKept = Prepare(Graph, rng, vaalSideArea, Hideout, primary, Pool, Labyrinth);
         // 0x1420460e0 after the preparation (a VaalSideArea row it added is shared too): with +0x92 = 0 the share of
         // the rows (0x141d8f230) by the subgraph's weight; the primary tile graph has none to share by and takes all.
