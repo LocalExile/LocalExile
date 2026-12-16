@@ -757,13 +757,19 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
-        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "VaalVitalityMercenary"))
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
             int index = baseKit.FindIndex(k => k.Effect == effect);
             double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
             var buffStats = new Dictionary<uint, int>();
             ushort buffRow = 0;
+            if (skills.EffectId(effect) == "EnrageMercenary")
+            {
+                foreach (uint key in new[] { Stat.AttackAndCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct, Stat.DamagePlusPct })
+                    buffStats[key] = native.GetValueOrDefault(key);
+                buffRow = BuffRows.Find("rhoa_enrage");
+            }
             var utility = new MonsterKitSkill(effect,
                 new MonsterAttack((ushort)(0x4000 + (index < 0 ? baseKit.Count : index)),
                     skills.CastTimeMs(effect) / 1000d, 55, DamagePacket.Empty)
