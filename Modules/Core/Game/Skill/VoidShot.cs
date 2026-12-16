@@ -229,6 +229,7 @@ public static partial class Game
         int baseCritMult = snapshot?.BaseCritMult ??
             SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
         var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
+        var blind = BlindHitInput.Capture(playerStats, gem.Stats, local);
         string poisonHand = hand == AttackHand.Off ? "off_hand" : "main_hand";
         var ailmentRows = AilmentPanelStats.Compute(
             new(poisonHand, Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
