@@ -689,7 +689,8 @@ public static class MercenaryEquipment
     {
         // Wild mercenaries use the same equipped slots as escorts, without the duel's encounter scaling.
         var stats = new Dictionary<uint, int>();
-        ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
+        var loadout = ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
+        AddEncounterDefences(stats, loadout.Equipment, shieldMorePct: 0);
         stats[Stat.MonsterNoAdditionalPlayerScaling] = 1;
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
@@ -713,26 +714,7 @@ public static class MercenaryEquipment
         var stats = MercenaryTables.EvaluateExtraStats(build, level, areaLevel);
         var loadout = ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
 
-        int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
-        foreach (var (row, slot) in loadout.Equipment)
-        {
-            var item = slot.Item;
-            if (Program.Items.ByHash(item.TypeHash) is not { } bt || !bt.Components.Contains("Armour")) continue;
-            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
-            gearArmour += itemArm;
-            gearEvasion += itemEva;
-            gearEs += itemEs;
-            gearBlock += itemBlock;
-            if (row == PlayerInventories.Offhand1 && bt.ClassRow == MercenaryTables.ShieldClassRow)
-                AddShieldConversions(stats, itemArm, itemEva, itemEs);
-        }
-        if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
-        if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
-        if (gearEs > 0)
-            stats[Stat.BaseMaximumEnergyShield] = ActorScale.Saturate(
-                (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + DuelEncounterLifeMorePct) / 100);
-        if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
-
+        AddEncounterDefences(stats, loadout.Equipment, DuelEncounterLifeMorePct);
         ApplyEquippedAttributes(stats, level, loadout.Conditions, loadout.Hands);
 
         // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%),
@@ -752,6 +734,29 @@ public static class MercenaryEquipment
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
         MonsterModEffects.FoldArmourAndEvasion(stats);
         return new([], [], new MonsterModEffects(stats));
+    }
+
+    static void AddEncounterDefences(Dictionary<uint, int> stats, (byte Row, InventoryItem Item)[] equipment, int shieldMorePct)
+    {
+        int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        foreach (var (row, slot) in equipment)
+        {
+            var item = slot.Item;
+            if (Program.Items.ByHash(item.TypeHash) is not { } bt || !bt.Components.Contains("Armour")) continue;
+            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+            gearArmour += itemArm;
+            gearEvasion += itemEva;
+            gearEs += itemEs;
+            gearBlock += itemBlock;
+            if (row == PlayerInventories.Offhand1 && bt.ClassRow == MercenaryTables.ShieldClassRow)
+                AddShieldConversions(stats, itemArm, itemEva, itemEs);
+        }
+        if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
+        if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
+        if (gearEs > 0)
+            stats[Stat.BaseMaximumEnergyShield] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + shieldMorePct) / 100);
+        if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
     }
 
     static void AddLocalStat(Dictionary<uint, int> stats, Item item, uint key)
