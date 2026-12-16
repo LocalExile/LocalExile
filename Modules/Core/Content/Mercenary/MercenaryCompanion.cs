@@ -2876,6 +2876,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "LacerateMercenary")
+        {
+            ReleaseCompanionLacerateLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (SkillsFor(player).EffectId(effect) == "VolcanicFissureAltMercenary")
         {
             ReleaseCompanionSnakingFissureLocked(player, comp, pending, now);
@@ -4317,6 +4323,46 @@ public sealed partial class MercenaryModule
                 changed = true;
             }
             if (changed) session.Enqueue(() => PublishMinionOutcomes(player));
+        }
+    }
+
+    static void ReleaseCompanionLacerateLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } own) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, ActorScale.Add(key, actor.Effects[key], own.GetValueOrDefault(key)),
+            support?.GetValueOrDefault(key) ?? 0);
+        int radius = SkillArea.Radius(LacerateWaves.BaseRadius, Get, spell: false);
+        var from = actor.Walk.Position(now);
+        var waves = LacerateWaves.At(from, pending.Aim, radius, 60);
+        Strike(0, now);
+
+        var session = ProjectilesFor(player);
+        double firstFraction = pending.ScaledAttack.Release?.Fraction ?? .5;
+        double after = Math.Max(0, actor.BusyUntil - pending.ContactAt);
+        double untilSecond = Math.Clamp((2d / 3 - firstFraction) / Math.Max(.01, 1 - firstFraction), .15, .95) * after;
+        bool Current() => session.Active && !actor.Dead && actor.ActionGeneration == pending.Generation
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor)
+            && player.Companion?.EntityId == comp.EntityId;
+        session.ScheduleContact(ProjectileRuntime.Time(pending.ContactAt + untilSecond), Current, () =>
+        {
+            Strike(1, ProjectileWorldTime(player));
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+
+        void Strike(int phase, double at)
+        {
+            bool offHand = phase == 1 && comp.Computed.Weapons.IsDualWielding ? !pending.UseOffHand : pending.UseOffHand;
+            foreach (var (id, target) in player.Area.MonstersNear(waves.Origin, radius + 8).ToArray())
+            {
+                if (!MinionMayTarget(target)) continue;
+                var position = target.Walk.Position(at);
+                if (!waves.Covers(phase, position, LivingCollision.Size(target)) || !MeleeArcSight(player, from, position)) continue;
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, at, offHand);
+                CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false, pending.Sequence);
+            }
         }
     }
 
