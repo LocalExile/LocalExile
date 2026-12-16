@@ -785,7 +785,8 @@ public static partial class Game
         if (spellHit || attackHit) increased += HitDebuffTaken(m, spellHit, now);
         if (MonsterOnFullLife(m)) increased += Get(Stat.DamageTakenPlusPctOnFullLife);
         if (fullShield) increased += Get(Stat.DamageTakenPlusPctWhileEsFull);
-        if (MonsterOnLowLife(m)) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
+        bool lowLifeBefore = MonsterOnLowLife(m);
+        if (lowLifeBefore) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
         if (area) increased += Get(Stat.AreaDamageTakenFromHitsPlusPct);
         if (spellHit && m.Effects[Stat.SpellDamageTakenPlusPctFromBlindedEnemies] is int blindedSpell and not 0
             && Blinded(player, attacker, now))
@@ -949,8 +950,9 @@ public static partial class Game
         RecordIncoming(finalDamage > 0, suppressed, lifeDamage);
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
-        if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
-            AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, now);
+        if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0
+            && !AllyBlocksElementalAilments(source, effects, suppressed, now))
+            AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.

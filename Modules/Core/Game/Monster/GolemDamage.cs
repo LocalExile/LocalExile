@@ -326,12 +326,22 @@ public static partial class Game
         guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
     }
 
+    static bool AllyBlocksElementalAilments(SpawnedMonster source, MonsterModEffects target, bool suppressed, double now) =>
+        !CanInflictAilmentFromSpellHit(suppressed, target.Stats)
+        || BlockedByCursedEnemyAilmentImmunity(source, target.Stats, now)
+        || IsMonsterExtinguished(source, now);
+
     static void AllyHitAilmentsLocked(Player player, uint id, SpawnedMonster m, SpawnedMonster source,
-        MonsterAttack attack, DamagePacket mitigated, bool critical, bool suppressedRecently, double now)
+        MonsterAttack attack, DamagePacket mitigated, bool critical, bool suppressedRecently, bool lowLifeBefore, double now)
     {
         var effects = m.Effects;
         var sourceEffects = source.Effects;
         var settings = MergeMonsterModAilments(attack.Ailments, source);
+        long shockChance = settings.ShockChance;
+        if (lowLifeBefore && settings.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0)
+            shockChance = 100;
+        else if (attack.Spell && !attack.Secondary && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+            shockChance += settings.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct);
         long extra = effects[Stat.ChanceToBeFrozenShockedIgnitedPct];
         if (m.HasCurses && m.Curses.HasActive(now))
             extra += sourceEffects[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies];
@@ -364,7 +374,7 @@ public static partial class Game
             Stat.NeverFreeze when settings.NeverFreeze => 1,
             Stat.NeverShock when settings.NeverShock => 1,
             Stat.ChanceToFreezePct => ActorScale.Saturate(settings.FreezeChance + extra),
-            Stat.ChanceToShockPct => ActorScale.Saturate(settings.ShockChance + extra),
+            Stat.ChanceToShockPct => ActorScale.Saturate(shockChance + extra),
             Stat.AllDamageCanChill when settings.AllDamageCanChill || effects[Stat.AllDamageTakenCanChill] != 0 => 1,
             Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
             Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
@@ -621,7 +631,8 @@ public static partial class Game
         if (spellHit) increasedTaken += effects[Stat.BaseSpellDamageTakenPlusPct];
         if (meleeThornsContact && !projectileContact) increasedTaken += effects[Stat.MeleeDamageTakenPlusPct];
         if (projectileContact) increasedTaken += effects[Stat.ProjectileDamageTakenPlusPct];
-        if (MonsterOnLowLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnLowLife];
+        bool lowLifeBefore = MonsterOnLowLife(m);
+        if (lowLifeBefore) increasedTaken += effects[Stat.DamageTakenPlusPctOnLowLife];
         int movingPhysical = effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
         int stationaryElemental = effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
         bool moving = (movingPhysical != 0 || stationaryElemental != 0) && m.Walk.Moving(now);
@@ -638,6 +649,7 @@ public static partial class Game
                 g.SuppressedAt = now;
             }
         }
+        bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
         if (suppressed && actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source)
             && effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var debilitateMs)
             ApplyDebilitateLocked(player, attacker, source, now, debilitateMs / 1000d);
@@ -853,8 +865,8 @@ public static partial class Game
                 mitigated[DamageType.Physical].Min * leechScale,
                 (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
             if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
-            if (!elementalImmune && m.Life > 0)
-                AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, now);
+            if (!elementalImmune && !blocksAilments && m.Life > 0)
+                AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
             {
                 uint equalisingLoss = HitResourceLoss(m.Life, m.MaxLife, equalising);
@@ -875,6 +887,7 @@ public static partial class Game
             {
                 var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
+                if (blocksAilments) settings = settings with { NeverIgnite = true };
                 double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
                 GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
                     settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
