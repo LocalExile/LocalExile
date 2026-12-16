@@ -3638,8 +3638,9 @@ public static partial class Game
     public static async Task ChooseAscendancyClass(Player player, byte row)
     {
         byte baseClass = (byte)Skills.ClassFor(player.Character.ClassRow).IntegerId;
-        var chosen = Ascendancies.Choices(baseClass).FirstOrDefault(d => d.Identity.Family == AscendancyFamily.Normal && d.TableRow == row);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0039 ascendancy row {row} chosen: {chosen?.Name ?? "not one of this class's"}");
+        var family = AscendancyPolicies.SelectorFamily(player);
+        var chosen = AscendancyPolicies.NativeChoice(player, Ascendancies, baseClass, row);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0039 ascendancy row {row} ({family.Name()}) chosen: {chosen?.Name ?? "not one of this class's"}");
         if (chosen is null) return;
         bool hideoutChoice = !LabyrinthDay.IsChamber(player.Layout.Id);
         if (hideoutChoice && (!LeagueFor(player).Rules.AscendancyChoiceInHideout
@@ -3984,7 +3985,8 @@ public static partial class Game
             (descendancyPoints > 0 ? $" + {descendancyPoints} descendancy points (row {player.Character.DescendancyRow})" : ""));
     }
 
-    // The native family selector is a world stat, independently of the character's stored league.
+    // The native family selector is a world stat, independently of the character's stored league. With no selected
+    // family, the optional family listed by this connection's league supplies it.
     public static IReadOnlyDictionary<uint, int>? LeagueStatsFor(Player player) =>
         AscendancyPolicies.AreaStats(player, player.Character.MainAscendancy.Selection);
 

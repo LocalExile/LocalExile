@@ -114,10 +114,45 @@ public static class AscendancyPolicies
         entry.Connections.GetValue(player, _ => new object());
     }
 
+    /// <summary>The family whose native class selector this connection is shown: the selected family when one is
+    /// chosen, otherwise the optional family this league lists, else Normal.</summary>
+    public static AscendancyFamily SelectorFamily(Player player) =>
+        player.Character.MainAscendancy.Selection is { } selection ? selection.Family
+        : LiveLeagueProvider(player) is { } league ? league.Family
+        : AscendancyFamily.Normal;
+
+    /// <summary>The Ascendancy.dat row the native class selector chose in <see cref="SelectorFamily"/>.</summary>
+    public static AscendancyCatalog.Definition? NativeChoice(Player player, AscendancyCatalog catalog, byte baseClass, byte row) =>
+        catalog.FindByTableRow(baseClass, SelectorFamily(player), row);
+
     public static IReadOnlyDictionary<uint, int>? AreaStats(Player player, AscendancyIdentity? selection)
     {
-        return selection is null || selection.Family == AscendancyFamily.Normal ? null
-            : (ReadPolicy(player, selection) ?? throw Unavailable(selection)).AreaStats;
+        if (selection is not null)
+            return selection.Family == AscendancyFamily.Normal ? null
+                : (ReadPolicy(player, selection) ?? throw Unavailable(selection)).AreaStats;
+        // An unascended character in a league listing an optional family gets its native selector/graph before a
+        // class is chosen; the choice itself is still checked through RequirePlayable and Enter.
+        return LiveLeagueProvider(player)?.Policy.AreaStats;
+    }
+
+    // A live optional provider with world selector stats owns the native selector for this connection's league.
+    // Two such families in one league are ambiguous because the client has only one alternate graph/name selector.
+    static (AscendancyFamily Family, IAscendancyFamilyPolicy Policy)? LiveLeagueProvider(Player player)
+    {
+        (AscendancyFamily Family, IAscendancyFamilyPolicy Policy)? found = null;
+        foreach (var (family, entry) in _providers)
+        {
+            if (family == AscendancyFamily.Normal) continue;
+            var policy = Volatile.Read(ref entry.Policy);
+            if (policy is null || !entry.Live(player) || policy.AreaStats is not { Count: > 0 }) continue;
+            if (found is not null)
+            {
+                Console.WriteLine("[gateway] ascendancy selector: more than one optional family is live for this league; using Normal");
+                return null;
+            }
+            found = (family, policy);
+        }
+        return found;
     }
 
     public static IReadOnlyList<(uint Key, int Value)> NodeStats(Player player,
