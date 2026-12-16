@@ -54,6 +54,7 @@ public sealed partial class MercenaryModule
         public readonly Queue<uint> DesecratedCorpses = new();
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public double DrainRecoveryCarry;
+        public LeechRecoveryState? SoulrendLeech;
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -2537,6 +2538,13 @@ public sealed partial class MercenaryModule
         else if (!PanelStats.LifeRegenerationBlocked(Get)) healing += blocked;
         if (Get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0) healing = 0;
         comp.ShieldPool.Advance(now - elapsed, now, Get, alive: true, shieldCap);
+        if (comp.SoulrendLeech is { } leech)
+        {
+            double recovered = leech.TakeRecovery(now);
+            if (m.Effects[Stat.CannotRecoverEnergyShield] == 0 && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
+                comp.ShieldPool.Gain(recovered * Math.Max(0, 1 + m.Effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d));
+            if (comp.ShieldPool.Full || comp.ShieldPool.Maximum == 0 || leech.Count == 0) comp.SoulrendLeech = null;
+        }
         if (shieldRegen > 0) comp.ShieldPool.Gain(shieldRegen, shieldCap);
 
         // Consume the elapsed recovery even while capped or blocked. Leech survives Vaal Pact.
@@ -5020,6 +5028,8 @@ public sealed partial class MercenaryModule
         var profile = AttackingProfile(hands, hand, meleeHit, hand?.IsBow == true, hand?.IsWand == true, hand is null);
 
         uint previousLife = target.Life;
+        bool reaping = offence.Attack is { Effect: 10415, Spell: true };
+        long beforePools = reaping || bearTrap ? (long)target.Life + MonsterEnergyShieldOf(target).Current : 0;
         bool attackDamageDealt = false;
         var attack = intimidatingExert ? offence.Attack with { IntimidatingExert = true } : offence.Attack;
         bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, attack, now, rng,
@@ -5033,6 +5043,10 @@ public sealed partial class MercenaryModule
             weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
             onDamage: (mitigated, damage, critical) =>
             {
+                if (beforePools > 0)
+                {
+                    long lost = beforePools - target.Life - MonsterEnergyShieldOf(target).Current;
+                    if (lost > 0 && reaping) GrantCompanionSoulrendLeech(player, comp, target, lost, now);
                 attackDamageDealt = weaponHit;
                 int claws = (hands.MainHand?.ItemClass == "Claw" ? 1 : 0) + (hands.OffHand?.ItemClass == "Claw" ? 1 : 0);
                 comp.HitRecovery.Hit(player, comp.EntityId, m, comp.ShieldPool, claws, targetId, target, previousLife,
@@ -5388,6 +5402,19 @@ public sealed partial class MercenaryModule
         companions.Remove(player);
         return cleanupIds;
     }
+    static void GrantCompanionSoulrendLeech(Player player, CompanionRuntime comp, SpawnedMonster target, long damage, double now)
+    {
+        var shield = comp.ShieldPool;
+        if (shield.Maximum == 0 || shield.Full || target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0
+            || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
+        int fraction = NativeMonsterSkillStats(SkillsFor(player), 10415, comp.Monster.Level)?.GetValueOrDefault(Stat.BaseEnergyShieldLeechFromSpellDamagePermyriad) ?? 0;
+        if (fraction <= 0) return;
+        var leech = comp.SoulrendLeech ??= new();
+        uint maximum = shield.Maximum;
+        leech.Configure(now, new(1, maximum * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
+        leech.Grant(now, damage * (double)fraction / 10_000d, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
+    }
+
     static bool CompanionFiringTotemAlive(Player player, SpawnedMonster body) =>
         !body.Dead && body.Life > 0 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(body.ObjectId), body);
 
