@@ -144,7 +144,7 @@ public static partial class Game
         }
     }
 
-    static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
+    public static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
         bool cross, bool focus, double range, IReadOnlyList<ProjectileVector> enemies)
     {
         if (focus)
@@ -488,7 +488,7 @@ public static partial class Game
 
     // A projectile attack's chaos damage over time in an area: Toxic Rain's pods and Caustic Arrow's ground.
     // skillIncrease: the skill's own increased damage stat, if it has one.
-    static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
+    public static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
@@ -511,4 +511,3 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Chaos, get);
     }
 }
-

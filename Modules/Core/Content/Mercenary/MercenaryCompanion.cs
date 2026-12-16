@@ -4878,6 +4878,15 @@ public sealed partial class MercenaryModule
                 EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                     ? TargetAccuracy.CloseRangeCells : 0,
             Payload = offense,
+        if (effect == 10882 && emitter is not null)
+        {
+            int arrows = Math.Clamp(Get(Stat.BaseNumberOfArrows) + Get(Stat.NumberOfAdditionalProjectiles), 0, 256);
+            int radius = SkillArea.Radius(SkillArea.BaseRadius("ArtilleryBallista", Get), Get, spell: false);
+            var points = ArtilleryLandings(fromVec, toVec, arrows, Get(Stat.ArtilleryBallistaCrossStrafePattern) != 0,
+                false, attack.Range, []);
+            ScheduleCompanionRainImpacts(session, use, points, radius, .35, .04, "Artillery Ballista",
+                "Metadata/Effects/Spells/mortar_totem/arrow_down.ao", "Metadata/Effects/Spells/mortar_totem/impact.ao", Current);
+        }
         else if (effect == 5269 && skillStats is not null)
         {
             var caster = m.Effects.Stats;
@@ -5563,6 +5572,27 @@ public sealed partial class MercenaryModule
         var at = player.Layout.Near(aim);
         double speed = SkillsFor(player).Projectile("Metadata/Projectiles/OfferingOfJudgementProjectileChaos")?.Speed ?? 1000;
         double arrival = now + Dist(from, at) / Math.Max(1, speed / WorldUnits.PerCell);
+    static void ScheduleCompanionRainImpacts(ProjectileSession session, ProjectileUse use,
+        IReadOnlyList<ProjectileVector> points, int radius, double delay, double interval,
+        string stage, string drop, string impact, Func<bool> current)
+    {
+        long start = session.Runtime.Now;
+        var facing = use.Aim - use.Origin;
+        float angle = (float)Math.Atan2(facing.X, -facing.Y);
+        for (int i = 0; i < points.Count; i++)
+        {
+            var point = points[i];
+            long land = start + ProjectileRuntime.Time(delay + i * interval);
+            long falls = Math.Max(start, land - ProjectileRuntime.Time(.218));
+            session.ScheduleContact(falls, current, () => session.RainArt(point, drop, 1, rotation: angle, clip: 0));
+            session.ScheduleContact(land, current, () =>
+            {
+                session.RainImpact(use, point, new(stage, radius));
+                session.RainArt(point, impact, 1, radius);
+            });
+        }
+    }
+
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
     {
         if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
