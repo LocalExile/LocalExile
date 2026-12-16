@@ -5466,6 +5466,7 @@ public sealed partial class MercenaryModule
         {
             Quiet = true,
             Presentation = presentation,
+            Ensnare = effect == 10872 ? CaptureEnsnare(Get, Get) : null,
             OnEnd = creepingFrost ? value =>
             {
                 if (Current())
