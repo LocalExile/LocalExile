@@ -354,8 +354,7 @@ public static partial class Game
         if (start != landing)
         {
             fighter.Monster.Walk.Teleport(landing.X, landing.Y, now);
-            player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.Teleport(fighter.Id,
-                landing.X, landing.Y), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+            player.Minions.OutputQueue.Add(new(MonsterPositionCorrection(fighter.Id, fighter.Monster, landing, groundZ: 0), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
         }
         foreach (var hit in fighter.Abilities.Where(a => a.Effect is ZarokhNovaCentre or ZarokhNovaRing))
         {
@@ -451,8 +450,7 @@ public static partial class Game
                 end = candidate;
                 fighter.Monster.Walk = player.NewMonsterWalk(fighter.Id, end.X, end.Y,
                     fighter.Monster.Walk.Speed, LivingCollision.Size(fighter.Monster), false);
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(fighter.Id, end.X, end.Y,
-                    worldZ: InstanceProtocol.FollowTerrainZ), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+                player.Minions.OutputQueue.Add(new(MonsterPositionCorrection(fighter.Id, fighter.Monster, end), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
             }
         }
         if (fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdDashZap) is not { } zap) return;

@@ -106,6 +106,7 @@ public sealed class MonsterPartRuntime
         }
     }
 
+    public int Slot { get; internal init; }
     public MonsterPartDefinition Definition { get; }
     public long DamageAccumulated { get; internal set; }
     public int StaggerCount { get; internal set; }
@@ -156,7 +157,7 @@ public sealed class MonsterPartState
             string key = def.Id.Trim();
             if (!map.TryAdd(key, null!))
                 throw new ArgumentException($"Duplicate monster part id '{def.Id}'.", nameof(definitions));
-            var runtime = new MonsterPartRuntime(def with { Id = key });
+            var runtime = new MonsterPartRuntime(def with { Id = key }) { Slot = list.Count };
             map[key] = runtime;
             list.Add(runtime);
         }
