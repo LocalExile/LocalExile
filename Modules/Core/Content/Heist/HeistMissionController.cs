@@ -103,6 +103,19 @@ public sealed class HeistMissionController
             return sec;
         }
 
+        /// <summary>Whole seconds the client's countdown shows at <paramref name="now"/> (0 once it is over).</summary>
+        public int SecondsLeft(double now) => !LockdownActive || LockdownFinished ? 0
+            : Math.Max(1, (int)Math.Round((LockdownDeadline ?? now + LockdownRemaining) - now));
+
+        /// <summary>Rounds the time left to the whole seconds sent to the client, so its 00:00 meets the deadline.</summary>
+        internal int Resend(double now)
+        {
+            LastSentTimerSeconds = SecondsLeft(now);
+            LockdownRemaining = LastSentTimerSeconds;
+            LockdownDeadline = now + LastSentTimerSeconds;
+            return LastSentTimerSeconds;
+        }
+
         int? Count(float dt)
         {
             if (!LockdownActive || LockdownFinished || dt <= 0f) return null;
@@ -192,7 +205,7 @@ public sealed class HeistMissionController
             await HeistWingEncounter.SendPostCreate(p, p.Instance, afterCreates, InstanceHeist.AlertLevel(alert),
                 $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
         // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
-        if (locked is not null) await Timer(p, locked.LastSentTimerSeconds, afterCreates);
+        if (locked is not null) await Timer(p, locked.SecondsLeft(AreaTime(p)), afterCreates);
     }
 
     static bool Locked(MissionState? state) => state is { LockdownActive: true } or { LockdownFinished: true };
@@ -214,7 +227,7 @@ public sealed class HeistMissionController
             early = !state.LockdownActive;
             float duration = HeistCrew.Lockdown(player, plan);
             triggered = state.AddAlert(delta, duration);
-            startSeconds = triggered && duration > 0 ? state.LastSentTimerSeconds : 0;
+            startSeconds = triggered && duration > 0 ? state.Resend(AreaTime(player)) : 0;
             // Taking the target bypasses the grace period even during an existing countdown.
             finished = target || triggered && duration == 0;
             if (finished) state.FinishLockdown();
@@ -306,17 +319,26 @@ public sealed class HeistMissionController
     // Since 3.12.3 each further chest costs three seconds of imminent lockdown.
     internal Task ChestOpened(Player p, HeistContractPlan plan) => Advance(p, plan, For(p, plan), chest: true);
 
+    // The client counts down by itself from one timer packet (0x1404c18e0) and restarts from each new one
+    // (0x1404c3ad0), so the timer goes out only when the deadline moves (a chest) or the lockdown begins.
     async Task Advance(Player player, HeistContractPlan plan, MissionState state, bool chest)
     {
-        int? sec;
+        int? sec, sent;
         await state.Gate.WaitAsync();
         try
         {
-            sec = chest ? state.TickLockdown(3) : state.TickLockdownAt(AreaTime(player));
+            double now = AreaTime(player);
+            sec = state.TickLockdownAt(now);
+            if (chest && state.LockdownActive)
+            {
+                state.TickLockdown(3);
+                sec = state.LockdownActive ? state.Resend(now) : 0;
+            }
             if (sec is not null) Save(player, plan, state);
+            sent = chest || sec == 0 ? sec : null;
         }
         finally { state.Gate.Release(); }
-        if (sec is not int send) return;
+        if (sent is not int send) return;
         if (send == 0) await Lockdown(player, plan);
         await Notify(player, plan, async peer =>
         {

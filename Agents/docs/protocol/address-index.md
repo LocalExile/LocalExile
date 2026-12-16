@@ -668,6 +668,7 @@ Bounded static research for 3.29.3b; detailed fields, concrete vtables, evidence
 | `0x140dd29a0` / `0x140dd2dd0` | Fn | PC `+0x7d78` / `+0x7e78` listeners (item complete + `AchievementItemRewards` `0x14024d5d0`; item failed; Console `0x140d832d0` / `0x140d83660`) |
 | `0x1435ca870` (write `0x141f99580`, read `0x141fa67c0`) | Cls | S→C 0x163 mission timer: u8 1-based `MissionTimerTypes` + u32 BE seconds (case `0x6a` at `0x142156ba8` → `+0x91f8`, or pre-`0x21` queue `instance +0xce80` drained at `0x14215dcf0`) |
 | `0x140dce320` / `0x140d7fc60` → `0x1402296e0` | Fn | PC / Console `+0x91f8` listeners: id 8 → Heist lockdown `0x1404c3ad0`, else `MissionTimerManager::Start` (PC `HUD +0x4e0`, Console `+0x880`); Ultimatum id 9 also handled by `0x14069f510` → `0x14069f730` |
+| `0x1404c18e0` | Fn | Heist lockdown countdown ticking itself on the UI clock from one 0x163; `0x1404c3ad0` restarts it |
 | `0x1435cae30` (write `0x141f9a710`, read `0x141f9a790`) | Cls | S→C 0x162 countdown timer: u32 BE count + u32 LE 1-based `CountdownTimers` row (case `0x69` at `0x142156bfa` → `+0x9278`) |
 | `0x140dabd9c` → `0x140dd9120` / `0x140d8e080` → `0x14071e470` | Fn | `+0x9278` virtual thunk (`jmp [vt+0xbf8]`) → PC `HUD +0x508` / Console `HUD +0x878` → `CountdownTimers::Start` |
 | `0x1435e7120` (write `0x1421ac250`, read `0x1421ac320`) | Cls | S→C 0x118 PvP queue status (case `0x45` at `0x14215551a` → `+0x8cf8` → PC `0x140dccbc0` / Console `0x140d7e400` → `0x140abcc50`, `HUD +0x4b0`) |
