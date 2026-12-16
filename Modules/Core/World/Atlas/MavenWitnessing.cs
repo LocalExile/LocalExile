@@ -1147,11 +1147,16 @@ public static class MavenWitnessing
         int whole = (int)Math.Floor(scaled) + (rng.NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
         int maxStack = Math.Max(1, (int)type.MaxStack);
         var pos = player.Layout.Near(at);
-        var item = ItemCatalog.Create(type) with { StackSize = count };
-        var ground = new WorldItemObject(pos.X, pos.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await global::Game.SendGroundItem(player, id, ground,
-            $"Maven Crucible drops {count}× Crescent Splinter", justDropped: true);
+        var groundItems = new List<(uint Id, WorldItemObject Ground)>();
+        for (int left = Math.Max(1, whole); left > 0; left -= maxStack)
+        {
+            var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(left, maxStack) };
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
+        }
+        foreach (var (id, ground) in groundItems)
+            await global::Game.SendGroundItem(player, id, ground,
+                $"Maven Crucible drops {ground.Item.StackSize}× Crescent Splinter", justDropped: true);
     }
 
     // ---- MavenBoss ("The Maven's Game", Ruleset 112) -----------------------------------------------------------------
