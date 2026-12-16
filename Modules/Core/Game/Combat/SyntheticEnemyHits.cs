@@ -116,6 +116,9 @@ public static partial class Game
             RecordIncomingHitLocked(player, stats, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell,
                 physicalDamage: Math.Max(0, physicalDealt));
             if (source is { Hostile: true }) BarkskinOnEnemyHitLocked(player, !spell, spell, now, stats);
+            if (suppressed && player.PlayerLife > 0 && RandomRolls.Chance(
+                stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSuppressPct), 100, player.IncomingHitRandom))
+                player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
