@@ -66,6 +66,7 @@ public static partial class Game
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit,
             extraCriticalMultiplier: criticalMultiplierBonus == 0 ? null : () => criticalMultiplierBonus);
+        if (critical && source.Effects[Stat.CriticalStrikesDealNoDamage] != 0) rolled = DamagePacket.Empty;
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(source.Effects));
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
