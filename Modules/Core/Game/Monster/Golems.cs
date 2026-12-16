@@ -309,10 +309,9 @@ public static partial class Game
     static void AddGolemStats(Player player, StatMap stats)
     {
         AddSummonCounts(player, stats);
-        if (Stat.NumberOfActiveMines is var mines)
-            stats[mines] = player.Placed.All.Values.Count(p => p.Mine);
-        if (Stat.NumberOfActiveTraps is var traps)
-            stats[traps] = player.Placed.All.Values.Count(p => !p.Mine);
+        var (mines, traps) = OwnedCountItemStats.ActivePlacements(player, AreaTime(player));
+        stats[Stat.NumberOfActiveMines] = mines;
+        stats[Stat.NumberOfActiveTraps] = traps;
         if (player.PlayerLife == 0) return;
         foreach (var (key, value) in player.Golems.OwnerStats)
             stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);

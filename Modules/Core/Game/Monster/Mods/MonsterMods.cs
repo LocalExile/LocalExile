@@ -1224,14 +1224,14 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
-    static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)
+    static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
     {
         var effects = monster.Effects;
         var rules = MonsterLeechFor(monster);
-        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return;
+        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return 0;
         var leech = MonsterLifeLeeches.GetOrCreateValue(monster);
         ConfigureMonsterLifeLeech(leech, rules, now);
-        leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
+        return leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance, instantPct);
     }
 
     static void ConfigureMonsterLifeLeech(LeechRecoveryState leech, MonsterLeechRules rules, double now)

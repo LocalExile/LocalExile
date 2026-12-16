@@ -429,6 +429,8 @@ public static partial class Game
     {
         var ignites = golem.Monster.Ignites;
         if (!ignites.Add(now, damagePerSecond, seconds)) return;
+        if (WatchesItemEvent(golem, GearCondition.BeenIgnited))
+            MinionItemEvents.GetOrCreateValue(golem).Record(StatConditions.BeenIgnited, now);
         ignites.BuffSource = attacker;
         ShowGolemDotBuffLocked(player, golem, ref ignites.Buff, ref ignites.BuffSource, IgnitedBuffRow, attacker, seconds);
     }

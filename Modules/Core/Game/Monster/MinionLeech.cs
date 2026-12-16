@@ -118,12 +118,7 @@ public static partial class Game
         if (amount.Life > 0)
         {
             bool convert = effects[Stat.KeystoneGhostReaver] != 0 || effects[Stat.LeechEnergyShieldInsteadOfLife] != 0;
-            bool instant = sources?.WeaponLifeLeechInstant == true || effects[Stat.BaseLifeLeechIsInstant] != 0
-                || effects[Stat.LifeLeechIsInstant] != 0
-                || critical && (effects[Stat.BaseLeechIsInstantOnCritical] != 0 || effects[Stat.LifeAndManaLeechIsInstantOnCritical] != 0)
-                || !convert && melee && (effects[Stat.KeystoneVaalPact] != 0 || effects[Stat.MeleeDamageLifeLeechIsInstant] != 0);
-            double fraction = instant ? 100 : common + effects[Stat.LifeLeechPctIsInstant]
-                + (claw ? effects[Stat.LifeLeechPctIsInstantPerEquippedClaw] : 0) + power;
+            double fraction = InstantMinionLifeLeech(effects, sources, critical, melee, convert, claw, common, power);
             if (!convert)
                 GrantMinionLifeLeech(player, minion, target, amount.Life, now, fraction);
             else if (target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
@@ -138,6 +133,17 @@ public static partial class Game
         if (amount.Shield > 0)
             GrantMinionShieldLeech(minion, target, amount.Shield, now, attack, common + power);
         if (before != minion.Shield) PublishEnergyShieldLocked(player, minion);
+    }
+
+    static double InstantMinionLifeLeech(MonsterModEffects effects, LeechSources? sources,
+        bool critical, bool melee, bool convert, bool claw, double common, double power)
+    {
+        bool instant = sources?.WeaponLifeLeechInstant == true || effects[Stat.BaseLifeLeechIsInstant] != 0
+            || effects[Stat.LifeLeechIsInstant] != 0
+            || critical && (effects[Stat.BaseLeechIsInstantOnCritical] != 0 || effects[Stat.LifeAndManaLeechIsInstantOnCritical] != 0)
+            || !convert && melee && (effects[Stat.KeystoneVaalPact] != 0 || effects[Stat.MeleeDamageLifeLeechIsInstant] != 0);
+        return instant ? 100 : common + effects[Stat.LifeLeechPctIsInstant]
+            + (claw ? effects[Stat.LifeLeechPctIsInstantPerEquippedClaw] : 0) + power;
     }
 
     static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target,

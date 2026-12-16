@@ -383,7 +383,8 @@ public static partial class Game
         || IsMonsterExtinguished(source, now);
 
     static void AllyHitAilmentsLocked(Player player, uint id, SpawnedMonster m, SpawnedMonster source,
-        MonsterAttack attack, DamagePacket mitigated, bool critical, bool suppressedRecently, bool lowLifeBefore, double now)
+        MonsterAttack attack, DamagePacket mitigated, bool critical, bool suppressedRecently, bool lowLifeBefore, double now,
+        GolemState.Golem? minion = null)
     {
         var effects = m.Effects;
         var sourceEffects = source.Effects;
@@ -448,6 +449,19 @@ public static partial class Game
             _ => effects[stat],
         };
         var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, player.IncomingHitRandom);
+        if (ailments.Count > 0)
+        {
+            RecentEvents? events = null;
+            if (minion is null) CompanionEvents.TryGetValue(m, out events);
+            else if (WatchesItemEvent(minion, GearCondition.BeenFrozen | GearCondition.BeenShocked))
+                events = MinionItemEvents.GetOrCreateValue(minion);
+            if (events is not null)
+                foreach (var ailment in ailments)
+                {
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Freeze) events.Record(StatConditions.BeenFrozen, now);
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock) events.Record(StatConditions.BeenShocked, now);
+                }
+        }
         int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
         if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
         {
@@ -907,7 +921,7 @@ public static partial class Game
                 (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
             if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
             if (!elementalImmune && !blocksAilments && m.Life > 0)
-                AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
+                AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
             {
                 uint equalisingLoss = HitResourceLoss(m.Life, m.MaxLife, equalising);
@@ -1060,6 +1074,11 @@ public static partial class Game
     static bool HasMinionItemStats(GolemState.Golem fighter) =>
         fighter.Gear.Count > 0 || GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
 
+    // Dominating Blow retains the slain monster's affixes. A sentinel with no gear
+    // can still have on-hit charges and the recent-hit endurance generator.
+    static bool HasMinionChargeSources(GolemState.Golem fighter) =>
+        HasMinionItemStats(fighter) || fighter.InheritedMods.Mods.Count != 0;
+
     static void ApplyMinionItemCharges(Player player, GolemState.Golem fighter, ChargeEvent trigger,
         WeaponProfile weapon, double now, Random random)
     {
@@ -1085,7 +1104,8 @@ public static partial class Game
         var (before, remaining) = charges.Lose(gain.Type, loss, limits);
         if (remaining != before)
         {
-            PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
+            PublishMinionChargeLocked(player, fighter, gain.Type, remaining,
+                remaining <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(gain.Type), now);
             MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
         }
     }
@@ -1093,7 +1113,7 @@ public static partial class Game
     static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now,
         Random random, bool suppressed = false)
     {
-        if (!HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
             MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
         // Daresso's Defiance reads the effective charges before the hit takes them away.

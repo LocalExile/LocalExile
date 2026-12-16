@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     [Flags]
-    enum GearCondition
+    enum GearCondition : ulong
     {
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64,
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
@@ -12,14 +12,36 @@ public static partial class Game
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
+        LowLife = 33554432, FullLife = 67108864,
         Leech = LifeLeech | ShieldLeech,
-        Offence = Hit | Critical, Kill = Killed | KilledCursed,
+        Critical8Seconds = 134217728,
+        StunnedEnemy = 1 << 28, FrozeEnemy = 1 << 29, IgnitedEnemy = 1 << 30,
+        BeenFrozen = 1UL << 31, BeenShocked = 1UL << 32, BeenIgnited = 1UL << 33,
+        Received = BeenFrozen | BeenShocked | BeenIgnited,
+        Inflicted = StunnedEnemy | FrozeEnemy | IgnitedEnemy,
+        Offence = Hit | Critical | Critical8Seconds, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
     }
 
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
     [
+        new(GearCondition.BeenFrozen, Stat.DamageTakenPlusPctIfHaveBeenFrozenRecently, Stat.BaseDamageTakenPlusPct),
+        new(GearCondition.BeenShocked, Stat.CriticalStrikeChancePlusPctIfHaveBeenShockedRecently, Stat.CriticalStrikeChancePlusPct),
+        new(GearCondition.BeenIgnited, Stat.DamagePlusPctIfHaveBeenIgnitedRecently, Stat.DamagePlusPct),
+        new(GearCondition.StunnedEnemy, Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently, Stat.ChanceToDealDoubleDamagePct),
+        new(GearCondition.StunnedEnemy, Stat.AreaOfEffectPlusPctIfHaveStunnedAnEnemyRecently, Stat.BaseSkillAreaOfEffectPlusPct),
+        new(GearCondition.FrozeEnemy, Stat.DamagePlusPctIfYouHaveFrozenEnemyRecently, Stat.DamagePlusPct),
+        new(GearCondition.IgnitedEnemy, Stat.BurningDamagePlusPctIfIgnitedAnEnemyRecently, Stat.BurnDamagePlusPct),
+        new(GearCondition.LowLife, Stat.MinimumEnduranceChargesWhileOnLowLifePlus, Stat.BaseMinimumEnduranceCharges),
+        new(GearCondition.LowLife, Stat.MinimumPowerChargesWhileOnLowLifePlus, Stat.BaseMinimumPowerCharges),
+        new(GearCondition.FullLife, Stat.MeleeDamagePlusPctWhenOnFullLife, Stat.MeleeDamagePlusPct),
+        new(GearCondition.Poisoned, Stat.MovementSpeedPlusPctWhilePoisoned, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Bleeding, Stat.ImmuneToElementalAilmentsWhileBleeding, Stat.ImmuneToElementalAilments),
+        new(GearCondition.Ignited, Stat.PhysicalDamagePctToAddAsRandomElementWhileIgnited, Stat.PhysicalDamagePctToAddAsRandomElement),
+        new(GearCondition.Killed, Stat.SkillAreaOfEffectPlusPctIfEnemyKilledRecently, Stat.BaseSkillAreaOfEffectPlusPct),
+        new(GearCondition.Critical, Stat.GainCrimsonDanceIfHaveDealtCriticalStrikeRecently, Stat.KeystoneCrimsonDance),
+        new(GearCondition.BeenHit, Stat.YouHaveZealotsOathIfYouHaventBeenHitRecently, Stat.KeystoneZealotsOath, Absent: true),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BaseEvasionRating),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BasePhysicalDamageReductionRating),
         new(GearCondition.Fortified, Stat.AttackSpeedWhileFortifiedPlusPct, Stat.AttackSpeedPlusPct),
@@ -59,6 +81,11 @@ public static partial class Game
         new(GearCondition.Cursed, Stat.AdditionalBlockPctWhileNotCursed, Stat.MonsterBaseBlockPct, Absent: true),
         new(GearCondition.Killed, Stat.MovementSpeedPlusPctIfEnemyKilledRecently, Stat.BaseMovementVelocityPlusPct),
         new(GearCondition.Critical, Stat.SpellDamagePlusPctIfHaveCritRecently, Stat.SpellDamagePlusPct),
+        new(GearCondition.Critical, Stat.MinimumAddedPhysicalDamageIfHaveCritRecently, Stat.GlobalMinimumAddedPhysicalDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedPhysicalDamageIfHaveCritRecently, Stat.GlobalMaximumAddedPhysicalDamage),
+        new(GearCondition.Critical, Stat.EnchantmentCriticalStrikeChancePlusPctIfYouHaventCritFor4Seconds, Stat.CriticalStrikeChancePlusPct, Absent: true),
+        new(GearCondition.Critical8Seconds, Stat.SpellDamagePlusPctIfHaveCritInPast8Seconds, Stat.SpellDamagePlusPct),
+        new(GearCondition.Critical8Seconds, Stat.DotMultiplierPlusIfCritInPast8Seconds, Stat.DotMultiplierPlus),
         new(GearCondition.Killed, Stat.AttackSpeedPlusPctIfEnemyKilledRecently, Stat.AttackSpeedPlusPct),
         new(GearCondition.Killed, Stat.CriticalStrikeChancePlusPctIfEnemyKilledRecently, Stat.CriticalStrikeChancePlusPct),
         new(GearCondition.Critical, Stat.CriticalStrikeMultiplierPlusIfHaveNotDealtCriticalStrikeRecently, Stat.BaseCriticalStrikeMultiplierPlus, Absent: true),
@@ -185,6 +212,14 @@ public static partial class Game
 
         public bool Needs(GearCondition kind) => (watch & kind) != 0;
 
+        // Hash the two halves separately so simultaneous changes in bits n and n+32 cannot cancel.
+        public void AddToHash(ref HashCode hash, Player player, GolemState.Golem fighter, double now)
+        {
+            ulong bits = (ulong)Read(player, fighter, now);
+            hash.Add(unchecked((uint)bits));
+            hash.Add((uint)(bits >> 32));
+        }
+
         public GearCondition Read(Player player, GolemState.Golem fighter, double now)
         {
             var m = fighter.Monster;
@@ -195,6 +230,8 @@ public static partial class Game
             if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
             if (m is not null)
             {
+                if (Needs(GearCondition.LowLife) && MonsterOnLowLife(m)) state |= GearCondition.LowLife;
+                if (Needs(GearCondition.FullLife) && MonsterOnFullLife(m)) state |= GearCondition.FullLife;
                 if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
                 if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
                 if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
@@ -204,7 +241,9 @@ public static partial class Game
                 if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
                 if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
             }
-            if (Needs(GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
+            if (Needs(GearCondition.Received | GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill
+                    | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain)
+                && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
                 {
@@ -212,8 +251,15 @@ public static partial class Game
                 }
                 Check(GearCondition.PowerGain, StatConditions.GainedPowerCharge);
                 Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
+                Check(GearCondition.BeenFrozen, StatConditions.BeenFrozen);
+                Check(GearCondition.BeenShocked, StatConditions.BeenShocked);
+                Check(GearCondition.BeenIgnited, StatConditions.BeenIgnited);
+                Check(GearCondition.StunnedEnemy, StatConditions.StunnedEnemy);
+                Check(GearCondition.FrozeEnemy, StatConditions.FrozeEnemy);
+                Check(GearCondition.IgnitedEnemy, StatConditions.IgnitedEnemy);
                 Check(GearCondition.Hit, StatConditions.HitEnemy);
                 Check(GearCondition.Critical, StatConditions.Crit);
+                Check(GearCondition.Critical8Seconds, StatConditions.Crit8Seconds);
                 Check(GearCondition.Killed, StatConditions.KilledEnemy);
                 Check(GearCondition.KilledCursed, StatConditions.KilledCursedEnemy);
                 Check(GearCondition.BeenHit, StatConditions.BeenHit);
