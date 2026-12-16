@@ -513,9 +513,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
         bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         if (TakeBrine(gain, toMaximum, now, rng, log)) return;
-        int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
-        // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
-        // the gain leaves.
+        int after = toMaximum ? current.Maximum : Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
+        // Per-charge duration uses the number this gain actually leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);

@@ -259,12 +259,13 @@ static partial class Game
         foreach (var fighter in UtilityFighters(player))
             if (fighter.UtilityBuffs.Remove(buff, out _)) player.Area.Buffs.Clear(fighter.Id, buff, player.Id);
         var all = player.Summons.Offerings;
-        all.RemoveAll(o => o.Effect == effect || now >= o.Until);
+        all.RemoveAll(o => o.Effect == effect || now >= Math.Max(o.Until, o.OwnerUntil));
         int limit = OfferingLimit(playerStats);
         while (all.Count >= limit) all.RemoveAt(0);
         all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase)
         {
             AlsoAffectsOwner = GolemStat(gem.Stats, Stat.OfferingsAlsoBuffYou) != 0,
+            OwnerUntil = now + duration / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault),
         });
         MinionUtilityTick(player, now);
         if (selfCast && GolemStat(gem.Stats, Stat.SupportTriggerGreatAvalancheOnOfferingChancePct) > 0)
@@ -292,18 +293,25 @@ static partial class Game
     {
         var offerings = player.Summons.Offerings;
         if (player.PlayerLife == 0 || offerings.Count == 0) return;
-        List<SummonedMinions.Offering>? expired = null;
+        List<(SummonedMinions.Offering Offering, bool Owner, bool Minions)>? expired = null;
         foreach (var o in offerings)
-            if (now >= o.Until) (expired ??= []).Add(o);
+        {
+            bool owner = !o.OwnerExpired && now >= o.OwnerUntil;
+            bool minions = !o.MinionsExpired && now >= o.Until;
+            if (!owner && !minions) continue;
+            o.OwnerExpired |= owner;
+            o.MinionsExpired |= minions;
+            (expired ??= []).Add((o, owner, minions));
+        }
         if (expired is null) return;
         var playerStats = CharacterPlayerStats(player);
         if (GolemStat(playerStats, Stat.OfferingsKillAffectedDamagableTargetsWhenOfferingDurationExpires) == 0) return;
         foreach (var fighter in UtilityFighters(player).ToArray())
-            if (expired.Any(o => fighter.UtilityBuffs.ContainsKey(o.Buff)) && !fighter.Monster.Dead && !GolemCannotBeDamaged(fighter))
+            if (expired.Any(o => o.Minions && fighter.UtilityBuffs.ContainsKey(o.Offering.Buff)) && !fighter.Monster.Dead && !GolemCannotBeDamaged(fighter))
                 GolemDieLocked(player, fighter, now);
         bool allAffectOwner = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0;
-        bool affectsOwner = expired.Any(o => allAffectOwner || o.AlsoAffectsOwner
-            || player.Summons.PlayerOfferingBuffs.TryGetValue(o.Buff, out var sent) && ReferenceEquals(sent.Offering, o));
+        bool affectsOwner = expired.Any(o => o.Owner && (allAffectOwner || o.Offering.AlsoAffectsOwner
+            || player.Summons.PlayerOfferingBuffs.TryGetValue(o.Offering.Buff, out var sent) && ReferenceEquals(sent.Offering, o.Offering)));
         if (!affectsOwner || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)
             || GolemStat(playerStats, Stat.BaseCannotBeDamaged) != 0) return;
         if (IsNonCombatHub(player))
@@ -335,7 +343,7 @@ static partial class Game
         MinionTacticsTick(player, now);
         if (player.PlayerLife == 0) player.Summons.Offerings.Clear();
         KillMinionsOfExpiredOfferingsLocked(player, now);
-        player.Summons.Offerings.RemoveAll(o => now >= o.Until);
+        player.Summons.Offerings.RemoveAll(o => now >= Math.Max(o.Until, o.OwnerUntil));
         if (player.PlayerLife == 0) player.Summons.Offerings.Clear();
         // Read only when an offering or a fighter needs it: a full stat build each tick (~66 a second) was most of an idle
         // player's stat builds and allocation (live 2026-11-20).
@@ -349,12 +357,12 @@ static partial class Game
         SelfOfferingTick(player, Player, now);
         foreach (var fighter in UtilityFighters(player))
         {
-            var active = player.Summons.Offerings;
+            var offerings = player.Summons.Offerings;
             foreach (var (row, instance) in fighter.UtilityBuffs.ToArray())
-                if (!active.Any(o => o.Buff == row))
+                if (!offerings.Any(o => o.Buff == row && o.Until > now))
                 { player.Area.Buffs.Clear(fighter.Id, row, player.Id); fighter.UtilityBuffs.Remove(row); }
-            foreach (var offering in active)
-                if (!fighter.UtilityBuffs.ContainsKey(offering.Buff))
+            foreach (var offering in offerings)
+                if (offering.Until > now && !fighter.UtilityBuffs.ContainsKey(offering.Buff))
                 {
                     fighter.UtilityBuffs[offering.Buff] = 1;
                     player.Area.Buffs.Set(fighter.Id, new(offering.Buff, player.Id, offering.Source, U68: Buff.Seconds(offering.Until - now)));
@@ -379,7 +387,8 @@ static partial class Game
         if (state.Offerings.Count == 0 && state.PlayerOfferingBuffs.Count == 0 && state.PlayerOfferingStats.Count == 0) return;
         var playerStats = stats();
         bool allAffectOwner = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0;
-        bool AffectsOwner(SummonedMinions.Offering offering) => allAffectOwner || offering.AlsoAffectsOwner;
+        bool AffectsOwner(SummonedMinions.Offering offering) =>
+            offering.OwnerUntil > now && (allAffectOwner || offering.AlsoAffectsOwner);
         foreach (var (row, sent) in state.PlayerOfferingBuffs.ToArray())
             if (!AffectsOwner(sent.Offering) || !state.Offerings.Contains(sent.Offering))
             {
@@ -390,7 +399,7 @@ static partial class Game
             if (AffectsOwner(offering) && !state.PlayerOfferingBuffs.ContainsKey(offering.Buff))
             {
                 state.PlayerOfferingBuffs[offering.Buff] = (offering, 1);
-                player.Area.Buffs.Set(player.Id, new(offering.Buff, player.Id, offering.Source, U68: Buff.Seconds(offering.Until - now)));
+                player.Area.Buffs.Set(player.Id, new(offering.Buff, player.Id, offering.Source, U68: Buff.Seconds(offering.OwnerUntil - now)));
             }
         Dictionary<uint, int> next = [];
         foreach (var offering in state.Offerings)

@@ -86,9 +86,9 @@ public static class FlaskCharges
          ActorScale.Saturate((long)character(Stat.RechargeFlasksOnCrit) + (precision ? character(Stat.RechargeFlasksOnCritWhileAffectedByPrecision) : 0)));
 
     /// <summary>What a critical strike the player deals gives the flasks (<paramref name="flasks"/>: each flask's id, its
-    /// own "#% chance to gain a Flask Charge when you deal a Critical Strike" and whether it is full): one charge to each
-    /// flask whose chance rolls; the character's <see cref="CritSources"/> give the first flask that is not full one
-    /// charge on their chance and their sure charges (poewiki: "This effect grants one charge to one flask"). Nothing while
+    /// own "#% chance to gain a Flask Charge when you deal a Critical Strike" and whether it is full).
+    /// One eligible flask receives the local charge and any charges from <see cref="CritSources"/>.
+    /// Nothing while
     /// the shared cooldown runs (<see cref="Carry.TryCrit"/>, which starts it only when some source exists).
     /// <paramref name="roll"/>: a number below its argument.</summary>
     public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, bool Full)> flasks, (int Chance, int Sure) character,
@@ -106,14 +106,21 @@ public static class FlaskCharges
         var gains = new Dictionary<uint, double>();
         if (!flasks.Any(f => !f.Full && (character.Chance > 0 || character.Sure > 0 || f.Chance > 0 || f.Sure > 0))) return gains;
         if (!carry.TryCrit(now)) return gains;
+        uint? localRecipient = null;
+        long localCharges = 0;
         foreach (var f in flasks)
         {
-            if (f.Full) continue;
-            if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = gains.GetValueOrDefault(f.Id) + 1;
-            if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
+            if (f.Full || localRecipient is not null) continue;
+            long gain = (f.Chance > 0 && roll(100) < f.Chance ? 1L : 0) + Math.Max(0, f.Sure);
+            if (gain > 0)
+            {
+                localRecipient = f.Id;
+                localCharges = gain;
+            }
         }
         long charges = (character.Chance > 0 && roll(100) < character.Chance ? 1L : 0) + Math.Max(0, character.Sure);
-        if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
+        if (localRecipient is uint localId) gains[localId] = gains.GetValueOrDefault(localId) + localCharges + charges;
+        else if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
             gains[id] = gains.GetValueOrDefault(id) + charges;
         return gains;
     }

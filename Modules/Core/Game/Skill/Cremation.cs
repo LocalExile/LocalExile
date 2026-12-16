@@ -12,7 +12,7 @@ public static partial class Game
         const string GeyserImpactArt = "Metadata/Effects/Spells/corpse_eruption/CorpseEruptionMortarExplode_01.ao";
         const string GeyserProjectile = "Metadata/Projectiles/CorpseEruptionProjectile";
         const int GeyserSpread = 21;
-        readonly LinkedList<uint> cremationGeysers = new();
+        readonly LinkedList<(uint Id, ushort Skill)> cremationGeysers = new();
         // The first detached action of the unrepeated monster cast (0x141423e30, 0x1419433b0).
         const byte GeyserDetach = 1;
         const ushort CorpseErruption = 0x9f7f; // ExileCorpseEruption → ActiveSkills[1201] → ActionTypes[782].
@@ -107,7 +107,7 @@ public static partial class Game
             }
             while (cremationGeysers.Count >= limit) RemoveCremationGeyser(cremationGeysers.First!);
             uint id = Player.TakeObjectId();
-            var geyser = cremationGeysers.AddLast(id);
+            var geyser = cremationGeysers.AddLast((id, skill));
             var art = new EffectObject(at.X, at.Y, GeyserArt);
             Player.TrackProjectileObject(id);
             Create(id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), art.Blob()), wake: true);
@@ -120,7 +120,7 @@ public static partial class Game
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             long spacing = Math.Max(1, ProjectileRuntime.Time(interval / count));
             Runtime.Schedule(end, () => { if (geyser.List is not null) RemoveCremationGeyser(geyser); });
-            Runtime.Schedule(Runtime.Now + spacing, Fire);
+            Runtime.Schedule(Runtime.Now, Fire);
 
             void Fire()
             {
@@ -153,12 +153,22 @@ public static partial class Game
             }
         }
 
-        void RemoveCremationGeyser(LinkedListNode<uint> geyser)
+        void RemoveCremationGeyser(LinkedListNode<(uint Id, ushort Skill)> geyser)
         {
-            uint id = geyser.Value;
+            uint id = geyser.Value.Id;
             cremationGeysers.Remove(geyser);
             Player.UntrackProjectileObject(id);
             WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+        }
+
+        internal void RetireCremationGeysers(IReadOnlyCollection<ushort> skills)
+        {
+            for (var geyser = cremationGeysers.First; geyser is not null;)
+            {
+                var next = geyser.Next;
+                if (skills.Contains(geyser.Value.Skill)) RemoveCremationGeyser(geyser);
+                geyser = next;
+            }
         }
 
         internal void SchedulePlacedCremation(PlacedSkills.Placed placed, PlacedAreaHit placement, double more, double now,
@@ -199,7 +209,7 @@ public static partial class Game
 
         void ClearCremationGeysers()
         {
-            foreach (uint id in cremationGeysers) RetireSkillEffectObject(id);
+            foreach (var geyser in cremationGeysers) RetireSkillEffectObject(geyser.Id);
             cremationGeysers.Clear();
             monsterCremationGeysers.Clear();
         }

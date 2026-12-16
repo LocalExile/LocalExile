@@ -252,6 +252,14 @@ public sealed record BreachAtlas
         return Math.Max(0.25, 1.0 + totalPct / 100.0);
     }
 
+    internal int RollWombgiftQuantity(int count, Random rng)
+    {
+        double quantity = count * Math.Max(0, 1 + WombgiftQuantityPct / 100d);
+        int whole = (int)quantity;
+        double fraction = quantity - whole;
+        return whole + (fraction > 0 && rng.NextDouble() < fraction ? 1 : 0);
+    }
+
     /// <summary>Rolls a Wombgift BaseItemType Id weighted by Atlas Wombgift-type chance stats and player fruit-find stats.</summary>
     public string RollWombgiftBaseId(Player player, Random rng)
     {

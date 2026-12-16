@@ -116,7 +116,8 @@ public static partial class Game
         int basis = effects[DecayOnHit];
         if (basis <= 0 || blocked || player.Immune || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)
             || playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
-        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0);
+        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0)
+            * monster.Ailments.ChillDamageDealtFactor(now);
         var state = Decays.GetValue(player, _ => new());
         RetimeDecay(player, state, now, playerStats);
         if (!state.Damage.Add(now, dps, MonsterDecaySeconds)) return;

@@ -152,16 +152,20 @@ public static partial class Game
                     changed = true;
                     continue;
                 }
-                if ((owner - storm.Centre).Length > storm.Radius)
+                int stage = storm.Entered is long started
+                    ? (int)Math.Min(plan.MaximumStage, (now - started) / plan.StageInterval) : 0;
+                int radius = stage == storm.Stage ? storm.Radius
+                    : Math.Max(1, (int)Math.Round(plan.Radius * Math.Sqrt(Math.Max(0, 1 + stage * plan.AreaPerStage / 100d))));
+                if ((owner - storm.Centre).Length > radius)
                 {
                     if (storm.Entered is null) continue;
                     RemoveThunderstormAt(i);
                     changed = true;
-                    if (storm.Stage == plan.MaximumStage)
+                    if (stage == plan.MaximumStage)
                     {
                         var shot = ((ProjectileOffense)plan.Landing.Payload!).ScaleHitAndAilmentDamage(plan.DetonationMore);
-                        Runtime.Impact(plan.Landing with { Payload = shot }, storm.Centre, new("Thunderstorm detonation", storm.Radius));
-                        RainArt(storm.Centre, WindstormBurstArt, .6, storm.Radius);
+                        Runtime.Impact(plan.Landing with { Payload = shot }, storm.Centre, new("Thunderstorm detonation", radius));
+                        RainArt(storm.Centre, WindstormBurstArt, .6, radius);
                         if (plan.Burst is { } burst)
                             ReleaseNow(burst with { Origin = storm.Centre, Aim = storm.Centre + new ProjectileVector(1, 0) });
                     }
@@ -169,10 +173,9 @@ public static partial class Game
                 }
 
                 storm.Entered ??= now;
-                int stage = (int)Math.Min(plan.MaximumStage, (now - storm.Entered.Value) / plan.StageInterval);
                 if (stage == storm.Stage) continue;
                 storm.Stage = stage;
-                storm.Radius = Math.Max(1, (int)Math.Round(plan.Radius * Math.Sqrt(Math.Max(0, 1 + stage * plan.AreaPerStage / 100d))));
+                storm.Radius = radius;
                 DrawThunderstorm(storm);
                 changed = true;
                 if (ServerTrace.Projectiles)

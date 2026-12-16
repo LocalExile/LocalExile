@@ -65,7 +65,7 @@ public static partial class Game
             ? (long)Owner(Stat.MineDurationPlusPct) + Own(Stat.MineDurationPlusPct) : 0;
         double buffSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Owner,
             stat => stat == Stat.SkillEffectDurationPlusPct ? ActorScale.Saturate(mineDuration + Own(stat)) : Own(stat),
-            SkillDurationModifiers.Kinds.Buff);
+            SkillDurationModifiers.Kinds.Buff) / RecipientEffectTime.Rate(1, Owner);
         int speed = Own(Stat.BaseMovementVelocityPlusPct);
         if (buffSeconds > 0 && speed > 0) GrantSmokeMineSpeed(player, mine, speed, buffSeconds);
     }

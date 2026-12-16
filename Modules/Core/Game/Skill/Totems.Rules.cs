@@ -1384,11 +1384,16 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
         bool reap = IsReap(effect);
-        var bloodDebuff = !attack && IsBloodSpell(effect)
-            ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
-                reap ? damageMore * BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault) : damageMore,
-                ProjectileWorldTime(player), totem: true)
-            : null;
+        BloodSpellCast? bloodDebuff = null;
+        if (!attack && IsBloodSpell(effect))
+        {
+            uint perTotem = Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem;
+            double bloodMore = damageMore * TotemDamageMorePerAllowance(player, skill.Effect, skill.Stats, ownerStats,
+                ActorScale.Add(perTotem, caster.GetValueOrDefault(perTotem), skill.Stats.GetValueOrDefault(perTotem)));
+            if (reap) bloodMore *= BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault);
+            bloodDebuff = CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
+                bloodMore, ProjectileWorldTime(player), totem: true);
+        }
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
@@ -1551,6 +1556,12 @@ public static partial class Game
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
+            if (accepted.Life == 0 && m.Rarity != MonsterRarity.Unique
+                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+            {
+                m.Ailments.Shatter();
+                m.RuleAilments.Clear();
+            }
             TotemKillLocked(m, accepted.Life);
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;

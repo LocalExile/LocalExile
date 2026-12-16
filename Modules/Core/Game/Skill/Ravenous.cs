@@ -92,8 +92,10 @@ public static partial class Game
     }
 
     static int RavenousMagnitude(Player player, SpawnedMonster? enemy) =>
-        enemy is { Hostile: true, Variety.Category: int category }
-        && RavenousBuffOf.TryGetValue(player, out var buff) && buff.Category == category
+        enemy is { Hostile: true, Variety.Category: int category } ? RavenousMagnitude(player, category) : 0;
+
+    static int RavenousMagnitude(Player player, int? category) =>
+        category is not null && RavenousBuffOf.TryGetValue(player, out var buff) && buff.Category == category
         && ReferenceEquals(buff.Area, player.Area) && player.PlayerLife > 0 ? buff.Magnitude : 0;
 
     static DamagePacket RavenousOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> _, SpawnedMonster target, DamagePacket damage)

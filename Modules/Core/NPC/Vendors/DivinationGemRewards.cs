@@ -38,7 +38,7 @@ static class DivinationGemRewards
     }
 
     static bool Ordinary(Choice c) => c.Ordinary && c.Variant.Index == 0 && !c.Gem.IsVaalOrAwakened;
-    static bool Transfigured(Choice c) => c.Ordinary && c.Variant.Index > 0 && !c.Gem.IsSupport && !c.Gem.IsVaalOrAwakened;
+    static bool Transfigured(Choice c) => c.Ordinary && c.Variant.Index > 0 && !c.Variant.IsTrarthan && !c.Gem.IsSupport && !c.Gem.IsVaalOrAwakened;
 
     internal static Item Create(Choice choice, int requestedLevel)
     {

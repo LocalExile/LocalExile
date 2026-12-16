@@ -26,7 +26,8 @@ public static partial class Game
         int milliseconds = ActorScale.Saturate((long)skill.GetValueOrDefault(Stat.SupportInnervateBuffBaseDurationMs)
             + skill.GetValueOrDefault(Stat.SupportInnervateBuffDurationMs));
         double seconds = SkillDurationModifiers.Seconds(milliseconds, key => playerStats.GetValueOrDefault(key),
-            key => skill.GetValueOrDefault(key), DurationKinds(player, sourceEffect) | SkillDurationModifiers.Kinds.Buff);
+            key => skill.GetValueOrDefault(key), DurationKinds(player, sourceEffect) | SkillDurationModifiers.Kinds.Buff)
+            / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         if (seconds <= 0 || maximum <= 0) return;
 
         var area = player.Area;
