@@ -1697,6 +1697,7 @@ public static partial class Game
             key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
         bool spectreFireball = g.Definition.Kind == "Spectre" && a.Effect is >= 35 and <= 40;
+        bool astralImpact = a.Effect == AstralProjectileImpact;
         bool arrows = !a.Attack.Spell && g.Weapon is { Bow: true } && GolemStat(a.Stats, Stat.SkillCanFireArrows) != 0;
         var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows) with
         {
@@ -1707,7 +1708,9 @@ public static partial class Game
             SpreadRadians = nova ? Math.Tau : p.SpreadRadians,
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
-            ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
+            StopOnEnemy = astralImpact,
+            ContactArea = astralImpact ? new("astral projectile impact", a.Radius)
+                : a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
             EndArea = p.Lobbed ? new("golem mortar", a.Radius)
                 : spectreFireball ? new("spectre fireball explosion", a.Radius) : null,
             EndAreaReasons = p.Lobbed ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
@@ -1797,6 +1800,7 @@ public static partial class Game
         var offense = new ObjectProjectileOffense(a.Id, (s, contact) =>
         {
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
+            if (astralImpact && !contact.IsArea) return ProjectileHitResult.Blocked;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
