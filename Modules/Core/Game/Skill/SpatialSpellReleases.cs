@@ -112,7 +112,14 @@ public static partial class Game
                             hitAndAilmentMore: scale * beidatMore, extraUnnerveOnHit: extraUnnerveOnHit)), repeat);
                 else if (effect == ConduitOfTheHeavens)
                 {
-                    int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));
+                    var repeatArea = source.Stats;
+                    if (repeat > 0 && Own(SkillArea.IncreasedPerRepeat) is int perRepeat and not 0)
+                        repeatArea = new Dictionary<uint, int>(source.Stats)
+                        {
+                            [SkillArea.Increase] = ActorScale.Saturate((long)Own(SkillArea.Increase) + (long)perRepeat * repeat)
+                        };
+                    int radius = SkillRadius(Player, Own(Stat.ActiveSkillBaseAreaOfEffectRadius), repeatArea,
+                        spell: true, gem.Effect, caster);
                     var selected = HeavensTargets(Player, aim, radius, Own(Stat.LightningConduitMaxNumTargets), ProjectileWorldTime(Player));
                     if (selected.Count > 0) Hit(aim, radius, targetFilter: (id, _) => selected.Contains(id));
                 }
