@@ -104,7 +104,7 @@ public static partial class Game
         // Predictive C→S 0x0024 can arrive for a totem, trap, or mine when the cursor hovers over a non-hostile or dead
         // actor, an existing totem/trap/mine, a ground item, or another world object: cast it on that target's cell
         // instead of dropping it or triggering item pickup / object interaction.
-        if (target is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, use.SkillId))
+        if (target is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, use.SkillId, use.TargetId))
         {
             await CastGroundPlaceableOnObject(player, use, target, requestedAt);
             return;
@@ -424,16 +424,20 @@ public static partial class Game
         }
     }
 
-    static bool GroundPlaceableGemSkill(Player player, ushort skillId)
+    static bool GroundPlaceableGemSkill(Player player, ushort skillId, uint targetId)
     {
         if (skillId == 0x266 || !SkillsFor(player).IsGemSkill(skillId)) return false;
         var supported = SupportedSkill(player, skillId);
-        return supported.Effect >= 0 && (IsTotemSkill(player, skillId) || PlacedKind(supported) is (true, _) or (_, true));
+        return supported.Effect >= 0 && (IsTotemSkill(player, skillId) || PlacedKind(supported) is (true, _) or (_, true)
+            || IsBaseChainHook(SkillsFor(player).EffectId(supported.Effect))
+                && player.ProjectileRuntime is ProjectileSession session && session.AvailableHydrosphere()?.Id == targetId);
     }
 
     internal static (int X, int Y)? ResolveObjectAimCell(Player player, uint targetId, SpawnedMonster? monster, double now)
     {
         if (monster is not null) return monster.Walk.Position(now);
+        if (player.ProjectileRuntime is ProjectileSession runtime && runtime.AvailableHydrosphere() is { } orb && orb.Id == targetId)
+            return orb.Position;
         if (targetId == player.Id) return player.Walk.Position(now);
         if (player.Instance.Player(targetId) is { } peer) return peer.Walk.Position(now);
         if (player.Totems.All.FirstOrDefault(t => t.Id == targetId) is { } totem) return totem.At;

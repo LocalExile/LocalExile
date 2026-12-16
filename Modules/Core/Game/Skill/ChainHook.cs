@@ -131,6 +131,14 @@ public static partial class Game
                 if (Dist(origin, at) <= range && ChainHookSight(player, origin, at))
                     (anchorId, anchor) = (targetId, at);
             }
+            bool hydroAnchor = false;
+            if (anchorId == 0 && session.AvailableHydrosphere() is { } sphere
+                && (sphere.Id == targetId || targetId == 0 && aim == sphere.Position)
+                && Dist(origin, sphere.Position) <= range && ChainHookSight(player, origin, sphere.Position))
+            {
+                (anchorId, anchor) = (sphere.Id, sphere.Position);
+                hydroAnchor = true;
+            }
             if (anchorId == 0)
             {
                 double best = double.PositiveInfinity;
@@ -175,8 +183,17 @@ public static partial class Game
                 var centre = player.Walk.Position(at);
                 if (pull)
                 {
-                    if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return;
-                    var point = hooked!.Walk.Position(at);
+                    (int X, int Y) point;
+                    if (hydroAnchor)
+                    {
+                        if (session.AvailableHydrosphere() is not { } current || current.Id != anchorId) return;
+                        point = current.Position;
+                    }
+                    else
+                    {
+                        if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return;
+                        point = hooked!.Walk.Position(at);
+                    }
                     if (!ChainHookSight(player, centre, point) || Dist(centre, point) > range) return;
                     var landing = ChainHookLanding(player, centre, point, direction);
                     if (landing == centre || Dist(landing, point) > closeRange) return;

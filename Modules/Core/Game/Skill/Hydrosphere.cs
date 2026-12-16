@@ -248,6 +248,14 @@ public static partial class Game
             }, remove: true);
         }
 
+        internal (uint Id, (int X, int Y) Position)? AvailableHydrosphere()
+        {
+            long at = Runtime.Now;
+            if (waterSphere is not { } sphere || sphere.Caster != Player.Id || at < sphere.HitAgain || !HydroCurrent(sphere, at)) return null;
+            var point = sphere.Position(at);
+            return (sphere.Id, ((int)Math.Round(point.X), (int)Math.Round(point.Y)));
+        }
+
         void AddHydrosphereActors(List<ProjectileActor> actors, long at)
         {
             if (waterSphere is { } sphere && at < sphere.Until && at >= sphere.HitAgain)
