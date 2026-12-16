@@ -148,7 +148,7 @@ public static partial class Game
         ExpireMinionChargesLocked(owner, fighter, now);
         var monster = fighter.Monster;
         int Get(uint key) => monster.Effects[key];
-        if (ChargeTriggers.CannotGain(type, Get)) return;
+        if (ActorCannotGainCharge(type, Get)) return;
         var charges = fighter.CombatCharges ??= new();
         int maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : ChargeMaxima.Of(type, Get);
@@ -163,6 +163,7 @@ public static partial class Game
                 : (int)Math.Min(limits.Maximum, (long)charges.Effective(type, limits) + amount);
             limits = Charges.LimitsOf(type, Get, after, limits.Maximum);
         }
+        if (limits.DurationMs <= 0) return;
         var (before, count) = charges.Gain(type, Math.Min(amount, limits.Maximum), now, limits, toMaximum);
         // A successful gain refreshes the recent window even at cap. Inherited counts
         // and minimum charges do not enter this path.

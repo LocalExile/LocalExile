@@ -327,6 +327,7 @@ public static partial class Game
                             && charges.Held(ChargeType.Power) == 0
                             && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
                             fighter.CombatCharges = null;
+                        MinionChargeLossLocked(owner, fighter, type, before - next, now);
                     }
                     break;
                 default:

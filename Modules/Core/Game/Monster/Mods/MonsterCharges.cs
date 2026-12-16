@@ -161,14 +161,17 @@ public static partial class Game
         if (granted > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, granted, now);
     }
 
+    static bool ActorCannotGainCharge(ChargeType type, Func<uint, int> get) =>
+        ChargeTriggers.CannotGain(type, get) || type == ChargeType.Endurance
+        && get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && get(Stat.CurrentlyHasOnslaught) != 0;
+
     // Hit, skill and periodic grants use the same restrictions and expiry. Per-frenzy duration uses
     // the post-gain count, including a refresh at the cap. A rejected grant cannot refresh or share.
     static int AddMonsterCharges(SpawnedMonster m, MonsterChargeState state, ChargeType type, int count, double now)
     {
         var effects = m.Effects;
         int Get(uint key) => effects[key];
-        if (ChargeTriggers.CannotGain(type, Get) || (type == ChargeType.Endurance
-            && Get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && Get(Stat.CurrentlyHasOnslaught) != 0))
+        if (ActorCannotGainCharge(type, Get))
             return 0;
         int maximum = MonsterChargeMaximum(m, type);
         if (maximum <= 0) return 0;

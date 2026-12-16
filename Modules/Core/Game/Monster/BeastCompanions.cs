@@ -126,8 +126,7 @@ public static partial class Game
         var effects = beast.Monster.Effects;
         int Get(uint key) => effects[key];
         ExpireBeastChargesLocked(player, beast, now);
-        if (ChargeTriggers.CannotGain(type, Get) || (type == ChargeType.Endurance
-            && Get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && Get(Stat.CurrentlyHasOnslaught) != 0))
+        if (ActorCannotGainCharge(type, Get))
             return;
         int maximum = BeastChargeMaximum(player, effects, type);
         if (maximum <= 0) return;
