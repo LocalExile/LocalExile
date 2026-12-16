@@ -61,6 +61,7 @@ public sealed partial class MercenaryModule
         public double LastBlasphemySync = double.NegativeInfinity;
         public double RegenCarry;
         public readonly global::Game.CompanionHitRecovery HitRecovery = new();
+        public required Action<Player, CompanionRuntime> OnLifeDepleted { get; init; }
         public bool NextOffHand;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
@@ -364,6 +365,11 @@ public sealed partial class MercenaryModule
         var runtime = new CompanionRuntime
         {
             EntityId = id,
+            OnLifeDepleted = (owner, active) =>
+            {
+                HashSet<Player>? refresh = null;
+                HandleCompanionDeathLocked(owner, active, enqueuePackets: true, ref refresh);
+            },
             Monster = monster,
             Mercenary = merc,
             Kind = kind,
@@ -3881,7 +3887,14 @@ public sealed partial class MercenaryModule
             powerChargeOnRareHit: powerChargeOnRareHit,
             onKill: () =>
             {
-                comp.HitRecovery.Killed(now);
+                if (m.Dead || comp.Closed) return;
+                comp.HitRecovery.Killed(player, comp.EntityId, m, comp.ShieldPool, comp.Mercenary.Level,
+                    target, effects, offence.SkillStats, rng, now);
+                if (m.Life == 0)
+                {
+                    comp.OnLifeDepleted(player, comp);
+                    return;
+                }
                 if (effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
                     && RandomRolls.Chance(frenzyChance, 100, rng))
                     GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);

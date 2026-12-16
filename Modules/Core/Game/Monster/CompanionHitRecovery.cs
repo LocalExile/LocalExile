@@ -12,7 +12,30 @@ public static partial class Game
         int claws;
         bool low;
 
-        public void Killed(double now) => killedAt = now;
+        public void Killed(Player player, uint id, SpawnedMonster body, EnergyShield shield, int level,
+            SpawnedMonster target, MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill, Random random, double now)
+        {
+            if (body.Dead || body.Life == 0) return;
+            killedAt = now;
+            int Get(uint key) => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0));
+            var recovery = KillRecovery.From(Get, level);
+            var k = ResolveKillRecovery(recovery, target, now, !LifeRecovery.NonLeechBlocked(Get), null, random, out int stacks);
+            uint life = body.Life, es = shield.Current;
+            double change = KillLifeChange(k, body.MaxLife, recovery.When.LifePermyriadPerPoison, stacks);
+            body.Life = (uint)Math.Clamp(life + change, 0, MonsterRecoveryCeiling(body, life, body.MaxLife));
+            if (k.LifeLossPct > 0)
+                body.Life = (uint)Math.Max(0, body.Life - body.MaxLife * (long)k.LifeLossPct / 100);
+            if (k.EnergyShieldLossPct > 0)
+            {
+                double carry = 0;
+                shield.Lose(shield.Maximum * (long)k.EnergyShieldLossPct / 100, ref carry);
+            }
+            double gain = Math.Floor(k.EnergyShield + shield.Maximum * (double)k.EnergyShieldPct / 100);
+            if (gain > 0) shield.Gain(gain, MonsterRecoveryCeiling(body, shield.Current, shield.Maximum));
+            PoolsChanged(body, shield, now);
+            if (body.Life != life) player.Area.Life.Set(id, AreaLife.LifePool, body.Life);
+            if (shield.Current != es) player.Area.Life.Set(id, AreaLife.EnergyShieldPool, shield.Current);
+        }
 
         public void Clear(double now)
         {
