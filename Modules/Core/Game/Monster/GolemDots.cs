@@ -494,12 +494,18 @@ public static partial class Game
             + (attack ? Get(Stat.AttackAilmentDamagePlusPct) : 0);
         long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
             + (attack ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
-        double DotFactor(uint typed, uint ailment, uint crit) =>
-            Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment)
+        double DotFactor(uint typed, uint ailment, uint crit, int conditional) =>
+            Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment) + conditional
                 + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);
         double More(uint stat) => Math.Max(0, 1 + Get(stat) / 100d);
 
-        if (!elementalImmune)
+        // A bleed inflicted by this same contact cannot qualify the hit for a poison bonus.
+        bool bleeding = target.Bleeds.BurningAt(now);
+        int stacks = target.Poisons.Stacks(now);
+        bool cursed = target.HasCurses && target.Curses.HasActive(now);
+        int cursedChance = cursed ? Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) : 0;
+        if (!elementalImmune && !(victim[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && target.Walk.Moving(now))
+            && !(victim[Stat.CannotBeIgnitedWithStrengthHigherThanDex] != 0 && victim[Stat.Strength] > victim[Stat.Dexterity]))
         {
             bool all = ailments.AllDamageCanIgnite || victim[Stat.AllDamageTakenCanIgnite] != 0;
             double fire = MonsterIgnites.FireIgniteAllowed(Get) ? baseHit[DamageType.Fire].Min : 0;
@@ -510,7 +516,7 @@ public static partial class Game
                 fire += baseHit[DamageType.Chaos].Min;
             int IgniteStat(uint n) => n switch
             {
-                Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
+                Stat.BaseChanceToIgnitePct => ActorScale.Saturate((long)ailments.IgniteChance + cursedChance),
                 Stat.DotMultiplierPlus => ActorScale.Saturate(multiplier),
                 Stat.IgniteDamagePlusPct => ActorScale.Saturate((long)increased + Get(Stat.FireDamageOverTimePlusPct)
                     + ailments.IgniteDamageIncreasedPct),
@@ -531,15 +537,23 @@ public static partial class Game
 
         int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
             attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
-        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + victim[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
+        if (attack)
+        {
+            if (cursed && Get(Stat.AttacksCauseBleedingVsCursedEnemies) != 0) bleedChance = Math.Max(100, bleedChance);
+            bleedChance = ActorScale.Saturate((long)bleedChance + victim[Stat.ReceiveBleedingChancePctWhenHitByAttack]
+                + (critical ? Get(Stat.BleedOnCritPctWithAttacks) : 0)
+                + (cursed ? 25L * Get(Stat.AttacksChanceToBleed25PctVsCursedEnemies) : 0));
+        }
         int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
             + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
         int Get(uint stat) => effects[stat];
         double durationMultiplier = MonsterIgnites.DurationMultiplier(Get);
         double bleedSpeed = Math.Max(0, 1 + ((double)Get(Stat.FasterBleedPct) + Get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100);
         double bleedDamage = physical * .70 * bleedSpeed
-            * Math.Max(0, 1 + (increased + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.BleedingDamagePlusPct)) / 100)
-            * DotFactor(Stat.PhysicalDotMultiplierPlus, Stat.BleedingDotMultiplierPlus, Stat.CriticalBleedingDotMultiplierPlus)
+            * Math.Max(0, 1 + (increased + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.BleedingDamagePlusPct)
+                + (stacks > 0 ? Get(Stat.BleedingDamagePlusPctVsPoisonedEnemies) : 0)) / 100)
+            * DotFactor(Stat.PhysicalDotMultiplierPlus, Stat.BleedingDotMultiplierPlus, Stat.CriticalBleedingDotMultiplierPlus,
+                stacks > 0 ? Get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) : 0)
             * Math.Max(0, 1 + bleedFinal / 100.0) * More(Stat.ActiveSkillBleedingDamagePlusPctFinal)
             * More(Stat.PunctureBleedingDamagePlusPctFinal) * More(Stat.VampiricIconBleedingDamagePlusPctFinal);
         double bleedDuration = (double)Get(Stat.BaseBleedDurationPlusPct) + Get(Stat.BleedDurationPlusPct)
@@ -551,8 +565,9 @@ public static partial class Game
             && effects[Stat.NeverDamagingAilments] == 0)
         {
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
-                bleedDamage, bleedDamage, bleedSeconds);
-            bool immune = CannotGainBleeding(victim);
+                bleedDamage, bleedDamage, bleedSeconds) { DoubleDamageChance = Get(Stat.BleedingDamagePlus100PctFinalChance) };
+            bool immune = CannotGainBleeding(victim)
+                || victim[Stat.CannotBeBledByBleedingEnemies] != 0 && source.Hostile && source.Bleeds.BurningAt(now);
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
                     ActorScale.Saturate(CriticalAilmentAvoidance(victim, critical) + victim[Stat.AvoidBleedPct]
@@ -565,15 +580,20 @@ public static partial class Game
             }
         }
 
-        if (MonsterPoisons.Prohibited(Get)) return;
+        if (MonsterPoisons.Prohibited(Get) || stacks > 0 && Get(Stat.CannotPoisonPoisonedEnemies) != 0
+            || Get(Stat.CannotPoisonEnemiesWithXPoisons) is > 0 and var limit && stacks >= limit
+            || victim[Stat.CannotBePoisonedIfXPoisonsOnYou] is > 0 and var cap && stacks >= cap) return;
         var limits = MonsterPoisons.SourceLimits.Read(Get);
         double chaos = limits.ChaosBlocked ? 0 : baseHit[DamageType.Chaos].Min;
         long chance = (long)effects[Stat.BaseChanceToPoisonOnHitPct]
             + (attack ? effects[Stat.ChanceToPoisonOnHitWithAttacksPct] : 0)
-            + (chaos > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0);
+            + (chaos > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0)
+            + (bleeding ? Get(Stat.ApplyPoisonOnHitVsBleedingEnemiesPct) : 0)
+            + (cursed ? Get(Stat.ChanceToPoisonPctVsCursedEnemies) : 0) + cursedChance;
         if (effects[Stat.GlobalPoisonOnHit] != 0 || attack && effects[Stat.BaseAttacksPoison] != 0
-            || chaos > 0 && effects[Stat.ChaosDamagePoisons] != 0)
+            || chaos > 0 && effects[Stat.ChaosDamagePoisons] != 0 || cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             chance = Math.Max(100, chance);
+        chance += victim[Stat.ChanceToBePoisonedPct];
         if (spellHit) chance += victim[Stat.SpellHitsAgainstYouInflictPoisonPct];
         int poisonChance = ActorScale.Saturate(chance);
         if (poisonChance <= 0) return;
@@ -591,8 +611,11 @@ public static partial class Game
         if (poisonSpeed <= 0) return;
         double poisonDamage = poisonBase * .30 * poisonSpeed
             * Math.Max(0, 1 + (increased + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.BasePoisonDamagePlusPct)
+                + (bleeding ? Get(Stat.PoisonDamagePlusPctVsBleedingEnemies) : 0)
+                + (stacks == 0 ? Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0)
                 + (Get(Stat.Dexterity) >= 300 ? Get(Stat.PoisonDamagePlusPctWithOver300Dexterity) : 0)) / 100)
-            * DotFactor(Stat.ChaosDotMultiplierPlus, Stat.PoisonDotMultiplierPlus, Stat.CriticalPoisonDotMultiplierPlus)
+            * DotFactor(Stat.ChaosDotMultiplierPlus, Stat.PoisonDotMultiplierPlus, Stat.CriticalPoisonDotMultiplierPlus,
+                bleeding && Get(Stat.KeystoneAilmentCrit) == 0 ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0)
             * Math.Max(0, 1 + poisonFinal / 100.0) * More(Stat.ActiveSkillPoisonDamagePlusPctFinal)
             * (critical ? More(Stat.PoisonFromCriticalStrikesDamagePlusPctFinal) : 1);
         double poisonSeconds = MonsterPoisons.BaseSeconds(Get) * durationMultiplier / poisonSpeed
