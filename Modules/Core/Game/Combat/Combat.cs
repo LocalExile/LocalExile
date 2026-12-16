@@ -4376,22 +4376,35 @@ public static partial class Game
         return (damage, resistance, mitigated);
     }
 
+    internal readonly record struct SplitWeaponResistance(DamagePacket Main, DamagePacket Off, Penetration.PerType OffPenetration,
+        bool MainCritical, bool OffCritical);
+
     internal static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHit(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
         bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
-        int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false)
+        int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
+        SplitWeaponResistance? weaponResistance = null)
     {
         List<string>? described = null;
         mods = ImpurityHitMods(m, now, mods);
-        var strike = new HitResistances.Strike(Critical: critical, Attack: attack);
+        var strike = new HitResistances.Strike(Critical: weaponResistance?.MainCritical ?? critical, Attack: attack);
+        var offStrike = new HitResistances.Strike(Critical: weaponResistance?.OffCritical ?? critical, Attack: attack);
         rolled = PlayerDamageTaken.ShiftMonsterHit(m.Effects, rolled);
+        if (weaponResistance is { } unshifted)
+            weaponResistance = unshifted with
+            {
+                Main = PlayerDamageTaken.ShiftMonsterHit(m.Effects, unshifted.Main),
+                Off = PlayerDamageTaken.ShiftMonsterHit(m.Effects, unshifted.Off),
+            };
         var elemental = ReadElementalHitResistances(m, rolled, now, pen, strike, mods);
-        var mitigated = rolled.Select((type, range) =>
+        var offElemental = weaponResistance is { } weapons
+            ? ReadElementalHitResistances(m, rolled, now, weapons.OffPenetration, offStrike, mods)
+            : null;
+
+        double ResistanceFactor(DamageType type, Penetration.PerType penetration, HitResistances.Strike contact,
+            ElementalHitResistanceSample? sample)
         {
-            if (range.IsZero) return range;
-            if (m.Effects.IsImmuneTo(type)) return default;
-            if (AvoidsMonsterDamageType(m, random)) return default;
-            var (resistanceType, value) = ElementalHitResistance(m, type, pen, now, strike, mods, elemental);
+            var (resistanceType, value) = ElementalHitResistance(m, type, penetration, now, contact, mods, sample);
             if (type == DamageType.Chaos
                 && mods.ChaosSelection != HitResistances.ResistanceSelection.Default)
             {
@@ -4400,7 +4413,7 @@ public static partial class Game
                 foreach (var alternative in DamageTypes.ConversionOrder)
                 {
                     if (!DamageTypes.IsElemental(alternative)) continue;
-                    var candidate = MonsterHitResistance(m, alternative, pen, now);
+                    var candidate = MonsterHitResistance(m, alternative, penetration, now);
                     int resistance = DamageModel.Capped(candidate.Value, candidate.Maximum);
                     if (highest ? resistance <= selected : resistance >= selected) continue;
                     selected = resistance;
@@ -4408,9 +4421,26 @@ public static partial class Game
                     value = candidate;
                 }
             }
-            if (HitResistances.Describe(resistanceType, value, strike, mods) is { } note) (described ??= []).Add(note);
-            double effective = HitResistances.FinalValue(resistanceType, value, strike, mods, invertElemental);
-            return range.Scale(Math.Max(0, 1 - effective / 100));
+            if (HitResistances.Describe(resistanceType, value, contact, mods) is { } note) (described ??= []).Add(note);
+            double effective = HitResistances.FinalValue(resistanceType, value, contact, mods, invertElemental);
+            return Math.Max(0, 1 - effective / 100);
+        }
+
+        var mitigated = rolled.Select((type, range) =>
+        {
+            if (range.IsZero) return range;
+            if (m.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(m, random)) return default;
+            if (type != DamageType.Physical && weaponResistance is { } split && !split.Off[type].IsZero)
+            {
+                double off = split.Off[type].Max;
+                double main = split.Main[type].Max;
+                double offFactor = ResistanceFactor(type, split.OffPenetration, offStrike, offElemental);
+                if (main <= 0) return range.Scale(offFactor);
+                double mainFactor = ResistanceFactor(type, pen, strike, elemental);
+                // The combined hit's damage modifiers scale each damage type's two weapon contributions.
+                return range.Scale((main * mainFactor + off * offFactor) / (main + off));
+            }
+            return range.Scale(ResistanceFactor(type, pen, strike, elemental));
         });
         int ignorePhysicalChance = ActorScale.Saturate((long)mods.IgnorePhysicalReductionChance
             + (attack ? mods.TincturedWeaponIgnorePhysicalReductionChance : 0));

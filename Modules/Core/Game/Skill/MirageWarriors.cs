@@ -898,6 +898,9 @@ public static partial class Game
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 string? effectId = SkillsFor(player).EffectId(gem.Effect);
                 bool pestilentStrike = IsPestilentStrike(effectId);
+                bool splitDualStrike = offInputs is not null && effectId is "DualStrike" or "DualStrikeAltX";
+                var offPen = splitDualStrike ? Penetration.Of(playerStats, Stats, attack: true, skillStats, off?.LocalSources) : default;
+                var (mainMore, dualMore) = splitDualStrike ? HandDamageMore(player, admittedGem.Stats) : (1d, 1d);
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
@@ -919,10 +922,6 @@ public static partial class Game
                         ? hitPacket : WeaponHit(hitInputs, offHitInputs, addedPhysical);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
-                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now,
-                        immolateResolved: false, controlledBlaze: ignite.ControlledBlaze);
                     bool critical;
                     if (w.Hand == AttackHand.Both && off is not null)
                     {
@@ -952,10 +951,31 @@ public static partial class Game
                             attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                             && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     }
-                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                DamagePacket mainRolled = DamagePacket.Empty, offRolled = DamagePacket.Empty;
+                DamagePacket beforeCritical;
+                if (splitDualStrike && offHitInputs is not null)
+                {
+                    double scale = factor * damageMore * dualMore;
+                    var mainPacket = SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(scale * mainMore);
+                    var offPacket = SupportedHitFrom(offHitInputs, suppress: false, addedPhysical: addedPhysical).Scale(scale);
+                    (mainRolled, offRolled) = targetRoll.RollPairedHit(mainPacket, offPacket, AreaRng(player),
+                        100, 100, critical, critical, criticalDoubleDamage);
+                    beforeCritical = mainRolled.Add(offRolled);
+                }
+                else
+                {
+                    beforeCritical = targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
+                    beforeCritical = targetRoll.CompleteCriticalMultiplier(beforeCritical, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                }
+                var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                    GameEvents.WithOutgoingDamage(player, playerStats, m, beforeCritical), now,
+                    immolateResolved: false, controlledBlaze: ignite.ControlledBlaze);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
+                    var weaponResistance = splitDualStrike
+                        ? new SplitWeaponResistance(mainRolled, offRolled, PenetrationAgainst(player, id, now, offPen), critical, critical)
+                        : (SplitWeaponResistance?)null;
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, pen),
                         targetRoll.InvertsResistance(AreaRng(player),

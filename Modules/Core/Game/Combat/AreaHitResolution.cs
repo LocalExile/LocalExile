@@ -429,6 +429,8 @@ public static partial class Game
                 ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, skillId, bothOff, AttackHand.Off)
                     + state.CriticalRoll.AmbushCritMultiplier)
                 : 0,
+            OffHandPenetration = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats,
+                Penetration.Of(playerStats, Stats, attack: true, skillStats, offHandLocal)) : default,
             Leech = leech,
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,
@@ -856,12 +858,25 @@ public static partial class Game
 
             if (!splitDualStrike) rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, snap.CriticalDoubleDamage, lightningLuck);
 
-            var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
-                snap.Penetration.ResolveTarget(blindedAtContact), at);
-            rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
+            var mainPen = snap.Penetration.ResolveTarget(blindedAtContact);
+            var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods, mainPen, at);
+            rolled = splitDualStrike ? resonance.Packet : HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
             // Winter Burial splashes only the cold component after conversion. The direct hit retains every type.
             if (coldSplash)
                 rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
+            SplitWeaponResistance? weaponResistance = null;
+            if (splitDualStrike)
+            {
+                var offPen = snap.OffHandPenetration.ResolveTarget(blindedAtContact);
+                offPen = offPen with
+                {
+                    Fire = offPen.Fire + resonance.Penetration.Fire - mainPen.Fire,
+                    Cold = offPen.Cold + resonance.Penetration.Cold - mainPen.Cold,
+                    Lightning = offPen.Lightning + resonance.Penetration.Lightning - mainPen.Lightning,
+                };
+                weaponResistance = new(mainRolled, offRolled, PenetrationAgainst(player, id, at, offPen),
+                    mainCritical, offCritical);
+            }
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
             bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
@@ -870,7 +885,7 @@ public static partial class Game
                     || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental,
-                overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress);
+                overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress, weaponResistance: weaponResistance);
             byte hitCode = HitCode(mitigated);
             var taken = MonsterTakenComponents(m, mitigated, state.Spell, at, takenRules);
             if (!splitDualStrike && critical)

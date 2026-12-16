@@ -163,6 +163,7 @@ public static partial class Game
         public AttackAccuracyProfile OffHandAccuracy { get; init; }
         public bool SplitDualStrike { get; init; }
         public int OffHandSourceMultiplier { get; init; }
+        public Penetration.PerType OffHandPenetration { get; init; }
         public LeechSources? Leech { get; init; }
         public bool WeaponAttack { get; init; }
         public bool ClawAttack { get; init; }
