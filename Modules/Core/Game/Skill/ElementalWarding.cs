@@ -125,7 +125,11 @@ public static partial class Game
         int convertPct = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.ElementalStrikePhysicalDamagePctToConvert), 0, 100);
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
-        var conversion = DamageStats.Conversion(combined, Stats, attack: null);
+        double addedEffectiveness = AddedEffectiveness(player, gem.Effect, gem.Level);
+        var basePacket = DamageStats.RawAdded(DamagePacket.Of(DamageType.Physical, minPhys, maxPhys),
+            Get, spell: true, addedEffectiveness);
+        var conversion = DamageStats.Conversion(combined, Stats, attack: null)
+            .AddSkill(DamageType.Physical, chosenElement, convertPct);
         var modifiers = gem.Supports.SelectMany(s => s.Stats)
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
             .Select(s => (s.Key, s.Value)).ToList();
