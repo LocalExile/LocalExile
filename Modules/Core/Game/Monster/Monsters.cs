@@ -4219,11 +4219,14 @@ public static partial class Game
         return true;
     }
 
+    // Match the per-cast ceiling used for spectre summons, including formations expanded at cast time.
+    internal const int MaxMonsterSummonsPerCast = 200;
+
     internal static SkillCatalog.MonsterSummonInfo ResolveMonsterSummon(Player player, SpawnedMonster summoner,
         SkillCatalog.MonsterSummonInfo summon)
     {
         if (summon.Effect < 0) return summon;
-        int limit = Math.Max(1, summon.Limit + summoner.Effects[Stat.NumberOfAdditionalTotemsAllowed]);
+        int limit = (int)Math.Clamp((long)summon.Limit + summoner.Effects[Stat.NumberOfAdditionalTotemsAllowed], 1, MaxMonsterSummonsPerCast);
         int variety = summon.Variety;
         if (summoner.Effects[Stat.TotemArtVariation] is > 0 and var skin
             && MonsterTotemOf(SkillsFor(player), summon.Effect, summoner.Level, skin) is { } skinned)

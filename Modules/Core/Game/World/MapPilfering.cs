@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -470,6 +471,15 @@ public static class MapPilfering
 
     static void ScaleFromBase(SpawnedMonster monster, MonsterPilferState mState, double ratio)
     {
+        MonsterAttack Scale(MonsterAttack attack) => attack with
+        {
+            Damage = attack.Damage.Scale(ratio).Round(),
+            ComboSteps = attack.ComboSteps?.Select(step => step with
+            {
+                ChildAttack = step.ChildAttack with { Damage = step.ChildAttack.Damage.Scale(ratio).Round() },
+            }).ToImmutableArray(),
+        };
+
         if (mState.BaseKit is { Length: > 0 } baseKit)
         {
             ushort? activeSkillId = monster.Attack?.SkillId;
@@ -477,17 +487,16 @@ public static class MapPilfering
             MonsterAttack? activeAttack = null;
             for (int i = 0; i < baseKit.Length; i++)
             {
-                var scaled = baseKit[i].Attack with { Damage = baseKit[i].Attack.Damage.Scale(ratio).Round() };
+                var scaled = Scale(baseKit[i].Attack);
                 nextKit[i] = baseKit[i] with { Attack = scaled };
                 if (activeSkillId is ushort sid && scaled.SkillId == sid) activeAttack = scaled;
             }
             var cooldowns = monster.KitReadyAtSlot;
-            monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack
-                ? baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() } : null));
+            monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack ? Scale(baseAttack) : null));
             monster.KitReadyAtSlot = cooldowns;
         }
         else if (mState.BaseAttack is { } baseAttack)
-            monster.Attack = baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() };
+            monster.Attack = Scale(baseAttack);
     }
 
     static void SyncOrigin(Player player, GameArea world, uint id, SpawnedMonster monster, bool shown,

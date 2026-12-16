@@ -501,6 +501,8 @@ public static class MonsterKitHooks
 
         static bool ValidFraction(double value) => value is >= 0 and <= 1;
 
+        if (attack.Release is { } release && !ValidFraction(release.Fraction))
+            throw new ArgumentException("Invalid monster release fraction.", nameof(attack));
         if (attack.Storm is { CascadeCount: <= 0, DelayMs: <= 0 })
             throw new ArgumentException("Storm intervals must be positive.", nameof(attack));
         if (parentId is null && attack.Trap is not null)
@@ -531,6 +533,7 @@ public static class MonsterKitHooks
         return attack with
         {
             SkillId = parentId ?? attack.SkillId,
+            Summon = attack.Summon is { } summon ? SnapshotSummon(summon) : null,
             Trap = attack.Trap is { } trap ? SnapshotAttack(trap, null) : null,
             Debuffs = Snapshot(attack.Debuffs),
             HitDebuffs = Snapshot(attack.HitDebuffs),
@@ -550,6 +553,26 @@ public static class MonsterKitHooks
                 return control;
             }).ToImmutableArray(),
         };
+    }
+
+    static SkillCatalog.MonsterSummonInfo SnapshotSummon(SkillCatalog.MonsterSummonInfo summon)
+    {
+        if (summon.Count is < 1 or > Game.MaxMonsterSummonsPerCast)
+            throw new ArgumentOutOfRangeException(nameof(summon), "Invalid monster summon count.");
+        if (summon.Groups is not { } groups) return summon;
+
+        int remaining = summon.Count;
+        var copy = ImmutableArray.CreateBuilder<SkillCatalog.SummonGroup>();
+        foreach (var group in groups)
+        {
+            if (group is not { Count: > 0, Varieties.Length: > 0 } || group.Count > remaining)
+                throw new ArgumentException("Invalid monster summon group.", nameof(summon));
+            remaining -= group.Count;
+            copy.Add(group with { Varieties = [.. group.Varieties] });
+        }
+        if (remaining != 0)
+            throw new ArgumentException("Summon groups must match the summon count.", nameof(summon));
+        return summon with { Groups = copy.ToImmutable() };
     }
 
     /// <summary>Clears all registered hooks when the Game module unloads.</summary>
