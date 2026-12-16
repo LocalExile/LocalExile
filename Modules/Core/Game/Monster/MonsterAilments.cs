@@ -1434,7 +1434,8 @@ public static partial class Game
         List<double>? reflectedPoison = reflectionCap > 0 ? [] : null;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
-                elementalSkillChance: elementalSkillPoison, ownHit: owned, wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
+                elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
+                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
@@ -1452,7 +1453,9 @@ public static partial class Game
                 if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
                 var victim = DamagingAilmentDefencesAt(player, now, Player);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
-                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: victim);
+                    if (player.IncomingAilments.ApplyPoison(now, reflectedPoison[i], poisonSeconds, reflected: true, victim: victim)
+                        && Player(Stat.PoisonReflectedToSelf) != 0)
+                        ReservationPoisonLocked(player, now);
             }
         }
         int fleeChance = MonsterFlee.Chance(spell, Player, Skill);
