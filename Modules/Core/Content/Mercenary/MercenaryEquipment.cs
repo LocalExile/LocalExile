@@ -59,11 +59,13 @@ public static class MercenaryEquipment
     internal enum Wearer
     {
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
-        Cursed = 64,
+        Cursed = 64, Moving = 128,
     }
 
     static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
     [
+        ("_while_moving", Wearer.Moving, false), ("_while_stationary", Wearer.Moving, true),
+        ("_while_not_moving", Wearer.Moving, true),
         ("_while_bleeding", Wearer.Bleeding, false), ("_while_poisoned", Wearer.Poisoned, false),
         ("_while_ignited", Wearer.Ignited, false), ("_while_you_are_ignited", Wearer.Ignited, false),
         ("_while_chilled", Wearer.Chilled, false), ("_while_frozen", Wearer.Frozen, false),
@@ -83,11 +85,12 @@ public static class MercenaryEquipment
         if (Needs(Wearer.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= Wearer.Frozen;
         if (Needs(Wearer.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= Wearer.Shocked;
         if (Needs(Wearer.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= Wearer.Cursed;
+        if (Needs(Wearer.Moving) && m.Walk.Moving(now)) state |= Wearer.Moving;
         return state & watch;
     }
 
     // Most conditions resolve while summing each item. Recent-event rolls also need a list of
-    // dependencies to refresh on expiry. Keep the three per-contact defences on their precise clock.
+    // dependencies to refresh on expiry. Keep per-contact defences on their precise clock.
     static string[] ApplyItemRolls(Dictionary<uint, int> stats, Dictionary<uint, int> rolls, StatConditions.Subject subject,
         IReadOnlySet<string>? recent, Wearer wearer, out Wearer watched)
     {
@@ -102,7 +105,9 @@ public static class MercenaryEquipment
         foreach (var (id, value) in rolls)
         {
             if (recent is not null && value != 0 && id is not (Stat.XArmourIfYouHaveBlockedRecently
-                or Stat.AttackBlockPctIfBlockedASpellRecently or Stat.SpellBlockPctIfBlockedAnAttackRecently))
+                or Stat.AttackBlockPctIfBlockedASpellRecently or Stat.SpellBlockPctIfBlockedAnAttackRecently
+                or Stat.ArmourWhileStationary or Stat.ArmourPlusPctWhileStationary
+                or Stat.EvasionRatingPlusPctWhileMoving or Stat.EvasionRatingPlusPctWhileStationary))
             {
                 string name = Stats.Name(id);
                 bool resolved = false;
