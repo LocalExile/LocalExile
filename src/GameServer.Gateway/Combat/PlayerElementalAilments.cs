@@ -67,6 +67,10 @@ public sealed class PlayerElementalAilments
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
     double latestShockStart = double.NegativeInfinity;
+    // The last shock that landed, as it landed (magnitude and base duration before the player's expiry rate), and the
+    // monster whose hit put it there.
+    (double Magnitude, double Duration, uint? Source) latestShock = (0, 0, null);
+    public (double Magnitude, double Duration, uint? Source) LatestShock { get { lock (effects) return latestShock; } }
     public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
     public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
@@ -178,6 +182,7 @@ public sealed class PlayerElementalAilments
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
             latestShockStart = double.NegativeInfinity;
+            latestShock = default;
         }
         if (had) Changed?.Invoke();
     }
@@ -588,7 +593,11 @@ public sealed class PlayerElementalAilments
         if (get(prevention) is > 0 and var milliseconds)
             protectedUntil[(int)kind] = now + milliseconds / 1000d;
         if (kind == Kind.Ignite) latestIgniteStart = now;
-        else if (kind == Kind.Shock) latestShockStart = now;
+        else if (kind == Kind.Shock)
+        {
+            latestShockStart = now;
+            latestShock = (magnitude, seconds, source);
+        }
         Changed?.Invoke();
     }
 
@@ -610,7 +619,11 @@ public sealed class PlayerElementalAilments
         Inflict(kind, magnitude, seconds, now, get, random, canInflict: null);
 
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        Func<Kind, bool>? canInflict)
+        Func<Kind, bool>? canInflict) =>
+        Inflict(kind, magnitude, seconds, now, get, random, canInflict, source: null);
+
+    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+        Func<Kind, bool>? canInflict, uint? source)
     {
         lock (effects)
         {
@@ -619,7 +632,7 @@ public sealed class PlayerElementalAilments
                 magnitude = Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
-                AddLocked(kind, magnitude, seconds, now, get, random, canInflict: canInflict);
+                AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict);
         }
     }
 

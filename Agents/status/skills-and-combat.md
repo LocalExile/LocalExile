@@ -192,7 +192,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spell Suppression. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- Endurance, Frenzy, Power, converted and Blood Charges, including Reap's life cost and mixed-target hits. Docs: [11](../docs/protocol/11-skills.md) Â§15.
+- Endurance, Frenzy, Power, converted, Brine and Blood Charges, including Reap's life cost and mixed-target hits.
+  Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.
   Blood tendrils start within a forward cone and follow each beam's chain limit through distinct enemies.
@@ -1173,6 +1174,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
 - Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
   triggers from non-hit player shock sources as well as hit shocks.
+- Server checks cover hired mercenary gear conditions, socket bonuses and Abyss jewels. Hit checks cover the
+  attacking hand, per-skill bonuses, enemy conditions, critical hits, damage rolls, penetration and suppression.
 - Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).

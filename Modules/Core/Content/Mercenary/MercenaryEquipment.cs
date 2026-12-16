@@ -707,15 +707,44 @@ public static class MercenaryEquipment
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
+        var counts = EquipmentConditionValues(equipment, Program.Items);
+        var main = equipment.Where(e => e.Item1 == PlayerInventories.Weapon1).Select(e => e.i).ToArray();
+        var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
+        var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
+            static _ => false, Program.Items, activeSet: true, static () => false);
+        foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
+        var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);
+        // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
+        // an equipment slot for influence, unique item and corruption requirements.
+        var sources = AbyssJewels.Sources(equipped, Program.Items).ToArray();
         var subject = new StatConditions.Subject(
-            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key),
-            Flags: conditions);
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods, subject: subject);
+            DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+            OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
+            Value: key => counts.TryGetValue(key, out int value) ? value : null,
+            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), Flags: flags, NamedConditions: NamedItemConditionSuffixes,
+            InfluencedEquipment: equipped,
+            // The hit builder reads these dual-wield and striking-hand stats directly.
+            DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
+                or "unique_ignite_chance_%_when_in_main_hand");
+        var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        if (sources.Length > equipped.Length)
+        {
+            AbyssJewels.Count(sources, Program.Items, Stats, stats);
+            ApplyAbyssJewelBonuses(stats);
+            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+            void AddPool(uint target, uint perJewel)
+            {
+                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
+                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
+            }
+            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
+            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
+        }
         const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
         if (stats.ContainsKey(conflux)
-            && EquipmentConditionValues(equipment, Program.Items)["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
             stats.Remove(conflux);
         ItemStatAliases.Apply(stats);
         if (rings.Left is not null || rings.Right is not null)
@@ -723,6 +752,10 @@ public static class MercenaryEquipment
         ApplyItemLocalRows(equipment, NoInactive, Program.Items.Mods, stats);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
+        // Per-item rules read only the sockets on the item that owns the roll.
+        EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
+        EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
+        EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
             foreach (var (k, v) in receivedAuras)
@@ -744,7 +777,7 @@ public static class MercenaryEquipment
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key));
+            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key), Flags: flags);
             var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
             var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
             if (hands.Value(item, "in_off_hand") != 1)
@@ -752,7 +785,8 @@ public static class MercenaryEquipment
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct));
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0);
             if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
             int effRange = Math.Max(1, range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
             bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);

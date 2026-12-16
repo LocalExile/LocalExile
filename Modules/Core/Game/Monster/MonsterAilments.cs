@@ -1506,7 +1506,7 @@ public static partial class Game
             foreach (var e in added)
                 ailments.Inflict(Enum.Parse<PlayerElementalAilments.Kind>(e.Kind.ToString()), e.Magnitude,
                     e.Until - e.From, now, defences, random);
-        });
+        }, playerStats, reflect: false);
     }
 
     /// <summary>

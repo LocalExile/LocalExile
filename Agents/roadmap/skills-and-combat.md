@@ -120,7 +120,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
-    not modelled (Divine, Brine, Crab and Celestial Charges, and stealing).
+    not modelled (Divine, Crab and Celestial Charges, and stealing).
   - Deferred (owner's decision, 2026-10-29): Spirit and Siphoning Charges. Their only 3.29 player sources are unique
     mods (`maximum_spirit_charges_per_abyss_jewel_equipped`,
     `maximum_siphoning_charges_per_elder_or_shaper_item_equipped`), so they need unique definitions beyond
@@ -132,6 +132,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     duration/application and stacking. Left/right ring operators are slot-local: do not sum them globally.
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
+  - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
+    projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
   - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask

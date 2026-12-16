@@ -26,7 +26,7 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             Owner = player,
-            DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
+            DegenerationDamageTime = type => GuardDamageOverTime(player, type),
             ShareCharges = (type, count, at) => SharePlayerChargesOnGainLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
@@ -297,6 +297,7 @@ public static partial class Game
         List<Charges.Carried> carried;
         if (player.PlayerLife == 0) ChargesOf(player).Die();
         carried = ChargesOf(player).State.Carry(AreaTime(player));
+        if (ChargesOf(player).State.CarryBrine(AreaTime(player)) is { } brine) carried.Add(brine);
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
@@ -379,6 +380,12 @@ public static partial class Game
         }
         if (AtMaximum(ChargeType.Power) && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
             finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
+        if (session.Brine is int brine and > 0)
+        {
+            finalAdded[Stat.CurrentBrineCharges] = brine;
+            foreach (var (perCharge, total) in BrineCharges.Gains)
+                finalAdded[total] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(total) + (long)Coefficient(perCharge) * brine);
+        }
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))
@@ -647,13 +654,22 @@ public static partial class Game
             // their stats (a Frenzy Charge's speed) and orbited the character with nothing on the bar until they ran out.
             if (InTown(player))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area dropped in town: " +
-                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)}")));
+                    string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
-                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
+                    string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
+        }
+        if (player.PlayerLife > 0)
+        {
+            // A hot-reload retired the previous session and cleared Buffs on the player; re-state any surviving charges
+            // against current limits before the first step clamps them to the default maximum of 3.
+            session.ForgetShown();
+            if (player.Connection.PlayerSent
+                && (session.State.Brine.Held > 0 || Charges.Types.Any(t => session.State.Held(t) > 0)))
+                session.Observe(PlayerStatValues(player).GetValueOrDefault);
         }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
@@ -668,16 +684,24 @@ public static partial class Game
         PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
             && SkillsFor(player).IsAttack(effect) ? arrows : 0;
 
-    /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none.</summary>
+    /// <summary>The additional arrows of the player's next bow attack, whatever its skill: the skill records count them.</summary>
+    static int NextBowArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        PendingBowArrows(player) + MinionArrows(player, stats);
+
+    /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none. With them those of a
+    /// sacrificed minion (<see cref="TakeMinionArrows"/>).</summary>
     static int TakeBowArrows(Player player, int effect) =>
-        BowArrowsFor(player, effect) == 0 ? 0 : ChargesOf(player).TakeBowArrows();
+        (BowArrowsFor(player, effect) == 0 ? 0 : ChargesOf(player).TakeBowArrows())
+            + TakeMinionArrows(player, MinionArrowsFor(player, effect));
 
     /// <summary>The arrows a Barrage counted when it started, after <paramref name="gains"/> gains. Arrows gained since then wait for
-    /// the next attack.</summary>
-    static int TakeBarrageArrows(Player player, int counted, int gains)
+    /// the next attack. <paramref name="minionArrows"/> of them are for a sacrificed minion: the volley's length is settled, so it
+    /// fires them also when that minion has died since.</summary>
+    static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
-        if (counted == 0 || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows();
+        TakeMinionArrows(player, minionArrows);
+        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
+        return ChargesOf(player).TakeBowArrows() + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
@@ -691,7 +715,7 @@ public static partial class Game
         {
             var session = ChargesOf(player);
             if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || session.AnyPresentationHeld(updates.Schedule.Now(player))
-                || ChargePresentationPending(session) || session.BowArrowsChanged
+                || ChargePresentationPending(session) || session.BowArrowsChanged || session.BrineChanged
                 || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
             ChargeTickers.Remove(updates);
             return false;
@@ -760,8 +784,9 @@ public static partial class Game
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (countsChanged)
             {
-                await SendChargeStats(player,
-                    string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}")));
+                string summary = string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}"));
+                if (session.Brine > 0) summary += $", {session.Brine} brine";
+                await SendChargeStats(player, summary);
             }
         }
         catch (OperationCanceledException) when (updates.Stop.IsCancellationRequested) { }

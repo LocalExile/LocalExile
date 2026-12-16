@@ -96,6 +96,7 @@ public abstract record ChargeEvent : CombatEvent
     public sealed record Grant(ChargeType Type, int Count, string Why) : ChargeEvent
     {
         internal bool Shared { get; init; }
+        internal bool ToMaximum { get; init; }
     }
 
     /// <summary>The /charges command sets a type's count; null type with 0 clears all.</summary>
@@ -298,7 +299,7 @@ public static class ChargeGains
         switch (e)
         {
             case ChargeEvent.Grant g:
-                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why) { Shared = g.Shared });
+                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why, g.ToMaximum) { Shared = g.Shared });
                 return;
             case ChargeEvent.Set:
                 return;

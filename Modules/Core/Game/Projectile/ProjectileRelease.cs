@@ -185,7 +185,8 @@ public static partial class Game
         bool nativeBarrage = IsBarrageGem(effect);
         // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
         // A Barrage fits its whole volley in the attack time, so its count is settled here: arrows gained later wait.
-        int barrageArrows = attack ? BowArrowsFor(player, gem.Effect) : 0;
+        int minionArrows = attack ? MinionArrowsFor(player, gem.Effect) : 0;
+        int barrageArrows = attack ? BowArrowsFor(player, gem.Effect) + minionArrows : 0;
         int arrowGains = ChargesOf(player).BowArrowsGains;
         int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
             ? BarrageSupportCount(player, skillId, gem.Effect, barrageArrows) : 0;
@@ -232,7 +233,7 @@ public static partial class Game
             ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
                     weaponHand: null, sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice,
-                    additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains)), completedAttack, barrageArrows);
+                    additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains, minionArrows)), completedAttack, barrageArrows);
             return Task.CompletedTask;
         }
         if (barrageCount > 1)
@@ -248,7 +249,8 @@ public static partial class Game
                     CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence,
                         repeatsLeft: 0, releaseDelay: first, cryExerted: cryExerted, sacrifice: sacrifice,
                         reoccurrenceMore: payment?.PactDamageMore ?? 1, rallyingDamage: rallyingDamage,
-                        playerAction: true, additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains)), sequence, 0);
+                        playerAction: true, additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains, minionArrows)),
+                    sequence, 0);
                 if (effect == VaalPowerSiphonEffect)
                 {
                     if (AimVaalPowerSiphon(player, use) is not { } aimed) return null;

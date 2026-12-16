@@ -52,6 +52,8 @@ static class AbyssSocketBonuses
                         Add(Stat.LocalMaimOnHit, 1); break;
                     case Stat.LocalSpellsGainArcaneSurgeOnHitWithCasterAbyssJewelSocketed when caster != 0:
                         Add(Stat.GainArcaneSurgeOnHitPctChance, 100); break;
+                    case Stat.LocalMinionAccuracyRatingWithMinionAbyssJewelSocketed when summoner != 0:
+                        Add(Stat.MinionAccuracyRating, value); break;
                     case Stat.LocalMinionsChanceToGainUnholyMightOnSpellHit4SecondsPctWithMinionAbyssJewelSocketed when summoner != 0:
                         Add(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct, value); break;
                     case Stat.LocalPhysicalDamagePlusPctPerSocketedMurderousJewel when melee != 0:
