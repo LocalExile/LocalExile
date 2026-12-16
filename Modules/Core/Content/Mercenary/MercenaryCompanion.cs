@@ -71,6 +71,7 @@ public sealed partial class MercenaryModule
         public double VaalVitalityEnds;
         public PendingCompanionAttack? BladefallSource;
         public double NextBladefallVolley;
+        public readonly SoulEaterState Souls = new(nonPlayer: true);
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -649,6 +650,12 @@ public sealed partial class MercenaryModule
         foreach (var b in comp.ActiveSelfBuffs)
             if (b.BuffRow > 0)
                 player.Area.Buffs.Clear(comp.EntityId, b.BuffRow, comp.EntityId, tag: b.Tag);
+        comp.Souls.Clear();
+        if (comp.Souls.SentStacks > 0)
+        {
+            player.Area.Buffs.Clear(comp.EntityId, SoulEaterBuffRow, comp.EntityId);
+            comp.Souls.SentStacks = 0;
+        }
         comp.ActiveSelfBuffs.Clear();
         foreach (var (row, source, _) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
         comp.AuraIcons = [];
@@ -1787,6 +1794,7 @@ public sealed partial class MercenaryModule
             }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             ApplyCompanionWitheringStepLocked(player, comp, now);
+            SyncCompanionSoulsLocked(player, comp, now);
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
@@ -2063,12 +2071,15 @@ public sealed partial class MercenaryModule
 
     static void RebuildCompanionBuffStatsLocked(CompanionRuntime comp)
     {
-        if (comp.ActiveSelfBuffs.Count == 0)
+        int souls = comp.Souls.SentStacks;
+        if (comp.ActiveSelfBuffs.Count == 0 && souls == 0)
         {
             comp.Monster.BuffStats = null;
             return;
         }
         var sum = new Dictionary<uint, int>();
+        if (souls > 0)
+            sum[Stat.AttackAndCastSpeedPlusPct] = souls * 5;
         foreach (var b in comp.ActiveSelfBuffs)
         {
             if (IsShrineBuff(b)) continue; // already in its computed stats (ReceivedStats)
@@ -3967,6 +3978,30 @@ public sealed partial class MercenaryModule
         });
     }
 
+    static void SyncCompanionSoulsLocked(Player player, CompanionRuntime comp, double now, bool rareOrUniqueHit = false)
+    {
+        var souls = comp.Souls;
+        int cooldown = comp.Computed.StatValues.GetValueOrDefault(SoulEaterHitStat);
+        if (cooldown > 0)
+        {
+            souls.HitFed = true;
+            souls.HitCooldownSeconds = cooldown / 1000d;
+            souls.SetMaximum(SoulEaterMaximum(comp.Computed.StatValues));
+            if (rareOrUniqueHit) souls.TryHitSoul(now);
+        }
+        else if (souls.HitFed) souls.Clear();
+
+        int count = souls.Stacks(now);
+        if (souls.SentStacks == count) return;
+        souls.SentStacks = count;
+        RebuildCompanionBuffStatsLocked(comp);
+        player.Area.Stats.Set(comp.EntityId, Stat.VirtualSoulEaterMaximumStacks, count > 0 ? souls.Limit : 0);
+        if (count > 0)
+            player.Area.Buffs.Set(comp.EntityId, new(SoulEaterBuffRow, comp.EntityId, Stacks: (ushort)count));
+        else
+            player.Area.Buffs.Clear(comp.EntityId, SoulEaterBuffRow, comp.EntityId);
+    }
+
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
         => comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack ?? fallback;
 
@@ -4270,6 +4305,8 @@ public sealed partial class MercenaryModule
 
         if (hit)
         {
+            if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+                SyncCompanionSoulsLocked(player, comp, now, rareOrUniqueHit: true);
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
             ushort flags = MonsterHitFlags(blocked: false, critical: false);
