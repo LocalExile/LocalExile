@@ -1817,11 +1817,17 @@ public sealed partial class PlayerInventories
         }
     }
 
-    /// <summary>What <see cref="ConsumeOne"/> did: the stack left in place (same id), or null when the last one was taken.</summary>
+    /// <summary>What <see cref="ConsumeOne"/> did: the stack left in place (same id unless <c>freshId</c> was requested),
+    /// or null when the last one was taken.</summary>
     public sealed record Consumption(InventoryItem? Left, bool Removed);
 
     /// <summary>Takes one item from the stack with this id (an Orb of Regret's use), in one save.</summary>
-    public Consumption? ConsumeOne(byte row, uint itemId)
+    public Consumption? ConsumeOne(byte row, uint itemId) => ConsumeOne(row, itemId, freshId: false);
+
+    /// <summary>Takes one item from the stack with this id, in one save. When <paramref name="freshId"/> is true and
+    /// a stack remains, it is assigned a fresh item id (as retail PoE emits for continuously usable stacks so the
+    /// client's <c>AutoRepeatApplyHandler</c> sees a new item id and continues firing while held).</summary>
+    public Consumption? ConsumeOne(byte row, uint itemId, bool freshId)
     {
         Consumption result;
         lock (_lock)
@@ -1833,7 +1839,8 @@ public sealed partial class PlayerInventories
             if (it.Item.Stolen) return null;
             if (it.Item.StackSize > 1)
             {
-                var left = it with { Item = it.Item with { StackSize = (ushort)(it.Item.StackSize - 1) } };
+                uint nextId = freshId ? _nextItemId++ : it.Id;
+                var left = it with { Id = nextId, Item = it.Item with { StackSize = (ushort)(it.Item.StackSize - 1) } };
                 list[at] = left;
                 result = new(left, false);
             }

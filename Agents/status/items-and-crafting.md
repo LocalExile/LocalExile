@@ -44,17 +44,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
-  in chat, Ctrl + Shift + right-click (flag 3) or Shift + right-click (flag 2) drops one on the ground and names it in
-  chat (C→S 0x57 flags 1 / 2 / 3, from inventory or stash; retail uses Ctrl + Shift for the ground drop). Two seconds
-  after the first right-click of a hold (the client repeats the request while the button is held; the repeats keep the
-  same timer and do not open cards, send flashes, or start a second drain), while the modifier keys (Ctrl for flag 1,
-  Shift for flag 2, both for flag 3) and right-click are still
-  held on the local Windows client (`GetAsyncKeyState`; other clients use the timer alone), the rest of that stack
-  drains on the same path (flag 1 into the inventory, flags 2/3 onto the ground), one card per 200 ms,
-  until the stack is
-  empty, a key is released, or the player leaves, dies, enters town, or closes the stash. Each drained card sends the
-  same `0x0174` item-slot flash as a clicked use. The card is drawn from the character's league drops (`DropsFor`), as
-  monster drops are.
+  in chat, and Shift + right-click or Ctrl + Shift + right-click drops one on the ground outside no-drop areas and
+  names it in chat (C→S 0x57 flag 1 / 2, from inventory or stash). Shrinking a Stacked Deck mints a fresh item id so
+  the client's native hold-to-open (`AutoRepeatApplyHandler`) repeats Ctrl + right-click and Ctrl + Shift + right-click
+  holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
+  as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
