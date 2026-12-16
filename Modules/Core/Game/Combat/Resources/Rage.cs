@@ -295,7 +295,7 @@ public static partial class Game
             { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
               SkillHooksRevision = GameHooks.SkillHooksRevision, FxOverlayRevision = GameData.OverlayRevision,
               ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
-              LyciaPanel = LyciaPanelState(player), BowArrows = PendingBowArrows(player) };
+              LyciaPanel = LyciaPanelState(player), BowArrows = NextBowArrows(player, stats) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
@@ -305,7 +305,7 @@ public static partial class Game
                 || FxOverlayRevision != GameData.OverlayRevision || ChargeEffectsRevision != ChargeEffects.TableRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
-                || BowArrows != PendingBowArrows(player)
+                || BowArrows != NextBowArrows(player, stats)
                 || Stats.Count != stats.Count
                 || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
