@@ -992,7 +992,8 @@ public static partial class BreachGenesisTree
 
         for (int i = 0; i < count; i++)
         {
-            int ilvl = baseIlvl;
+            // shortcut: use a two-level spread around map-tier wombs until the native distribution is measured.
+            int ilvl = baseIlvl >= 68 ? baseIlvl + rng.Next(-2, 3) : baseIlvl;
             int remIlvl = addIlvlPct;
             while (remIlvl > 0)
             {
