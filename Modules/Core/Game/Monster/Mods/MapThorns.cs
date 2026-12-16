@@ -161,7 +161,8 @@ public static partial class Game
             }
             int taken = ActorScale.Saturate((long)effects[Stat.ReflectDamageTakenPlusPct]
                 + effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]);
-            int damage = (int)Math.Clamp(Math.Round(reacted * DamageFactor(taken) * AllyReflectableFactor(effects, phys)), 0, int.MaxValue);
+            int damage = (int)Math.Clamp(Math.Round(reacted * DamageFactor(taken) * AllyReflectableFactor(effects, phys)
+                * AllyFinalHitFactor(body, type, now) * CompanionFortificationHitFactorLocked(player, body, now)), 0, int.MaxValue);
             if (damage == 0 || companion.ApplyDamageLocked is not { } apply) return;
             receivedAt = now;
             apply(player, companion.Ward.Damage(damage, now, key => effects[key]), now);
@@ -223,7 +224,9 @@ public static partial class Game
                 * effects.DamageTaken(false, body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now)
                     + body.Ailments.ChillDamageTakenPct(now)
                     + body.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(body, false, now))
-                * MinionFortificationHitFactor(player, minion, now) * GolemMeatShieldDamageFactor(minion)
+                * AllyFinalHitFactor(body, type, now) * MinionFortificationHitFactor(player, minion, now)
+                * GolemMeatShieldDamageFactor(minion) * MinionSoulEaterDamageTaken(minion, now)
+                * DamageFactor(GolemStat(minion.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal))
                 * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)));
             if (damage <= 0) return;
             receivedAt = now;
