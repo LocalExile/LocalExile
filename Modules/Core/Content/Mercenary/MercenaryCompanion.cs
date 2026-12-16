@@ -62,6 +62,7 @@ public sealed partial class MercenaryModule
         public double RegenCarry;
         public readonly global::Game.CompanionHitRecovery HitRecovery = new();
         public required Action<Player, CompanionRuntime> OnLifeDepleted { get; init; }
+        public readonly global::Game.CompanionCharges Charges = new();
         public bool NextOffHand;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
@@ -3859,11 +3860,11 @@ public sealed partial class MercenaryModule
             effects = new MonsterModEffects(merged);
         }
 
-        const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
-        int powerChargeOnRareHit = effects[rareHitCharge];
-        if (offence.Attack.Effect is int attackEffect
-            && GolemData.TrySkill(SkillsFor(player), attackEffect, comp.Mercenary.Level, out var nativeSkill))
-            powerChargeOnRareHit = ActorScale.Saturate((long)powerChargeOnRareHit + nativeSkill.Item2.GetValueOrDefault(rareHitCharge));
+        var hands = comp.Computed.Weapons;
+        bool weaponHit = !offence.Attack.Spell && !offence.Attack.Secondary;
+        var hand = !weaponHit ? null : offence.OffHand ? hands.OffHand : hands.MainHand;
+        bool meleeHit = weaponHit && !isProjectile && !offence.Attack.Ranged;
+        var profile = AttackingProfile(hands, hand, meleeHit, hand?.IsBow == true, hand?.IsWand == true, hand is null);
 
         uint previousLife = target.Life;
         bool attackDamageDealt = false;
@@ -3878,13 +3879,13 @@ public sealed partial class MercenaryModule
             weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
             onDamage: (mitigated, damage, critical) =>
             {
-                attackDamageDealt = !offence.Attack.Spell && !offence.Attack.Secondary;
-                var hands = comp.Computed.Weapons;
+                attackDamageDealt = weaponHit;
                 int claws = (hands.MainHand?.ItemClass == "Claw" ? 1 : 0) + (hands.OffHand?.ItemClass == "Claw" ? 1 : 0);
                 comp.HitRecovery.Hit(player, comp.EntityId, m, comp.ShieldPool, claws, targetId, target, previousLife,
                     offence.Attack, isProjectile, effects, offence.SkillStats, offence.WeaponLocal, mitigated, damage, critical, rng, now);
+                comp.Charges.Hit(player, comp.EntityId, m, target, effects, offence.SkillStats, profile,
+                    offence.Attack.Spell, meleeHit, critical, sequence, rng, now);
             },
-            powerChargeOnRareHit: powerChargeOnRareHit,
             onKill: () =>
             {
                 if (m.Dead || comp.Closed) return;
@@ -3895,9 +3896,7 @@ public sealed partial class MercenaryModule
                     comp.OnLifeDepleted(player, comp);
                     return;
                 }
-                if (effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
-                    && RandomRolls.Chance(frenzyChance, 100, rng))
-                    GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
+                comp.Charges.Killed(player, comp.EntityId, m, target, effects, offence.SkillStats, profile, rng, now);
                 if (effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
                     && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
                 {
