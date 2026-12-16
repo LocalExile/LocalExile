@@ -4949,6 +4949,7 @@ public static partial class Game
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork) return null;
+        if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
         bool projectile = a.Projectile is not null;
         bool meleeHit = attackHit && !a.Ranged && !projectile;

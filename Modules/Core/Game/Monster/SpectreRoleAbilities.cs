@@ -31,7 +31,7 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast or ThunderbirdScreechCast or ThunderbirdDashCast
+        or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -138,6 +138,13 @@ public static partial class Game
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
+        if (action.Ability.Effect == MonsterSkills.ProximityShieldEffect)
+        {
+            double duration = SkillDurationModifiers.Seconds(GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration),
+                key => fighter.Monster.Effects[key], key => GolemStat(action.Ability.Stats, key));
+            StartMonsterCastProximityShieldLocked(player.Area, fighter.Id, fighter.Monster, now, duration, friendly: true);
+            return true;
+        }
         if (ReleaseSpectreTimedPayloadLocked(player, fighter, action, now)) return true;
         if (action.Ability is { Effect: ConjurorCausticGround } ground)
         {

@@ -343,7 +343,10 @@ public static partial class Game
         if (ability.Effect == 10802 && g.Combo >= 3)
             ability = ability with { Attack = ability.Attack with { Seconds = ability.Attack.Seconds / Math.Max(.1,
                 1 + GolemStat(ability.Stats, Stat.BoneGolemAttackSpeedPlusPctFinalAfterThirdComboIndex) / 100.0) } };
-        GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
+        if (ability.Effect == MonsterSkills.ProximityShieldEffect)
+            GolemReserveLocked(player, g, ability, 0, null, here, now);
+        else
+            GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
     }
 
     static bool GolemDashPath(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) to) =>

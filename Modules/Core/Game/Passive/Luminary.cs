@@ -476,7 +476,8 @@ public static partial class Game
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
-            || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0)
+            || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
+            || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;

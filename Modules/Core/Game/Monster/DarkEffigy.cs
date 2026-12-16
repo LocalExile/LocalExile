@@ -117,6 +117,7 @@ public static partial class Game
         var player = effigy.Owner;
         var random = player.IncomingHitRandom;
         var body = effigy.Body;
+        if (FriendlyCastShieldBlocksLocked(player, source, body.Walk.Position(now), now)) return false;
         bool spell = attack.Spell && !attack.Secondary;
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0

@@ -226,7 +226,8 @@ public static partial class Game
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
-        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
+        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
+            || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
         ExpireMinionChargesLocked(player, g, now);
