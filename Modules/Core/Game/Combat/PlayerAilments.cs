@@ -107,12 +107,13 @@ public static partial class Game
         var ailmentBase = DamagePacket.Empty;
         if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
-            if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
-            else
+            // Roll only eligible components so unrelated damage does not consume random draws.
+            ailmentBase = baseHit.Select((type, range) =>
             {
-                int fire = baseHit[DamageType.Fire].Roll(player.IncomingHitRandom);
-                ailmentBase = DamagePacket.Of(DamageType.Fire, fire, fire);
-            }
+                if (range.IsZero || !settings.CanIgniteWith(type)) return default;
+                int roll = range.Roll(player.IncomingHitRandom);
+                return new(roll, roll);
+            });
         }
         double durationFactor = LetheShadeAilmentDuration(Get);
         var defences = PlayerElementalDefencesAt(player, now, Get);

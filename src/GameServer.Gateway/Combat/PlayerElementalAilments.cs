@@ -41,8 +41,19 @@ public sealed class PlayerElementalAilments
         public Func<uint, int>? SourceStats { get; init; }
         public MonsterModEffects? SourceEffects { get; init; }
 
+        public bool CanIgniteWith(DamageType type) => type switch
+        {
+            DamageType.Fire => MonsterIgnites.FireIgniteAllowed(SourceStat),
+            DamageType.Cold => AllDamageCanIgnite || MonsterIgnites.ColdIgniteAllowed(SourceStat),
+            DamageType.Lightning => AllDamageCanIgnite || MonsterIgnites.LightningIgniteAllowed(SourceStat),
+            DamageType.Physical => AllDamageCanIgnite || SourceStat(Stat.BasePhysicalDamageCanIgnite) != 0,
+            DamageType.Chaos => AllDamageCanIgnite || SourceStat(Stat.BaseChaosDamageCanIgnite) != 0
+                || SourceStat(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
+            _ => false,
+        };
+
         public bool CanAilNonElementalHit(bool critical) =>
-            AllDamageCanIgnite || AllDamageCanFreeze || AllDamageCanChill || AllDamageCanShock || PhysicalDamageCanChill
+            CanIgniteWith(DamageType.Physical) || CanIgniteWith(DamageType.Chaos) || AllDamageCanFreeze || AllDamageCanChill || AllDamageCanShock || PhysicalDamageCanChill
             || SourceStat(Stat.PhysicalDamageCanShock) != 0 || SourceStat(Stat.PhysicalDamageCanFreeze) != 0
             || SourceStat(Stat.ChaosDamageCanShock) != 0 || SourceStat(Stat.ChaosDamageCanFreeze) != 0
             || SourceStat(Stat.ChaosDamageCanChill) != 0
@@ -450,7 +461,9 @@ public sealed class PlayerElementalAilments
             if (!settings.NeverIgnite && Source(Stat.NeverDamagingAilments) == 0 && Source(Stat.ApplyScorchInsteadOfIgnite) == 0
                 && (forced && Source(Stat.CriticalStrikesDoNotAlwaysIgnite) == 0 || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
-                double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
+                double fire = 0;
+                foreach (var (type, range) in baseHit.Components)
+                    if (settings.CanIgniteWith(type)) fire += range.Min;
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                     + settings.IgniteDamageIncreasedPct;
@@ -461,10 +474,16 @@ public sealed class PlayerElementalAilments
                 if (hasOverrides)
                     igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
                         [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
-                igniteDps *= Math.Max(0, 1 + monsterIgniteFinal / 100.0);
-                Add(Kind.Ignite, igniteDps,
-                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
-                        * Duration(Stat.IgniteDurationPlusPct, settings.IgniteDurationPlusPct));
+                double speed = MonsterIgnites.Faster(Source);
+                igniteDps *= speed * Math.Max(0, 1 + monsterIgniteFinal / 100.0);
+                if (igniteDps > 0 && RandomRolls.Chance(Source(Stat.IgniteDamagePlus100PctFinalChance), 100, random))
+                    igniteDps *= 2;
+                double seconds = speed <= 0 ? 0 : Ailments.IgniteDurationSeconds / speed
+                    * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
+                    * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDurationPlusPctFinal) / 100d)
+                    * MonsterIgnites.DurationMultiplier(Source)
+                    * Duration(Stat.IgniteDurationPlusPct, settings.IgniteDurationPlusPct);
+                Add(Kind.Ignite, igniteDps, seconds);
             }
             if (maxLife == 0) return;
             double coldThreshold = settings.ColdThreshold > 0 ? settings.ColdThreshold : maxLife;
