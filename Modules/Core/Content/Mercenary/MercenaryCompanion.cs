@@ -1083,6 +1083,10 @@ public sealed partial class MercenaryModule
                 added = added.Scale(dmgEff);
             }
 
+            if (attackHit)
+                added = added.Add(SupportedAttackDamage.AddScaledAttackDamage(DamagePacket.Empty, AddedStat, resolvedAccuracy,
+                    isMelee && !isShieldAttack && hand is null).Scale(dmgEff));
+
             foreach (var row in AttackAddedDamageStats)
             {
                 long minAdd = 0, maxAdd = 0;
@@ -1399,6 +1403,8 @@ public sealed partial class MercenaryModule
             int extraMs = Get(Stat.AdditionalWeaponBaseAttackTimeMs);
             baseSec = Math.Max(0.15, (weaponMs + extraMs) / 1000.0);
             speedInc = AttackSpeedIncrease(attacking, Get);
+            // Undeniable uses 150 despite the legacy stat name (AccuracyAttackSpeedDelta).
+            speedInc += (long)Get(Stat.AttackSpeedPlusPctPer200AccuracyRating) * (resolvedAccuracy / 150);
             if (companion is null || companion.Life == companion.MaxLife)
                 speedInc += Get(Stat.AttackSpeedPlusPctWhenOnFullLife);
             if (useOffHand && weapons.OffHand is not null)
@@ -1495,7 +1501,8 @@ public sealed partial class MercenaryModule
         if (attackContact)
         {
             var selected = useOffHand && weapons.OffHand is not null ? AttackHand.Off : AttackHand.Main;
-            critIncrease = AttackBaseCriticalStrike.IncreasedSum(attacking, key => Typed(key));
+            critIncrease = AttackBaseCriticalStrike.IncreasedSum(attacking, key => Typed(key))
+                + (long)Get(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating) * (resolvedAccuracy / 200);
             critMultiplier = AttackCriticalMultiplierBonus(attacking, Typed);
             if (hand is not null)
             {
