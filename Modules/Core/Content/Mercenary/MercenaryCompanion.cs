@@ -2995,6 +2995,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 12127)
+        {
+            ReleaseCompanionTornadoLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 10478)
         {
             ReleaseCompanionConvictionLocked(player, comp, pending, now);
@@ -5057,6 +5063,24 @@ public sealed partial class MercenaryModule
             player.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(comp.EntityId,
                 [(Stat.DivineTempestCurrentNumberOfStages, 0)]), null, comp.EntityId, actor, WorldId: comp.EntityId));
         }
+    }
+
+    static void ReleaseCompanionTornadoLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var session = ProjectilesFor(player);
+        var element = TornadoElement(player, stats);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ReleaseTornado(comp.EntityId, effect, actor.Level, stats, actor.Effects.Stats, element,
+            actor.Walk.Position(now), pending.Aim, Current, (at, radius) =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, at, radius,
+                    ProjectileWorldTime(player), false, sequence: pending.Sequence, lineOfSight: true, strikeElement: element);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
     }
 
 }
