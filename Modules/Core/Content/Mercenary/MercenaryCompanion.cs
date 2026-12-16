@@ -812,6 +812,10 @@ public sealed partial class MercenaryModule
                 baseKit[i] = entry with { Attack = entry.Attack with { AreaRadius = SkillArea.BaseRadius("EarthquakeAltX", _ => 0) } };
             if (entry.Effect == 9569 && entry.Attack.AreaRadius <= 0)
                 baseKit[i] = entry with { Attack = entry.Attack with { AreaRadius = GroundSlamWave.GenericAreaRadius } };
+            if (entry.Effect == 5294 && entry.Attack.Projectile is null
+                && skills.Projectile("Metadata/Projectiles/ShrapnelShotSpecificRange") is { } arrow)
+                baseKit[i] = entry with { Attack = entry.Attack with
+                    { Projectile = new(arrow.Id, arrow.Speed, false, skills.ProjectileContactCells(arrow.Id) ?? 2) } };
             if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
             {
                 var payload = entry.Attack.Trap ?? entry.Attack;
@@ -3952,6 +3956,22 @@ public sealed partial class MercenaryModule
             nativeVolley = new() { Angles = angles };
         }
         profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
+        if (effect == 5294)
+        {
+            int radius = SkillArea.Radius(SkillArea.BaseRadius("GalvanicArrow", Get), Get, spell: false);
+            int ordinarySpeed = Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct);
+            int skillSpeed = Get(Stat.GalvanicArrowProjectileSpeedPlusPct);
+            double flightScale = Math.Max(.01, 1 + (ordinarySpeed + skillSpeed) / 100d)
+                * Math.Max(.01, 1 + Get(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
+                * Math.Max(.01, 1 + Get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d);
+            profile = profile with
+            {
+                Speed = profile.Speed * Math.Max(1d, 100d + ordinarySpeed + skillSpeed) / Math.Max(1d, 100d + ordinarySpeed),
+                Range = Math.Min(profile.Range, Math.Max(1, 28 * flightScale)),
+                ContactArea = null,
+                LaunchArea = new("galvanic cone", radius) { ConeHalfAngle = Math.PI / 4, ReplacesDirectContact = false },
+            };
+        }
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
