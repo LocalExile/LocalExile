@@ -743,7 +743,8 @@ public static partial class Game
             double increasedSpeed = spell
                 ? (double)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct]
                     + Raw(Stat.BaseCastSpeedPlusPct)
-                : (double)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct);
+                : (double)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)
+                    + (double)Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) * (golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
             double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
                 * (1 + increasedSpeed / 100);
             speed *= Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
