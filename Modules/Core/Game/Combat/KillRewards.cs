@@ -263,14 +263,19 @@ public static partial class Game
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
-        if (MonsterGivesNoItems(m)
+        if (m.AnimatedStrongboxWeapon is null && (MonsterGivesNoItems(m)
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
-            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0 || !GameEvents.AllowsLoot(player))
+            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0) || !GameEvents.AllowsLoot(player))
         {
             if (!award) return [];
             List<ItemDrops.Drop> released = [];
             MapPilfering.ReleaseOnKill(player, m, released);
             return released.Count == 0 ? [] : ItemDrops.Stacked(released);
+        }
+        if (m.AnimatedStrongboxWeapon is { } weapon)
+        {
+            if (!award) return [weapon];
+            return Interlocked.Exchange(ref m.AnimatedStrongboxWeapon, null) is { } held ? [held] : [];
         }
 
         var lootStats = PlayerStatValues(player);

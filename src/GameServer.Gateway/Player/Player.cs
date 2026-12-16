@@ -563,6 +563,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
     /// <summary>Restore this actor before area entry hooks, even outside the population reveal radius.</summary>

@@ -999,8 +999,8 @@ public static partial class MapStrongboxes
         if (StrongboxCatalog.IsFixedUniqueMapChest(box.Unique))
         {
             var vessel = box with { Phase = 2 };
-            var items = PlaceRewards(player, vessel).ToArray();
             area.Boxes![box.Index] = vessel;
+            var items = await PlaceRewards(player, vessel);
             Keep(player, area);
             RecordOpenedChest(player);
             await GameEvents.RunContainerOpened(player, box.Unique!);
@@ -1349,13 +1349,13 @@ public static partial class MapStrongboxes
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
                 var opened = prior with { Phase = 2 };
-                var items = PlaceRewards(player, opened).ToArray();
                 area.Boxes[prior.Index] = opened;
                 Keep(player, area);
+                var items = await PlaceRewards(player, opened);
                 // All guards are dead (and daemons finished): now play the strongbox opening animation in place and drop
                 // rewards as the lid swings open.
                 await OpenPresentation(player, opened);
-                if (items.Length > 0)
+                if (items.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
                     {
                         foreach (var item in items) await PresentReward(viewer, opened, item);
@@ -1403,29 +1403,84 @@ public static partial class MapStrongboxes
     static Task PresentReward(Player player, Box box, (uint Id, WorldItemObject Ground, string Name) item) =>
         SendGroundItem(player, item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}", justDropped: true);
 
-    static IEnumerable<(uint Id, WorldItemObject Ground, string Name)> PlaceRewards(Player player, Box box)
+    static async Task<IReadOnlyList<(uint Id, WorldItemObject Ground, string Name)>> PlaceRewards(Player player, Box box)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)
-            || StrongboxCatalog.Find(box.Type) is not { } type) yield break;
+            || StrongboxCatalog.Find(box.Type) is not { } type) return [];
+        var instance = player.Instance;
+        var layout = player.Layout;
         var catalog = ItemsFor(player).Mods;
+        var rng = AreaRng(player);
         var mods = box.Explicits;
-        var contents = StrongboxLoot.Roll(player, type,
-            id => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id),
-            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted, (box.X, box.Y));
+        int BoxStat(string id) => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id);
+        int level = AreaLevel(player);
+        var contents = StrongboxLoot.Roll(player, type, BoxStat, level, AreaMods(player), rng, box.Corrupted, (box.X, box.Y));
         // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
         // Vaults of Atziri), so do not double-apply PartyCurrency here.
         GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);
         var items = ItemDrops.Stacked(contents);
+        bool animate = BoxStat("weapons_drop_animated") != 0;
+        List<(uint Id, WorldItemObject Ground, string Name)> groundItems = [];
         foreach (var drop in items)
         {
             // 3.0 to 8.5 cells from the box, as the recorded drops lie.
-            double reach = ItemDistanceMin + AreaRng(player).NextDouble() * (ItemDistanceMax - ItemDistanceMin), turn = AreaRng(player).NextDouble() * Math.Tau;
-            var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
+            double reach = ItemDistanceMin + rng.NextDouble() * (ItemDistanceMax - ItemDistanceMin), turn = rng.NextDouble() * Math.Tau;
+            var at = layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
+            if (animate && drop.Type.Components.Contains("Weapon")
+                && await SpawnAnimatedReward(instance, player, drop, at, (byte)Math.Clamp(level, 1, 100))) continue;
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            yield return (id, ground, drop.Type.Name);
+            uint id = instance.Ground.Add(ground, player);
+            groundItems.Add((id, ground, drop.Type.Name));
         }
-        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {items.Count} item(s)");
+        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {groundItems.Count} item(s)");
+        return groundItems;
+    }
+
+    static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
+        (int X, int Y) at, byte level)
+    {
+        var viewer = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+            ? player : Survivor(instance, player);
+        const string animated = "Metadata/Monsters/AnimatedItem/";
+        // shortcut: use the closest existing hostile animated rig; replace it when the box's native variety mapping is available.
+        string variant = drop.Type.Class switch
+        {
+            "Claw" => "TormentAnimatedWeaponClaw",
+            "Dagger" or "Rune Dagger" => "AnimatedWeaponWest1",
+            "Thrusting One Hand Sword" => "TormentAnimatedWeaponRapier",
+            "One Hand Axe" => "AnimatedWeaponMonster1",
+            "Two Hand Axe" => "AnimatedWeaponMonster2",
+            "One Hand Mace" or "Sceptre" or "Two Hand Mace" => "AnimatedWeaponWest7",
+            "Staff" or "Warstaff" => "AnimatedWeaponDescent2",
+            "Two Hand Sword" => "AnimatedWeaponMonster4",
+            "Bow" => "AnimatedWeaponWest8",
+            "Wand" => "AnimatedWeaponWest6",
+            _ => "AnimatedWeaponMonster3",
+        };
+        if (viewer is null || Monsters.Find(animated + variant) is not { Supported: true } variety) return false;
+        VisibleItem look = new(0, drop.Type.VisualIdentity, drop.Type.Stance,
+            drop.Type.ClassRow is >= 0 and < 255 ? (byte)(drop.Type.ClassRow + 1) : (byte)1);
+        IReadOnlyList<VisibleItem> looks = drop.Type.Class == "Bow"
+            ? [.. variety.Weapons.Where(w => w.Slot != 1), look with { Slot = 1, Stance = 0xff, Type = 0x68 }]
+            : [look];
+        bool admitted = false;
+        try
+        {
+            await SpawnMonster(viewer, variety, level, MonsterRarity.Normal, at.X, at.Y,
+                name: "Animated Weapon", ownedLooks: looks, bulk: true,
+                ownedCurrent: () => ReferenceEquals(viewer.Instance, instance),
+                owned: (_, monster) =>
+                {
+                    monster.NoRewards = true;
+                    monster.AnimatedStrongboxWeapon = drop;
+                    admitted = true;
+                });
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+        {
+            // A body already admitted to this instance keeps the item if its viewer disconnects during spawn output.
+        }
+        return admitted;
     }
 
     public static void Describe(Player player, JsonObject state)

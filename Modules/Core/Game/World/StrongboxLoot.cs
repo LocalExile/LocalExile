@@ -271,8 +271,7 @@ public static class StrongboxLoot
                     int low = gem.ExperienceFor(gemLevel), high = gemLevel < top ? gem.ExperienceFor(gemLevel + 1) : low + 1;
                     result[i] = result[i] with { Item = result[i].Item with { GemExperience = low + rng.Next(Math.Max(1, high - low)) } };
                 }
-        // Deshret's Storm, "Contained Weapons are Animated": its weapons drop identified, ready for Animate Weapon (the
-        // user's account of the retail box: "considered identified and animated upon opening").
+        // The strongbox animates these weapons on release; the original identified item is recovered on their death.
         bool animated = boxStat("weapons_drop_animated") != 0;
         if (animated)
             for (int i = 0; i < result.Count; i++)
