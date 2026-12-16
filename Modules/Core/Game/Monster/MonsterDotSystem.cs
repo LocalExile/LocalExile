@@ -14,7 +14,7 @@ public static partial class Game
         area.Systems.Add("monster damage over time", AreaPhase.Ailments, a =>
         {
             if (running.Value
-                || !(a.HasActiveDots || SkillDots.TryGetValue(a, out var skills) && skills.Count != 0 || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
+                || !(a.HasActiveDots || HasSkillDots(a) || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
                     || HasSoulrendDamage(a) || HasDarktongueKissDamage(a) || HasFleshrendDamage(a) || HasBlightDamage(a) || HasScorchingRayDamage(a)
                     || HasTrarthusBurn(a) || HasConflagrationBurn(a) || HasCorruptedBloodDamage(a) || HasBloodSpellDamage(a))
                 || !CurrentGameWork || frames.View is not { } view || view.Closed || view.LeavingArea

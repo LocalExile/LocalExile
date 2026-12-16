@@ -121,7 +121,13 @@ public static class MergedContentLoader
         string contacts;
         try { contacts = Resolve(directory, "animation-contacts.json", optional: true); }
         catch (FileNotFoundException) { return new(map, tables); }
-        return new(map, tables) { Animations = AnimationContacts.ReadOverlay(File.ReadAllText(contacts)) };
+        string contactsJson;
+        try { contactsJson = File.ReadAllText(contacts); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"animation-contacts.json: unable to read {contacts}: {e.Message}", e);
+        }
+        return new(map, tables) { Animations = AnimationContacts.ReadOverlay(contactsJson) };
     }
 
     // Accept Windows cache separators on Unix. Resolve one component at a time, without traversal or links.
