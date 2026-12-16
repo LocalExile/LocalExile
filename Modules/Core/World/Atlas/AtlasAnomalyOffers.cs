@@ -256,8 +256,7 @@ public static partial class AtlasAnomalies
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
             if (player.TalkingTo != 0)
             {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
+                ClearNpcDialogueState(player);
                 await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue after the gift");
             }
             await ClearInstanceAnomaly(player, state);

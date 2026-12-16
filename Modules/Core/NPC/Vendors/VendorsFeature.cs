@@ -764,9 +764,11 @@ static class VendorsFeature
     // window stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
     internal static async Task CloseSale(Player player, bool accepted, bool toList = false)
     {
-        toList &= player.Sale is not null && NpcWindowHasList(player);
         NpcSale? sale;
         lock (player.Npcs) sale = player.Sale;
+        uint talkingId = player.TalkingTo;
+        toList &= sale is not null && talkingId != 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && NpcWindowHasList(player);
         if (sale is null) Console.WriteLine($"[gateway] {player.Connection.Remote} trade: no sale open");
         accepted &= sale is not null;
         var items = ItemsOf(player);
@@ -860,14 +862,13 @@ static class VendorsFeature
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
         // Neither Cancel nor Accept sends 0x85 for it, so end it here; the player's own Cancel goes back to the options.
-        if (toList)
+        if (toList && talkingId != 0 && player.TalkingTo == talkingId
+            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
             ReturnToNpcListAfterSale(player);
             return;
         }
-        player.NpcWindowOpen = false;
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
     }
 
@@ -918,8 +919,7 @@ static class VendorsFeature
         if (player.Character.Ssf)
         {
             if (player.Commands is { } cmds) await cmds.Reply("Async-trade merchant shops are unavailable in Solo Self-Found.");
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            ClearNpcDialogueState(player);
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (async trade unavailable in SSF)");
             return;
         }
@@ -928,8 +928,7 @@ static class VendorsFeature
         if (MerchantOwner(player) is not { } ownerAccount)
         {
             player.Shop = null;
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            ClearNpcDialogueState(player);
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (no merchant visit)");
             return;
         }

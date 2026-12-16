@@ -179,6 +179,8 @@ public static partial class Game
             && player.StashAt == at
             && GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
         if (!Current()) return;
+        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening stash");
+        if (!Current()) return;
         player.Shop = null;
         player.StashOpen = true;
         player.GuildStashOpen = false;
@@ -219,12 +221,7 @@ public static partial class Game
     public static async Task OpenAsyncTradeStash(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
-        player.NpcRewardOffer = null;
+        ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for async-trade stash");
         if (player.Character.Ssf)
         {

@@ -144,14 +144,8 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
-        player.NpcListReturn = null;
-        player.NpcWindowOpen = false;
-        player.NpcOptionPicked = false;
+        ClearNpcDialogueState(player);
         player.TalkingTo = id;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcRewardOffer = null;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
         if (await ContinueQuestConversation(player, id, onClick: true)) return;
@@ -188,6 +182,7 @@ public static partial class Game
         if (id != 0 && player.InNpcTalk && !IsWoundedExile())
         {
             player.InNpcTalk = false;
+            player.NpcListReturn = null;
             if (player.NpcFinishFlag is { } finish)
             {
                 player.NpcFinishFlag = null;
@@ -227,12 +222,13 @@ public static partial class Game
         player.NpcFinishLeagueFlag = null;
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
-        if (hasList && id != 0 && player.TalkingTo == id)
+        player.NpcRewardItems.Clear();
+        if (hasList && id != 0 && player.TalkingTo == id && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
             ReturnToNpcList(player, id, NpcWindowCloseSeconds);
             return;
         }
-        player.TalkingTo = 0;
+        ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
 
         bool IsWoundedExile()
@@ -285,6 +281,7 @@ public static partial class Game
         player.NpcListReturn = null;
         player.NpcWindowOpen = false;
         player.NpcOptionPicked = true;
+        ForgetNpcWalkOff(player);
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 
