@@ -66,6 +66,36 @@ public static partial class Game
             or "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/SynthesisGolemHigh")
         || ActiveMinionLink(player, g, now) is not null;
 
+    // Sample between changes. Two overlapping poisons count as one ailment but grant two stacks of shield regeneration.
+    static (double LifeFraction, double Shield) MinionAilmentRegeneration(SpawnedMonster m, double from, double now)
+    {
+        int perKind = m.Effects[Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou];
+        int frozen = m.Effects[Stat.LifeRegenerationPerMinutePctWhileFrozen];
+        int perStack = m.Effects[Stat.EnergyShieldRegenerationRatePerMinutePerPoisonStack];
+        if (from >= now || (perKind == 0 && frozen == 0 && perStack == 0)) return default;
+        var poison = perKind != 0 || perStack != 0 ? m.Poisons.ActiveSeconds(from, now) : default;
+        double seconds = perKind == 0 ? 0 : poison.Poisoned + m.Bleeds.IgnitedSeconds(from, now);
+        double frozenSeconds = 0;
+        if (perKind != 0 || frozen != 0)
+        {
+            for (double at = from; at < now;)
+            {
+                double end = Math.Min(now, m.Ailments.NextChangeAt(at));
+                if (perKind != 0)
+                {
+                    end = Math.Min(end, m.Ignites.NextChangeAt(at));
+                    end = Math.Min(end, m.RuleAilments.NextChangeAt(at, static _ => true));
+                }
+                if (end <= at) break;
+                var kinds = ElementalHitAilmentsOn(m, at);
+                seconds += System.Numerics.BitOperations.PopCount((uint)kinds) * (end - at);
+                if ((kinds & ElementalHitAilments.Freeze) != 0) frozenSeconds += end - at;
+                at = end;
+            }
+        }
+        return ((seconds * perKind + frozenSeconds * frozen) / 6000d, poison.Stacked * perStack / 60d);
+    }
+
     public static void GolemStepLocked(Player player, GolemState.Golem g, double now)
     {
         var m = g.Monster;
@@ -147,15 +177,19 @@ public static partial class Game
             if (g.MaximumShield >= 1000) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield);
             if (g.MaximumShield >= 1500) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield);
         }
-        double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
+        int movingFlat = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving);
+        int movingPct = RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving);
+        double movingSeconds = movingFlat == 0 && movingPct == 0 ? 0 : m.Walk.MovingSeconds(oldLastStep, now);
+        var ailmentRegen = MinionAilmentRegeneration(m, oldLastStep, now);
+        double flatRegen = movingFlat * movingSeconds / 60d + elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
             + shieldRegen / 60d
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
             + (MonsterOnLowLife(m) ? RecoveryStat(Stat.LifeRegenerationRatePerMinuteWhileOnLowLife) / 60d : 0)
-            + (m.Walk.Moving(now) ? RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) / 60d : 0)
             + (m.Life < m.MaxLife ? RejuvenationMinionRegeneration(player, m, now) : 0));
         if (m.Ignites.Burning && RecoveryStat(Stat.LifeRegenerationPerMinuteWhileIgnited) is int ignitedRegen and not 0)
             flatRegen += m.Ignites.IgnitedSeconds(oldLastStep, now) * ignitedRegen / 60d;
-        double proportionalRegen = elapsed * (regen
+        double proportionalRegen = ailmentRegen.LifeFraction + movingPct * movingSeconds / 6000d
+            + elapsed * (regen
             + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0))
             + Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * g.RecallRate / 6000d;
         if (GolemSaneRegeneration.TryGetValue(g, out var saneRecovery))
@@ -198,6 +232,8 @@ public static partial class Game
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
+        if (ailmentRegen.Shield > 0)
+            convertedRegen += ailmentRegen.Shield * EnergyShield.RegenerationMultiplier(RecoveryStat);
         if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
         {
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
