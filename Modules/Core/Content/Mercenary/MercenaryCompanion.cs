@@ -736,7 +736,8 @@ public sealed partial class MercenaryModule
             supportStatsByEffect.TryGetValue(entry.Effect, out var supp);
             var offence = EvaluateCompanionOffence(player, variety, merc, computed, entry, supp,
                 selfBuffStats: null, linkOff: default, target: null, now: 0, useOffHand: false);
-            double cd = ScaleCooldown(entry.CooldownSeconds, computed.StatValues, supp);
+            double cd = ScaleCooldown(entry.CooldownSeconds, computed.StatValues, supp,
+                SkillsFor(player).IsTravel(entry.Effect));
             scaledKit.Add(entry with { Attack = offence.Attack, CooldownSeconds = cd });
         }
 
@@ -795,11 +796,14 @@ public sealed partial class MercenaryModule
         player.Instance?.World.MonsterOrigins.TryGetValue(target.ObjectId, out var origin) == true
         && (origin.Object.MercenaryBuild != 0 || origin.Object.Stats?.Any(s => s.Key == Stat.IsRogueExile && s.Value > 0) == true);
 
-    static double ScaleCooldown(double baseSeconds, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? supp)
+    static double ScaleCooldown(double baseSeconds, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? supp, bool travel)
     {
         if (baseSeconds <= 0) return 0;
         int cdr = stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
             + (supp?.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) ?? 0);
+        if (travel) cdr += stats.GetValueOrDefault(Stat.TravelSkillCooldownSpeedPlusPct)
+            + (supp?.GetValueOrDefault(Stat.TravelSkillCooldownSpeedPlusPct) ?? 0);
         return Math.Max(0.2, baseSeconds / Math.Max(0.2, 1.0 + cdr / 100.0));
     }
 
