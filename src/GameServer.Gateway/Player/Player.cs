@@ -641,8 +641,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     readonly Dictionary<string, IReadOnlyDictionary<uint, int>> temporaryStats = new(StringComparer.Ordinal);
     System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>> temporaryStatsSnapshot =
         System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>>.Empty.WithComparers(StringComparer.Ordinal);
-    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats)
+    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats) =>
+        SnapshotTemporaryStats(stats, int.MaxValue);
+
+    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats, int maxCount)
     {
+        ArgumentNullException.ThrowIfNull(stats);
+        if (stats.Count > maxCount) throw new ArgumentException("Too many monster stats.", nameof(stats));
         if (stats is System.Collections.Immutable.ImmutableDictionary<uint, int> immutable
             && ReferenceEquals(immutable.KeyComparer, EqualityComparer<uint>.Default)
             && ReferenceEquals(immutable.ValueComparer, EqualityComparer<int>.Default)
@@ -650,7 +655,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             && ReferenceEquals(frozen.Comparer, EqualityComparer<uint>.Default))
             return stats;
         var copy = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<uint, int>();
-        foreach (var (id, value) in stats) copy.Add(id, value);
+        foreach (var (id, value) in stats)
+        {
+            if (maxCount-- <= 0) throw new ArgumentException("Too many monster stats.", nameof(stats));
+            copy.Add(id, value);
+        }
         return copy.ToImmutable();
     }
 

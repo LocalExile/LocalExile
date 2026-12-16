@@ -1181,10 +1181,11 @@ public static partial class Game
         if (!scripted && !ownKit && scriptedSkills is null && ownedSkills is null
             && (MonsterKitHooks.HasAttackOverrides || MonsterKitHooks.HasKitCustomizers))
         {
+            var tormentGrants = !friendly && mods.Mods.Count > 0 ? WithTormentGrants(player, mods, null) : null;
             var customizeCtx = new MonsterKitHooks.KitCustomizeContext(player, variety, level, rarity, friendly, mods.Effects);
             if (kit.Count > 0)
             {
-                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, kit, stageSkill is not null);
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, kit, stageSkill is not null, tormentGrants);
                 if (!ReferenceEquals(customized, kit))
                 {
                     kit = customized;
@@ -1194,7 +1195,7 @@ public static partial class Game
             else if (skill is not null && (MonsterKitHooks.HasAttackOverride(variety.Id, effect) || MonsterKitHooks.HasKitCustomizers))
             {
                 IReadOnlyList<MonsterKitSkill> seed = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
-                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, seed, stageSkill is not null);
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, seed, stageSkill is not null, tormentGrants);
                 if (!ReferenceEquals(customized, seed))
                 {
                     kit = customized;

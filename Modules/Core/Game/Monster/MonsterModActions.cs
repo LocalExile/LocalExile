@@ -292,7 +292,7 @@ public static partial class Game
 
         var initialFrames = player.Frames;
         var rules = CombatLifetime;
-        var snapshot = SpawnedMonster.SnapshotTemporaryStats(stats);
+        var snapshot = SpawnedMonster.SnapshotTemporaryStats(stats, 1024);
 
         bool Apply(GameArea targetArea)
         {
