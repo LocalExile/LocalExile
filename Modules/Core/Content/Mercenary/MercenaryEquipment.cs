@@ -63,7 +63,7 @@ public static class MercenaryEquipment
         Fortified = 1024, MaximumFortification = 2048,
         LifeLeech = 4096, ShieldLeech = 8192, Leech = LifeLeech | ShieldLeech,
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
-        Cursed = 64, Moving = 128,
+        Cursed = 64, Moving = 128, LowLife = 256,
     }
 
     static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
@@ -103,6 +103,7 @@ public static class MercenaryEquipment
         if (Needs(Wearer.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= Wearer.Shocked;
         if (Needs(Wearer.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= Wearer.Cursed;
         if (Needs(Wearer.Moving) && m.Walk.Moving(now)) state |= Wearer.Moving;
+        if (Needs(Wearer.LowLife) && global::Game.MonsterOnLowLife(m)) state |= Wearer.LowLife;
         return state & watch;
     }
 
@@ -215,9 +216,12 @@ public static class MercenaryEquipment
             }
             Add(id, value);
         }
-        // Resolve the wearer's phasing sources after summing every slot. The recent event
-        // already invalidates this equipment snapshot on activation and expiry.
-        if (recent is not null && (rolls.GetValueOrDefault(Stat.GainPhasingIfEnemyKilledRecently) > 0
+        // Resolve phasing once across all sources, including overlapping kill and low-life windows.
+        bool phaseOnLowLife = rolls.GetValueOrDefault(Stat.GainPhasingWhileYouHaveLowLife) > 0;
+        if (recent is not null && (phaseOnLowLife || rolls.GetValueOrDefault(Stat.GainOnslaughtWhileOnLowLife) != 0))
+            watched |= Wearer.LowLife;
+        if (recent is not null && (phaseOnLowLife && (wearer & Wearer.LowLife) != 0
+            || rolls.GetValueOrDefault(Stat.GainPhasingIfEnemyKilledRecently) > 0
                 && recent.Contains(StatConditions.KilledEnemy)
             || rolls.GetValueOrDefault(Stat.PhasingIfBlockedRecently) > 0 && recent.Contains(StatConditions.Blocked)))
         {
@@ -1215,6 +1219,7 @@ public static class MercenaryEquipment
             }
         }
         if (stats.GetValueOrDefault(Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || (wearer & Wearer.LowLife) != 0 && stats.GetValueOrDefault(Stat.GainOnslaughtWhileOnLowLife) != 0
             || stats.GetValueOrDefault(Stat.GainOnslaughtWhileYouHaveFortify) != 0)
             ApplyMercenaryOnslaught(stats);
         if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
