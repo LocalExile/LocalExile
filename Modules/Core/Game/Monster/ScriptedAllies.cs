@@ -53,9 +53,28 @@ public static partial class Game
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
         var effects = hitEffects ?? source.Effects;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
-        if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
-            UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
-            effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
+        if (!attack.Spell && !ignoreEvasion)
+        {
+            int accuracy = effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
+            if (hitEffects is not null && !attack.Secondary)
+            {
+                // Contact can be later than release. Use this ally's position and mark,
+                // never the summoner's location or the target chosen at release.
+                ignoreEvasion = (weaponLocal?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
+                    || weaponLocal?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) is > 0 && BurningTarget(player, target, now)
+                    || effects[Stat.HitsCannotBeEvadedVsBlindedEnemies] != 0 && Blinded(player, targetId, now);
+                int close = effects[Stat.AccuracyRatingPlusPctFinalVsEnemiesInCloseRangeFromMastery];
+                int unique = effects[Stat.AccuracyRatingPlusPctFinalVsUniqueEnemiesFromMastery];
+                int marked = TargetStateModifiers.MarkedAccuracyMorePct(effects.Stats);
+                if (!ignoreEvasion && (close != 0 || unique != 0 || marked != 0))
+                    accuracy = TargetAccuracy.AgainstTarget(accuracy, unique, close, target.Rarity == MonsterRarity.Unique,
+                        close != 0 && TargetAccuracy.InCloseRange(Dist(source.Walk.Position(now), target.Walk.Position(now))),
+                        marked != 0 && target.HasCurses && target.Curses.HasMark(sourceId, now) ? marked : 0);
+            }
+            if (!ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
+                UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
+                accuracy)), random.Next(100))) return false;
+        }
         blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
             && effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
