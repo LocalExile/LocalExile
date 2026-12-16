@@ -962,6 +962,17 @@ public static partial class Game
                 g.Pulses.Add(new(fall, cell, when, 1, Once: true) { Next = when });
             return;
         }
+        if (a.Effect is 3229 or 3239 && g.Definition.Kind == "Spectre")
+        {
+            var direction = (ProjectileSession.Vector(action.Aim) - ProjectileSession.Vector(at)).Unit;
+            var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+            int reach = SkillArea.Radius(30 + GolemStat(a.Stats, Stat.ActiveSkillBaseAreaLengthPlus),
+                stats.GetValueOrDefault, spell: true);
+            foreach (var (id, target) in player.Area.MonstersNear(at, reach).ToArray())
+                if (GroundSlamWave.Covers((direction.X, direction.Y), at, target.Walk.Position(now), 25, reach))
+                    GolemHitLocked(player, g, a, id, target, now);
+            return;
+        }
         if (SpectreIncaLaser(a.Effect))
         {
             var origin = ProjectileSession.Vector(at);
