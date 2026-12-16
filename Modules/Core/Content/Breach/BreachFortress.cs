@@ -959,7 +959,8 @@ public sealed class BreachFortress
         {
             var at = m.Walk.Position(AreaTime(m));
             await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.Enraged));
-            for (int g = 0; g < 2; g++)
+            int gifts = atlas.RollWombgiftQuantity(2, rng);
+            for (int g = 0; g < gifts; g++)
             {
                 string giftId = atlas.RollWombgiftBaseId(m, rng);
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
