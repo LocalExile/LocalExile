@@ -690,6 +690,14 @@ public static partial class Game
         }
         if (blocked)
         {
+            (uint stat, string curse) = attack.Spell
+                ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+                : projectileContact ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+                : !attack.Ranged && attack.Projectile is null ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment")
+                : (0u, "");
+            if (stat != 0 && m.Effects[stat] != 0 && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                ApplyItemCurseLocked(player, source, curse, 15, now, m.Effects.Stats, ignoresLimit: true, casterId: comp.EntityId);
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
