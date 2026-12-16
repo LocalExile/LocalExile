@@ -620,9 +620,11 @@ public static partial class Game
     }
 
     // Burning Damage is Fire Damage over time, from whatever gives it. Righteous Fire's own burn: StartResourceRecovery.
-    static bool TakesFireOverTime(Player player, double now) =>
+    static bool TakesFireOverTime(Player player, double now, Func<uint, int> get) =>
         player.Degens.Fire > 0 || now < player.TakingHazardFireUntil
-        || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
+        || get(Stat.UnaffectedByIgnite) == 0 && get(Stat.VirtualUnaffectedByIgnite) == 0
+            && get(Stat.UnaffectedByDamagingAilments) == 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
         || HerEmbraces.TryGetValue(player, out var embrace) && embrace.PerSecond > 0 && now < embrace.Until
         || FlameTouchedOf(player)?.Source is not null
         || ChargeFireDegenerationActive(player, now);

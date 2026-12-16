@@ -484,7 +484,8 @@ public static partial class Game
                             case "chill": p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Chill, mag, seconds, pNow, PGet, pRng); break;
                             case "shock":
                                 long shocks = p.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
-                                p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Shock, mag, seconds, pNow, PGet, pRng);
+                                p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Shock, mag, seconds, pNow, PGet, pRng,
+                                    canInflict: null, source: sourceId);
                                 if (p.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > shocks)
                                     ReflectShockLocked(p, pNow, PGet);
                                 break;

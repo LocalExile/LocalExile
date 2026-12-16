@@ -128,9 +128,10 @@ public static class ArenaHazards
             int Get(uint key) => stats.GetValueOrDefault(key);
             var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) != 0 ? DamagePacket.Empty
                 : PlayerDamageTaken.ShiftOverTime(rawAt(p.Walk.Position(now), false), Get);
-            // Half a step longer than the step: the next one is never a frame too late to go on with it.
-            if (raw[DamageType.Fire].Min > 0) p.TakingHazardFireUntil = now + seconds * 1.5;
             var immune = PlayerImmunities(p); uint before = p.PlayerLife; uint reservedBefore = p.PlayerReservedLife; double shield = p.EnergyShield.Current;
+            // Half a step longer than the step: the next one is never a frame too late to go on with it.
+            if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
+                p.TakingHazardFireUntil = Math.Max(p.TakingHazardFireUntil, now + seconds * 1.5);
             uint manaBefore = p.PlayerMana;
             int loss = 0;
             foreach (var type in DamageTypes.ConversionOrder)

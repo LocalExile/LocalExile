@@ -1935,6 +1935,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
+                LastStoppedTakingFireAt = NoBurningDamageUntil = TakingHazardFireUntil = double.NegativeInfinity;
+                TakingFireLastTick = false;
             }
             PreviousLife = playerLife;
             bool changed = playerLife != value;

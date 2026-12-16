@@ -18,6 +18,7 @@ public readonly record struct DamageTakenWindow(double Start, double End, double
 
     public double Seconds(double from, double until)
     {
+        if (until <= from) return 0;
         if (Nothing is { } none)
         {
             var rest = this with { Nothing = null };

@@ -417,6 +417,7 @@ public static partial class Game
         ClearDoubleStrikeMomentum(player);
         ClearTrauma(player);
         ClearWardBreakOnDeath(player);
+        KeepChillingAreaLightning(player, 0);
         player.StrikeLocations.Clear();   // skill_location_memory is CancelOnDeath
         player.SpiritChieftains.End(AreaTime(player));   // the chieftain minion dies with the player
         player.Totems.KillAll(AreaTime(player));   // and his totems (the tick sends their deaths)
@@ -2002,7 +2003,10 @@ public static partial class Game
                     }
                     if (takingDotNow && !player.TakingDotLastTick) dotOnset = recoveryFrom;
                     player.TakingDotLastTick = takingDotNow;
-                    bool takingFireNow = burnPerSecond > 0 || TakesFireOverTime(player, now);
+                    bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
+                    bool canTakeFire = !player.Immune && !InGracePeriod(player) && RecoveryStat(Stat.BaseCannotBeDamaged) == 0
+                        && !PlayerImmunities(player, recoveryStats).Contains(DamageType.Fire) && !healsElemental;
+                    bool takingFireNow = canTakeFire && (burnPerSecond > 0 || TakesFireOverTime(player, now, RecoveryStat));
                     if (player.TakingFireLastTick && !takingFireNow) player.LastStoppedTakingFireAt = now;
                     player.NoBurningDamageUntil =
                         RecoveryStat(Stat.TakeNoFireDamageOverTimeIfStoppedTakingFireDamageOverTimeRecently) != 0
@@ -2023,7 +2027,6 @@ public static partial class Game
                         * DegenSeconds(burnWindow, lethe, recoveryFrom, now) * finalTakenFactor;
                     burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
-                    bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
                         elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,

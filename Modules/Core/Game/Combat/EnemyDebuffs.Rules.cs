@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -1476,12 +1477,12 @@ public static partial class Game
 
     // Algor Mortis: the players of an area whose Chilling Areas also grant increased Lightning Damage taken. A hit or a
     // burn asks where the monster stands then, so a monster that enters or leaves a Chilling Area needs no step.
-    static readonly RuleTable<GameArea, Dictionary<Player, int>> ChillingAreaLightning = new();
+    static readonly RuleTable<GameArea, ConcurrentDictionary<Player, int>> ChillingAreaLightning = new();
 
     static void KeepChillingAreaLightning(Player player, int pct)
     {
         if (pct > 0) ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct;
-        else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.Remove(player);
+        else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.TryRemove(player, out _);
     }
 
     /// <summary>The increased Lightning Damage a monster takes in the Chilling Areas of Algor Mortis's wearers. It is the

@@ -166,8 +166,7 @@ public static partial class Game
             if (!effect.SelfShockAvoided.Value)
                 until = Math.Max(until, effect.Ends);
         }
-        if (player.ElementalAilments.HoldShock(FlaskShockHolder, until > now ? 50 : 0, until, now, get))
-            ReflectShockLocked(player, now, get);
+        player.ElementalAilments.HoldShock(FlaskShockHolder, until > now ? 50 : 0, until, now, get);
     }
 
     // A unique flask's own buffs: BuffDefinitions rows named after the flask (unique_flask_rumis_concoction "Rumi's

@@ -2,13 +2,14 @@
 // a triggered one too; a totem, a trap, a mine and a Mirage Archer do not.
 public static partial class Game
 {
-    static IEnumerable<GolemState.Golem> DamageableMinions(Player player) => UtilityFighters(player).Where(g =>
-        GolemCurrent(player, g) && !g.Monster.WorldHidden && !g.Monster.Invulnerable && !GolemCannotBeDamaged(g));
+    static IEnumerable<GolemState.Golem> DamageableMinions(Player player, double now) => UtilityFighters(player).Where(g =>
+        GolemCurrent(player, g) && !g.Monster.WorldHidden && !g.Monster.Invulnerable && !GolemCannotBeDamaged(g)
+        && !MinionRecentlySummonedImmune(g, now));
 
     /// <summary>The additional arrows a minion's sacrifice gives the player's next bow attack; 0 without a minion to sacrifice.</summary>
     static int MinionArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.SacrificeMinionToFireXAdditionalArrows) is > 0 and var arrows
-            && WeaponProfileFor(player, activeSet: true).Bow && DamageableMinions(player).Any() ? arrows : 0;
+            && WeaponProfileFor(player, activeSet: true).Bow && DamageableMinions(player, AreaTime(player)).Any() ? arrows : 0;
 
     /// <summary>The same for one skill: 0 for another attack and for a spell.</summary>
     static int MinionArrowsFor(Player player, int effect) =>
@@ -18,8 +19,9 @@ public static partial class Game
     /// minion there are none.</summary>
     static int TakeMinionArrows(Player player, int arrows)
     {
-        if (arrows == 0 || DamageableMinions(player).ToArray() is not { Length: > 0 } minions) return 0;
-        GolemDieLocked(player, minions[AreaRng(player).Next(minions.Length)], ProjectileWorldTime(player), ownerConsumed: true);
+        double now = ProjectileWorldTime(player);
+        if (arrows == 0 || DamageableMinions(player, now).ToArray() is not { Length: > 0 } minions) return 0;
+        GolemDieLocked(player, minions[AreaRng(player).Next(minions.Length)], now, ownerConsumed: true);
         return arrows;
     }
 }
