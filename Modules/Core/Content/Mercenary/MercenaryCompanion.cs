@@ -893,14 +893,14 @@ public sealed partial class MercenaryModule
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // These skills are driven by dedicated companion handlers even when they have no generic hit or self-buff.
-        foreach (int effect in combatEffects.Where(e => e is 11460 or 9485 or 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
+        foreach (int effect in combatEffects.Where(e => e is 4616 or 4623 or 11460 or 9485 or 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
         {
             if (baseKit.Any(k => k.Effect == effect)) continue;
             var native = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count));
             double cooldown = skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d;
             if (effect == 5504)
                 native = native with { Summon = MonsterTotemOf(skills, effect, merc.Level), Use = null };
-            baseKit.Add(new(effect, native with { Effect = effect, Spell = true, Range = Math.Max(30, native.Range) }, cooldown));
+            baseKit.Add(new(effect, native with { Effect = effect, Spell = effect is not (4616 or 4623 or 9485), Range = Math.Max(30, native.Range) }, cooldown));
         }
 
         for (int i = 0; i < baseKit.Count; i++)
@@ -3158,7 +3158,7 @@ public sealed partial class MercenaryModule
             }
             m.Walk.Order(here.X, here.Y, now);
         }
-        else if (attack.Use is { Shape: MonsterSkillShape.Travel } && travelLanding is { } land)
+        else if (skill.Effect != 4616 && attack.Use is { Shape: MonsterSkillShape.Travel } && travelLanding is { } land)
         {
             aim = land;
             actionTargetId = null;
@@ -3456,7 +3456,7 @@ public sealed partial class MercenaryModule
         }
 
         // 3. Travel skill landing impact
-        if (attack.Use is { Shape: MonsterSkillShape.Travel })
+        if (effect != 4616 && attack.Use is { Shape: MonsterSkillShape.Travel })
         {
             if (pending.TravelLanding is { } warp && SkillCatalog.ActionTypeId(effect) == "LightningWarp")
             {
@@ -3502,7 +3502,9 @@ public sealed partial class MercenaryModule
         if (SkillsFor(player).EffectId(effect) is var arrowCloneId
             && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
         {
-            ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
+            return ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
+        }
+
         if (effect == 5305 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } bladefall)
         {
             var session = ProjectilesFor(player);
@@ -4287,38 +4289,67 @@ public sealed partial class MercenaryModule
         });
     }
 
-    static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
-        bool isBlink, double now)
+    static bool ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        bool blink, double now)
     {
         int effect = pending.Skill.Effect;
-        var m = comp.Monster;
-        var here = m.Walk.Position(now);
+        var actor = comp.Monster;
+        var session = ProjectilesFor(player);
+        if (!session.Active || actor.Variety is not { } variety || comp.Computed.Weapons.MainHand is not { IsBow: true } hand
+            || NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return false;
+        var here = actor.Walk.Position(now);
         var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
             ? pending.Target.Walk.Position(now) : pending.Aim;
-        var cloneAt = isBlink ? pending.From : aim;
-        if (isBlink && pending.TravelLanding is null
-            && CompanionTravelLanding(player, m, here, aim) is { } landing)
+        var destination = blink ? CompanionTravelLanding(player, actor, here, aim) : player.Layout.Near(aim);
+        if (destination is not { } target || target == here) return false;
+        const string arrow = "Metadata/Projectiles/DefaultArrow";
+        var flight = new ProjectileProfile(arrow)
         {
-            m.Walk.Teleport(landing.X, landing.Y, now);
-            player.Minions.OutputQueue.Add(new(
-                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                null, comp.EntityId, m, WorldId: comp.EntityId));
-        }
-        var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack
-            ?? UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Summon = null, Use = null, Ranged = true, Range = 60 };
-        var cloneAttack = bowBase with { Summon = null, Use = null, Trap = null, Strike = null, ComboSteps = null };
-        const int cloneLimit = 3;
-        while (comp.ActiveSummons.Count(s => s.SourceEffect == effect) >= cloneLimit)
+            Range = Dist(here, target), Speed = ProjectileSpeed.CellsPerSecond(1000, key => actor.Effects[key], native.GetValueOrDefault),
+            DirectDamage = false, Lobbed = true, CannotReturn = true,
+        };
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        var owner = session.ActorKey(comp.EntityId, actor);
+        var use = new ProjectileUse(flight, owner, owner, 1, ProjectileSession.Vector(here), ProjectileSession.Vector(target))
         {
-            int idx = comp.ActiveSummons.FindIndex(s => s.SourceEffect == effect);
-            if (idx >= 0) comp.ActiveSummons.RemoveAt(idx);
-            else break;
-        }
-        double lifetime = 3.0;
-        var native = GolemData.TrySkill(SkillsFor(player), effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
-        if (native is not null && native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var durMs)
-            lifetime = Math.Clamp(durMs / 1000.0, 2.0, 20.0);
-        comp.ActiveSummons.Add(new CompanionSummon(effect, cloneAttack, cloneAt, now + lifetime, now + 0.35));
+            Sequence = pending.Sequence,
+            Payload = new ObjectProjectileOffense("mercenary clone arrow", (_, _) => ProjectileHitResult.Miss)
+            {
+                OnEnd = contact =>
+                {
+                    if (contact.Reason != ProjectileEndReason.Landing || !Current()) return;
+                    double at = ProjectileWorldTime(player);
+                    if (blink)
+                    {
+                        actor.Walk.Teleport(target.X, target.Y, at);
+                        session.World(comp.EntityId, InstanceProtocol.Teleport(comp.EntityId, target.X, target.Y), "mercenary Blink Arrow landing");
+                    }
+                    var cloneAt = blink ? here : target;
+                    var basic = new MonsterAttack(0x4000, Math.Max(.15, pending.ScaledAttack.Seconds), 60, hand.LocalDamage)
+                    {
+                        Effect = effect, Ranged = true, Projectile = new(arrow, 1000, false, 1),
+                    };
+                    var skills = BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, basic, 0)]);
+                    session.EnqueueLater(async () =>
+                    {
+                        await SpawnMonster(player, variety, actor.Level, MonsterRarity.Normal, cloneAt.X, cloneAt.Y,
+                            friendly: true, nonBlocking: true, scripted: true, ownedCurrent: Current, ownedSkills: skills,
+                            ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                            owned: (id, body) =>
+                            {
+                                double born = AreaTime(player);
+                                body.SummonerId = comp.EntityId;
+                                body.NoRewards = true;
+                                body.ExpiresAt = born + native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                                comp.WeaponFighters[id] = body;
+                                comp.ActiveSummons.Add(new(effect, basic, cloneAt, body.ExpiresAt, born + .35) { FiringTotem = body });
+                            });
+                    });
+                },
+            },
+        };
+        session.Schedule(ProjectileRuntime.Time(now), Current, () => use);
+        return true;
     }
 
     static void ExecuteCompanionTrapThrowLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
