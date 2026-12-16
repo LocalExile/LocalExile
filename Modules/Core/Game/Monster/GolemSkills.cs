@@ -426,9 +426,17 @@ public static partial class Game
             if (golem.Gear.Count > 0)
             {
                 using var leagueScope = new GameEvents.ItemLeagueScope(player);
+                int Held(ChargeType type) => golem.CombatCharges?.Held(type) ?? 0;
+                int Maximum(ChargeType type)
+                {
+                    int? inherited = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                        ? ChargeMaxima.Of(type, Get) : null;
+                    return Charges.LimitsOf(type, key => GolemStat(values, key), Held(type), inherited).Maximum;
+                }
+                ApplyMaximumChargeGear(golem.Gear, values, Held, Maximum, guardian: true);
                 if (ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
                     foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
-                        t => golem.CombatCharges?.Held(t) ?? 0, _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
+                        Held, static _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
                         AddStat(stat, value);
             }
         }

@@ -79,11 +79,14 @@ public static partial class Game
             ? (s.Endurance, s.Frenzy, s.Power) : (0, 0, 0);
 
     static int MonsterChargeMaximum(SpawnedMonster monster, ChargeType type) =>
+        MonsterChargeLimit(monster.Effects.Stats, type);
+
+    public static int MonsterChargeLimit(IReadOnlyDictionary<uint, int> stats, ChargeType type) =>
         Math.Max(0, ActorScale.Saturate(MonsterMaxCharges + (long)(type switch
         {
-            ChargeType.Endurance => monster.Effects[Stat.MapMonsterMaximumEnduranceCharges],
-            ChargeType.Frenzy => monster.Effects[Stat.MapMonsterMaximumFrenzyCharges],
-            ChargeType.Power => monster.Effects[Stat.MapMonsterMaximumPowerCharges],
+            ChargeType.Endurance => stats.GetValueOrDefault(Stat.MapMonsterMaximumEnduranceCharges),
+            ChargeType.Frenzy => stats.GetValueOrDefault(Stat.MapMonsterMaximumFrenzyCharges),
+            ChargeType.Power => stats.GetValueOrDefault(Stat.MapMonsterMaximumPowerCharges),
             _ => 0
         })));
 

@@ -19,6 +19,45 @@ public static partial class Game
         flags[names.AtMinimum] = alive && StandardChargesAtMinimum(standard, minimum, maximum, converted);
     }
 
+    // The equipment sum keeps these rolls under their original keys until the wearer's charges are known.
+    // Resolve the same condition and targets as player equipment, without borrowing the owner's limits.
+    public static bool ApplyMaximumChargeGear(IReadOnlyDictionary<uint, int> gear, Dictionary<uint, int> values,
+        Func<ChargeType, int> held, Func<ChargeType, int> maximum, bool guardian)
+    {
+        Dictionary<string, bool>? flags = null;
+        Dictionary<uint, int>? bonuses = null;
+        foreach (var (key, raw) in gear)
+        {
+            if (raw == 0 || Stats.Name(key) is not { } name || !name.Contains("_while_at_max", StringComparison.Ordinal)
+                || !name.Contains("_charges", StringComparison.Ordinal)) continue;
+            // Guardian poison and shock immunity already have dedicated handling in GolemModifiers.
+            if (guardian && key is Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges or Stat.CannotBeShockedWhileAtMaximumEnduranceCharges)
+                continue;
+            if (flags is null)
+            {
+                flags = new();
+                foreach (var type in Charges.Types)
+                    SetChargeConditionFlags(flags, type, held(type), 0, maximum(type), converted: false, alive: true);
+            }
+            var subject = new StatConditions.Subject(Flags: flags);
+            var state = StatConditions.Of(name, subject);
+            if (state != StatConditions.State.Holds) continue;
+            int amount = StatConditions.Counted(name, raw, state, subject, Stats.Has, out var targets);
+            if (targets is null) continue;
+            foreach (string target in targets)
+                if (Stats.Key(target) is uint stat && stat != key)
+                {
+                    bonuses ??= new();
+                    bonuses[stat] = ActorScale.Add(stat, bonuses.GetValueOrDefault(stat), amount);
+                }
+        }
+        // A mercenary reads and writes the same dictionary.
+        if (bonuses is not null)
+            foreach (var (key, amount) in bonuses)
+                values[key] = ActorScale.Add(key, values.GetValueOrDefault(key), amount);
+        return flags is not null;
+    }
+
     static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
         maximum >= 0 && (countsAsMaximum && maximum > 0 || !converted && effective >= maximum);
 

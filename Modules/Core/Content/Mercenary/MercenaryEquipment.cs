@@ -836,16 +836,18 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
-        bool watchCharges = ChargeEffects.HasAny(stats, ChargeScaling.RuleStats);
-        if (watchCharges)
+        int Held(ChargeType type) => type switch
         {
-            int Held(ChargeType type) => type switch
-            {
-                ChargeType.Endurance => charges.Endurance,
-                ChargeType.Frenzy => charges.Frenzy,
-                ChargeType.Power => charges.Power,
-                _ => 0,
-            };
+            ChargeType.Endurance => charges.Endurance,
+            ChargeType.Frenzy => charges.Frenzy,
+            ChargeType.Power => charges.Power,
+            _ => 0,
+        };
+        int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
+        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false);
+        if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
+        {
+            watchCharges = true;
             // EvaluateCompanionOffence checks the no-frenzy damage bonus at attack time.
             int Source(uint key) => key == Stat.DamageWhileNoFrenzyChargesPlusPct ? 0 : stats.GetValueOrDefault(key);
             foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
