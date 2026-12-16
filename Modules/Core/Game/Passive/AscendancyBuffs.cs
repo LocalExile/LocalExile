@@ -776,6 +776,7 @@ public static partial class Game
             {
                 InflictedLocked(player, m, effect);
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
+                ApplyPolaricFrostOnFreezeLocked(player, m, now);
                 frozen++;
             }
         }
