@@ -152,6 +152,14 @@ public sealed partial class MercenaryModule
             }
         }
     }
+    const ushort CompanionOnslaughtRow = 215;
+    const int CompanionOnslaughtKey = int.MaxValue;
+    static readonly IReadOnlyDictionary<uint, int> CompanionOnslaught = new Dictionary<uint, int>
+    {
+        [Stat.AttackSpeedPlusPct] = 20,
+        [Stat.BaseCastSpeedPlusPct] = 20,
+        [Stat.BaseMovementVelocityPlusPct] = 20,
+    };
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
         (int X, int Y) At, double Radius, double StrikeAt, string? ImpactArt, double ImpactSeconds)
     {
@@ -3718,7 +3726,7 @@ public sealed partial class MercenaryModule
                 },
                 onNewChill: m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy] > 0 ? RecoverFromChill : null,
                 criticalMultiplierBonus: offence.CriticalMultiplierBonus,
-                onCriticalHit: comp.Computed.Consecrate is not null ? TriggerConsecrate : null,
+                onCriticalHit: comp.Computed.Consecrate is not null || m.Effects[Stat.OnslaughtOnCritDurationMs] > 0 ? OnCompanionCriticalHit : null,
                 powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
                 {
@@ -3753,8 +3761,24 @@ public sealed partial class MercenaryModule
             player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
         }
 
-        void TriggerConsecrate()
+        void OnCompanionCriticalHit()
         {
+            int onslaughtMs = m.Effects[Stat.OnslaughtOnCritDurationMs];
+            if (onslaughtMs > 0 && (!MercenaryEquipment.MapStatsOf(player).TryGetValue(Stat.MapMercenaryHaveOnslaught, out int mapOnslaught)
+                || mapOnslaught <= 0 || comp.Mercenary.IsPermanent))
+            {
+                double seconds = onslaughtMs / 1000d;
+                int index = comp.ActiveSelfBuffs.FindIndex(buff => buff.Effect == CompanionOnslaughtKey);
+                ushort tag = index < 0 ? player.NextBuff++ : comp.ActiveSelfBuffs[index].Tag;
+                var buff = new ActiveSelfBuff(CompanionOnslaughtKey, CompanionOnslaughtRow, tag,
+                    CompanionOnslaught, now + seconds);
+                if (index < 0) comp.ActiveSelfBuffs.Add(buff);
+                else comp.ActiveSelfBuffs[index] = buff;
+                RebuildCompanionBuffStatsLocked(comp);
+                player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(CompanionOnslaughtRow, comp.EntityId,
+                    CompanionOnslaught, seconds, tag: tag));
+            }
+
             if (comp.Computed.Consecrate is not { } grant || now < comp.Cooldowns.GetValueOrDefault(grant.Effect)) return;
             int cooldown = SkillsFor(player).CooldownMs(grant.Effect, grant.Level);
             System.Diagnostics.Debug.Assert(cooldown > 0);
