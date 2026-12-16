@@ -5352,6 +5352,13 @@ public static partial class Game
                 IgniteChance = ActorScale.Saturate((long)incomingAilments.IgniteChance
                     + incomingAilments.SourceStat(Stat.AttackIgniteChancePct)),
             };
+        // Snapshot before this hit applies freeze or takes the victim across the low-life threshold.
+        if (incomingAilments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
+            && CriticalOnLowLife((uint)lifeBefore, player.PlayerMaxLife, stats))
+            incomingAilments = incomingAilments with { ShockChance = 100 };
+        else if (spellHit && incomingAilments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
+            incomingAilments = incomingAilments with { ShockChance = ActorScale.Saturate((long)incomingAilments.ShockChance + frozenShockChance) };
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
