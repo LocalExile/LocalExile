@@ -1001,7 +1001,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null, int ownerMeleeMore = 0, int trauma = 0)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -1475,6 +1475,7 @@ public sealed partial class MercenaryModule
                 extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
+            int trauma = linkOff.Trauma;
             long traumaMore = (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma)
                 + Math.Min(200, (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTraumaCapped));
             double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d);
@@ -1511,7 +1512,7 @@ public sealed partial class MercenaryModule
                 if (isMelee) commonMore = MulMore(commonMore, Get(Stat.SupportPulveriseMeleeAreaDamagePlusPctFinal));
             }
             if (isMelee) commonMore = MulMore(commonMore, Get(Stat.SupportMultipleAttackDamagePlusPctFinal));
-            if (isMelee && attackHit) commonMore = MulMore(commonMore, ownerMeleeMore);
+            if (isMelee && attackHit) commonMore = MulMore(commonMore, linkOff.OwnerMeleeMore);
             if (isTrapOrMine) commonMore = MulMore(commonMore, Get(Stat.SupportTrapAndMineDamagePlusPctFinal));
             if (isSlam) commonMore = MulMore(commonMore, Get(Stat.SupportAncestralSlamBigHitDamageWithHitsAndAilmentsPlusPctFinal));
             commonMore = MulMore(commonMore, Get(Stat.SupportBetterAilmentsHitDamagePlusPctFinal));
@@ -4595,9 +4596,10 @@ public sealed partial class MercenaryModule
                 if (summon.OwnerMeleeDamageMore > ownerMeleeMore && now < summon.ExpiresAt
                     && Dist(here, summon.At) <= summon.OwnerActivationRange)
                     ownerMeleeMore = summon.OwnerMeleeDamageMore;
+        linkOff = linkOff with { OwnerMeleeMore = ownerMeleeMore, Trauma = comp.Trauma.Count };
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster, ownerMeleeMore, comp.Trauma.Count);
+            comp.ShieldPool.Current > 0, comp.Monster);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
@@ -4646,7 +4648,8 @@ public sealed partial class MercenaryModule
             powerChargeOnRareHit = ActorScale.Saturate((long)powerChargeOnRareHit + nativeSkill.Item2.GetValueOrDefault(rareHitCharge));
 
         bool attackDamageDealt = false;
-        bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
+        var attack = intimidatingExert ? offence.Attack with { IntimidatingExert = true } : offence.Attack;
+        bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, attack, now, rng,
             projectile: isProjectile,
             baseCritPermyriad: offence.BaseCritPermyriad,
             penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
@@ -4706,7 +4709,7 @@ public sealed partial class MercenaryModule
                     player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
                 }
             },
-            skillStats: offence.SkillStats, offHand: offence.OffHand, intimidatingExert: intimidatingExert);
+            skillStats: offence.SkillStats, offHand: offence.OffHand);
 
         if (hit)
         {

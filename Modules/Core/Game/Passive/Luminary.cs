@@ -960,7 +960,12 @@ public static partial class Game
 
     /// <summary>Offence bonuses granted to a linked companion by Destructive Link or Flame Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkOffence(int FireMin = 0, int FireMax = 0, int Ignite = 0,
-        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0);
+        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0)
+    {
+        // The mercenary adds these at contact after resolving the owner's link bonuses.
+        public int OwnerMeleeMore { get; init; }
+        public int Trauma { get; init; }
+    }
 
     public static CompanionLinkOffence CompanionLinkOffenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)

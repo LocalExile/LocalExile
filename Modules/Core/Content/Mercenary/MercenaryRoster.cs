@@ -1013,11 +1013,11 @@ public sealed partial class MercenaryModule
                 if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
                 life = monster.Life;
                 maxLife = monster.MaxLife;
+                if (activeComp is not null && activeComp.Computed.Feast != computed.Feast)
+                    activeComp.FeastReadyAt = AreaTime(player) + FeastOfFleshIntervalMs / 1000d;
                 variety = monster.Variety;
                 if (activeComp is not null)
                 {
-                    if (activeComp.Computed.Feast != computed.Feast)
-                        activeComp.FeastReadyAt = AreaTime(player) + FeastOfFleshIntervalMs / 1000d;
                     activeComp.Computed = computed;
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);

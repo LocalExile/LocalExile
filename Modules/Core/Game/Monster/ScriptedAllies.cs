@@ -56,7 +56,7 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, bool intimidatingExert = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
     {
         hitCode = 0;
         blocked = false;
@@ -163,7 +163,7 @@ public static partial class Game
                     area: attack.AreaRadius > 0 || skill >= 0 && SkillsFor(player).IsArea(skill))
                 .ForWeapon(weaponLocal).Against(target, now);
             rolls = WithAilmentDoubleDamage(rolls, sourceId, target, now, effects.Stats);
-            rolls = WithIntimidatingCryExert(rolls, intimidatingExert);
+            rolls = WithIntimidatingCryExert(rolls, attack.IntimidatingExert);
             criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, skillStats);
             rolledBase = rolls.RollBeforeCritical(baseHit, random, criticalDouble, out lightningLuck);
         }
@@ -239,12 +239,12 @@ public static partial class Game
         var cull = player.Companion?.EntityId == sourceId
             ? Cull.Of(effects.Stats, skillStats, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
-        if (source.IsAlliedCompanion && attack.Effect == 12226
-            && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
-            cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
             ? new(0, now, default, random) : null;
+        if (source.IsAlliedCompanion && attack.Effect == 12226
+            && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
+            cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
