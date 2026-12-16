@@ -4274,6 +4274,8 @@ public sealed partial class MercenaryModule
             nativeVolley = new() { Angles = angles };
         }
         profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
+        if (catalog.EffectId(effect) == "KineticBoltMercenary")
+            profile = GatewayProjectileSkillProfiles.WithKineticBoltLegs(profile, sequence);
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
