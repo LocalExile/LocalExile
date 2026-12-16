@@ -34,6 +34,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
         double Applied, double Until, bool Aura, bool Mark, IReadOnlyDictionary<uint, int> Stats)
     {
+        public bool IsActiveAt(double now) => Applied <= now && now < Until;
         public bool RemainsOnDeath { get; init; }
         public int LifeRegenerationPct { get; init; }
         public int CursedDamageTaken { get; init; }
@@ -95,6 +96,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
+    static readonly Dictionary<uint, int> EmptyStats = [];
     Dictionary<uint, int> stats = [];
     double allAppliedAt = double.NegativeInfinity, firstExpiry = double.PositiveInfinity;
     bool hasRegenerationReduction, hasHinderRegeneration, hasHinderChaosTaken;
@@ -142,9 +144,9 @@ public sealed class MonsterCurses(Action? changed = null)
         return false;
     }
 
-    bool ActiveCopy(Curse primary, double now) => primary.Until > now
+    bool ActiveCopy(Curse primary, double now) => primary.IsActiveAt(now)
         || parallelHexes is not null && parallelHexes.TryGetValue((primary.Caster, primary.Effect), out var other)
-            && other.Until > now;
+            && other.IsActiveAt(now);
 
     public int CountActive(double now) => CountActive(now, includeMarks: true);
 
@@ -172,7 +174,7 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         if (!hasCriticalPrevention) return false;
         foreach (var curse in Applications)
-            if (curse.PreventsCriticalStrikes && curse.Until > now) return true;
+            if (curse.PreventsCriticalStrikes && curse.IsActiveAt(now)) return true;
         return false;
     }
     public int DelayedStat(uint stat, double now)
@@ -180,7 +182,7 @@ public sealed class MonsterCurses(Action? changed = null)
         if (!hasDelayedBuff) return 0;
         int value = 0;
         foreach (var curse in Applications)
-            if (curse.Delayed is { } later && now >= later.StartsAt && now < curse.Until)
+            if (curse.Delayed is { } later && now >= later.StartsAt && curse.IsActiveAt(now))
                 value = Math.Max(value, later.Stats.GetValueOrDefault(stat));
         return value;
     }
@@ -189,7 +191,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool PreventsRegeneration(double now)
     {
         foreach (var curse in Applications)
-            if (curse.PreventsLifeRegeneration && curse.Until > now) return true;
+            if (curse.PreventsLifeRegeneration && curse.IsActiveAt(now)) return true;
         return false;
     }
     public int this[uint stat] => stats.GetValueOrDefault(stat);
@@ -199,6 +201,7 @@ public sealed class MonsterCurses(Action? changed = null)
     // reselect whole applications only when the requested instant cuts across their lifetimes.
     public IReadOnlyDictionary<uint, int> StatsAt(double now)
     {
+        if (double.IsNaN(now)) return EmptyStats;
         if (now >= allAppliedAt && now < firstExpiry) return stats;
         return Aggregate(ActiveAt(now));
     }
@@ -209,10 +212,17 @@ public sealed class MonsterCurses(Action? changed = null)
             if (curse.Applied <= now && now < curse.Until) yield return curse;
     }
 
+    public bool HasMark(double now)
+    {
+        foreach (var mark in All.Values)
+            if (mark.Mark && ActiveCopy(mark, now)) return true;
+        return false;
+    }
+
     public bool HasMark(uint caster, double now)
     {
         foreach (var mark in All.Values)
-            if (mark.Mark && mark.Caster == caster && mark.Applied <= now && now < mark.Until) return true;
+            if (mark.Mark && mark.Caster == caster && ActiveCopy(mark, now)) return true;
         return false;
     }
 
@@ -233,7 +243,7 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         if (!hasMalediction) return false;
         foreach (var curse in Applications)
-            if (curse.MaledictionAt <= now && curse.Until > now) return true;
+            if (curse.MaledictionAt <= now && curse.IsActiveAt(now)) return true;
         return false;
     }
 
@@ -246,7 +256,7 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var curse in Applications)
         {
             int own = curse.LateHinderAt <= now ? Math.Max(curse.HinderPct, curse.LateHinderPct) : curse.HinderPct;
-            if (own <= 0 || curse.Until <= now) continue;
+            if (own <= 0 || !curse.IsActiveAt(now)) continue;
             pct = Math.Max(pct, own);
             until = Math.Max(until, curse.Until);
         }
@@ -281,7 +291,7 @@ public sealed class MonsterCurses(Action? changed = null)
         if (!hasUnnerve) return double.NegativeInfinity;
         double until = double.NegativeInfinity;
         foreach (var curse in Applications)
-            if (curse.Unnerves && curse.Until > now) until = Math.Max(until, curse.Until);
+            if (curse.Unnerves && curse.IsActiveAt(now)) until = Math.Max(until, curse.Until);
         return until;
     }
 
@@ -290,7 +300,7 @@ public sealed class MonsterCurses(Action? changed = null)
         if (!hasCursedDamageTaken) return 0;
         int basePct = 0, latePct = 0;
         foreach (var curse in Applications)
-            if (curse.Until > now)
+            if (curse.IsActiveAt(now))
             {
                 basePct = Math.Max(basePct, curse.CursedDamageTaken);
                 if (curse.LateDamageTakenAt <= now) latePct = Math.Max(latePct, curse.LateDamageTaken);

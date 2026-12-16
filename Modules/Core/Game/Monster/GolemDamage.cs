@@ -407,7 +407,7 @@ public static partial class Game
         bool critical = false;
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
-        int extraRolls = m.Life == m.MaxLife ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
+        int extraRolls = MonsterOnFullLife(m) ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
         if (BoneFeederHitUnlucky(source, now)) extraRolls = Math.Min(extraRolls, -1);
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls),
@@ -449,13 +449,10 @@ public static partial class Game
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
-        double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
-        int physicalIncrease = effects[Stat.PhysicalDamageTakenPlusPct];
-        double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
-        int elementalIncrease = effects[Stat.ElementalDamageTakenPlusPct];
-        double elementalTaken = elementalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease);
-        int fireIncrease = effects[Stat.FireDamageTakenPlusPct];
-        double fireFactor = fireIncrease == 0 ? elementalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease + fireIncrease);
+        if (spellHit) increasedTaken += effects[Stat.BaseSpellDamageTakenPlusPct];
+        if (meleeThornsContact && !projectileContact) increasedTaken += effects[Stat.MeleeDamageTakenPlusPct];
+        if (projectileContact) increasedTaken += effects[Stat.ProjectileDamageTakenPlusPct];
+        if (MonsterOnLowLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnLowLife];
         int prevented = 0;
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
@@ -515,13 +512,6 @@ public static partial class Game
                 if (moltenShell is not null && armour > 0)
                     physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
-                if (actorSource && !reflectedPhysical && source.Variety is { } beast
-                    && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
-                    value = (int)Math.Clamp((long)value + effects[Stat.PhysicalDamageTakenPlusVsBeasts], 0, int.MaxValue);
-                if (!attack.Spell && !attack.Secondary)
-                    value = WardBreakEffects.RangedPhysical(
-                        (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue),
-                        projectileContact, key => effects[key]);
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
             {
@@ -537,10 +527,20 @@ public static partial class Game
             }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
-            if (type == DamageType.Fire)
-                value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, attack: false, key => effects[key]), 0, int.MaxValue);
-            double typeTaken = type == DamageType.Physical ? physicalTaken : type == DamageType.Fire ? fireFactor
-                : DamageTypes.IsElemental(type) ? elementalTaken : generalTaken;
+            long flat = effects[PlayerDamageTaken.TypedFlat(type)];
+            bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
+            if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast
+                && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
+                flat += effects[Stat.PhysicalDamageTakenPlusVsBeasts];
+            if (physicalAttack) flat += effects[Stat.PhysicalAttackDamageTakenPlus];
+            value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
+            if (physicalAttack)
+                value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);
+            double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)];
+            bool elemental = DamageTypes.IsElemental(type);
+            if (elemental) increase += effects[Stat.ElementalDamageTakenPlusPct];
+            double typeTaken = effects.DamageTaken(spellHit, increase);
+            if (elemental) typeTaken *= Math.Max(0, 1 + effects[Stat.ElementalDamageTakenPlusPctFinal] / 100d);
             value = (int)Math.Round(value * typeTaken * taken
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)

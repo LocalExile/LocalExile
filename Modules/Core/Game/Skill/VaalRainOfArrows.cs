@@ -23,7 +23,8 @@ public static partial class Game
             var roll = critical ?? CaptureSkillCriticalRoll(Player, gem.Id);
             var use = CaptureGemProjectile(Player, this, gem.Id, gem, aim, roll, weaponHand: null, sequence: sequence,
                 sacrifice: sacrifice, capturedSkill: source, hitAndAilmentMore: damageMore, from: placedFrom,
-                totem: totem, placedMine: placedMine);
+                totem: totem, placedMine: placedMine,
+                additionalArrows: totem is null && placedMine is null && placedFrom is null ? TakeBowArrows(Player, gem.Effect) : 0);
             var shot = (ProjectileOffense)use.Payload!;
             int ownMaim = source.Stats.GetValueOrDefault(Stat.MaimEffectPlusPct);
             int casterMaim = caster.GetValueOrDefault(Stat.MaimEffectPlusPct);

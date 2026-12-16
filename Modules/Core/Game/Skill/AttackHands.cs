@@ -374,8 +374,8 @@ public static partial class Game
         // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
         int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
         int speed = AttackSpeedWithDelta(pools, weapons, stats, mainHandSpeedPct, bonus);
-        double suppression = SkillAttackTiming.SuppressingFireAttackFactor(weapons.Melee, stats);
-        return suppression == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, suppression);
+        double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats);
+        return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
     }
 
     static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
@@ -431,11 +431,12 @@ public static partial class Game
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (weapon is not { ItemClass: null, Melee: true })
         {
-            double suppression = SkillAttackTiming.SuppressingFireAttackFactor(weapon.Melee, stats);
-            return suppression == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, suppression);
+            double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats);
+            return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
         }
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
-        double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
+        double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
+            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats);
         if (mult == 1.0) return speed;
         return SkillAttackTiming.FinalSpeedPercent(speed, mult);
     }
@@ -464,11 +465,11 @@ public static partial class Game
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null)
+        int? doubleStrikeStages = null, bool selfUsed = true)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;

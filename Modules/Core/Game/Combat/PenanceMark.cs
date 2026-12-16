@@ -28,7 +28,7 @@ public static partial class Game
         int count = 0;
         foreach (var curse in target.Curses.All.Values)
         {
-            if (curse.Effect != PenanceMarkEffect || curse.Until <= now) continue;
+            if (curse.Effect != PenanceMarkEffect || !curse.IsActiveAt(now)) continue;
             int phantasms = curse.Stats.GetValueOrDefault(Stat.PenanceMarkSummonPhantasmsWhenHit);
             if (phantasms <= count) continue;
             strongest = curse;

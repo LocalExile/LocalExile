@@ -6,8 +6,8 @@ using GameServer.Core;
 /// <item>"Cannot gain Charges" / "Cannot gain Endurance Charges" / "Cannot gain Power Charges": a gain of the type does
 /// nothing (the minimum stays);</item>
 /// <item>"on reaching maximum": Tulfall's "Gain a Frenzy Charge on reaching Maximum Power Charges" and the "Lose all …
-/// Charges on reaching Maximum … Charges" of Tulfall, Malachai's Loop and The Eternal Apple, for the gain that reaches
-/// it;</item>
+/// Charges on reaching Maximum … Charges" of Tulfall, Malachai's Loop, The Eternal Apple and The Gluttonous Tide, for
+/// the gain that reaches it;</item>
 /// <item>"when you lose a … Charge" (expiry, consumption, a "lose all" stat; death is not one): Voll's Devotion's
 /// "Gain an Endurance Charge when you lose a Power Charge" and Kingsguard's "Gain X Life when you lose an Endurance
 /// Charge", once per charge lost.</item>
@@ -20,6 +20,9 @@ public static class ChargeTriggers
     const uint LoseAllOnMaximumPower = Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges;
     public const uint ColdDamageOnMaximumPower = Stat.SelfColdDamageOnReachingMaximumPowerCharges;
     const uint LoseAllOnMaximumEndurance = Stat.LoseAllEnduranceChargesWhenReachingMaximum;
+    /// <summary>The Gluttonous Tide: "Lose all Frenzy Charges on reaching Maximum Frenzy Charges to make the next Bow Attack
+    /// you perform fire that many additional Arrows" (<see cref="ChargeSession.BowArrows"/>).</summary>
+    public const uint BowArrowsOnMaximumFrenzy = Stat.BowAttacksTurnFrenzyChargesIntoAdditionalArrows;
     const uint EnduranceOnPowerLoss = Stat.GainEnduranceChargeOnPowerChargeExpiry;
     const uint LifeOnEnduranceLoss = Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed;
     const uint CannotGainAny = Stat.CannotGainCharges;
@@ -32,7 +35,7 @@ public static class ChargeTriggers
     /// <summary>The stats the session observes for these rules.</summary>
     public static readonly IReadOnlyList<uint> Observed =
         [FrenzyOnMaximumPower, LoseAllOnMaximumPower, ColdDamageOnMaximumPower, LoseAllOnMaximumEndurance,
-            EnduranceOnPowerLoss, LifeOnEnduranceLoss, CannotGainAny, OnslaughtPerEnduranceWhenHit, .. CannotGainStats.SelectMany(s => s),
+            BowArrowsOnMaximumFrenzy, EnduranceOnPowerLoss, LifeOnEnduranceLoss, CannotGainAny, OnslaughtPerEnduranceWhenHit, .. CannotGainStats.SelectMany(s => s),
             .. Charges.Types.Select(t => Stat.Of($"count_as_having_max_{Charges.Name(t)}_charges")),
             Stat.CountAsHavingMaxEnduranceFrenzyPowerCharges];
 
@@ -50,6 +53,8 @@ public static class ChargeTriggers
         }
         if (type == ChargeType.Endurance && get(LoseAllOnMaximumEndurance) != 0)
             yield return new(ChargeType.Endurance, ChargeGains.Gain.All, "lose_all_endurance_charges_when_reaching_maximum");
+        if (type == ChargeType.Frenzy && get(BowArrowsOnMaximumFrenzy) != 0)
+            yield return new(ChargeType.Frenzy, ChargeGains.Gain.All, "bow_attacks_turn_frenzy_charges_into_additional_arrows");
     }
 
     /// <summary>One loss trigger: Life to recover and/or a charge gain.</summary>

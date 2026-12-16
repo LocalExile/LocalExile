@@ -253,7 +253,7 @@ public static partial class Game
         if (durationMs <= 0) durationMs = 3000;
         double duration = Math.Max(0.5, durationMs / 1000.0);
         double damageFactor = TawhoaDamageFactor(playerStats, own);
-        double attackSeconds = Math.Max(0.15, SupportedAttackSeconds(player, skillId));
+        double attackSeconds = Math.Max(0.15, SupportedAttackSecondsFor(player, skillId, null, selfUsed: false));
         double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out _, out _);
 
         var spawnAt = player.Layout.WalkableFor(from.X, from.Y, 0) ? from : player.Walk.Position(AreaTime(player));
