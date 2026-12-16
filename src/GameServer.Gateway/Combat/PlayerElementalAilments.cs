@@ -460,7 +460,8 @@ public sealed class PlayerElementalAilments
                     Stat.ShockDurationPlusPct => Source(Stat.LightningAilmentDurationPlusPct),
                     _ => (long)Source(Stat.ColdAilmentDurationPlusPct) + Source(Stat.ChillAndFreezeDurationPlusPct),
                 };
-                return Math.Max(0, 1 + (durationPct + elemental + (settings.SourceStats?.Invoke(stat) ?? 0) + modifier) / 100d);
+                return Math.Max(0, 1 + (durationPct + elemental + (settings.SourceStats?.Invoke(stat) ?? 0) + modifier) / 100d)
+                    * SourceFactor(Stat.ActiveSkillAilmentDurationPlusPctFinal);
             }
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
@@ -508,7 +509,6 @@ public sealed class PlayerElementalAilments
                     igniteDps *= 2;
                 double seconds = speed <= 0 ? 0 : Ailments.IgniteDurationSeconds / speed
                     * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
-                    * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDurationPlusPctFinal) / 100d)
                     * MonsterIgnites.DurationMultiplier(Source)
                     * Duration(Stat.IgniteDurationPlusPct, settings.IgniteDurationPlusPct);
                 Add(Kind.Ignite, igniteDps, seconds);
@@ -523,6 +523,8 @@ public sealed class PlayerElementalAilments
             bool allChill = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0;
             int Eligible(uint stat) => stat switch
             {
+                Stat.ChaosDamageCanChill or Stat.ChaosDamageCanShock
+                    when Source(Stat.ChaosDamageCanIgniteChillAndShock) != 0 => 1,
                 Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 Stat.AllDamageCanChill when allChill => 1,
