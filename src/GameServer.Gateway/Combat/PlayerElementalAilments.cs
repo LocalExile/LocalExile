@@ -19,6 +19,7 @@ public sealed class PlayerElementalAilments
         public bool NeverShock { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
+        public bool Attack { get; init; }
         public bool AllDamageCanChill { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public double ColdThreshold { get; init; }
@@ -467,11 +468,13 @@ public sealed class PlayerElementalAilments
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                     + settings.IgniteDamageIncreasedPct + Source(Stat.DamageOverTimePlusPct)
-                    + Source(Stat.BaseAilmentDamagePlusPct) + Source(Stat.FireDamageOverTimePlusPct);
+                    + Source(Stat.BaseAilmentDamagePlusPct) + Source(Stat.FireDamageOverTimePlusPct)
+                    + (settings.Attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
                 int monsterIgniteFinal = (settings.MonsterIgniteDamageFinalPct ?? MonsterModEffects.InnateIgniteDamageFinalPct)
                     + (settings.SourceStats?.Invoke(Stat.MonsterIgniteDamagePlusPctFinal) ?? 0);
                 long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
-                    + Source(Stat.FireDotMultiplierPlus) + Source(Stat.IgniteDotMultiplierPlus);
+                    + Source(Stat.FireDotMultiplierPlus) + Source(Stat.IgniteDotMultiplierPlus)
+                    + (settings.Attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
                 if (critical)
                     multiplier += (long)Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(Stat.CriticalIgniteDotMultiplierPlus);
                 double dot = Math.Max(0, (critical ? MonsterCriticalAilmentMultiplier : 1) + multiplier / 100d);
@@ -480,7 +483,7 @@ public sealed class PlayerElementalAilments
                 if (hasOverrides)
                     igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
                         [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
-                double speed = MonsterIgnites.Faster(Source);
+                double speed = MonsterIgnites.Faster(Source, settings.Attack);
                 igniteDps *= speed * Math.Max(0, 1 + monsterIgniteFinal / 100.0)
                     * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDamagePlusPctFinal) / 100d);
                 if (igniteDps > 0 && RandomRolls.Chance(Source(Stat.IgniteDamagePlus100PctFinalChance), 100, random))

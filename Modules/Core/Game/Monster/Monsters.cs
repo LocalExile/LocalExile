@@ -5345,6 +5345,13 @@ public static partial class Game
         // The enemy must already be bleeding or have the required stacks before this hit applies its own.
         int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
+        if (attackHit)
+            incomingAilments = incomingAilments with
+            {
+                Attack = true,
+                IgniteChance = ActorScale.Saturate((long)incomingAilments.IgniteChance
+                    + incomingAilments.SourceStat(Stat.AttackIgniteChancePct)),
+            };
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
