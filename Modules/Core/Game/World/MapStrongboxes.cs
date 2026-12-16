@@ -355,7 +355,7 @@ public static partial class MapStrongboxes
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, fixedType.Id)
                     {
                         Unique = fixedUnique.Id, Rarity = 3, Corrupted = corrupted, PackArea = req.PackArea,
-                        Mods = Kept(fixedUnique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                        Mods = Kept(StrongboxMods.RollUnique(modCatalog, fixedUnique.ModRows, mods, random)),
                     };
                 }
                 else if (req.TypeId is { } typeId && StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is { } fixedKind)
@@ -374,7 +374,7 @@ public static partial class MapStrongboxes
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, special.Type.Id)
                     {
                         Unique = special.Unique.Id, Rarity = 3, Unidentified = true, Corrupted = corrupted, PackArea = req.PackArea,
-                        Mods = Kept(special.Unique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                        Mods = Kept(StrongboxMods.RollUnique(modCatalog, special.Unique.ModRows, mods, random)),
                     };
                 }
                 else
@@ -490,7 +490,7 @@ public static partial class MapStrongboxes
                 boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, special.Type.Id)
                 {
                     Unique = special.Unique.Id, Rarity = 3, Unidentified = true, Corrupted = corrupted,
-                    Mods = Kept(special.Unique.ModRows.Select(r => catalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                    Mods = Kept(StrongboxMods.RollUnique(catalog, special.Unique.ModRows, mods, random)),
                 });
                 continue;
             }
@@ -609,7 +609,7 @@ public static partial class MapStrongboxes
             {
                 Unique = special.Id,
                 Rarity = 3,
-                Mods = Kept(special.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, rng)).OfType<ItemMod>()),
+                Mods = Kept(StrongboxMods.RollUnique(modCatalog, special.ModRows, AreaMods(player), rng)),
             });
         }
         if (boxes.Count == firstAdded) return false;

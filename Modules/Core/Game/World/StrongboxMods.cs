@@ -85,6 +85,10 @@ public static class StrongboxMods
         return [.. result.OrderBy(m => catalog.ByHash(m.Hash)?.GenerationType ?? 0)];
     }
 
+    internal static IEnumerable<ItemMod> RollUnique(ModCatalog catalog, IReadOnlyList<int> rows, MapMods stats, Random rng) =>
+        rows.Select(catalog.Row).OfType<ModCatalog.Mod>().Select(mod =>
+            Scaled(mod, mod.Roll(ModSection.Explicit, rng), stats.Get(global::Stat.MapStrongboxModEffectPlusPct)));
+
     /// <summary><c>map_strongbox_mod_effect_+%</c> on a rolled mod: its ranged values scaled.</summary>
     static ItemMod Scaled(ModCatalog.Mod mod, ItemMod item, int effect) => effect == 0 ? item : item with
     {
