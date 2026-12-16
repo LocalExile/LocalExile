@@ -119,6 +119,7 @@ public static partial class Game
                 paused.Critical?.Take(now);
                 paused.Savage?.Take(now);
                 paused.Block?.Take(now);
+                paused.Armour?.Take(now);
             }
             g.LastStep = Math.Max(g.LastStep, now);
             return;
@@ -203,6 +204,7 @@ public static partial class Game
         MinionRegeneration.TryGetValue(g, out var windows);
         if (windows is not null)
         {
+            if (windows.Armour is { } armour) flatRegen += armour.Take(now);
             if (windows.Struck is { } struck)
                 proportionalRegen += struck.Take(now) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfHaveBeenHitRecently) / 6000d;
             if (windows.Savage is { } savage)

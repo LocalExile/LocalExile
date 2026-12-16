@@ -92,7 +92,7 @@ public static partial class Game
     // second hit arrives between AI steps, including when the first window already expired.
     sealed class MinionRegenerationWindows
     {
-        public TimedLifeRecovery? Hit, Critical, Struck, Savage, Block;
+        public TimedLifeRecovery? Hit, Critical, Struck, Savage, Block, Armour;
     }
     static readonly RuleTable<GolemState.Golem, MinionRegenerationWindows> MinionRegeneration = new();
 

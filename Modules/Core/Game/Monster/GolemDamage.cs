@@ -412,24 +412,36 @@ public static partial class Game
             }
             int linkedRecovery = protective
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
+            // A block pays before any damage retained by a partial block. Use the defender's own
+            // weapon and defences, and stop recovery at the same ceilings as instant gains on hit.
+            if (effects[Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock] is > 0 and var armourPct)
+                (MinionRegeneration.GetOrCreateValue(g).Armour ??= new()).Begin(now, 1, GolemArmour(g, now) * armourPct / 100d);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
                     + effects[Stat.RecoverXLifeOnBlock] + effects[Stat.LifeGainedOnBlock] + linkedRecovery;
-                m.Life = (uint)Math.Min(m.MaxLife, m.Life + Math.Max(0, recovery));
+                if (!attack.Spell && effects[Stat.RecoverPctLifeWhenYouBlockAttackDamageWhileWieldingAStaff] is > 0 and var pct
+                    && MinionWeaponProfile(player, g).Staff)
+                    recovery += m.MaxLife * (long)pct / 100;
+                m.Life = (uint)Math.Min(MonsterRecoveryCeiling(m, m.Life, m.MaxLife), m.Life + Math.Max(0, recovery));
+                if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             }
             if (g.Shield < g.MaximumShield && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
             {
-                int fromArmour = effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
                 double recovery = effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? GolemArmour(g, now) * fromArmour / 100 : 0);
-                if (recovery >= 1)
+                    + g.MaximumShield * (long)Math.Max(0, effects[Stat.EnergyShieldPctGainedOnBlock]) / 100;
+                if (effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock] is > 0 and var fromArmour)
+                    recovery += Math.Floor(GolemArmour(g, now) * fromArmour / 100);
+                if (effects[Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock] is > 0 and var fromEvasion)
+                    recovery += GolemEvasion(m.Level, m, key => effects[key], now) * (long)fromEvasion / 100;
+                if (spellHit)
                 {
-                    g.ShieldPool.Recover((uint)Math.Min(recovery, uint.MaxValue));
-                    if (g.ShieldPool.Full && MinionShieldLeeches.TryGetValue(g, out var leech))
-                        TrimFullMinionShieldLeech(g, leech, now);
-                    PublishEnergyShieldLocked(player, g);
+                    recovery += Math.Max(0, effects[Stat.RecoverXEnergyShieldOnSpellBlock]);
+                    if (effects[Stat.RecoverPctEnergyShieldWhenYouBlockSpellDamageWhileWieldingAStaff] is > 0 and var pct
+                        && MinionWeaponProfile(player, g).Staff)
+                        recovery += g.MaximumShield * (long)pct / 100;
                 }
+                RecoverMinionShieldLocked(player, g, recovery, now);
             }
             if (actorSource && !reflectedPhysical
                 && Math.Max(effects[Stat.MinimumPhysicalDamageToReturnOnBlock],
@@ -696,6 +708,12 @@ public static partial class Game
             if (m.Life == 0) GolemDieLocked(player, g, now);
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
+        }
+        if (suppressed && m.Life > 0)
+        {
+            long recovery = Math.Max(0, effects[Stat.RecoverXLifeOnSuppressingSpell])
+                + m.MaxLife * (long)Math.Max(0, effects[Stat.RecoverPctMaximumLifeOnSuppressingSpell]) / 100;
+            RecoverMinionLifeLocked(player, g, recovery);
         }
         if (!blocked)
         {
