@@ -575,6 +575,11 @@ public static class BlightChests
                     && RollBlightedMap(player, level, areaStats, uberBlighted, rng) is { } bmap)
                     items.Add(bmap);
 
+                // shortcut: estimated 1% reward roll until retail drop rates are measured.
+                if (uberBlighted && rng.Next(100) == 0
+                    && BlightAnointing.RollDoubleAnointedAmulet(player, level, rng) is { } amulet)
+                    items.Add(amulet);
+
                 // Blight Uniques (and Stranglegasp exclusively in Blight-ravaged maps!).
                 if (level >= 68 && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
                     items.Add(unique);
