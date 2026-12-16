@@ -141,7 +141,7 @@ public sealed class MonsterIgnites
                 LightningCanIgnite = LightningIgniteAllowed(get),
                 PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
                 ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0,
-                CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
+                CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0 || get(Stat.CannotFreezeShockIgniteOnCritical) != 0,
             };
         }
     }

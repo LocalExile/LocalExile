@@ -41,7 +41,7 @@ public static partial class Game
         minion.Definition.Kind != "Spectre" ? null : effect switch
         {
             273 => ChargeType.Endurance,
-            1598 => ChargeType.Frenzy,
+            1598 or 1602 => ChargeType.Frenzy,
             1607 => ChargeType.Power,
             _ => null
         };
@@ -49,8 +49,12 @@ public static partial class Game
     static void ReleaseSpectreChargeRoarLocked(Player player, (int X, int Y) at, ChargeType type,
         GolemState.Ability ability, double now)
     {
-        int amount = type == ChargeType.Endurance
-            ? GolemStat(ability.Stats, Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 1;
+        int amount = type switch
+        {
+            ChargeType.Endurance => GolemStat(ability.Stats, Stat.EnduringCryGrantsXAdditionalEnduranceCharges),
+            ChargeType.Frenzy => Math.Max(1, GolemStat(ability.Stats, Stat.NumberOfFrenzyChargesToGain)),
+            _ => 1,
+        };
         if (amount <= 0) return;
         GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id), includeOwner: true);
     }

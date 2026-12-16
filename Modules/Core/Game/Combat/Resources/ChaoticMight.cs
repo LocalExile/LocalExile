@@ -15,6 +15,9 @@ public static partial class Game
     static readonly Store<Player, ChaoticMightState> ChaoticMight = new();
     const int ChaoticMightPhysicalAsChaos = 30;
 
+    static readonly IReadOnlyDictionary<uint, int> GuardianChaoticMight =
+        new Dictionary<uint, int> { [Stat.PhysicalDamagePctToAddAsChaos] = ChaoticMightPhysicalAsChaos };
+
     static void GainChaoticMightOnKill(Player player, double now)
     {
         if (player.PlayerLife == 0) return;
