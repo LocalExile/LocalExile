@@ -987,6 +987,13 @@ public sealed partial class MercenaryModule
                 && player.Companion is { } esComp && esComp.EntityId == companion.ObjectId
                 && esComp.EnergyShieldFull?.Invoke() == true;
 
+            int baseAccuracy = Monsters.BaseAccuracy(merc.Level) ?? 0;
+            long rawAccuracy = (long)baseAccuracy + Get(Stat.AccuracyRating)
+                + (hand?.LocalStats?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
+            long accPct = Math.Max(0L, 100L + Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy);
+            int resolvedAccuracy = rawAccuracy <= 0 ? 0
+                : (int)Math.Clamp(Math.Round(rawAccuracy * (accPct / 100.0)), 0, int.MaxValue);
+
             // Maximum pools belong to the follower, independent of current life and ward.
             int AddedStat(uint key) => key switch
             {
@@ -995,6 +1002,7 @@ public sealed partial class MercenaryModule
                 Stat.MaximumMana => computed.MaxMana,
                 Stat.MaximumEnergyShield => (int)Math.Min(int.MaxValue, computed.MaxEnergyShield),
                 Stat.Ward => (int)Math.Min(int.MaxValue, computed.MaxWard),
+                Stat.AccuracyRating => resolvedAccuracy,
                 Stat.MainHandWeaponType => mainWeaponType,
                 Stat.OffHandWeaponType => offWeaponType,
                 WeaponIdentity.MainAllOneHandMelee => mainAllOneHand,
@@ -1224,7 +1232,7 @@ public sealed partial class MercenaryModule
                     extraInc += Get(Stat.MeleeDamagePlusPctWhenOnFullLife);
                 if (weaponProfile is not null)
                 {
-                    hitStat = SupportedAttackDamage.HitModifiers(weaponProfile, AddedStat, Get(Stat.AccuracyRating));
+                    hitStat = SupportedAttackDamage.HitModifiers(weaponProfile, AddedStat, resolvedAccuracy);
                     if (hand is not null) hitStat = WeaponAttributeDamage.Read(armed: true, hitStat);
                     extraInc += SupportedAttackDamage.WeaponIncrease(weaponProfile, hitStat, isMelee);
                     weaponIncreases = WeaponTypeDamage.Of(weaponProfile, hitStat, isMelee);
@@ -1233,7 +1241,7 @@ public sealed partial class MercenaryModule
                 {
                     var shieldStub = new SkillCatalog.Unarmed(variety.AttackMs, 0, 0, Math.Max(1, (int)variety.AttackRange))
                         { ItemClass = "Shield" };
-                    hitStat = SupportedAttackDamage.HitModifiers(shieldStub, AddedStat, Get(Stat.AccuracyRating));
+                    hitStat = SupportedAttackDamage.HitModifiers(shieldStub, AddedStat, resolvedAccuracy);
                     weaponIncreases = WeaponTypeDamage.Of(shieldStub, hitStat, isMelee);
                 }
             }
