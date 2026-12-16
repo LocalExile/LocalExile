@@ -35,6 +35,7 @@ public static partial class Game
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
                 && LockstepInteractionActive(player, used)) return;
+            WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
             player.LockstepUse = null;
@@ -82,6 +83,7 @@ public static partial class Game
             skill = InteractionSkill(player, target, skill);
             if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
                 && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
+            WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);

@@ -22,41 +22,44 @@ static class Gambling
     /// <summary>A core offer: the shown item's id, then the bases it rolls (an item class and, for armour, its attribute tag).</summary>
     internal sealed record Kind(string Shown, string Class, string? Tag, PriceGroup Group, string Tab);
 
-    const string Weapons = "Weapons", Armour = "Armour", Jewellery = "Jewellery";
+    const string Weapons = "Weapons", OffHand = "Off hand", Armour = "Armour", Jewellery = "Jewellery";
 
-    /// <summary>The client's <c>…Gamble</c> rows, in the table's order (BaseItemTypes 5187 to 5235).</summary>
+    /// <summary>The client's <c>…Gamble</c> rows (BaseItemTypes 5187 to 5235), in the order that gives the retail window's tabs when
+    /// each goes into the first free cell, column by column (retail screenshots, 2026-12-15).</summary>
     internal static readonly Kind[] Kinds =
     [
-        new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordGamble", "One Hand Sword", null, PriceGroup.Light, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/ThrustingOneHandSwordGamble", "Thrusting One Hand Sword", null, PriceGroup.Light, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordGamble", "Two Hand Sword", null, PriceGroup.Heavy, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeGamble", "One Hand Axe", null, PriceGroup.Light, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeGamble", "Two Hand Axe", null, PriceGroup.Heavy, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceGamble", "One Hand Mace", null, PriceGroup.Heavy, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordGamble", "One Hand Sword", null, PriceGroup.Light, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceGamble", "Two Hand Mace", null, PriceGroup.Heavy, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/Claws/ClawGamble", "Claw", null, PriceGroup.Light, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerGamble", "Dagger", null, PriceGroup.Light, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerGamble", "Rune Dagger", null, PriceGroup.Light, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffGamble", "Warstaff", null, PriceGroup.Heavy, Weapons),
-        new("Metadata/Items/Weapons/OneHandWeapons/Wands/WandGamble", "Wand", null, PriceGroup.Light, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeGamble", "One Hand Axe", null, PriceGroup.Light, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffGamble", "Staff", null, PriceGroup.Heavy, Weapons),
         new("Metadata/Items/Weapons/TwoHandWeapons/Bows/BowGamble", "Bow", null, PriceGroup.Heavy, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceGamble", "One Hand Mace", null, PriceGroup.Heavy, Weapons),
         new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/SceptreGamble", "Sceptre", null, PriceGroup.Light, Weapons),
-        .. Armours("BodyArmours/Body", "Body Armour", PriceGroup.Heavy),
-        .. Armours("Helmets/Helmet", "Helmet", PriceGroup.Light),
-        .. Armours("Gloves/Gloves", "Gloves", PriceGroup.Light),
-        .. Armours("Boots/Boots", "Boots", PriceGroup.Light),
-        .. Armours("Shields/Shield", "Shield", PriceGroup.Light),
-        new("Metadata/Items/Quivers/QuiverGamble", "Quiver", null, PriceGroup.Quiver, Jewellery),
+        new("Metadata/Items/Weapons/OneHandWeapons/Claws/ClawGamble", "Claw", null, PriceGroup.Light, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/ThrustingOneHandSwordGamble", "Thrusting One Hand Sword", null, PriceGroup.Light, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerGamble", "Dagger", null, PriceGroup.Light, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerGamble", "Rune Dagger", null, PriceGroup.Light, Weapons),
+        new("Metadata/Items/Weapons/OneHandWeapons/Wands/WandGamble", "Wand", null, PriceGroup.Light, Weapons),
+        .. Armours("Shields/Shield", "Shield", PriceGroup.Light, OffHand, "Str", "StrDex", "StrInt"),
+        new("Metadata/Items/Quivers/QuiverGamble", "Quiver", null, PriceGroup.Quiver, OffHand),
+        .. Armours("Shields/Shield", "Shield", PriceGroup.Light, OffHand, "Dex", "Int", "DexInt"),
+        .. Armours("BodyArmours/Body", "Body Armour", PriceGroup.Heavy, Armour),
+        .. Armours("Helmets/Helmet", "Helmet", PriceGroup.Light, Armour),
+        .. Armours("Gloves/Gloves", "Gloves", PriceGroup.Light, Armour),
+        .. Armours("Boots/Boots", "Boots", PriceGroup.Light, Armour),
+        new("Metadata/Items/Belts/BeltGamble", "Belt", null, PriceGroup.Belt, Jewellery),
         new("Metadata/Items/Amulets/AmuletGamble", "Amulet", null, PriceGroup.Amulet, Jewellery),
         new("Metadata/Items/Rings/RingGamble", "Ring", null, PriceGroup.Ring, Jewellery),
-        new("Metadata/Items/Belts/BeltGamble", "Belt", null, PriceGroup.Belt, Jewellery),
     ];
 
-    static IEnumerable<Kind> Armours(string path, string itemClass, PriceGroup group) =>
+    static IEnumerable<Kind> Armours(string path, string itemClass, PriceGroup group, string tab, params string[] only) =>
         new[] { ("Str", "str_armour"), ("Dex", "dex_armour"), ("Int", "int_armour"), ("StrDex", "str_dex_armour"),
             ("StrInt", "str_int_armour"), ("DexInt", "dex_int_armour") }
-        .Select(a => new Kind($"Metadata/Items/Armours/{path}{a.Item1}Gamble", itemClass, a.Item2, group, Armour));
+        .Where(a => only.Length == 0 || only.Contains(a.Item1))
+        .Select(a => new Kind($"Metadata/Items/Armours/{path}{a.Item1}Gamble", itemClass, a.Item2, group, tab));
 
     /// <summary>NPCs whose shop set opens the black market (<c>NPCs</c> ShopSet → <c>NPCShopSets</c> Shop → <c>NPCShop</c>
     /// column 1, the window kind).</summary>
@@ -162,17 +165,24 @@ static class Gambling
     }
 
     /// <summary>The core offers of a window at this character level, priced at <paramref name="priceLevel"/> (defaulting to
-    /// <paramref name="characterLevel"/>), in their tabs' order.</summary>
+    /// <paramref name="characterLevel"/>), in their tabs' order. A kind none of whose bases the character can wear yet is left out.</summary>
     public static List<GambleOffer> CoreOffers(Player player, int characterLevel, int? priceLevel = null)
     {
         int pricing = Math.Max(characterLevel, priceLevel ?? characterLevel);
         var items = ItemsFor(player);
         var offers = new List<GambleOffer>();
         foreach (var kind in Kinds)
-            if (items.Find(kind.Shown) is { Supported: true } shown && shown.Id == kind.Shown)
+            if (items.Find(kind.Shown) is { Supported: true } shown && shown.Id == kind.Shown
+                && Bases(items, kind).Any(b => UsableAt(b, items.Mods, characterLevel)))
                 offers.Add(new(shown, Price(kind.Group, pricing), random => Roll(player, kind, characterLevel, random), kind.Tab));
         return offers;
     }
+
+    /// <summary>Whether a character of this level meets the base's own level requirement, and a gamble at this level can roll it
+    /// (<see cref="ItemLevel"/> is the level itself, 4 at least, or above it up to level 69).</summary>
+    internal static bool UsableAt(ItemCatalog.BaseType type, ModCatalog mods, int characterLevel) =>
+        type.DropLevel <= Math.Max(characterLevel, 4)
+        && ItemModStats.LevelRequirement(ItemCatalog.Create(type), type.DropLevel, mods) <= characterLevel;
 
     /// <summary>The bases a kind rolls: those that drop, of its class and attribute tag.</summary>
     internal static List<ItemCatalog.BaseType> Bases(ItemCatalog items, Kind kind) =>
@@ -290,16 +300,15 @@ static class Gambling
         var gold = items.Find(ItemDrops.GoldId);
         var tabs = new List<NpcShops.ShopTab>();
         var byId = new Dictionary<uint, GambleOffer>();
-        if (gold is null) { notes.Add("no gold item type: the gamble window is empty"); return (new([new("Gamble", [])], "", []), byId); }
+        if (gold is null) { notes.Add("no gold item type: the gamble window is empty"); return (new([new("-1-", [])], "", []), byId); }
         foreach (var tab in window.Offers.GroupBy(o => o.Tab))
         {
-            int page = 1;
             var placed = new List<InventoryItem>();
             bool[,] occupied = new bool[NpcShops.Tab.Width, NpcShops.Tab.Height];
             void Flush()
             {
-                tabs.Add(new(page == 1 ? tab.Key : $"{tab.Key} {page}", placed));
-                placed = []; occupied = new bool[NpcShops.Tab.Width, NpcShops.Tab.Height]; page++;
+                tabs.Add(new($"-{tabs.Count + 1}-", placed));   // the retail window numbers its tabs
+                placed = []; occupied = new bool[NpcShops.Tab.Width, NpcShops.Tab.Height];
             }
             foreach (var offer in tab)
             {
@@ -314,7 +323,7 @@ static class Gambling
             }
             if (placed.Count > 0) Flush();
         }
-        if (tabs.Count == 0) tabs.Add(new("Gamble", []));
+        if (tabs.Count == 0) tabs.Add(new("-1-", []));
         return (new(tabs, "", []), byId);
     }
 
