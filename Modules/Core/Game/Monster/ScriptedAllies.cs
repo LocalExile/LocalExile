@@ -285,7 +285,10 @@ public static partial class Game
         if (player.Companion?.EntityId == sourceId)
         {
             if (hit.Life > 0 && damage > 0)
-                ExposureOnHitLocked(target, key => effects[key], mitigated, now, random);
+                ExposureOnHitLocked(target, skillStats is null
+                    ? key => effects[key]
+                    : key => ActorScale.Saturate((long)effects[key] + skillStats.GetValueOrDefault(key)),
+                    mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);

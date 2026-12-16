@@ -76,7 +76,7 @@ public static partial class Game
     {
         int radius = SkillArea.Radius(SteelCollectionRadius, key => source.Effects[key], spell: false);
         return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden
-            && m.Impale.Stacks > 0 && Dist(m.Walk.Position(now), center) <= radius);
+            && m.Impale.LiveStacks(now) > 0 && Dist(m.Walk.Position(now), center) <= radius);
     }
 
     public static int DetonateCalledImpales(ProjectileSession session, (int X, int Y) center,
@@ -111,7 +111,8 @@ public static partial class Game
             {
                 if (enemy.Dead || enemy.Life == 0 || enemy.Invulnerable || Dist(position, origin) > blast) continue;
                 int damage = MonsterImpaleDamage(enemy, reflected, now);
-                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: origin,
+                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage,
+                    playerStats: playerKill ? stats : null, allyAt: origin,
                     singleType: DamageType.Physical) is not { } hit)
                     continue;
                 uint id = enemy.ObjectId;

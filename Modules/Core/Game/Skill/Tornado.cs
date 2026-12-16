@@ -133,7 +133,7 @@ public static partial class Game
 
         public void ReleaseTornado(uint ownerId, int effect, int level, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, DamageType? element, (int X, int Y) from, (int X, int Y) aim,
-            Func<bool> current, Action<(int X, int Y), int> hit)
+            Func<bool> current, Action<(int X, int Y), int> hit, bool playerCaster = true)
         {
             if (Monsters.Find(TornadoBody) is not { Supported: true, StateMachine: not null } variety) return;
             int Own(uint stat) => own.GetValueOrDefault(stat);
@@ -153,9 +153,12 @@ public static partial class Game
 
             var direction = from == aim ? new ProjectileVector(1, 0) : (Vector(aim) - Vector(from)).Unit;
             long now = Runtime.Now;
+            int radius = playerCaster
+                ? SkillRadius(Player, TornadoRadius, own, spell: true, effect, caster)
+                : NonPlayerSkillRadius(Player, TornadoRadius, own, spell: true, effect, caster);
             var tornado = new TornadoOrb(Player.TakeObjectId(), family, variety, Vector(from), direction,
                 now, now + ProjectileRuntime.Time(primary), now + ProjectileRuntime.Time(primary + secondary),
-                ProjectileRuntime.Time(interval / 1000d), SkillRadius(Player, TornadoRadius, own, spell: true, effect, caster),
+                ProjectileRuntime.Time(interval / 1000d), radius,
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
                 Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, HinderModifiers.Of(caster, own), current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)

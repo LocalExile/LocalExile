@@ -18,9 +18,11 @@ public static partial class Game
     public static void SchedulePurifyingFlame(Player player, ProjectileSession session, int effect,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
         Func<bool> current, PurifyingFlameHit hit, int repeat = 0,
-        Action<int, double, double>? placeGround = null)
+        Action<int, double, double>? placeGround = null, bool playerCaster = true)
     {
-        var areaStats = SkillAreaStats(player, own, effect, caster);
+        var areaStats = playerCaster
+            ? SkillAreaStats(player, own, effect, caster)
+            : NonPlayerSkillAreaStats(player, own, effect, caster);
         double now = ProjectileWorldTime(player);
         int targetingIncrease = own.GetValueOrDefault(Stat.SanctifyAreaOfEffectPlusPctWhenTargetingConsecratedGround)
             + caster.GetValueOrDefault(Stat.SanctifyAreaOfEffectPlusPctWhenTargetingConsecratedGround);

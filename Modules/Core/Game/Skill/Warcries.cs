@@ -234,11 +234,12 @@ public static partial class Game
         }
         double minionEffect = Math.Max(0, 1 + own.GetValueOrDefault(Stat.RallyingCryBuffEffectOnMinionsPlusPctFinal) / 100d);
         var minionValues = RallyingCryDamage(weapon, fraction * minionEffect);
-        gift = gift with { Values = minionValues, Strength = minionValues.Sum(v => (long)v.Value) };
+        var ownMinionGift = gift with { Values = minionValues, Strength = minionValues.Sum(v => (long)v.Value) };
         foreach (var (id, ally) in owner.Area.MonstersNear(at, radius))
             if (id != sourceId && !ally.Hostile && !ally.Dead && ally.Life > 0
                 && RallyingCryAlly(ally) && !RallyingCryMirage(ally) && Dist(ally.Walk.Position(now), at) <= radius)
-                ReceiveWarcry(owner.Area, id, MinionWarcryGrants.GetOrCreateValue(ally), gift, now);
+                ReceiveWarcry(owner.Area, id, MinionWarcryGrants.GetOrCreateValue(ally),
+                    ally.SummonerId == sourceId ? ownMinionGift : gift, now);
     }
 
     static WarcryGrant? ActiveSelfEnduringCry(Player player, double now) =>
