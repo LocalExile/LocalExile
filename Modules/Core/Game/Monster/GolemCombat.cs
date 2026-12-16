@@ -1714,6 +1714,7 @@ public static partial class Game
                 targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
             if (g.Definition.Kind == "AnimatedGuardian")
                 StealMonsterChargesOnHitLocked(player, target, now, Golem(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random, g);
+        bool wasCursed = target.HasCurses && target.Curses.HasActive(now);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
             if (g.Definition.Kind == "AnimatedGuardian")
@@ -1721,7 +1722,9 @@ public static partial class Game
                 TryItemEnfeebleOnHitLocked(player, target, effects.Stats, now, random, g.Id);
                 ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
             }
-            WitherOnHitLocked(target, Golem, now, random, g.Id);
+            WitherOnHitLocked(target, name => wasCursed && name == Stat.WitheredOnHitFor2SecondsPctChance
+                ? ActorScale.Saturate((long)Golem(name) + Golem(Stat.WitheredOnHitChancePctVsCursedEnemies))
+                : Golem(name), now, random, g.Id);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
