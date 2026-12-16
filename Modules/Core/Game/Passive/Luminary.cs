@@ -986,7 +986,7 @@ public static partial class Game
         long effect = 100L
             + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
             + companion.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
-        if (link is not null) effect += LinkTimingEffectIncrease(player, link, casterStats, now);
+        if (link is not null) effect += LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now);
         if (companion.IsPermanent
             && casterStats.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
             effect += AdditiveLightRadiusPct(player, casterStats);
@@ -995,7 +995,8 @@ public static partial class Game
 
     internal static long LinkBuffEffectPercentForLink(Player player, LinkSkills.Link link, Func<uint, int> casterStat)
     {
-        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct);
+        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(player, link, casterStat, AreaTime(player));
         if (player.Companion is { IsPermanent: true } comp && comp.EntityId == link.Target
             && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
         {
