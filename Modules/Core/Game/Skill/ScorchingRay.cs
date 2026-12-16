@@ -39,18 +39,21 @@ public static partial class Game
         {
             if (now <= Cursor) return;
             double factor = MonsterDotTaken(target, DamageType.Fire, Cursor);
+            Dictionary<Player, double> perCaster = [];
             while (Cursor < now && Marks.Count > 0)
             {
+                perCaster.Clear();
                 double end = now, best = 0;
                 foreach (var (source, mark) in Marks)
                 {
                     if (mark.Until <= Cursor) continue;
                     end = Math.Min(end, mark.Until);
+                    perCaster[source.Caster] = Math.Max(perCaster.GetValueOrDefault(source.Caster), mark.Dps);
                     if (mark.Dps <= best) continue;
                     best = mark.Dps;
                     DamageOwner = source.Caster;
                 }
-                Carry += best * factor * (end - Cursor);
+                Carry += perCaster.Values.Sum() * factor * (end - Cursor);
                 Cursor = end;
             }
             Cursor = now;
