@@ -3609,7 +3609,8 @@ public static partial class Game
                 await MonsterSummon(player, id, m, summon, summonAim);
             return false;
         }
-        if (a.Storm is { } storm)
+        // A storm in a trap (Rima's Ice Storm) falls where the trap goes off.
+        if (a.Storm is { } storm && a.Trap is null)
         {
             // Its falls begin as the cast ends and run for the skill's own duration, one per delay;
             // each fall resolves on the server where the bolt would have landed (no lobbed bolt per fall:

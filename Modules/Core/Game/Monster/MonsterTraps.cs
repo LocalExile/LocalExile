@@ -9,7 +9,7 @@ using GameServer.Core.World;
 /// arming and lifetime as the player's (PlacedSkills: PlacedObjectPath, PlacedFlightSeconds, PlacedDurationSeconds,
 /// TrapTriggerRadius), on the monsters' team. Set off by the player or a minion of theirs within
 /// its trigger radius, it plays its skill from where it lies (MonsterAttack.Trap), with its owner's stats, whatever its
-/// owner does meanwhile: its projectiles from the trap, its area around the trap, or, for a trap with neither (Bear Trap),
+/// owner does meanwhile: its storm, its projectiles or its area from where it lies, or, for a trap with none (Bear Trap),
 /// a hit on whoever set it off. A trap whose own action draws the ground it leaves (Fire Trap's burning ground:
 /// ActionClasses.GroundAt.Trap) stays, spent, for as long as that ground lasts.
 /// </summary>
@@ -276,6 +276,12 @@ public static partial class Game
             }
             else if (singleTarget)
                 await MonsterTrapContact(target, trap, minion, companion, sequence, Owner);
+            else if (trap.Payload.Storm is { } storm)
+            {
+                using (ProjectileMutation(target))
+                    if (Owner())
+                        MonsterFirestormStorm(target, trap.Owner, trap.Monster, trap.Payload, 0, storm, AreaTime(target), trap.At, sequence);
+            }
             else if (trap.Payload.Projectile is { } projectile)
                 LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, trap.Payload, projectile,
                     trap.At, Owner, sequence);
