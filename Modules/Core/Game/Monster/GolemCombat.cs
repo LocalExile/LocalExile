@@ -1095,7 +1095,7 @@ public static partial class Game
         if (a.RandomAddedElement is { } randomAddedElement)
             current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
                 randomAddedElement: randomAddedElement).Single(ability => ability.Effect == a.Effect);
-        if (fuseBlast && MinionHitProfiles.TryGetValue(current, out var areaProfile)
+        if ((fuseBlast || !projectile && a.Effect == SpectreDockhandIceShot) && MinionHitProfiles.TryGetValue(current, out var areaProfile)
             && areaProfile.ContactArea is { } contactArea)
             current = contactArea;
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
@@ -1719,6 +1719,13 @@ public static partial class Game
         }
         if (a.Effect == SpectreSlaveNet)
             profile = profile with { Range = distance, DirectDamage = false, EndArea = null };
+        if (a.Effect == SpectreDockhandIceShot)
+        {
+            int SkillStat(uint key) => GolemStat(a.Stats, key) + mods[key];
+            var template = GatewayProjectileSkillProfiles.Resolve("IceShot", p.Metadata, SkillStat, speed, attack: true, arrows: true);
+            if (template.ContactArea is { } cone)
+                profile = profile with { ContactArea = cone with { RequiresEnemyHit = true } };
+        }
         if (a.Effect == SpectreTornadoShot)
         {
             profile = MonsterTornadoShot(profile, distance, GolemStat(a.Stats, Stat.TornadoShotNumOfSecondaryProjectiles));
@@ -1873,7 +1880,7 @@ public static partial class Game
             () => Shot(profile));
     }
 
-    const int SpectreTornadoShot = 3998;
+    const int SpectreTornadoShot = 3998, SpectreDockhandIceShot = 2268;
     static bool SpectreFireSpray(int effect) => effect is 2358 or 2359;
     static int FireSprayShots(IReadOnlyDictionary<uint, int> stats) =>
         1 + Math.Clamp(GolemStat(stats, Stat.SkillRepeatCount), 0, 63);
