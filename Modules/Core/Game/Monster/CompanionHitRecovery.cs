@@ -1,0 +1,135 @@
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    // Owned by one hired mercenary. Its attacks share limits and timed recovery with its spells.
+    public sealed class CompanionHitRecovery
+    {
+        readonly LeechSession leech = new();
+        double killedAt = double.NegativeInfinity;
+        MonsterModEffects? configured;
+        uint maxLife, maxShield;
+        int claws;
+        bool low;
+
+        public void Killed(double now) => killedAt = now;
+
+        public void Clear(double now)
+        {
+            leech.Clear(now);
+            configured = null;
+            killedAt = double.NegativeInfinity;
+        }
+
+        void Configure(SpawnedMonster body, EnergyShield shield, MonsterModEffects effects, int equippedClaws, double now)
+        {
+            bool onLowLife = effects[Stat.CannotLeechWhenOnLowLife] != 0 && MonsterOnLowLife(body);
+            if (ReferenceEquals(configured, effects) && maxLife == body.MaxLife && maxShield == shield.Maximum
+                && low == onLowLife && claws == equippedClaws) return;
+            configured = effects;
+            low = onLowLife;
+            maxLife = body.MaxLife;
+            maxShield = shield.Maximum;
+            claws = equippedClaws;
+            int Get(uint key) => key is Stat.MapPlayersCannotLeech or Stat.MapPlayerMaximumLeechRatePlusPct
+                or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap
+                or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
+            leech.Configure(now, LeechLimits.Resolve(Get, maxLife, 0, maxShield, onLowLife: low), Get, equippedClaws: claws);
+        }
+
+        public void PoolsChanged(SpawnedMonster body, EnergyShield shield, double now)
+        {
+            if (configured is not null)
+                leech.ClearFull(now, body.Life >= body.MaxLife, true, shield.Full);
+        }
+
+        public double Take(SpawnedMonster body, EnergyShield shield, double now)
+        {
+            if (configured is null) return 0;
+            Configure(body, shield, body.Effects, claws, now);
+            var recovery = leech.TakeRecovery(now);
+            if (recovery.EnergyShield > 0)
+            {
+                double amount = recovery.EnergyShield;
+                double whole = Math.Round(amount);
+                if (Math.Abs(whole - amount) < 1e-9) amount = whole;
+                shield.Gain(amount, MonsterRecoveryCeiling(body, shield.Current, shield.Maximum));
+            }
+            PoolsChanged(body, shield, now);
+            return recovery.Life;
+        }
+
+        public void Hit(Player player, uint id, SpawnedMonster body, EnergyShield shield, int equippedClaws,
+            uint targetId, SpawnedMonster target, uint previousLife, MonsterAttack attack, bool projectile,
+            MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? local,
+            DamagePacket taken, int damage, bool critical, Random random, double now)
+        {
+            if (body.Dead || body.Life == 0 || damage <= 0) return;
+            bool isAttack = !attack.Spell && !attack.Secondary;
+            int Get(uint key) => key switch
+            {
+                Stat.IsIgnited => body.Ignites.IgnitedAt(now) ? 1 : 0,
+                Stat.CurrentEnduranceCharges => MonsterEffectiveCharges(body, ChargeType.Endurance),
+                Stat.CurrentFrenzyCharges => MonsterEffectiveCharges(body, ChargeType.Frenzy),
+                Stat.CurrentPowerCharges => MonsterEffectiveCharges(body, ChargeType.Power),
+                _ => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0)),
+            };
+            var sources = LeechSources.From(Get, isAttack, local is null ? null : local.GetValueOrDefault, attack.Secondary);
+            var (life, _, es) = sources.TargetBonuses(target, now);
+            long gain = sources.GainOnHit.Life;
+            if (isAttack && target.HasCurses)
+            {
+                var curses = target.Curses.StatsAt(now);
+                life += Math.Max(0, curses.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad));
+                gain += curses.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks);
+                if (target.Curses.HasActive(now)) gain += sources.GainOnCursedAttackHit.Life;
+            }
+            if (critical) life += (long)sources.LifeLeechOnCritical + sources.LifeLeechOnAttackCritical;
+            if (now - killedAt is >= 0 and <= RecentEvents.WindowSeconds) life += sources.LifeAndManaLeechAfterKill;
+            var amounts = sources.TargetAmounts(target, now, taken, damage, life, 0, es);
+            amounts.Life += sources.OverkillLife(damage, previousLife);
+            if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;
+            amounts.Mana = 0; // The companion has no spendable Mana pool.
+            if (sources.LifeOnBleedingHit > 0 && target.Bleeds.IgnitedAt(now)) gain += sources.LifeOnBleedingHit;
+            if (sources.LifeOnIgnitedHit > 0 && target.Ignites.IgnitedAt(now)) gain += sources.LifeOnIgnitedHit;
+            if (sources.LifeOnBlindedHit > 0 && Blinded(player, targetId, now)) gain += sources.LifeOnBlindedHit;
+            if (sources.LifeOnElementalAilmentHit > 0)
+                gain += JewelRound5LifeGainOnHitFromAilments(sources.LifeOnElementalAilmentHit, target, now);
+            if (sources.LifeOnLeechingHit > 0 && leech.Active(now) is var active && (active.Life || active.EnergyShield))
+                gain += sources.LifeOnLeechingHit;
+            if (sources.ChanceToGain200LifeOnAttackHit > 0 && !LifeRecovery.NonLeechBlocked(Get)
+                && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, random)) gain += 200;
+            if (amounts.Life <= 0 && amounts.EnergyShield <= 0 && gain <= 0 && sources.GainOnHit.EnergyShield <= 0) return;
+
+            Configure(body, shield, effects, equippedClaws, now);
+            var victim = target.Effects;
+            if (victim[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
+            else
+            {
+                ScaleTargetLeech(victim, leech.ConvertsLifeToEnergyShield, ref amounts.Life, ref amounts.EnergyShield);
+                if (victim[Stat.CannotHaveLifeLeechedFrom] != 0) amounts.Life = 0;
+                if (victim[Stat.CannotHaveEnergyShieldLeechedFrom] != 0)
+                {
+                    amounts.EnergyShield = 0;
+                    if (leech.ConvertsLifeToEnergyShield) amounts.Life = 0;
+                }
+            }
+
+            var instant = leech.HitWithWeapon(now, amounts, body.Life >= body.MaxLife, true, shield.Full,
+                isAttack, isAttack && !projectile && !attack.Ranged, sources.WeaponLifeLeechInstant,
+                (double)sources.InstantLeechPerEnemyPower * WarcryPower(target.Rarity), critical: critical);
+            uint before = body.Life, beforeShield = shield.Current;
+            if (leech.RecoversLife)
+            {
+                double recovered = instant.Life + (LifeRecovery.NonLeechBlocked(Get) ? 0 : Math.Max(0, gain));
+                body.Life = RecoveryPool.Advance(before, MonsterRecoveryCeiling(body, before, body.MaxLife),
+                    recovered, ref leech.LifeInstantCarry, minimum: 1);
+            }
+            if (leech.RecoversEnergyShield)
+                shield.Gain(instant.EnergyShield + sources.GainOnHit.EnergyShield, MonsterRecoveryCeiling(body, beforeShield, shield.Maximum));
+            PoolsChanged(body, shield, now);
+            if (body.Life != before) player.Area.Life.Set(id, AreaLife.LifePool, body.Life);
+            if (shield.Current != beforeShield) player.Area.Life.Set(id, AreaLife.EnergyShieldPool, shield.Current);
+        }
+    }
+}

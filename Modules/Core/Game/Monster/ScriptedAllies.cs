@@ -56,6 +56,20 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out blocked, hitEffects, onDamage: null, cannotCrit,
+            ignoreEvasion, ignorePhysicalReduction, cannotInflictAilments, ignite, weaponLocal, bleed, poison,
+            onAttackHit, onKill, powerChargeOnRareHit, skillStats, offHand);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
+        Action<DamagePacket, int, bool>? onDamage, bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
     {
         hitCode = 0;
@@ -241,6 +255,7 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
             onAttackHit?.Invoke(mitigated, damage);
