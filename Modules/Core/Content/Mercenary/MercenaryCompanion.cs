@@ -291,8 +291,6 @@ public sealed partial class MercenaryModule
         MonsterPoisons.Settings Poison,
         IReadOnlyDictionary<uint, int>? WeaponLocal,
         int WitherChancePct,
-        int CoverInAshChancePct,
-        int CrushChancePct,
         int AdditionalChains,
         int PierceCount,
         bool AlwaysPierce,
@@ -2054,8 +2052,6 @@ public sealed partial class MercenaryModule
             WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
             WitherChancePct: ActorScale.Saturate((long)Get(Stat.WitheredOnHitChancePct)
                 + (unholyMight ? 25 : 0)),
-            CoverInAshChancePct: Get(Stat.CoverInAshOnHitPct),
-            CrushChancePct: Get(Stat.ChanceToCrushOnHitPct),
             AdditionalChains: Math.Max(0, Get(Stat.NumberOfChains)),
             PierceCount: Math.Max(0, Get(Stat.ProjectileBaseNumberOfTargetsToPierce)),
             AlwaysPierce: Get(Stat.AlwaysPierce) != 0,
@@ -6553,26 +6549,11 @@ public sealed partial class MercenaryModule
                     flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance),
                 null, targetId, target, WorldId: comp.EntityId));
 
-            // Apply support/skill on-hit debuffs (Withered, Covered in Ash, Crushed, skill Debuffs)
+            // ScriptedAllyHitLocked has already rolled the shared contact debuffs.
             if (!target.Dead)
             {
-                int unnerve = effects[Stat.ChanceToUnnerveOnHitPct]
-                    + (offence.SkillStats?.GetValueOrDefault(Stat.ChanceToUnnerveOnHitPct) ?? 0)
-                    + (offence.Attack.Spell
-                        ? effects[Stat.ChanceToUnnerveOnHitWithSpellsPct]
-                            + (offence.SkillStats?.GetValueOrDefault(Stat.ChanceToUnnerveOnHitWithSpellsPct) ?? 0)
-                        : 0);
-                if (unnerve > 0 && RandomRolls.Chance(unnerve, 100, rng))
-                {
-                    target.UnnervedUntil = Math.Max(target.UnnervedUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);
-                    target.PresentationChanged?.Invoke();
-                }
                 if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
                     ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
-                if (offence.CoverInAshChancePct > 0 && rng.Next(100) < offence.CoverInAshChancePct)
-                    target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + 4.0 / target.RecipientDebuffRate);
-                if (offence.CrushChancePct > 0 && rng.Next(100) < offence.CrushChancePct)
-                    target.CrushedUntil = Math.Max(target.CrushedUntil, now + 4.0 / target.RecipientDebuffRate);
                 foreach (var debuff in offence.Attack.Debuffs)
                     if (debuff.Row > 0 && debuff.Seconds > 0)
                         player.Area.Buffs.Set(targetId, global::BuffRows.Spec(debuff.Row, comp.EntityId, debuff.Stats, debuff.Seconds));

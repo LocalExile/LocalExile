@@ -311,6 +311,7 @@ public static partial class Game
         if (source.IsAlliedCompanion && attack.Effect == 12226
             && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
             cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
+        bool fullLifeBeforeHit = MonsterLifeIsFull(target, target.Life);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
@@ -350,11 +351,12 @@ public static partial class Game
                 && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
                 GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);
         }
-        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
-            && skillStats?.GetValueOrDefault(Stat.ChanceToIntimidateOnHitPct) is > 0 and var chanceToIntimidate
-            && RandomRolls.Chance(chanceToIntimidate, 100, random))
-            ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
-                effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+        if (damage > 0 && hit.Life > 0)
+        {
+            int Contact(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0)
+                + (weaponLocal?.GetValueOrDefault(key) ?? 0));
+            AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random);
+        }
         if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
             && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
         {
@@ -366,11 +368,6 @@ public static partial class Game
         }
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
-        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
-            && effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
-            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            InflictMonsterBlind(player, targetId, target, now, blindChance, effects[Stat.BlindEffectPlusPct],
-                BlindSeconds(key => effects[key]), random);
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
@@ -455,6 +452,25 @@ public static partial class Game
                     effects[Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy]);
         }
         return true;
+    }
+
+    static void AllyHitDebuffsLocked(Player player, uint id, SpawnedMonster target, MonsterAttack attack, bool critical,
+        bool wasFull, double now, Func<uint, int> get, Random random)
+    {
+        // Secondary hits can trigger global modifiers, but are neither attacks nor spells.
+        int Contact(uint key) => attack.Secondary && key is Stat.AttacksIntimidateOnHitPct or Stat.LocalChanceToIntimidateOnHitPct
+            or Stat.AttacksInflictUnnerveOnCrit or Stat.LocalMaimOnHit or Stat.CauseMaimOnCriticalStrikeAttack
+            or Stat.LocalMaimOnHitPct or Stat.MaimOnCritPctWithAttacks or Stat.MaimOnHitPctVsPoisonedEnemies
+            or Stat.AttacksChanceToBlindOnHitPct or Stat.LocalChanceToBlindOnHitPct or Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies
+            ? 0 : get(key);
+        bool spell = attack.Spell && !attack.Secondary;
+        HitDebuffsOnHitLocked(target, Contact, spell, critical, now, random, wasFull);
+        var blind = BlindHitInput.Capture(Contact);
+        int chilled = get(Stat.BlindChilledEnemiesOnHitPct);
+        if (chilled != 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            blind = blind with { GlobalChance = blind.GlobalChance + chilled };
+        blind = blind with { AttackChance = blind.AttackChance + Contact(Stat.LocalChanceToBlindOnHitPct) };
+        InflictMonsterBlind(player, id, target, now, blind, spell, critical, random, ownerStats: null);
     }
 
     /// <summary>Applies a scripted ally's hex or mark onto a hostile monster using the standard curse pipeline.</summary>

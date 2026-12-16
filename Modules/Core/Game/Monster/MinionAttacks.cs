@@ -615,6 +615,7 @@ public static partial class Game
                 Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                 _ => PanelStats.Of(key, sourceStat),
             };
+            AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, sourceStat, random);
             t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
             AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);
         }
