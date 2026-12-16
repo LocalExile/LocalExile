@@ -161,7 +161,7 @@ public static partial class Game
 
     static bool GuardianFortified(Player player, GolemState.Golem golem, double now) =>
         MinionFortification.TryGetValue(golem, out var session) && session.Read(now).Current > 0
-        || MinionFortificationStacksLocked(player, golem, golem.Monster.Walk.Position(now), now) > 0;
+        || golem.Monster is { } body && MinionFortificationStacksLocked(player, golem, body.Walk.Position(now), now) > 0;
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
@@ -329,6 +329,22 @@ public static partial class Game
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
             AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength);
+            // There is no body yet while building the first set of abilities.
+            int wearerLevel = golem.Monster?.Level ?? spawnLevel;
+            void PerLevel(uint source, uint destination)
+            {
+                int coefficient = GolemStat(golem.Gear, source);
+                if (coefficient != 0) AddStat(destination, ActorScale.Saturate((long)wearerLevel * coefficient));
+            }
+            PerLevel(Stat.ChaosDamagePlusPctPerLevel, Stat.ChaosDamagePlusPct);
+            PerLevel(Stat.CriticalStrikeChancePlusPctPerLevel, Stat.CriticalStrikeChancePlusPct);
+            PerLevel(Stat.EnergyShieldPerLevel, Stat.BaseMaximumEnergyShield);
+            PerLevel(Stat.LifeRegenerationRatePerMinutePerLevel, Stat.BaseLifeRegenerationRatePerMinute);
+            PerLevel(Stat.AttackDamagePlusPctPerLevel, Stat.AttackDamagePlusPct);
+            PerLevel(Stat.SpellDamagePlusPctPerLevel, Stat.SpellDamagePlusPct);
+            PerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
+            PerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
+            PerLevel(Stat.AccuracyRatingPerLevel, Stat.AccuracyRating);
             // The gear coefficient has already supplied flat shield. Only other sources still need the pool conversion.
             int applied = GolemStat(golem.Gear, Stat.MaximumEnergyShieldPlusPer5Strength);
             if (applied != 0)
@@ -336,7 +352,7 @@ public static partial class Game
                     (long)values.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPer5Strength) - applied);
             if (golem.Gear.Keys.Any(LifeManaPoolSources.IsLifeInput))
                 AddStat(Stat.BaseMaximumLife, ActorScale.Saturate(LifeManaPoolSources.AdditionalLife(
-                    golem.Monster?.Level ?? spawnLevel, finalDexterity, finalIntelligence, new(
+                    wearerLevel, finalDexterity, finalIntelligence, new(
                         LifePerLevel: GolemStat(golem.Gear, Stat.LifePerLevel),
                         LifePerTenDexterity: GolemStat(golem.Gear, Stat.MaximumLifePer10Dexterity),
                         LifePerTenIntelligence: GolemStat(golem.Gear, Stat.MaximumLifePer10Intelligence),
@@ -721,7 +737,7 @@ public static partial class Game
         if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
         double now = at ?? AreaTime(player);
-        var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;
+        var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances, spawnLevel: level).Effects;
         bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
         int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
@@ -875,7 +891,7 @@ public static partial class Game
                         min += mods[Stat.MinimumAddedFireDamageIfBlockedRecently];
                         max += mods[Stat.MaximumAddedFireDamageIfBlockedRecently];
                     }
-                    var attribute = DamageStats.AttributeAdded(key => mods[key], type, spell);
+                    var attribute = DamageStats.AttributeAdded(key => key == Stat.Level ? level : mods[key], type, spell);
                     if (max != 0 || !attribute.IsZero)
                         damage = damage.Add(type, new DamageRange(min, max).Add(attribute).Scale(addedDamageEffectiveness));
                 }
