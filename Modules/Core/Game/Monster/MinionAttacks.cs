@@ -214,19 +214,21 @@ public static partial class Game
         if (primary) BeastChargeUses.Add(action, use = new(0));
         var hit = CompanionCharges.ChargeHit(beast.Id, beast.Monster, target, ability.Stats,
             ability.Attack.Spell, melee, critical, primary, use, now);
-        Apply(hit);
-        if (target.Life == 0) Apply(CompanionCharges.ChargeKill(target, ability.Stats, now));
+        ApplyBeastChargeEvent(player, beast, effects, hit, random, now);
+        if (target.Life == 0)
+            ApplyBeastChargeEvent(player, beast, effects, CompanionCharges.ChargeKill(target, ability.Stats, now), random, now);
+    }
 
-        void Apply(ChargeEvent trigger)
+    static void ApplyBeastChargeEvent(Player player, BeastCompanions.ActiveBeast beast, MonsterModEffects effects,
+        ChargeEvent trigger, Random random, double now)
+    {
+        foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], default, random))
         {
-            foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], default, random))
-            {
-                if (gain.Count < 0)
-                    LoseBeastChargesLocked(player, beast, gain.Type,
-                        gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
-                else
-                    GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
-            }
+            if (gain.Count < 0)
+                LoseBeastChargesLocked(player, beast, gain.Type,
+                    gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
+            else
+                GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
         }
     }
 
@@ -500,18 +502,23 @@ public static partial class Game
                 && sourceBeast.Id == id && ReferenceEquals(sourceBeast.Monster, m))
                 BeastChargesOnContact(player, sourceBeast, t, effects, supported,
                     projectileContact ? a : beastAttack ?? supported, melee, critical, random, now);
-            if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
+            if (player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
             {
-                // The support is linked to the summon, not the monster's native attack.
-                var summon = SupportedSkill(player, active.SourceSkill).Stats;
-                int gain = GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
-                    : GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStunPct);
-                if (gain > 0)
-                    stun = stun with { OnStun = () =>
-                    {
-                        if (ReferenceEquals(player.Beasts.Active, active) && !m.Dead && RandomRolls.Chance(gain, 100, random))
-                            GrantBeastChargeLocked(player, active, ChargeType.Endurance, 1, now);
-                    } };
+                // Only a successful stun grants charges. A support on the summon may already be
+                // in the body stats, so use the source gem only for missing support values.
+                var summon = melee ? SupportedSkill(player, active.SourceSkill).Stats : null;
+                int Skill(uint key)
+                {
+                    if (summon is not null && effects[key] == 0
+                        && key is Stat.GainEnduranceChargeOnMeleeStun or Stat.GainEnduranceChargeOnMeleeStunPct)
+                        return GolemStat(summon, key);
+                    return GolemStat(supported.Stats, key);
+                }
+                stun = stun with { OnStun = () =>
+                {
+                    if (ReferenceEquals(player.Beasts.Active, active) && !m.Dead)
+                        ApplyBeastChargeEvent(player, active, effects, new ChargeEvent.Stun(melee, Skill), random, now);
+                } };
             }
             PhantasmsOnHitLocked(player, t, beast.Source, now, random, beast);
             if (feedingFrenzy && (t.Life < lifeBefore || shieldBefore > 0 && MonsterEnergyShieldOf(t).Current < shieldBefore))
