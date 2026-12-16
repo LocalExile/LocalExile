@@ -20,7 +20,7 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
-    const int SpectreUnrighteousFire = 720;
+    const int SpectreUnrighteousFire = 720, SpectreThicketSlam = 182;
     const int WarlordImmortalCall = 311;
     const ushort ImmortalCallBuff = 108;
     static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
@@ -166,6 +166,11 @@ public static partial class Game
                 fighter.Hazards.Add(new(ability.Effect, fighter.Monster.Walk.Position(now), double.PositiveInfinity,
                     ability.Radius, dps, DamageType.Fire, Follows: true, UnitDamagePerSecond: basis,
                     NormalDamageIncrease: increase) { LastAt = now });
+            return true;
+        }
+        if (action.Ability.Effect == SpectreThicketSlam)
+        {
+            ProjectilesFor(player).ReleaseSpectreThicketSlam(fighter, action, now);
             return true;
         }
         if (TentacleSnipeParent(action.Ability.Effect))

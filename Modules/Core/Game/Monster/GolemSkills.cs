@@ -947,6 +947,7 @@ public static partial class Game
             double? contactFraction = dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
             if (TentacleSnipeParent(effect)) contactFraction = catalog.MonsterContact(variety.Id, "Snipe", MonsterActionSequence)?.ContactFraction ?? .233;
+            if (effect == SpectreThicketSlam) contactFraction = catalog.MonsterContact(variety.Id, "GroundSlam", MonsterActionSequence)?.ContactFraction ?? 833d / 1500;
             if (effect == SpectreSolarCannon) contactFraction = 1.4269 / 2.5;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
@@ -976,6 +977,8 @@ public static partial class Game
                 attack = attack with { Range = radius, Ranged = false };
             if (TentacleSnipeParent(effect))
                 attack = attack with { Range = Math.Max(35, variety.AttackRange), Ranged = true };
+            if (effect == SpectreThicketSlam)
+                attack = attack with { Range = 34 * radius / GroundSlamWave.GenericAreaRadius };
             if (SpectreFireSpray(effect))
             {
                 int shots = FireSprayShots(raw);
@@ -1165,6 +1168,7 @@ public static partial class Game
         double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : effect == SpectreDelayedBlast ? 14
+            : effect == SpectreThicketSlam ? GroundSlamWave.GenericAreaRadius
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));

@@ -72,6 +72,45 @@ public static partial class Game
             }
         }
 
+        internal void ReleaseSpectreThicketSlam(GolemState.Golem fighter, GolemState.Action action, double now)
+        {
+            var ability = action.Ability;
+            var origin = fighter.Monster.Walk.Position(now);
+            var direction = GroundSlamWave.Direction(origin, action.Aim);
+            int Get(uint key) => GolemStat(ability.Stats, key);
+            double reach = GroundSlamWave.Length((int)Math.Round(ability.Radius), Get(Stat.ActiveSkillBaseRadiusPlus));
+            double angle = GroundSlamWave.HalfAngle(Get);
+            int bonus = Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
+            System.Diagnostics.Debug.Assert(bonus > 0);
+            if (reach <= 0) return;
+            long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
+            double last = -1;
+            var attempted = new HashSet<uint>();
+            Advance(start);
+
+            void Advance(long time) => Runtime.Schedule(time, () =>
+            {
+                if (!SpectreStrikeCurrent(fighter)) return;
+                var at = ProjectileWorldTime(Player);
+                double front = Math.Min(reach, (Runtime.Now - start) / (double)ProjectileRuntime.QuantaPerSecond
+                    * GroundSlamWave.CellsPerSecond);
+                bool hit = false;
+                foreach (var (id, target) in Player.Area.MonstersNear(origin, front).ToArray())
+                {
+                    var cell = target.Walk.Position(at);
+                    double distance = Dist(origin, cell);
+                    if (!target.Hostile || target.Dead || distance <= last
+                        || !GroundSlamWave.Covers(direction, origin, cell, angle, front)
+                        || TraceTerrain(Vector(origin), Vector(cell)) is not null || !attempted.Add(id)) continue;
+                    hit |= ResolveGolemHitLocked(Player, fighter, ability, id, target, at,
+                        GroundSlamWave.CloseHitMultiplier(distance, reach, bonus), false);
+                }
+                if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+                last = front;
+                if (front < reach) Advance(Runtime.Now + ProjectileRuntime.Time(.025));
+            });
+        }
+
         bool SpectreStrikeCurrent(GolemState.Golem spectre) =>
             Active && GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
 
