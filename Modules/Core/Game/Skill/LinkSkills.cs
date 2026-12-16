@@ -44,6 +44,8 @@ public static partial class Game
     public static int EffectiveLinkCostPerMinute(int baseCostPerMinute, Func<uint, int> playerStats, Func<uint, int> ownStats) =>
         EffectiveLinkCostPerMinute(baseCostPerMinute, playerStats, ownStats, paysLife: false);
 
+    static readonly string[] LinkManaCostInputs = ["base_cost", "efficiency_pct"];
+
     static int EffectiveLinkCostPerMinute(int baseCostPerMinute, Func<uint, int> playerStats, Func<uint, int> ownStats,
         bool paysLife)
     {
@@ -54,8 +56,12 @@ public static partial class Game
         decimal inspiration = paysLife ? 1m : Math.Max(0m, 1 + ownStats(Stat.SupportInspirationManaCostPlusPctFinal) / 100m);
         decimal scaled = baseCostPerMinute * increased * more * inspiration;
         if (scaled == 0) return 0;
-        long denominator = paysLife ? 100 : 100 + Sum(Stat.BaseManaCostEfficiencyPlusPctOfLinkSkills);
-        return denominator <= 0 ? int.MaxValue : (int)Math.Clamp(scaled * 100 / denominator, 0m, int.MaxValue);
+        long efficiencyPct = paysLife ? 0 : Sum(Stat.BaseManaCostEfficiencyPlusPctOfLinkSkills);
+        long denominator = 100 + efficiencyPct;
+        int code = denominator <= 0 ? int.MaxValue : (int)Math.Clamp(scaled * 100 / denominator, 0m, int.MaxValue);
+        return paysLife || !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(decimal.Truncate(Quantities.Of("wave13_link_mana_cost", code,
+                LinkManaCostInputs, [scaled, efficiencyPct])), 0, int.MaxValue);
     }
 
     /// <summary>

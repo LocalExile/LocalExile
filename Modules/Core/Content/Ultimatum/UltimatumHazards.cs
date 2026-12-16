@@ -14,10 +14,19 @@ public sealed partial class UltimatumModule
         }
     }
 
+    static readonly string[] UltimatumRuinDamageInputs = ["damage", "more_pct"];
+
     // Ruinous Wager names both monsters and modifiers. Scripted hazards bypass
     // the wave's MonsterModEffects, including the runes' individual storm hits.
-    static double ModifierDamageFactor(Player p) =>
-        p.Instance is null ? 1 : Math.Max(0, 1 + Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal) / 100d);
+    static double ModifierDamageFactor(Player p)
+    {
+        if (p.Instance is null) return 1;
+        int morePct = Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal);
+        double code = Math.Max(0, 1 + morePct / 100d);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave13_ultimatum_ruin_damage", code,
+                UltimatumRuinDamageInputs, [1.0, morePct], Program.LeagueFor(p)));
+    }
 
     static MonsterAttack ModifierAttack(Player p, MonsterAttack attack)
     {

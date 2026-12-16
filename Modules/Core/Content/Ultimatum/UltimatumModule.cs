@@ -17,6 +17,7 @@ public sealed partial class UltimatumModule : IModule
     const uint PreviewStage = 0, CombatStage = 1, DecisionStage = 2, ClosedStage = 4;
     const uint PreviewInventory = 0x554c, BankInventory = 0x554d;
     static readonly string[] UltimatumExterminateInputs = ["inc_pct"];
+    static readonly string[] UltimatumRoundRadiusInputs = ["base_radius", "per_round_pct", "round_index"];
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
@@ -989,7 +990,10 @@ public sealed partial class UltimatumModule : IModule
             break;
         }
         int atlasGrowth = S(p, "map_ultimatum_encounter_radius_+%_per_round");
-        return Math.Clamp(radius + atlasGrowth * live.Run.Completed * radius / 100, 20, 150);
+        int code = Math.Clamp(radius + atlasGrowth * live.Run.Completed * radius / 100, 20, 150);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Truncate(Math.Clamp(Quantities.OfDouble("wave13_ultimatum_round_radius", code,
+                UltimatumRoundRadiusInputs, [radius, atlasGrowth, live.Run.Completed], Program.LeagueFor(p)), 20, 150));
     }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
