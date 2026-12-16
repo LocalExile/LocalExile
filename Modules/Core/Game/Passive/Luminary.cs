@@ -812,7 +812,8 @@ public static partial class Game
             bool ignoreResistance = type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0;
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min), 0, int.MaxValue);
-            int share = PlayerHitMitigation.ArmourPercent(type, Get, Get(Stat.BaseArmourAppliesToChaosDamage) != 0);
+            int share = type == DamageType.Physical ? PlayerHitMitigation.ArmourPercent(type, Get, false)
+                : MinionArmourShare(effects, type, blockedAttackRecently || blockedSpellRecently);
             if (DamageTypes.IsElemental(type))
                 share += BastionProtectionStat(player.Area, m, BastionPrismplateBuffRow, now);
             value = PlayerHitMitigation.AfterResistance(type, value, physReduction,
