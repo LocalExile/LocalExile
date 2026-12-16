@@ -34,6 +34,7 @@ public static partial class Game
         public IReadOnlyList<ItemMod>? CheckedMods;
         public int AppliedEndurance, AppliedFrenzy, AppliedPower;
         public (int Endurance, int Frenzy, int Power) AppliedPermanent;
+        public (bool Endurance, bool Frenzy, bool Power) AppliedConversion;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
     }
 
@@ -129,6 +130,18 @@ public static partial class Game
         int maximum = MonsterChargeLimit(stats, type);
         if (ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key)))
             return maximum;
+        if (minimum && stats.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return 0;
+        return HeldChargeCount(stats, held, type, maximum, minimum);
+    }
+
+    // Special charges use the actual stack and floor even when standard effects count as maximum.
+    public static int CompanionHeldCharges(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type) =>
+        HeldChargeCount(stats, held, type, MonsterChargeLimit(stats, type), minimum: true);
+
+    static int HeldChargeCount(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type, int maximum, bool minimum)
+    {
         int count = type switch
         {
             ChargeType.Endurance => held.Endurance,
@@ -619,6 +632,7 @@ public static partial class Game
         state.Endurance = state.Frenzy = state.Power = 0;
         state.AppliedEndurance = state.AppliedFrenzy = state.AppliedPower = 0;
         state.AppliedPermanent = default;
+        state.AppliedConversion = default;
         if (hadEndurance || hadFrenzy || hadPower)
             m.RemoveTemporaryStats(MonsterChargeStatsKey);
         if (id == 0) return;
@@ -646,10 +660,13 @@ public static partial class Game
     static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
     {
         var permanent = PermanentChargeBonuses(m);
+        bool Converted(ChargeType type) => !m.Hostile && m.Effects[Charges.ConversionFlag(type)] != 0;
+        var conversion = (Endurance: Converted(ChargeType.Endurance), Frenzy: Converted(ChargeType.Frenzy),
+            Power: Converted(ChargeType.Power));
         bool countsChanged = state.Endurance != state.AppliedEndurance
             || state.Frenzy != state.AppliedFrenzy
             || state.Power != state.AppliedPower
-            || permanent != state.AppliedPermanent;
+            || permanent != state.AppliedPermanent || conversion != state.AppliedConversion;
         if (!countsChanged && refreshType is null)
             return;
 
@@ -663,10 +680,11 @@ public static partial class Game
             state.AppliedFrenzy = state.Frenzy;
             state.AppliedPower = state.Power;
             state.AppliedPermanent = permanent;
+            state.AppliedConversion = conversion;
 
-            int tempEndurance = Math.Max(0, state.Endurance - permanent.Endurance);
-            int tempFrenzy = Math.Max(0, state.Frenzy - permanent.Frenzy);
-            int tempPower = Math.Max(0, state.Power - permanent.Power);
+            int tempEndurance = conversion.Endurance ? 0 : Math.Max(0, state.Endurance - permanent.Endurance);
+            int tempFrenzy = conversion.Frenzy ? 0 : Math.Max(0, state.Frenzy - permanent.Frenzy);
+            int tempPower = conversion.Power ? 0 : Math.Max(0, state.Power - permanent.Power);
 
             if (tempEndurance == 0 && tempFrenzy == 0 && tempPower == 0)
             {

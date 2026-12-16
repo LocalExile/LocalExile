@@ -1154,6 +1154,8 @@ public static class MercenaryEquipment
         int Effective(ChargeType type) => MonsterEffectiveCharges(stats, charges, type);
         bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
         int Permanent(ChargeType type) => MonsterEffectiveCharges(stats, default, type);
+        int Held(ChargeType type) => CompanionHeldCharges(stats, charges, type);
+        bool Converted(ChargeType type) => stats.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
         static uint MapMercenaryChargeTarget(uint stat) => stat switch
         {
             Stat.AdditionalBlockPct => Stat.MonsterBaseBlockPct,
@@ -1162,14 +1164,18 @@ public static class MercenaryEquipment
         };
         bool watchCharges = ApplyMaximumChargeGear(stats, stats, Effective, Maximum, guardian: false,
             countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
-        if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
+        bool brutal = Converted(ChargeType.Endurance);
+        if (brutal || ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
         {
             watchCharges = true;
             // EvaluateCompanionOffence checks no-frenzy damage at attack time and Luminary.CompanionHitResistance
             // checks no-endurance max resistance at hit time; expanding either here would double-count in combat.
             int Source(uint key) => key is Stat.DamageWhileNoFrenzyChargesPlusPct
-                or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0 : stats.GetValueOrDefault(key);
-            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Effective, static _ => false,
+                or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0
+                : brutal && key is Stat.ChanceToDealTripleDamagePctPerBrutalCharge or Stat.StunThresholdPlusPctPerBrutalCharge
+                    ? ActorScale.Saturate((long)stats.GetValueOrDefault(key) + PanelStatDefaults.Default(key))
+                    : stats.GetValueOrDefault(key);
+            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, Converted,
                 ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false, countsAsMax: CountsAsMax))
             {
                 uint target = MapMercenaryChargeTarget(key);
@@ -1194,7 +1200,7 @@ public static class MercenaryEquipment
         {
             watchCharges = true;
             if (StandardChargesAtMaximum(Effective(ChargeType.Endurance), Maximum(ChargeType.Endurance),
-                    converted: false, CountsAsMax(ChargeType.Endurance)))
+                    Converted(ChargeType.Endurance), CountsAsMax(ChargeType.Endurance)))
                 ApplyMercenaryOnslaught(stats);
         }
         // The panel and combat share these permanent bonuses. Temporary stats add only charges above this floor.
