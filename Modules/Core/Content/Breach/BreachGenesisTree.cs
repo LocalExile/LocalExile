@@ -1140,12 +1140,29 @@ public static partial class BreachGenesisTree
             : rng.Next(12) switch { < 7 => 4, < 10 => 5, _ => 6 };
         targetCount = Math.Min(targetCount, maxPrefix + maxSuffix);
 
-        // Compute highest level per mod family to apply modTierRating cleanly.
-        var familyMaxLevel = new Dictionary<int, int>();
-        foreach (var (m, _) in pool)
-            foreach (int f in m.Families)
-                if (!familyMaxLevel.TryGetValue(f, out int cur) || m.Level > cur)
-                    familyMaxLevel[f] = m.Level;
+        double TagWeight(ModCatalog.Mod mod, int weight)
+        {
+            double result = weight;
+            foreach (string tag in mod.Tags)
+                result *= tagWeights.GetValueOrDefault(tag, 1);
+            return result;
+        }
+
+        var weighted = pool.Where(p => p.Weight > 0)
+            .Select(p => (p.Mod, Weight: TagWeight(p.Mod, p.Weight))).Where(p => p.Weight > 0).ToList();
+        if (modTierRating > 0)
+        {
+            weighted = weighted.GroupBy(p => (p.Mod.GenerationType, p.Mod.ModType, p.Mod.Families.FirstOrDefault()))
+                .SelectMany(family =>
+                {
+                    var levels = family.Select(p => p.Mod.Level).Distinct().Order().ToArray();
+                    // shortcut: use one tier per 20 rating until the native cutoffs are measured.
+                    int minLevel = levels[Math.Min(modTierRating / 20, levels.Length - 1)];
+                    var kept = family.Where(p => p.Mod.Level >= minLevel).ToArray();
+                    double scale = family.Sum(p => p.Weight) / kept.Sum(p => p.Weight);
+                    return kept.Select(p => (p.Mod, Weight: p.Weight * scale));
+                }).ToList();
+        }
 
         var chosen = new List<ModCatalog.Mod>(targetCount);
         bool Fits(ModCatalog.Mod mod) =>
@@ -1153,38 +1170,10 @@ public static partial class BreachGenesisTree
             && mod.CanGenerateWith(baseType.Tags, chosen)
             && !chosen.Any(c => c.Hash == mod.Hash || c.Families.Intersect(mod.Families).Any());
 
-        // Tier rating shifts weight multiplicatively toward higher-level tiers within each mod family.
-        double tierExponent = modTierRating > 0 ? 1.0 + modTierRating / 25.0 : 0.0;
-
         while (chosen.Count < targetCount)
         {
-            var allowed = new List<(ModCatalog.Mod Mod, double Weight)>();
-            double totalWeight = 0;
-            foreach (var (m, baseWeight) in pool)
-            {
-                if (!Fits(m) || baseWeight <= 0) continue;
-                double w = baseWeight;
-
-                // Apply Devoted/Forsaken modifier tag weights.
-                if (tagWeights.Count > 0)
-                {
-                    foreach (string tag in m.Tags)
-                        if (tagWeights.TryGetValue(tag, out double mult))
-                            w *= mult;
-                }
-
-                // Apply Modifier Tier Rating: higher-level tiers in a family become dramatically likelier.
-                if (tierExponent > 0 && m.Families.Count > 0)
-                {
-                    int fMax = m.Families.Max(f => familyMaxLevel.GetValueOrDefault(f, m.Level));
-                    double ratio = fMax > 0 ? Math.Clamp((double)Math.Max(1, m.Level) / fMax, 0.05, 1.0) : 1.0;
-                    w *= Math.Pow(ratio, tierExponent);
-                }
-
-                if (w <= 0) continue;
-                allowed.Add((m, w));
-                totalWeight += w;
-            }
+            var allowed = weighted.Where(p => Fits(p.Mod)).ToList();
+            double totalWeight = allowed.Sum(p => p.Weight);
             if (allowed.Count == 0 || totalWeight <= 0) break;
 
             double pick = rng.NextDouble() * totalWeight;
