@@ -19,6 +19,17 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Golem, SpectreSoulEaterWindow> SpectreSoulEaters = new();
     static readonly RuleTable<GolemState.Golem, MinionSoulSentState> MinionSoulEaterSent = new();
+    static readonly RuleTable<GolemState.Golem, SoulEaterState> GuardianWeaponSouls = new();
+
+    static void GuardianWeaponSoulEaterOnKillLocked(Player player, GolemState.Golem guardian, SpawnedMonster victim, double now)
+    {
+        if (!victim.Hostile || victim.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
+        int stacks = guardian.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) ?? 0;
+        if (stacks <= 0 || guardian.Monster.Dead || !GolemCurrent(player, guardian)) return;
+        GuardianWeaponSouls.GetValue(guardian, static _ => new(nonPlayer: true)).GainSouls(now, stacks);
+        PresentMinionDevouredSoulsLocked(player, guardian, now);
+        guardian.InputHash = 0;
+    }
 
     const ushort MinionSoulEaterBuffRow = 278;
 
@@ -115,7 +126,8 @@ public static partial class Game
         int devoured = fighter.DevouredSouls?.Stacks(now) ?? 0;
         int spectre = SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until
             ? window.Souls.Stacks(now) : 0;
-        return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre);
+        int weapon = GuardianWeaponSouls.TryGetValue(fighter, out var souls) ? souls.Stacks(now) : 0;
+        return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre + weapon);
     }
 
     internal static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
@@ -128,6 +140,8 @@ public static partial class Game
         }
         if (fighter.DevouredSouls is { } souls && souls.Stacks(now) == 0)
             fighter.DevouredSouls = null;
+        if (GuardianWeaponSouls.TryGetValue(fighter, out var guardianSouls) && guardianSouls.Stacks(now) == 0)
+            GuardianWeaponSouls.Remove(fighter);
         int count = MinionSoulEaterStacksLocked(fighter, now);
         if (count == 0 && !MinionSoulEaterSent.TryGetValue(fighter, out _))
         {
@@ -155,6 +169,7 @@ public static partial class Game
     {
         fighter.DevouredSouls = null;
         SpectreSoulEaters.Remove(fighter);
+        GuardianWeaponSouls.Remove(fighter);
         MinionSoulEaterSent.Remove(fighter);
         player.Area.Buffs.Clear(fighter.Id, SoulEaterAuraRow, fighter.Id, auraSource: true);
         player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);

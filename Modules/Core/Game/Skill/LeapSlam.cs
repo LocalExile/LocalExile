@@ -31,19 +31,20 @@ public static class LeapSlam
         Landing(layout, barriers, barriers, from, aim, behaviour);
 
     public static (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> walkBarriers,
-        IReadOnlySet<(int X, int Y)> sightBarriers, (int X, int Y) from, (int X, int Y) aim, int behaviour)
+        IReadOnlySet<(int X, int Y)> sightBarriers, (int X, int Y) from, (int X, int Y) aim, int behaviour,
+        int actorRadius = LivingCollision.PlayerSize)
     {
         var target = Target(from, aim, behaviour);
         foreach (var cell in ClientPathfinder.Line(target, from))
         {
             if (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
-                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)
+                || !layout.WalkableFor(cell.X, cell.Y, actorRadius)
                 || walkBarriers.Contains(cell) || sightBarriers.Contains(cell)) continue;
             if (layout.Sight is { } sight)
             {
-                if (ClientPathfinder.LineBelow(from, cell, sight, LivingCollision.PlayerSize + 1)) continue;
+                if (ClientPathfinder.LineBelow(from, cell, sight, actorRadius + 1)) continue;
             }
-            else if (ClientPathfinder.Line(from, cell).Any(c => !layout.WalkableFor(c.X, c.Y, LivingCollision.PlayerSize)))
+            else if (ClientPathfinder.Line(from, cell).Any(c => !layout.WalkableFor(c.X, c.Y, actorRadius)))
             {
                 continue;
             }

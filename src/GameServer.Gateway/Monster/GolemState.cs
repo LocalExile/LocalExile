@@ -81,6 +81,7 @@ public sealed class GolemState
     public sealed record Action(Ability Ability, uint Target, SpawnedMonster? Victim, (int X, int Y) Aim, double ContactAt, int Generation)
     {
         public bool Started;
+        public bool WarpArrival;
         public double At = ContactAt;
         public Ability? Original;
         public int RepeatIndex, RepeatsRemaining;
