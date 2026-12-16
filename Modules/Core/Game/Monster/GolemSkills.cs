@@ -841,6 +841,12 @@ public static partial class Game
                     result.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
                 if (!spell && golem.Definition.Kind == "Clone" && golem.Weapon is { } cloneWeapon)
                     SupportedAttackDamage.WithWeaponGains(result, cloneWeapon);
+                if (!spell && catalog.IsAttack(effect) && golem.Weapon is { WieldingWand: true })
+                {
+                    // Only the attacking minion's stats apply. Clones above import local weapon rolls only.
+                    result.AddGlobal(DamageType.Physical, DamageType.Lightning, mods[Stat.WandPhysicalDamagePctToConvertToLightning]);
+                    SupportedAttackDamage.AddWandGains(result, key => mods[key]);
+                }
                 foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
                 {
                     string slug = type.ToString().ToLowerInvariant();
