@@ -589,8 +589,9 @@ public sealed class ItemRolls
     /// spending, including missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
+        if (item.Rarity != ItemRarity.Normal || item.Components.Contains("Tincture") || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
+        if (item.Components.Contains("Flask")) return Roll(item, ItemRarity.Magic, random) with { Identified = true };
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random) : Roll(item, ItemRarity.Magic, random))
             with { Identified = true };
     }
