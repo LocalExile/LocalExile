@@ -215,7 +215,7 @@ public sealed partial class MercenaryModule
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
-        bool IgnorePhysicalReduction,
+        int SkillIgnorePhysicalReductionChance,
         bool CannotInflictAilments,
         MonsterIgnites.Settings Ignite,
         MonsterIgnites.Settings Bleed,
@@ -1568,9 +1568,6 @@ public sealed partial class MercenaryModule
         var pen = Penetration.FromSources(computed.StatValues, attackContact, skillStats,
             attackContact && !isShieldAttack ? hand?.LocalStats : null, ExtraPenetration);
 
-        bool ignorePhys = Get(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) is int ignPct and > 0
-            && (target is null || AreaRng(player).Next(100) < ignPct);
-
         var scaledTrap = baseAttack.Trap is { } trap
             ? trap with
             {
@@ -1608,7 +1605,7 @@ public sealed partial class MercenaryModule
             CannotCrit: rt || Get(Stat.GlobalCannotCrit) != 0 || Get(Stat.VirtualGlobalCannotCrit) != 0
                 || attackContact && Get(Stat.CannotCriticalStrikeWithAttacks) != 0,
             IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
-            IgnorePhysicalReduction: ignorePhys,
+            SkillIgnorePhysicalReductionChance: skillStats.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance),
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
             Ignite: ignite,
             Bleed: bleed,
@@ -3765,7 +3762,7 @@ public sealed partial class MercenaryModule
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
         if (supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
-            || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
+            || offence.SkillIgnorePhysicalReductionChance != 0 || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
             var merged = new Dictionary<uint, int>(effects.Stats);
@@ -3781,6 +3778,7 @@ public sealed partial class MercenaryModule
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
             AddStat(Stat.CriticalStrikeChancePlusPct, offence.CriticalIncrease);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, offence.CriticalMultiplier);
+            AddStat(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance, offence.SkillIgnorePhysicalReductionChance);
             AddStat(Stat.AccuracyRating, offence.AdditionalAccuracy);
             AddStat(Stat.AccuracyRatingPlusPct, offence.AdditionalAccuracyPct);
             effects = new MonsterModEffects(merged);
@@ -3800,7 +3798,6 @@ public sealed partial class MercenaryModule
             hitCode: out byte code, blocked: out _, hitEffects: effects,
             cannotCrit: offence.CannotCrit,
             ignoreEvasion: offence.IgnoreEvasion,
-            ignorePhysicalReduction: offence.IgnorePhysicalReduction,
             cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
             weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
             onAttackHit: (mitigated, damage) =>

@@ -87,7 +87,9 @@ public static partial class Game
                 UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
                 accuracy)), random.Next(100))) return false;
         }
-        blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
+        bool cannotBlockOrSuppress = hitEffects is not null
+            && TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, sourceId, effects.Stats);
+        blocked = !attack.Secondary && !cannotBlockOrSuppress && MonsterBlocks(target, random, attack.Spell);
         bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
             && effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
         if (noDamageNotLowLife)
@@ -173,9 +175,26 @@ public static partial class Game
         else
             rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
-        var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
+        DamagePacket mitigated;
+        int damage;
+        HitTakenRules taken;
+        if (hitEffects is not null)
+        {
+            bool attackHit = !attack.Spell && !attack.Secondary;
+            var mods = HitResistMods(effects.Stats, null, weaponLocal);
+            if (ignorePhysicalReduction) mods = mods with { IgnorePhysicalReduction = true };
+            (damage, _, mitigated, taken) = ResolveMonsterHit(target, rolled, critical, attackHit, now, mods,
+                penetration, rolls.InvertsResistance(random), random, spell: attack.Spell,
+                overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, null, weaponLocal, attackHit),
+                cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0);
+        }
+        else
+        {
+            mitigated = MitigateMonsterHit(target, rolled, now, penetration);
+            damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
+            taken = new(0, 0, ignorePhysicalReduction);
+        }
         hitCode = HitCode(mitigated);
-        int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
@@ -190,15 +209,14 @@ public static partial class Game
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
             if (MonsterBlockedDamagePct(target) is > 0 and var pct)
                 ApplyMonsterBlockedDamageLocked(player, target, pct, damage,
-                    MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
+                    MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken),
                     now, allyAt: source.Walk.Position(now), byMinion: true);
             return false;
         }
         var cull = player.Companion?.EntityId == sourceId
             ? Cull.Of(effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
-        int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
-            ignorePhysicalReduction: ignorePhysicalReduction);
+        int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
             ? new(0, now, default, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
