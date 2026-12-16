@@ -817,7 +817,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             || p.Phase > 0 && p.Profile.PierceAllOnReturn && !p.Profile.CannotPierce
             || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange, centre: contact).Any(a => a.CanBeSplitTarget)))
             || (!p.Profile.CannotPierce && p.Pierce != 0) || (!p.Profile.CannotFork && p.Fork > 0)
-            || (!p.Profile.CannotChain && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
+            || (!p.Profile.CannotChain && !p.Profile.CannotChainFromEnemies && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
@@ -879,7 +879,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ForkProjectiles(p, axis.Length > 0 ? axis.Unit : p.Direction);
             return true;
         }
-        if (!profile.CannotChain && p.Chain > 0
+        if (!profile.CannotChain && !profile.CannotChainFromEnemies && p.Chain > 0
             && SelectChainTarget(p, actors, contact: target.Position(Now)) is { } next)
         {
             p.Chain--;

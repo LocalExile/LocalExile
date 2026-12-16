@@ -304,6 +304,7 @@ public sealed record ProjectileProfile(string Id)
     public bool CannotPierce { get; init; }
     public bool CannotFork { get; init; }
     public bool CannotChain { get; init; }
+    public bool CannotChainFromEnemies { get; init; }
     public bool CannotSplit { get; init; }
     public bool CannotReturn { get; init; }
     public bool StopOnEnemy { get; init; }

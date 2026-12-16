@@ -291,7 +291,10 @@ public static partial class Game
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
-                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+                CannotChainFromEnemies = SkillStat(Stat.SkillCannotChainFromEnemies) != 0
+                    || EffectStat(Stat.SkillCannotChainFromEnemies) != 0,
+                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct)
+                    + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
             };
