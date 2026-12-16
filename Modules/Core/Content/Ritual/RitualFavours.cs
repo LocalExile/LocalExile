@@ -350,7 +350,7 @@ public static class RitualFavours
         // Atlas small passives: permyriad chance for rerolled rewards to cost 0 tribute.
         if (isReroll && state.FreeRerollRewardPermyriad > 0 && rng.Next(10000) < state.FreeRerollRewardPermyriad)
             return 0;
-        return Math.Clamp((int)Math.Round(price), 29, 60000);
+        return Math.Clamp((int)Math.Round(price, state.VariableCosts ? MidpointRounding.AwayFromZero : MidpointRounding.ToEven), state.VariableCosts ? 1 : 29, 60000);
     }
 
     static readonly (string Id, int MinStack, int MaxStack, int UnitPrice, int MinLevel, int Weight)[] CurrencyPool =
