@@ -368,6 +368,8 @@ public static partial class Game
         if (golem.LinkedModifiers is { } stolen)
             foreach (var (name, value) in stolen.Stats())
                 AddStat(name, value);
+        // The shield's attributes belong to the recipient before percentage increases and gear thresholds.
+        AddNecromanticShieldStats(player, golem, playerStats, values, now);
         int addedStrength = SharedMinionStrength(playerStats);
         var attributes = AttributeModifiers.From(key => values.GetValueOrDefault(key));
         int baseStrength = Math.Max(0, values.GetValueOrDefault(Stat.Strength));
@@ -429,7 +431,6 @@ public static partial class Game
         if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
             && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
             AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
-        AddNecromanticShieldStats(player, golem, playerStats, values, now);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
         AddStat(Stat.BaseEvasionRating, guardianDefences.Evasion);
