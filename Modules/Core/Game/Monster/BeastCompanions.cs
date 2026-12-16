@@ -114,15 +114,33 @@ public static partial class Game
     static void GrantBeastPowerChargeLocked(Player player, BeastCompanions.ActiveBeast beast, int amount, double now) =>
         GrantBeastChargeLocked(player, beast, ChargeType.Power, amount, now);
 
+    static int BeastChargeMaximum(Player player, MonsterModEffects effects, ChargeType type) =>
+        PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+            ? ChargeMaxima.Of(type, key => PlayerStat(player, key))
+            : ChargeMaxima.Of(type, key => effects[key]);
+
     static void GrantBeastChargeLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int amount, double now)
     {
-        if (!HasSourceValidBeastMinion(player) || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        if (amount <= 0 || !HasSourceValidBeastMinion(player) || !ReferenceEquals(player.Beasts.Active, beast)
+            || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        var effects = beast.Monster.Effects;
+        int Get(uint key) => effects[key];
+        if (ChargeTriggers.CannotGain(type, Get) || (type == ChargeType.Endurance
+            && Get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && Get(Stat.CurrentlyHasOnslaught) != 0))
+            return;
+        int maximum = BeastChargeMaximum(player, effects, type);
+        if (maximum <= 0) return;
         var charges = BeastCharges.GetOrCreateValue(beast);
         if (charges.Held(type) > 0 && now >= charges.ExpiresAt(type)) charges.Set(type, 0, now, default);
-        int? maximum = PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-            ? ChargeMaxima.Of(type, key => PlayerStat(player, key)) : null;
-        var limits = Charges.LimitsOf(type, name => beast.Monster.Effects[name], charges.Held(type), maximum);
-        var (_, count) = charges.Gain(type, amount, now, limits);
+        var limits = Charges.LimitsOf(type, Get, charges.Held(type), maximum);
+        bool toMaximum = Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance && ChargeGains.Rolls(chance, AreaRng(player));
+        if (type == ChargeType.Frenzy && Get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
+        {
+            int after = toMaximum ? maximum : (int)Math.Min(maximum, (long)charges.Effective(type, limits) + amount);
+            limits = Charges.LimitsOf(type, Get, after, maximum);
+        }
+        if (limits.DurationMs <= 0) return;
+        var (_, count) = charges.Gain(type, Math.Min(amount, maximum), now, limits, toMaximum);
         if (count > 0)
             player.Area.Buffs.Set(beast.Id, new(ChargeBuffs.Row(type), beast.Id,
                 U68: Buff.Seconds(charges.Remaining(type, now)), Stacks: (ushort)Math.Clamp(count, 0, ushort.MaxValue)));
@@ -138,7 +156,16 @@ public static partial class Game
             int held = owner.ExpiresAt(type) > now ? Math.Min(owner.Held(type), limits.Maximum) : 0;
             return Math.Max(held, limits.Minimum);
         }
-        return BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0 ? charges.Held(type) : 0;
+        var effects = monster.Effects;
+        int local = BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
+            ? charges.Held(type) : 0;
+        bool counted = effects[ChargeScaling.AllCountAsMaximum] != 0 || effects[ChargeScaling.CountAsMaximumStat(type)] != 0;
+        bool hasFloor = MinionHasChargeMinimum(effects.Stats);
+        if (local == 0 && !counted && !hasFloor) return 0;
+        int maximum = BeastChargeMaximum(player, effects, type);
+        if (counted) return maximum;
+        int minimum = hasFloor ? Charges.LimitsOf(type, key => effects[key], local, maximum).Minimum : 0;
+        return Math.Clamp(local, minimum, maximum);
     }
 
     static bool BeastGrantCurrent(Player player, WornGrantedSkills.Grant grant)
