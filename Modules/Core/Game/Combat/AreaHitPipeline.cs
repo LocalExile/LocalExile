@@ -96,7 +96,9 @@ public static partial class Game
         state.InterruptionGeneration = player.ActionInterruptionGeneration;
         state.Lacerate = overlay.Lacerate;
         state.ShieldUse = overlay.ShieldUse;
-        state.RadiusOverride = overlay.RadiusOverride;
+        state.RadiusOverride = overlay.RetainedAttack is { MirageProxy: true } smiteProxy
+            && overlay.SingleStrikeTarget is not null && IsSmite(gem.Effect)
+            ? smiteProxy.Weapon.Range + 4 : overlay.RadiusOverride;
         state.RadiusMore = overlay.RadiusMore;
         state.DamageMore = overlay.DamageMore;
         state.HitAndAilmentMore = overlay.HitAndAilmentMore;

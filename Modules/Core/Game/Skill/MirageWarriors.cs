@@ -778,6 +778,14 @@ public static partial class Game
             }
 
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
+            if (IsSmite(gem.Effect))
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
+                    factor, factor, "mirage smite") with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                ReleaseSmite(player, session, skillId, gem, warriorPos, aim, targetId, criticalRoll, 0xffff,
+                    repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
+                return;
+            }
             if (IsBladestorm(SkillsFor(player).EffectId(gem.Effect)))
                 CreateBladestormLocked(player, gem, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
                     warriorPos, aim, SupportedAttackSeconds(player, skillId, w.Hand), 0xffff, now,

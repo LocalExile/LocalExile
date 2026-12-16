@@ -55,9 +55,9 @@ public static partial class Game
         ProjectileSession session, ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, SkillCriticalRoll critical, ushort sequence,
         int repeat, RuthlessUse ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
-        TraumaUse? traumaUse = null)
+        TraumaUse? traumaUse = null, RetainedAreaAttack? proxy = null)
     {
-        var skill = SupportedSkill(player, id);
+        var skill = proxy?.Gem ?? SupportedSkill(player, id);
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
         double now = ProjectileWorldTime(player);
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
@@ -87,7 +87,8 @@ public static partial class Game
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
-                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
+                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse,
+                retainedAttack: proxy);
             if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Smite contact must not yield.");
             task.GetAwaiter().GetResult();
         }
@@ -127,7 +128,7 @@ public static partial class Game
             if (spear is not null) session.Enqueue(() => PresentMeleeImpact(player, spear, from, at));
             Hit(at);
         }
-        if (!hit) return;
+        if (!hit || proxy is not null) return;
         double seconds = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration), stats, skill.Stats, vaal);
         if (seconds <= 0) return;
         // Normal and Vaal Smite grant one family of buff: keep the stronger live version.
