@@ -281,6 +281,8 @@ public static partial class Game
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
         }
+        int recentBlockArmourPct = now - g.BlockedAt <= RecentEvents.WindowSeconds
+            ? Math.Clamp(effects[Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently], 0, 100) : 0;
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
         long suppressionChance = spellHit ? effects[Stat.BaseSpellSuppressionChancePct] : 0;
@@ -518,15 +520,19 @@ public static partial class Game
                 double armour = GolemArmour(g, now);
                 value = (int)Math.Round(value * (1 - Math.Min(.9, armour / Math.Max(1, armour + 5 * value))));
             }
-            else if (type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0)
-            {
-                int armour = (int)Math.Min(int.MaxValue, GolemArmour(g, now));
-                int reduction = DamageModel.ArmourReduction(armour, value);
-                value = DamageModel.Reduce(value, Math.Clamp(
-                    reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
-            }
             else if (DamageTypes.IsElemental(type))
-                value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
+            {
+                int armourPct = type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0
+                    ? 100 : recentBlockArmourPct;
+                if (armourPct > 0)
+                {
+                    int armour = (int)Math.Min(int.MaxValue, GolemArmour(g, now) * armourPct / 100);
+                    int reduction = DamageModel.ArmourReduction(armour, value);
+                    value = DamageModel.Reduce(value, Math.Clamp(
+                        reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
+                }
+                else value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
+            }
             long flat = effects[PlayerDamageTaken.TypedFlat(type)];
             bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
             if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast
