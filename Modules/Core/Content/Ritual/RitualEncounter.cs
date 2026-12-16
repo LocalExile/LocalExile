@@ -1489,7 +1489,10 @@ public sealed class RitualEncounter
                 player.Instance.ContentState.TryAdd(AllAltarsCompleteKey, "1");
             if (!failed && state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
+            {
+                altar.Bottled = true;
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
+            }
             foreach (var peer in InstanceClients(player))
                 if (!ClientHasQuestFlag(peer, "RitualCompleteAll"))
                     await SetQuestFlags(peer, ["RitualCompleteAll"]);
