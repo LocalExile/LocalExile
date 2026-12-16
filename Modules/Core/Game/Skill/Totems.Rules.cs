@@ -329,7 +329,7 @@ public static partial class Game
     internal sealed class TotemVitalityState
     {
         public double LastAt = double.NaN;
-        public double LifeCarry;
+        public double LifeCarry, Burning;
         public readonly LeechRecoveryState LifeLeech = new();
         public double LifeLeechCarry;
         public readonly LeechRecoveryState ShieldLeech = new();
@@ -414,6 +414,9 @@ public static partial class Game
         var sources = StatSourceValues(player);
         int pctPerMin = sources.GetValueOrDefault(Stat.TotemsRegeneratePctLifePerMinute);
         int flatPerMin = sources.GetValueOrDefault(Stat.TotemsRegenerateLifePerMinute);
+        var burningGrounds = BurningGroundsForTotems.TryGetValue(player, out var exposure)
+            && exposure.Area.TryGetTarget(out var currentArea) && ReferenceEquals(currentArea, player.Area) ? exposure.Grounds : null;
+        bool damagedTotemDied = false;
         var snapshot = player.Instance?.PlayersSnapshot ?? [];
         bool hasRegenOrShieldAuras = HasAnyTotemRegenOrShieldSharedAura(player, snapshot);
         bool hasPassiveRegen = pctPerMin > 0 || flatPerMin > 0;
@@ -434,16 +437,46 @@ public static partial class Game
                     continue;
                 }
             }
-            if (burningGrounds.Length == 0 && !hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
+            if (burningGrounds is not { Count: > 0 } && !hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
             var (maxShield, esRechargeRate, auraLifeRegen) = hasRegenOrShieldAuras
                 ? TotemRegenAndShieldAuras(player, snapshot, totem.At, now) : default;
-            if (!hasPassiveRegen && !hasVitality && auraLifeRegen <= 0 && maxShield == 0)
+            if (burningGrounds is not { Count: > 0 } && !hasPassiveRegen && !hasVitality && auraLifeRegen <= 0 && maxShield == 0)
                 continue;
             vitality ??= TotemVitality.GetOrCreateValue(totem);
             double prevAt = vitality.LastAt;
             double elapsed = double.IsNaN(prevAt) || player.Paused ? 0 : Math.Max(0, now - prevAt);
             vitality.LastAt = now;
             SyncTotemShieldMaximum(vitality, maxShield, refill: false);
+            if (elapsed > 0)
+            {
+                double groundDamage = 0;
+                if (burningGrounds is not null) foreach (var ground in burningGrounds)
+                {
+                    if (Dist(totem.At, ground.At) > ground.Radius) continue;
+                    double seconds = Math.Max(0, Math.Min(now, ground.Until) - Math.Max(now - elapsed, GroundStarts.TryGetValue(ground, out var start) ? start.Time : 0));
+                    groundDamage = Math.Max(groundDamage, seconds * ground.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute) / 60d);
+                }
+                if (groundDamage > 0)
+                {
+                    var variety = Monsters.Find(totem.VarietyId);
+                    int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Fire) ?? 0;
+                    var aura = TotemDefensiveAuras(player, totem.At, now, snapshot);
+                    resistance += TotemElementalResistanceBonus(CharacterPlayerStats(player)) + aura.FireResistance;
+                    int maximum = DamageModel.DefaultMaxResistance + aura.FireMaxResistance;
+                    vitality.Burning += groundDamage * .2 * (1 - DamageModel.Capped(resistance, maximum) / 100d);
+                    int damage = (int)Math.Min(int.MaxValue, Math.Floor(vitality.Burning));
+                    vitality.Burning -= damage;
+                    if (damage > 0) damage = vitality.Shield.Damage(damage, bypass: false, now);
+                    totem.Life -= Math.Min(totem.Life, (uint)damage);
+                    if (totem.Life == 0)
+                    {
+                        totem.DiedAt = now;
+                        damagedTotemDied = true;
+                        continue;
+                    }
+                }
+                else vitality.Burning = 0;
+            }
             if (elapsed > 0)
             {
                 long totalFlatPerMin = Math.Max(0L, flatPerMin) + Math.Max(0L, auraLifeRegen);
@@ -504,6 +537,7 @@ public static partial class Game
                 if (vitality.LifeLeech.Count > 0) vitality.LifeLeech.Clear(now);
             }
         }
+        if (damagedTotemDied) TotemsDiedLocked(player, now, CharacterPlayerStats(player));
     }
 
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
