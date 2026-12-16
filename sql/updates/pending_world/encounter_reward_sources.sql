@@ -37,3 +37,10 @@ UPDATE loot_constants SET value = 6 WHERE key = 'maven.crescent_splinters.void5'
 UPDATE loot_constants SET value = 3 WHERE key = 'maven.crescent_splinters.void_other';
 
 UPDATE drop_reward_pools SET enabled = 0 WHERE pool_id = 'blight_chest_categories' AND entry_id = 'Fossils';
+
+UPDATE drop_reward_pools SET enabled = 0
+WHERE pool_id = 'ritual_omens' AND entry_id IN (
+ 'Metadata/Items/Currency/AncestralOmenOnCriticalLifeRecoupLife',
+ 'Metadata/Items/Currency/AncestralOmenOnDeathGemsGainExperience',
+ 'Metadata/Items/Currency/AncestralOmenOnDeathNearbyEnemiesMoreDamage',
+ 'Metadata/Items/Currency/AncestralOmenOnLevelingUpSpawnAccelerationShrine');

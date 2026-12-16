@@ -460,7 +460,11 @@ public static partial class RitualTables
             else if (id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) && id.Contains("Ritual", StringComparison.Ordinal))
                 ritualArmours.Add(id);
             else if (id.StartsWith("Metadata/Items/Currency/AncestralOmen", StringComparison.Ordinal))
-                ritualOmens.Add(id);
+            {
+                if (id is not (global::GameServer.Modules.Ritual.RitualOmens.Acceleration or global::GameServer.Modules.Ritual.RitualOmens.Revenge
+                    or global::GameServer.Modules.Ritual.RitualOmens.Bequeathal or global::GameServer.Modules.Ritual.RitualOmens.Resurgence))
+                    ritualOmens.Add(id);
+            }
             else if (corpseClassRow >= 0 && r.IntOrNull("ItemClassesKey") == corpseClassRow)
                 corpses.Add(id);
         }
