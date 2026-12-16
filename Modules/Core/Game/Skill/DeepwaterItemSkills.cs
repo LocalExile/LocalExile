@@ -243,15 +243,6 @@ public static partial class Game
     /// <summary>Computes Savage Barnacle's physical damage packet scaled by the equipped shield's Armour + Evasion.</summary>
     public static DamagePacket BarnacleSnapDamagePacket(Player player, SupportedGem gem)
     {
-        int Own(uint k) => gem.Stats.GetValueOrDefault(k);
-        var shield = ActiveShieldDefences(player);
-        long per15 = shield is { } s ? (long)((s.Armour + s.Evasion) / 15) : 0;
-        int min = ActorScale.Saturate(Own(Stat.OffHandLocalMinimumAddedPhysicalDamage)
-            + per15 * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
-        int max = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedPhysicalDamage)
-            + per15 * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
-        if (min <= 0) min = 4;
-        if (max < min) max = Math.Max(min, 6);
         var playerStats = CharacterPlayerStats(player);
         double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
@@ -262,7 +253,23 @@ public static partial class Game
         int technique = playerStats.GetValueOrDefault(Stat.KeystonePreciseTechnique);
         double more = technique == 0 ? 1 : PlayerHitDamage.PreciseTechniqueMore(technique,
             WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed * more);
+        var raw = BarnacleSnapBasePacket(player, gem).Scale(Math.Max(0.1, inc) * general * typed * more);
+        var conversion = DamageStats.Conversion(MergeSkillStats(playerStats, gem.Stats), Stats, attack: true);
+        return conversion.Apply(raw);
+    }
+
+    static DamagePacket BarnacleSnapBasePacket(Player player, SupportedGem gem)
+    {
+        int Own(uint k) => gem.Stats.GetValueOrDefault(k);
+        var shield = ActiveShieldDefences(player);
+        long per15 = shield is { } s ? (long)((s.Armour + s.Evasion) / 15) : 0;
+        int min = ActorScale.Saturate(Own(Stat.OffHandLocalMinimumAddedPhysicalDamage)
+            + per15 * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
+        int max = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedPhysicalDamage)
+            + per15 * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
+        if (min <= 0) min = 4;
+        if (max < min) max = Math.Max(min, 6);
+        return DamagePacket.Of(DamageType.Physical, min, max);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)
