@@ -307,6 +307,7 @@ public static partial class Game
             GolemReserveLocked(player, g, roar, 0, null, here, now);
             return;
         }
+        if (g.Definition.Kind == "Spectre" && TryReserveWarlordImmortalCallLocked(player, g, here, now)) return;
         if (ability is null)
         {
             if (spectre && defensive && g.Monster.Variety?.Id == SerpentWarrior

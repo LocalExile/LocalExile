@@ -17,6 +17,9 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
+    const int WarlordImmortalCall = 311;
+    const ushort ImmortalCallBuff = 108;
+    static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
     const int CannibalPartnerRadius = 60;
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
@@ -162,6 +165,11 @@ public static partial class Game
             GrantTurtleBoonLocked(player, fighter, action.Ability, now);
             return true;
         }
+        if (action.Ability is { Effect: WarlordImmortalCall } immortalCall)
+        {
+            ReleaseWarlordImmortalCallLocked(player, fighter, immortalCall, now);
+            return true;
+        }
         if (action.Ability.Effect == SecretPoliceDaggersCast)
         {
             ReleaseSecretPoliceDaggersLocked(player, fighter, action, now);
@@ -193,6 +201,47 @@ public static partial class Game
             && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
             GolemLaunch(player, fighter, MinionEchoImpact(fighter, action, impact with { Projectile = payload }), action.Aim, now);
         return true;
+    }
+
+    static bool TryReserveWarlordImmortalCallLocked(Player player, GolemState.Golem spectre, (int X, int Y) here, double now)
+    {
+        if (spectre.Monster.Effects[Stat.PhysicalImmunity] != 0
+            || spectre.Abilities.FirstOrDefault(a => a.Effect == WarlordImmortalCall && GolemReady(spectre, a, now)) is not { } ic)
+            return false;
+        bool hasEndurance = spectre.CombatCharges?.Held(ChargeType.Endurance) > 0;
+        if (!hasEndurance && spectre.Monster.Life >= spectre.Monster.MaxLife) return false;
+        GolemReserveLocked(player, spectre, ic, 0, null, here, now);
+        return true;
+    }
+
+    static void ReleaseWarlordImmortalCallLocked(Player player, GolemState.Golem fighter, GolemState.Ability ic, double now)
+    {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        ExpireMinionChargesLocked(player, fighter, now);
+        int consumed = 0;
+        if (!fighter.ChargesFollowOwner && fighter.CombatCharges is { } charges
+            && charges.Held(ChargeType.Endurance) is > 0 and var held)
+        {
+            int? maximum = PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                ? ChargeMaxima.Of(ChargeType.Endurance, key => PlayerStat(player, key)) : null;
+            var limits = Charges.LimitsOf(ChargeType.Endurance, name => fighter.Monster.Effects[name], held, maximum);
+            var (before, after) = charges.Lose(ChargeType.Endurance, held, limits);
+            consumed = Math.Max(0, before - after);
+            PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
+                after > 0 ? charges.ExpiresAt(ChargeType.Endurance) : 0, now);
+            if (consumed > 0)
+                RecoverMinionLifeLocked(player, fighter, (long)consumed
+                    * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+            if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
+                fighter.CombatCharges = null;
+        }
+        long baseMs = GolemStat(ic.Stats, Stat.BaseSkillEffectDuration)
+            + (long)consumed * GolemStat(ic.Stats, Stat.BaseBuffDurationMsPlusPerRemovableEnduranceCharge);
+        if (baseMs <= 0) return;
+        double seconds = SkillDurationModifiers.Seconds((int)Math.Clamp(baseMs, 0, int.MaxValue), _ => 0,
+            key => GolemStat(ic.Stats, key) + GolemStat(fighter.Own, key), DurationKinds(player, ic.Effect));
+        if (seconds <= 0) return;
+        AddMinionStatBuff(player, fighter, fighter, ImmortalCallBuff, fighter.Id, WarlordImmortalCallStats, seconds);
     }
 
     static void ReleaseSecretPoliceDaggersLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
