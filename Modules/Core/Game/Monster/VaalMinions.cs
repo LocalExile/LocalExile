@@ -58,7 +58,8 @@ public static partial class Game
         string cap = absolution ? "absolution_sentinels" : "dominated_monsters";
         limit = ApplyDarkMonarchLimit(Math.Clamp(limit + PlayerStat(Stat.Of("base_max_number_of_vaal_" + cap))
             + PlayerStat(Stat.Of("max_number_of_vaal_" + cap)), 0, 200), PlayerStat, family);
-        var living = player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0);
+        double now = AreaTime(player);
+        var living = player.Summons.Fighters.Values.Where(g => LivingSummonAt(player, g, now));
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
         // The ascended limit belongs to the character; an unascended body still comes from this gem.
         if (ascended.Length >= limit)
@@ -91,7 +92,7 @@ public static partial class Game
     static bool VaalMinionTargetMatches(Player player, SupportedGem gem, bool absolution, uint target)
     {
         if (target == 0 || target == player.Id) return true;
-        if (!player.Summons.Fighters.TryGetValue(target, out var minion) || minion.Monster.Dead || minion.Monster.Life == 0
+        if (!player.Summons.Fighters.TryGetValue(target, out var minion) || !LivingSummonAt(player, minion, AreaTime(player))
             || !SameSummonGem(player, minion, gem)) return false;
         return absolution ? minion.Definition.Kind is "Absolution" or "VaalAbsolution"
             : minion.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || minion.Definition.Kind == "VaalDomination";
@@ -129,7 +130,7 @@ public static partial class Game
         if (plan.Limit<=0) return false;
         if (plan.Refresh is { } refreshed)
         {
-            if (!Live() || !GolemCurrent(player,refreshed) || refreshed.Monster.Dead) return false;
+            if (!Live() || !GolemCurrent(player, refreshed) || !LivingSummonAt(player, refreshed, now)) return false;
             player.Summons.Until[refreshed.Id]=now+duration;
             foreach(var m in player.Minions.All.Where(m=>m.Id==refreshed.Id)) m.Until=now+duration;
             return true;

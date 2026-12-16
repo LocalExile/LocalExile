@@ -30,8 +30,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
-- Check guardian hits and life recovery as charges reach their cap and expire in a party.
-  Compare a hired mercenary with the same charge bonuses before and after changing equipment.
+- In a party, switch a mercenary's charge conversion belt while a guardian and a beast share charges.
+  Check hit recovery and ally bonuses as charges expire and the summons leave the area.
 
 - Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
   temporary leech and recent hit bonuses without losing permanent equipment effects.

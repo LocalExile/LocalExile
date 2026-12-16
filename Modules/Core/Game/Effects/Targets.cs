@@ -327,12 +327,22 @@ public static partial class Game
                             && charges.Held(ChargeType.Power) == 0
                             && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
                             fighter.CombatCharges = null;
+                        MinionChargeLossLocked(owner, fighter, type, before - next, now);
                     }
                     break;
                 default:
                     if (count > 0) GrantMinionChargeLocked(owner, fighter, type, count, now);
                     break;
             }
+            return;
+        }
+        if (owner.Beasts.Active is { } beast && beast.Id == minion.Id && ReferenceEquals(beast.Monster, minion.Monster))
+        {
+            // Beast attacks and charge clocks use the active summon, not the generic monster charge table.
+            if (does is "lose_one" or "lose_all")
+                LoseBeastChargesLocked(owner, beast, type, does == "lose_one" ? 1 : int.MaxValue, now);
+            else
+                GrantBeastChargeLocked(owner, beast, type, does == "to_maximum" ? int.MaxValue : count, now);
             return;
         }
         switch (does)
