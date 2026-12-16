@@ -412,8 +412,23 @@ public static partial class Game
         Random? random = null, bool ignorePhysicalReduction = false)
         => MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now), ignorePhysicalReduction, random);
 
+    static int MonsterFlatReduction(SpawnedMonster m, double now, bool hit, bool minion = false)
+    {
+        var e = m.Effects;
+        long flat = (long)e.PhysicalReduction + e[Stat.AdditionalPhysicalDamageReductionPctIfNotPlayer];
+        if (hit) flat += e[Stat.AdditionalPhysicalDamageReductionPctAgainstHits];
+        if (MonsterOnLowLife(m)) flat += e[Stat.AdditionalPhysicalDamageReductionPctWhenOnLowLife];
+        if (m.Walk.Moving(now)) flat += e[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+        else
+        {
+            flat += e[Stat.WhileStationaryGainAdditionalPhysicalDamageReductionPct];
+            if (minion) flat += e[Stat.PhysicalDamageReductionRatingPctWhileNotMoving];
+        }
+        return ActorScale.Saturate(Math.Max(0, flat) - CrushReduction(m, now));
+    }
+
     static double MonsterPhysicalReduction(SpawnedMonster m, double physical, double now) =>
-        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+        HitMitigation.PhysicalReduction(Monsters, m, physical, MonsterFlatReduction(m, now, hit: true), MonsterArmourEnabled);
 
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {
@@ -430,32 +445,8 @@ public static partial class Game
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
-        double physical = e.IsImmuneTo(DamageType.Physical) ? 0 : mitigated[DamageType.Physical].Min;
-        bool ignorePdr = ignorePhysicalReduction || e[Stat.NoPhysicalDamageReduction] != 0;
-        double physicalTaken = (physicalAfterReduction ?? PhysicalAfterReduction(physical, MonsterPhysicalReduction(m, physical, now),
-            ignorePdr, overwhelmPhysicalReduction))
-            * (1 + MaimedPhysicalTaken(m, now) / 100.0);
-        if (e.IsImmuneTo(DamageType.Physical)) physicalTaken = 0;
-        double fireDamage = e.IsImmuneTo(DamageType.Fire) ? 0 : mitigated[DamageType.Fire].Min;
-        double coldDamage = e.IsImmuneTo(DamageType.Cold) ? 0 : mitigated[DamageType.Cold].Min;
-        double lightningDamage = e.IsImmuneTo(DamageType.Lightning) ? 0 : mitigated[DamageType.Lightning].Min;
-        double chaosDamage = e.IsImmuneTo(DamageType.Chaos) ? 0 : mitigated[DamageType.Chaos].Min;
-        double elementalDamage = fireDamage + coldDamage + lightningDamage;
-        double total = physicalTaken + elementalDamage + chaosDamage;
-        // The player's debuffs on it add to its own increased damage taken (MonsterDamageTaken): his enemy auras' elemental
-        // increase on fire, cold and lightning only, his Withered on chaos only, and Pride's more Physical Damage on the
-        // physical part.
-        var (factor, elementalFactor, chaosFactor, coldFactor) = HitTakenFactors(m, spell, now, additionalTakenPct,
-            additionalElementalTakenPct, chaosDamage > 0, coldDamage > 0);
-        double withered = chaosDamage * (chaosFactor - factor);
-        // Pride's more Physical Damage and Flesh and Stone's Blood Stance apply to the
-        // physical part only, never to the elemental share's fallback factor.
-        double physicalFactor = PhysicalHitTakenFactor(m, e, now);
-        // Its fire, cold and lightning damage taken (Izaro's statues' buffs, Covered in Ash) on those parts.
-        double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
-        double damage = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
-            + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+        var rules = new HitTakenRules(additionalTakenPct, additionalElementalTakenPct, ignorePhysicalReduction, overwhelmPhysicalReduction);
+        var (damage, _) = MonsterHitAmounts(m, mitigated, spell, now, rules, physicalAfterReduction);
         if (!cannotSuppress && spell && e[Stat.BaseSpellSuppressionChancePct] is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
         {
@@ -480,81 +471,105 @@ public static partial class Game
         var e = m.Effects;
         double rawChaos = e.IsImmuneTo(DamageType.Chaos) ? 0 : mitigated[DamageType.Chaos].Min;
         if (finalDamage <= 0 || rawChaos <= 0 || e[Stat.BaseCannotBeDamaged] > 0) return 0;
-        double physical = e.IsImmuneTo(DamageType.Physical) ? 0 : mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
-            e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        if (rules.IgnorePhysicalReduction || e[Stat.NoPhysicalDamageReduction] != 0)
-        {
-            if (physReduction > 0) physReduction = 0;
-        }
-        else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
-            physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
-        double physicalTaken = physical * Math.Max(0, 1 - physReduction / 100.0)
-            * (1 + MaimedPhysicalTaken(m, now) / 100.0);
-        double fireDamage = e.IsImmuneTo(DamageType.Fire) ? 0 : mitigated[DamageType.Fire].Min;
-        double coldDamage = e.IsImmuneTo(DamageType.Cold) ? 0 : mitigated[DamageType.Cold].Min;
-        double lightningDamage = e.IsImmuneTo(DamageType.Lightning) ? 0 : mitigated[DamageType.Lightning].Min;
-        double elementalDamage = fireDamage + coldDamage + lightningDamage;
-        double total = physicalTaken + elementalDamage + rawChaos;
-        var (factor, elementalFactor, chaosFactor, coldFactor) = HitTakenFactors(m, spell, now, rules.General,
-            rules.Elemental, hasChaos: true, hasCold: coldDamage > 0);
-        double withered = rawChaos * (chaosFactor - factor);
-        double physicalFactor = PhysicalHitTakenFactor(m, e, now);
-        double typed = ElementalHitTakenAdjustment(m, e, mitigated, now);
-        double totalTaken = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
-            + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
-            + coldDamage * (coldFactor - elementalFactor);
+        var (totalTaken, chaosTaken) = MonsterHitAmounts(m, mitigated, spell, now, rules);
         if (totalTaken <= 0) return 0;
-        double chaosTaken = rawChaos * chaosFactor;
         return Math.Clamp((int)Math.Round(finalDamage * Math.Clamp(chaosTaken / totalTaken, 0.0, 1.0)), 0, finalDamage);
     }
 
-    static (double Common, double Elemental, double Chaos, double Cold) HitTakenFactors(SpawnedMonster m, bool spell, double now,
-        int additionalTakenPct, int additionalElementalTakenPct, bool hasChaos, bool hasCold)
+    // Keep the unrounded hit, its shield bypass share and its component ranges on the same per-type rules.
+    // Impales supply their own physical amount after each stack's independent overwhelm/ignore roll.
+    static (double Total, double Chaos) MonsterHitAmounts(SpawnedMonster m, DamagePacket packet, bool spell,
+        double now, HitTakenRules rules, double? physicalAfterReduction = null)
     {
-        int mineAuraTaken = StormblastDamageTaken(m, now);
-        double common = MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
-            increasedPct: additionalTakenPct, mineAuraTaken: mineAuraTaken);
-        double elemental = m.TakenFromPlayer.Elemental == 0 && m.Effects[Stat.ElementalDamageTakenPlusPct] == 0
-            && additionalElementalTakenPct == 0 ? common
-            : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
-                increasedPct: (double)additionalTakenPct + additionalElementalTakenPct, mineAuraTaken: mineAuraTaken);
-        double withered = hasChaos ? WitheredTaken(m, now) + Math.Max(VaalBlightChaosTaken(m, now), HinderChaosDamageTakenPct(m, now)) : 0;
-        double chaos = withered == 0 ? common : MonsterDamageTaken(m, spell, now, elemental: false, hit: true, chaos: false,
-            increasedPct: additionalTakenPct + withered, mineAuraTaken: mineAuraTaken);
-        double chill = hasCold ? m.Ailments.ColdDamageTakenFromChillPct(now) : 0;
-        double cold = chill <= 0 ? elemental : MonsterDamageTaken(m, spell, now, elemental: true, hit: true, chaos: false,
-            increasedPct: (double)additionalTakenPct + additionalElementalTakenPct + chill, mineAuraTaken: mineAuraTaken);
-        return (common, elemental, chaos, cold);
+        int mine = StormblastDamageTaken(m, now);
+        double total = 0, chaos = 0;
+        for (var type = DamageType.Physical; type <= DamageType.Chaos; type++)
+        {
+            double amount = packet[type].Min;
+            if (amount <= 0 || m.Effects.IsImmuneTo(type)) continue;
+            if (type == DamageType.Physical)
+                amount = physicalAfterReduction ?? amount * PhysicalHitReductionFactor(m, amount, now, rules);
+            amount *= MonsterHitFactor(m, type, spell, now, rules, mine);
+            total += amount;
+            if (type == DamageType.Chaos) chaos = amount;
+        }
+        return (total, chaos);
     }
 
-    static double PhysicalHitTakenFactor(SpawnedMonster m, MonsterModEffects effects, double now)
+    static double PhysicalHitReductionFactor(SpawnedMonster m, double physical, double now, HitTakenRules rules) =>
+        PhysicalAfterReduction(1, MonsterPhysicalReduction(m, physical, now),
+            rules.IgnorePhysicalReduction || m.Effects[Stat.NoPhysicalDamageReduction] != 0, rules.OverwhelmPhysicalReduction);
+
+    static double MonsterTypedFinal(SpawnedMonster m, DamageType type)
     {
-        if (effects.IsImmuneTo(DamageType.Physical)) return 0;
-        var (pride, flesh) = PhysicalEnemyAuraTaken(m, now, hit: true);
-        return (1 + Math.Max(0, pride) / 100.0) * (1 + Math.Max(0, flesh) / 100.0)
-            * (1 + ((double)effects[Stat.PhysicalDamageTakenPlusPct] + FortifyPhysicalTakenPct(m)) / 100.0)
-            * MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal], now);
+        var e = m.Effects;
+        double More(uint stat) => Math.Max(0, 1 + e[stat] / 100d);
+        uint typed = type switch
+        {
+            DamageType.Physical => Stat.PhysicalDamageTakenPlusPctFinal,
+            DamageType.Fire => Stat.FireDamageTakenPlusPctFinal,
+            DamageType.Cold => Stat.ColdDamageTakenPlusPctFinal,
+            DamageType.Lightning => Stat.LightningDamageTakenPlusPctFinal,
+            _ => Stat.ChaosDamageTakenPlusPctFinal,
+        };
+        double family = DamageTypes.IsElemental(type)
+            ? GolemElementalReductionFactor(e) * More(Stat.ElementalDamageTakenPlusPctFinal)
+            : GolemSaneDamageFactor(e, type);
+        return family * More(typed) * More(Stat.DamageTakenPlusPctFinal);
+    }
+
+    static double MonsterMovingTaken(SpawnedMonster m, DamageType type, double now) =>
+        m.Walk.Moving(now) ? type switch
+        {
+            DamageType.Physical => m.Effects[Stat.PhysicalDamageTakenPlusPctWhileMoving],
+            DamageType.Fire => m.Effects[Stat.FireDamageTakenPlusPctWhileMoving],
+            _ => 0,
+        } : DamageTypes.IsElemental(type) ? m.Effects[Stat.ElementalDamageTakenPlusPctWhileStationary] : 0;
+
+    static double MonsterHitFactor(SpawnedMonster m, DamageType type, bool spell, double now, HitTakenRules rules, int mine)
+    {
+        var e = m.Effects;
+        bool elemental = DamageTypes.IsElemental(type);
+        double increased = (double)rules.General + e[Stat.DamageTakenPlusPctFromHits] + MonsterMovingTaken(m, type, now);
+        if (MonsterOnFullLife(m)) increased += e[Stat.DamageTakenPlusPctOnFullLife];
+        if (MonsterOnLowLife(m)) increased += e[Stat.DamageTakenPlusPctOnLowLife];
+        if (e[Stat.UnaffectedByShock] != 0) increased -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        double More(uint stat) => Math.Max(0, 1 + e[stat] / 100d);
+        double factor = MonsterTypedFinal(m, type) * More(Stat.DamageTakenWhenHitPlusPctFinal)
+            * More(Stat.FortifyDamageTakenWhenHitPlusPctFinal) * More(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits)
+            * More(Stat.AncestralJadeDamageTakenPlusPctFinalFromHits);
+        if (type == DamageType.Physical)
+        {
+            increased += (double)e[Stat.PhysicalDamageTakenPlusPct] + FortifyPhysicalTakenPct(m) + MaimedPhysicalTaken(m, now);
+            var (pride, flesh) = PhysicalEnemyAuraTaken(m, now, hit: true);
+            factor *= (1 + Math.Max(0, pride) / 100d) * (1 + Math.Max(0, flesh) / 100d)
+                * MonsterArcticArmourHitFactor(m, e[Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal], now)
+                * More(Stat.PhysicalDamageTakenWhenHitPlusPctFinal);
+        }
+        else if (elemental)
+        {
+            increased += (double)rules.Elemental + e[Stat.BaseElementalDamageTakenWhenHitPlusPct]
+                + ElementalHitTakenPercent(e, m, type, now);
+            if (type == DamageType.Cold) increased += m.Ailments.ColdDamageTakenFromChillPct(now);
+            factor *= type switch
+            {
+                DamageType.Fire => More(Stat.FireDamageTakenWhenHitPlusPctFinal)
+                    * MonsterArcticArmourHitFactor(m, e[Stat.NewArcticArmourFireDamageTakenWhenHitPlusPctFinal], now),
+                DamageType.Cold => More(Stat.ColdDamageTakenWhenHitPlusPctFinal),
+                _ => More(Stat.LightningDamageTakenWhenHitPlusPctFinal),
+            };
+        }
+        else
+        {
+            increased += e[Stat.ChaosDamageTakenPlusPct];
+            factor *= More(Stat.ChaosDamageTakenWhenHitPlusPctFinal);
+        }
+        return factor * MonsterDamageTaken(m, spell, now, elemental, hit: true, chaos: type == DamageType.Chaos,
+            increasedPct: increased, mineAuraTaken: mine);
     }
 
     static double MonsterArcticArmourHitFactor(SpawnedMonster m, int percent, double now) =>
         percent == 0 || m.Walk.Moving(now) ? 1 : Math.Max(0, 1 + percent / 100.0);
-
-    static double ElementalHitTakenFactor(SpawnedMonster m, MonsterModEffects effects, DamageType type, double now) =>
-        effects.IsImmuneTo(type) ? 0
-        : (1 + ElementalHitTakenPercent(effects, m, type, now) / 100.0)
-        * (type == DamageType.Fire
-            ? MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourFireDamageTakenWhenHitPlusPctFinal], now) : 1);
-
-    static double ElementalHitTakenAdjustment(SpawnedMonster m, MonsterModEffects effects, DamagePacket packet, double now)
-    {
-        double firePct = ElementalHitTakenPercent(effects, m, DamageType.Fire, now);
-        double arctic = MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourFireDamageTakenWhenHitPlusPctFinal], now);
-        double fire = effects.IsImmuneTo(DamageType.Fire) ? 0 : packet[DamageType.Fire].Min * (firePct + (100 + firePct) * (arctic - 1));
-        double cold = effects.IsImmuneTo(DamageType.Cold) ? 0 : packet[DamageType.Cold].Min * ElementalHitTakenPercent(effects, m, DamageType.Cold, now);
-        double lightning = effects.IsImmuneTo(DamageType.Lightning) ? 0 : packet[DamageType.Lightning].Min * ElementalHitTakenPercent(effects, m, DamageType.Lightning, now);
-        return fire + cold + lightning;
-    }
 
     static int FortifyPhysicalTakenPct(SpawnedMonster monster) => monster.HasSourceValues
         ? monster.SourceValues(FortifyPhysicalTaken).Select(entry => entry.Value).DefaultIfEmpty(0).Max() : 0;
@@ -569,44 +584,20 @@ public static partial class Game
     };
 
     public static DamagePacket MonsterTakenComponents(SpawnedMonster m, DamagePacket mitigated, bool spell,
-        double now = double.NaN)
-    {
-        var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        double physicalFactor = effects.IsImmuneTo(DamageType.Physical) ? 0 : Math.Max(0, 1 - physReduction / 100.0)
-            * (1 + MaimedPhysicalTaken(m, now) / 100.0)
-            * MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourPhysicalDamageTakenWhenHitPlusPctFinal], now);
-        return mitigated.Select((type, range) => effects.IsImmuneTo(type) ? default : range.Scale(type switch
-            {
-                DamageType.Physical => physicalFactor,
-                DamageType.Fire => MonsterArcticArmourHitFactor(m, effects[Stat.NewArcticArmourFireDamageTakenWhenHitPlusPctFinal], now),
-                _ => 1,
-            }))
-            .Scale(effects.DamageTaken(spell) * MonsterToughnessFactor(effects));
-    }
+        double now = double.NaN) => MonsterTakenComponents(m, mitigated, spell, now, default);
 
     static DamagePacket MonsterTakenComponents(SpawnedMonster m, DamagePacket mitigated, bool spell,
         double now, HitTakenRules rules)
     {
-        var effects = m.Effects;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
-            effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
-        else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
-            physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
-        var (common, elemental, chaos, cold) = HitTakenFactors(m, spell, now, rules.General,
-            rules.Elemental, !mitigated[DamageType.Chaos].IsZero && !effects.IsImmuneTo(DamageType.Chaos),
-            !mitigated[DamageType.Cold].IsZero && !effects.IsImmuneTo(DamageType.Cold));
-        double physical = common * PhysicalHitTakenFactor(m, effects, now) * Math.Max(0, 1 - physReduction / 100.0)
-            * (1 + MaimedPhysicalTaken(m, now) / 100.0);
-        return mitigated.Select((type, range) => effects.IsImmuneTo(type) ? default : range.Scale(type switch
+        if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return DamagePacket.Empty;
+        int mine = StormblastDamageTaken(m, now);
+        return mitigated.Select((type, range) =>
         {
-            DamageType.Physical => physical,
-            DamageType.Chaos => chaos,
-            DamageType.Cold => cold + elemental * ElementalHitTakenPercent(effects, m, type, now) / 100.0,
-            _ => elemental * ElementalHitTakenFactor(m, effects, type, now),
-        }));
+            if (range.IsZero || m.Effects.IsImmuneTo(type)) return default;
+            double factor = MonsterHitFactor(m, type, spell, now, rules, mine);
+            if (type == DamageType.Physical) factor *= PhysicalHitReductionFactor(m, range.Min, now, rules);
+            return range.Scale(factor);
+        });
     }
 
     /// <summary>The player's base_self_critical_strike_multiplier_-% (critical strikes against them deal less extra damage).</summary>
@@ -908,9 +899,7 @@ public static partial class Game
         }
         else if (type == DamageType.Chaos)
             increase += effects[Stat.ChaosDamageTakenPlusPct];
-        else if (!m.Walk.Moving(now))
-            increase += effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
-        return increase;
+        return increase + MonsterMovingTaken(m, type, now);
     }
 
     static double MonsterDotFinalFactor(SpawnedMonster m, DamageType type, double now, bool minion)
@@ -918,14 +907,10 @@ public static partial class Game
         double factor = 1;
         if (type == DamageType.Physical && m.Effects[Stat.NoPhysicalDamageReduction] == 0)
         {
-            long reduction = (long)m.Effects.PhysicalReduction - CrushReduction(m, now)
-                + (m.Walk.Moving(now) ? m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving]
-                    : minion ? m.Effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving] : 0);
+            int reduction = MonsterFlatReduction(m, now, hit: false, minion);
             factor *= (100 - Math.Clamp(reduction, 0, minion ? DamageModel.DamageReductionCap : MonsterModEffects.MaxPhysicalReduction)) / 100d;
         }
         double More(uint stat) => Math.Max(0, 1 + m.Effects[stat] / 100d);
-        if (DamageTypes.IsElemental(type))
-            factor *= GolemElementalReductionFactor(m.Effects) * More(Stat.ElementalDamageTakenPlusPctFinal);
         uint typed = type switch
         {
             DamageType.Physical => Stat.PhysicalDamageTakenOverTimePlusPctFinal,
@@ -935,7 +920,7 @@ public static partial class Game
             _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
         };
         return factor * More(Stat.DamageTakenOverTimePlusPctFinal) * More(typed)
-            * GolemSaneDamageFactor(m.Effects, type);
+            * MonsterTypedFinal(m, type);
     }
 
     static DamageModel.ResistanceValue MonsterDotResistance(SpawnedMonster m, DamageType type, double now)
