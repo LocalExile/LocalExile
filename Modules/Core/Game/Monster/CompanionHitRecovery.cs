@@ -73,7 +73,7 @@ public static partial class Game
             Recent.Record(StatConditions.KilledEnemy, now);
             if (target.CursedAtDeath) Recent.Record(StatConditions.KilledCursedEnemy, now);
             int Get(uint key) => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0));
-            var recovery = KillRecovery.From(Get, level);
+            var recovery = KillRecovery.From(Get, level, ItemEffectRules.Enabled ? ItemEffectRules.For(player) : null);
             var k = ResolveKillRecovery(recovery, target, now, !LifeRecovery.NonLeechBlocked(Get), null, random, out int stacks);
             uint life = body.Life, es = shield.Current;
             double change = KillLifeChange(k, body.MaxLife, recovery.When.LifePermyriadPerPoison, stacks);
@@ -85,8 +85,11 @@ public static partial class Game
                 double carry = 0;
                 shield.Lose(shield.Maximum * (long)k.EnergyShieldLossPct / 100, ref carry);
             }
-            double gain = Math.Floor(k.EnergyShield + shield.Maximum * (double)k.EnergyShieldPct / 100);
-            if (gain > 0) shield.Gain(gain, MonsterRecoveryCeiling(body, shield.Current, shield.Maximum));
+            if (body.Life > 0)
+            {
+                double gain = Math.Floor(k.EnergyShield + shield.Maximum * (double)k.EnergyShieldPct / 100);
+                if (gain > 0) shield.Gain(gain, MonsterRecoveryCeiling(body, shield.Current, shield.Maximum));
+            }
             PoolsChanged(body, shield, now);
             if (body.Life != life) player.Area.Life.Set(id, AreaLife.LifePool, body.Life);
             if (shield.Current != es) player.Area.Life.Set(id, AreaLife.EnergyShieldPool, shield.Current);

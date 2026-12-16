@@ -1018,6 +1018,7 @@ public sealed partial class MercenaryModule
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
                     if (emptyShield) activeComp.ShieldPool.Empty();
+                    activeComp.HitRecovery.PoolsChanged(monster, activeComp.ShieldPool, AreaTime(player));
                     activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
                     if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
                     {

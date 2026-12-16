@@ -37,6 +37,12 @@ public static partial class Game
                 CriticalUse = use,
                 NoArmour = AfterCorrosion(target, target.Effects.Armour(Monsters?.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
                 NoEvasion = AfterCorrosion(target, target.Effects.Evasion(Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+                Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+                Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+                Cursed = target.CursedAtDeath || (target.HasCurses && target.Curses.HasActive(now)),
+                WitherStacks = target.Life == 0 ? target.WitherStacksAtDeath : ReadWithered(target, now).Count,
+                Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
             };
             Apply(player, id, body, effects, weapon, hit, random, now);
         }
@@ -45,16 +51,25 @@ public static partial class Game
             IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, Random random, double now)
         {
             var kill = new ChargeEvent.Kill(target.Rarity, target.FrozenAtDeath ?? target.Ailments.FrozenAtDeath(now),
-                target.Poisons.StacksAtDeath(now), skill is null ? null : skill.GetValueOrDefault);
+                target.Poisons.StacksAtDeath(now), skill is null ? null : skill.GetValueOrDefault)
+            {
+                Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+                Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = target.ShockedAtDeath ?? target.Ailments.ShockedAtDeath(now),
+                Cursed = target.CursedAtDeath,
+                WitherStacks = target.WitherStacksAtDeath,
+                Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
+            };
             Apply(player, id, body, effects, weapon, kill, random, now);
         }
 
         internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
-            bool blocked, bool spell, bool critical, Random random, double now)
+            bool blocked, bool spell, bool critical, Random random, double now, bool suppressed = false)
         {
             var body = companion.Monster;
             if (body.Dead || body.Life == 0) return;
-            Apply(player, companion.EntityId, body, effects, default, new ChargeEvent.WhenHit(critical) { Spell = spell }, random, now);
+            Apply(player, companion.EntityId, body, effects, default,
+                new ChargeEvent.WhenHit(critical) { Spell = spell, Suppressed = suppressed }, random, now);
             if (blocked)
                 Apply(player, companion.EntityId, body, effects, default, new ChargeEvent.Block(spell), random, now);
         }
@@ -62,14 +77,18 @@ public static partial class Game
         static void Apply(Player player, uint id, SpawnedMonster body, MonsterModEffects effects, WeaponProfile weapon,
             ChargeEvent trigger, Random random, double now)
         {
-            foreach (var gain in ChargeGains.Roll(trigger, key => effects[key], weapon, random))
+            int Get(uint key) => effects[key];
+            foreach (var gain in ChargeGains.Roll(player, trigger, Get, weapon, random))
             {
                 if (gain.Count < 0)
                     LoseMonsterChargeLocked(player.Area, id, body, gain.Type, now,
                         gain.Count == ChargeGains.Gain.All ? 0 : -gain.Count);
-                else
+                else if (!ChargeTriggers.CannotGain(gain.Type, Get))
+                {
+                    bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Get(ChargeGains.ToMaximumStat(gain.Type)), random);
                     GrantMonsterChargeLocked(player.Area, id, body, gain.Type, now,
-                        gain.ToMaximum ? MonsterChargeMaximum(body, gain.Type) : gain.Count, allowFriendly: true);
+                        toMaximum ? MonsterChargeMaximum(body, gain.Type) : gain.Count, allowFriendly: true);
+                }
             }
         }
     }

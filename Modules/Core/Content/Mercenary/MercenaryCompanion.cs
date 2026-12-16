@@ -2359,7 +2359,7 @@ public sealed partial class MercenaryModule
         double blocked = comp.HitRecovery.TakeBlockRegen(now);
         if (PanelStats.ZealotsOath(Get))
         {
-            if (EnergyShield.ConversionAllowed(Get)) shieldRegen += blocked;
+            if (!PanelStats.LifeRegenerationBlocked(Get) && EnergyShield.ConversionAllowed(Get)) shieldRegen += blocked;
         }
         else if (!PanelStats.LifeRegenerationBlocked(Get)) healing += blocked;
         if (Get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0) healing = 0;
@@ -3924,15 +3924,14 @@ public sealed partial class MercenaryModule
             effects = new MonsterModEffects(merged);
         }
 
+        int webShieldGain = m.Effects[Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb];
+        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0;
         var hands = comp.Computed.Weapons;
         bool weaponHit = !offence.Attack.Spell && !offence.Attack.Secondary;
         var hand = !weaponHit ? null : offence.OffHand ? hands.OffHand : hands.MainHand;
         bool meleeHit = weaponHit && !isProjectile && !offence.Attack.Ranged;
         var profile = AttackingProfile(hands, hand, meleeHit, hand?.IsBow == true, hand?.IsWand == true, hand is null);
-        int webShieldGain = m.Effects[Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb];
-        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0;
 
-        // CompanionCharges already rolls rare-target power charges from both equipment and the native skill.
         uint previousLife = target.Life;
         bool attackDamageDealt = false;
         bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
@@ -4018,7 +4017,7 @@ public sealed partial class MercenaryModule
                 comp.Cooldowns[grant.Effect] = now + cooldown / 1000d;
         }
 
-        if (hit)
+        if (hit && !m.Dead && !comp.Closed)
         {
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
@@ -4059,6 +4058,7 @@ public sealed partial class MercenaryModule
             {
                 uint shieldCap = (uint)((long)comp.ShieldPool.Maximum * global::Game.CompanionRecoveryCeilingPct(m) / 100);
                 comp.ShieldPool.Gain(webShieldGain, shieldCap);
+                comp.HitRecovery.PoolsChanged(m, comp.ShieldPool, now);
                 comp.LastSentEs = comp.ShieldPool.Current;
                 player.Area.Life.Set(comp.EntityId, AreaLife.EnergyShieldPool, comp.ShieldPool.Current);
             }
