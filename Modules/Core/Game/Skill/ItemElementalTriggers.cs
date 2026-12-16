@@ -582,6 +582,11 @@ public static partial class Game
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
+                var ailmentRows = AilmentPanelStats.Compute(
+                    new("main_hand", Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
+                var poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, weapon.LocalSources,
+                    projectileAttack: true, player: player);
+                var leech = HitLeechSources(playerStats, attack: true, gem.Stats, weapon.LocalSources);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
@@ -621,6 +626,8 @@ public static partial class Game
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
                             baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
                             continue;
+                        if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
+                            PoisonOnHitLocked(player, bestMonster, resisted, false, critical, playerStats, gem.Stats, poison, now, rng);
                         if (accepted.StageStarts)
                         {
                             CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
