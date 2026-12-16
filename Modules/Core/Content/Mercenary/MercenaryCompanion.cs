@@ -893,7 +893,7 @@ public sealed partial class MercenaryModule
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // These skills are driven by dedicated companion handlers even when they have no generic hit or self-buff.
-        foreach (int effect in combatEffects.Where(e => e is 9485 or 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
+        foreach (int effect in combatEffects.Where(e => e is 11460 or 9485 or 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
         {
             if (baseKit.Any(k => k.Effect == effect)) continue;
             var native = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count));
@@ -3395,6 +3395,14 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 11460 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } sigil)
+        {
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            CastCompanionSigil(player, effect, pending.Aim, support is null ? sigil : MergeSkillStats(sigil, support), m.Effects.Stats,
+                () => !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
@@ -5277,9 +5285,12 @@ public sealed partial class MercenaryModule
                     && Dist(here, summon.At) <= summon.OwnerActivationRange)
                     ownerMeleeMore = summon.OwnerMeleeDamageMore;
         linkOff = linkOff with { OwnerMeleeMore = ownerMeleeMore, Trauma = comp.Trauma.Count };
+        var sigilStats = new Dictionary<uint, int>();
+        AddMinionSigilLightning(player, here, now, sigilStats);
+        var buffs = sigilStats.Count == 0 ? comp.Monster.BuffStats
+            : comp.Monster.BuffStats is { } existing ? MergeSkillStats(existing, sigilStats) : sigilStats;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
-            baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active);
+            baseEntry, supp, buffs, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
             comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active, iceShotCone: iceShotCone);
     }
 
