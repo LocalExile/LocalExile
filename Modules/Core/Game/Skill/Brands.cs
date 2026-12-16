@@ -179,6 +179,7 @@ public static partial class Game
         public double OverchargedAt;
         public ushort OverchargeSkillId;
         public SupportedGem? OverchargeGem;
+        internal PlacedAreaHit? OverchargePlacement;
         public int OverchargeFasterActivationPctPerSec;
         public int OverchargeFasterDurationPctPerSec;
         public double OverchargeDamageMore = 1;
@@ -858,7 +859,8 @@ public static partial class Game
     }
 
     static void ApplyBrandsurgeLocked(Player player, ushort skillId, SupportedGem surgeGem,
-        (int X, int Y) from, uint casterId, (int X, int Y) to, double now, WorldRecordBuilder bytes)
+        (int X, int Y) from, uint casterId, (int X, int Y) to, double now, WorldRecordBuilder bytes,
+        PlacedAreaHit? placement = null)
     {
         if (!BrandStates.TryGetValue(player, out var state) || state.Brands.Count == 0) return;
         int fasterAct = BrandStat(surgeGem.Stats, "brand_detonate_faster_activation_%_per_second");
@@ -889,6 +891,7 @@ public static partial class Game
             brand.OverchargedAt = now;
             brand.OverchargeSkillId = skillId;
             brand.OverchargeGem = surgeGem;
+            brand.OverchargePlacement = placement;
             brand.OverchargeFasterActivationPctPerSec = fasterAct;
             brand.OverchargeFasterDurationPctPerSec = fasterDur;
             brand.OverchargeDamageMore = dmgMore;
@@ -2203,7 +2206,7 @@ public static partial class Game
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), at) > radius) continue;
             DealBrandSpellHitLocked(player, brand.OverchargeSkillId, surgeGem, playerStats, multipliers, id, m,
-                now, brand.OverchargeDamageMore, brand.OverchargeDamageMore, label: "Brandsurge", placement: brand.Placement);
+                now, brand.OverchargeDamageMore, brand.OverchargeDamageMore, label: "Brandsurge", placement: brand.OverchargePlacement);
         }
     }
 
