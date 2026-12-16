@@ -61,12 +61,15 @@ public static class MercenaryEquipment
     internal enum Wearer
     {
         Fortified = 1024, MaximumFortification = 2048,
+        LifeLeech = 4096, ShieldLeech = 8192, Leech = LifeLeech | ShieldLeech,
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
         Cursed = 64, Moving = 128,
     }
 
     static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
     [
+        ("_while_leeching", Wearer.Leech, false), ("_while_life_leeching", Wearer.LifeLeech, false),
+        ("_while_es_leeching", Wearer.ShieldLeech, false),
         ("_while_moving", Wearer.Moving, false), ("_while_stationary", Wearer.Moving, true),
         ("_while_not_moving", Wearer.Moving, true),
         ("_while_bleeding", Wearer.Bleeding, false), ("_while_poisoned", Wearer.Poisoned, false),

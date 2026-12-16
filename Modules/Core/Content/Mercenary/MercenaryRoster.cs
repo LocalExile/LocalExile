@@ -960,7 +960,7 @@ public sealed partial class MercenaryModule
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
                     recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
-                    wearer = MercenaryEquipment.ReadWearer(reached.Monster, AreaTime(player));
+                    wearer = ReadCompanionWearer(reached, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle

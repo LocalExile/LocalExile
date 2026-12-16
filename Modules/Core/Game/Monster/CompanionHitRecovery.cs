@@ -10,6 +10,7 @@ public static partial class Game
     public sealed class CompanionHitRecovery
     {
         readonly LeechSession leech = new();
+        public (bool Life, bool Mana, bool EnergyShield) ActiveLeech(double now) => leech.Active(now);
         public RecentEvents Recent { get; } = new();
         MonsterModEffects? configured;
         uint maxLife, maxShield;

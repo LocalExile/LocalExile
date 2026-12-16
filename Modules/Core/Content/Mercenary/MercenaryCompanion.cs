@@ -192,6 +192,18 @@ public sealed partial class MercenaryModule
             }
         }
     }
+    static MercenaryEquipment.Wearer ReadCompanionWearer(CompanionRuntime comp, double now,
+        MercenaryEquipment.Wearer watch = ~MercenaryEquipment.Wearer.None)
+    {
+        var state = MercenaryEquipment.ReadWearer(comp.Monster, now, watch);
+        if ((watch & MercenaryEquipment.Wearer.Leech) == 0) return state;
+        var active = comp.HitRecovery.ActiveLeech(now);
+        if (active.Life) state |= MercenaryEquipment.Wearer.LifeLeech;
+        if (active.EnergyShield || comp.SoulrendLeech?.Active(now) == true)
+            state |= MercenaryEquipment.Wearer.ShieldLeech;
+        return state & watch;
+    }
+
     const ushort CompanionOnslaughtRow = 215;
     const int CompanionOnslaughtKey = int.MaxValue;
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
@@ -2150,7 +2162,7 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
                     || comp.Computed.WatchedWearer != MercenaryEquipment.Wearer.None
-                        && MercenaryEquipment.ReadWearer(m, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
+                        && ReadCompanionWearer(comp, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
                     || comp.Computed.EventsChanged(comp.HitRecovery.Recent, now)
                     || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
