@@ -1710,12 +1710,8 @@ public static partial class Game
                 curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
         if (attackHit && hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
             GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
-        if (damage > 0)
-        {
-            if (leech.Life > 0)
-                GrantMinionLifeLeech(player, g, target, leech.Life, now, recovery?.WeaponLifeLeechInstant == true);
-            if (leech.Shield > 0) GrantMinionShieldLeech(g, target, leech.Shield, now, attackHit);
-        }
+        if (damage > 0 && (leech.Life > 0 || leech.Shield > 0))
+            GrantMinionHitLeech(player, g, target, now, leech, recovery, attackHit, melee, critical);
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
         { CommitBossStage(player, id, target, now); hit = hit with { StageStarts = false }; }
