@@ -336,12 +336,12 @@ public static partial class Game
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
         }
-        int recentBlockArmourPct = now - g.BlockedAt <= RecentEvents.WindowSeconds
+        int recentBlockArmourPct = now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds
             ? Math.Clamp(effects[Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently], 0, 100) : 0;
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
         long suppressionChance = spellHit ? effects[Stat.BaseSpellSuppressionChancePct] : 0;
-        bool suppressedRecently = now - g.SuppressedAt <= RecentEvents.WindowSeconds;
+        bool suppressedRecently = now - g.SuppressedAt is >= 0 and <= RecentEvents.WindowSeconds;
         if (spellHit && suppressedRecently) suppressionChance += effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently];
         if (spellHit && Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
             suppressionChance += SpellDefences(player, currentPlayer, now).Suppression;

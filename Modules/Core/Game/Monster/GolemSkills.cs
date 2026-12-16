@@ -857,7 +857,7 @@ public static partial class Game
             long increasedSpeed = spell
                 ? (long)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] + Raw(Stat.BaseCastSpeedPlusPct)
                 : (long)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)
-                        + (long)Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) * (golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
+                        + (long)Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) * MinionEffectiveCharges(golem, playerStats, mods.Stats, ChargeType.Frenzy);
             if (!spell && catalog.IsAttack(effect))
                 increasedSpeed += MinionAttackSpeed(minionHand, key => mods[key], melee);
             double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
@@ -1694,7 +1694,7 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (golem.Definition.Kind == "AnimatedGuardian" && GolemStat(golem.Gear, Stat.DamagePlusPctWhileIgnited) != 0)
-            hash.Add(golem.Monster.Ignites.IgnitedAt(now));
+            hash.Add(golem.Monster is { } ignited && ignited.Ignites.IgnitedAt(now));
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;
