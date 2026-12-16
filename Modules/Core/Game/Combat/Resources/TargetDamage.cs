@@ -241,7 +241,7 @@ public static partial class Game
             bool blinded = get(FireVsBlinded) != 0 && Blinded(player, target.ObjectId, now);
             int Delta(uint key)
             {
-                int Source(uint id) => id == Stat.CurrentFrenzyCharges && MonsterChargesOf(ally).Frenzy is > 0 and var frenzy
+                int Source(uint id) => id == Stat.CurrentFrenzyCharges && MonsterEffectiveCharges(ally, ChargeType.Frenzy) is > 0 and var frenzy
                     ? frenzy : get(id);
                 return ActorScale.Saturate((long)TypedTargetDamageStat(Source, key, target.Ignites.IgnitedAt(now),
                     target.Bleeds.IgnitedAt(now), low, attack, blinded) - get(key));
