@@ -1400,8 +1400,10 @@ public static partial class Game
         }
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
-        blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats,
-            attacker: null, projectile: projectile);
+        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        bool markedByMinion = TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, g.Id, effects.Stats, a.Stats);
+        blocked = !a.Attack.Secondary && !markedByMinion && MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now,
+            supported.Stats, effects.Stats, projectile, g.Id, attackHit ? g.Weapon : null);
         if (effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(g.Monster)) return true;
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a, now);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
@@ -1543,22 +1545,18 @@ public static partial class Game
         bool ignoreElemental = g.Shield > 0
             && (GolemStat(g.Player, Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0
                 || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
-        var resistanceMods = new HitResistances.Mods(
-            CriticalIgnoreElemental: 0,
-            AttackCriticalIgnoreElemental: effects[Stat.AttackCriticalStrikesIgnoreElementalResistances],
-            NonCriticalPenetration: 0,
-            UnconditionalIgnoreElemental: ignoreElemental,
-            IgnoreFire: effects[Stat.HitsIgnoreEnemyFireResistanceWhileYouAreIgnited] != 0 && g.Monster.Ignites.IgnitedAt(now),
-            CannotPenetrateOrIgnore: effects[Stat.CannotPenetrateOrIgnoreElementalResistances] != 0
-                || GolemStat(a.Stats, Stat.CannotPenetrateOrIgnoreElementalResistances) != 0 ? 1 : 0)
+        var resistanceMods = HitResistMods(effects.Stats, a.Stats, weaponLocal);
+        resistanceMods = resistanceMods with
         {
-            InvertChaosOnAttack = projectile && g.Weapon is { Bow: true }
-                && weaponLocal?.GetValueOrDefault(Stat.LocalTreatTreatEnemyChaosResistancesAsNegatedOnHit) > 0,
+            UnconditionalIgnoreElemental = resistanceMods.UnconditionalIgnoreElemental || ignoreElemental,
+            IgnoreFire = resistanceMods.IgnoreFire || effects[Stat.HitsIgnoreEnemyFireResistanceWhileYouAreIgnited] != 0
+                && g.Monster.Ignites.IgnitedAt(now),
+            IgnorePhysicalReductionChance = ActorScale.Saturate((long)resistanceMods.IgnorePhysicalReductionChance
+                + GolemStat(currentPlayer, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)),
         };
-        resistanceMods = ImpurityHitMods(target, now, resistanceMods);
-        var strike = new HitResistances.Strike(Critical: critical, Attack: !a.Attack.Spell);
-        int inversionChance = GolemStat(supported.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)
-            + GolemStat(a.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
+        const uint inversion = Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance;
+        int inversionChance = weaponLocal?.GetValueOrDefault(Stat.LocalTreatEnemyResistancesAsNegatedOnElementalDamageHit) > 0
+            ? 100 : ActorScale.Saturate((long)effects[inversion] + GolemStat(supported.Stats, inversion) + GolemStat(a.Stats, inversion));
         bool invert = inversionChance > 0 && rolled.Components.Any(component =>
                 DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
             && RandomRolls.Chance(inversionChance, 100, random);
@@ -1569,19 +1567,14 @@ public static partial class Game
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         penetration = MinionCursedEnemyPenetration(penetration, target, now,
             GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
-        var mitigated = PlayerDamageTaken.ShiftMonsterHit(target.Effects, rolled).Select((type, range) =>
-        {
-            if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
-            var resistance = MonsterHitResistance(target, type, penetration, now);
-            double effective = HitResistances.FinalValue(type, resistance, strike, resistanceMods, invert);
-            return range.Scale(Math.Max(0, 1 - effective / 100));
-        });
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, now, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
-        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, !a.Attack.Spell && !a.Attack.Secondary);
+        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, attackHit, weaponLocal);
         int witheredElemental = WitheredElementalHitTaken(target, g.Id, now, effects.Stats);
-        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random, witheredElemental,
-            overwhelmPhysicalReduction: overwhelm);
+        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, attackHit, now, resistanceMods,
+            penetration, invert, random, additionalTakenPct: projectileTaken, additionalElementalTakenPct: witheredElemental,
+            spell: a.Attack.Spell, overwhelmPhysicalReduction: overwhelm,
+            cannotSuppress: markedByMinion || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                || GolemStat(a.Stats, Stat.YourSpellsCannotBeSuppressed) != 0);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -1616,7 +1609,7 @@ public static partial class Game
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage,
-            new HitTakenRules(projectileTaken, witheredElemental, ignorePhysical));
+            takenRules);
         if (blocked)
         {
             ApplyMonsterBlockedDamageLocked(player, target, MonsterBlockedDamagePct(target), damage, chaosDamage, now,
@@ -1628,7 +1621,6 @@ public static partial class Game
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         bool targetWasFullLife = MonsterOnFullLife(target);
-        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         var recovery = profile?.Recovery;
         var leech = MinionHitLeech(recovery, target, now, mitigated, damage, critical,
@@ -1852,8 +1844,9 @@ public static partial class Game
     }
 
     static int MinionOverwhelmPhysicalPct(MonsterModEffects effects, IReadOnlyDictionary<uint, int> skill,
-        IReadOnlyDictionary<uint, int> owner, bool attack) =>
+        IReadOnlyDictionary<uint, int> owner, bool attack, IReadOnlyDictionary<uint, int>? weaponLocal) =>
         (int)Math.Clamp((long)effects[Stat.EnemyPhysReductionPctPenaltyVsHit]
+            + (weaponLocal?.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit) ?? 0)
             + skill.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit)
             + (attack ? owner.GetValueOrDefault(Stat.MinionsAttacksOverwhelmPctPhysicalDamageReduction) : 0), 0, 100);
 
