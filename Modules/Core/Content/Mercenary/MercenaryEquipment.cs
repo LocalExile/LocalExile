@@ -592,6 +592,17 @@ public static class MercenaryEquipment
             subject: new StatConditions.Subject(ItemValue: rings.Value));
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
+        if (stats.ContainsKey(conflux)
+            && EquipmentConditionValues(equipment, Program.Items)["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(conflux);
+        ItemStatAliases.Apply(stats);
+        if (rings.Left is not null || rings.Right is not null)
+        {
+            var inactive = new HashSet<uint>();
+            ApplyRingSlotStats(equipment, inactive, null, Program.Items, new(ItemValue: rings.Value), stats);
+            ApplyItemLocalRows(equipment, inactive, Program.Items.Mods, stats);
+        }
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
@@ -646,17 +657,18 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
-            if (equipRow == PlayerInventories.Ring1)
+            if (equipRow is PlayerInventories.Ring1 or PlayerInventories.Ring2)
             {
-                AddRingStat(item, Stat.LocalLeftRingSlotNoEnergyShieldRechargeOrRegeneration, Stat.NoEnergyShieldRechargeOrRegeneration);
-                AddRingStat(item, Stat.LocalLeftRingSlotEnergyShield, Stat.BaseMaximumEnergyShield);
-            }
-            if (equipRow == PlayerInventories.Ring2)
-            {
-                AddRingStat(item, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
-                    Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
-                const uint polaricFrost = Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
-                AddRingStat(item, polaricFrost, polaricFrost);
+                var source = ReflectsOtherRing(item, Program.Items.Mods)
+                    ? equipRow == PlayerInventories.Ring1 ? rings.Right : rings.Left
+                    : item;
+                if (source is not null && !ReflectsOtherRing(source, Program.Items.Mods))
+                {
+                    uint polaric = equipRow == PlayerInventories.Ring1
+                        ? Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy
+                        : Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
+                    AddRingStat(source, polaric, polaric);
+                }
             }
             if (equipRow == PlayerInventories.Boots)
             {
