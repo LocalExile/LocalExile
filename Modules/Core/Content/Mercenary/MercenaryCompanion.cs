@@ -4593,6 +4593,18 @@ public sealed partial class MercenaryModule
             ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
                 with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
+        string? nativeProjectile = effect switch
+        {
+            11456 => "SplittingSteel",
+            _ => null,
+        };
+        if (nativeProjectile is not null)
+        {
+            profile = GatewayProjectileSkillProfiles.Resolve(nativeProjectile, scaledProj.Metadata, Get, speed,
+                attack: !attack.Spell, arrows: isBow);
+            profile = GatewayProjectileSkillProfiles.ScaleAreas(profile, nativeProjectile, Get, spell: attack.Spell)
+                with { SkipDeniedContacts = true };
+        }
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau
             : count > 1 && profile.SpreadRadians <= 0 ? 0.45 : profile.SpreadRadians;
