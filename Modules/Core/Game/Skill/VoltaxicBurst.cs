@@ -61,11 +61,17 @@ public static partial class Game
             : NonPlayerSkillRadius(player, basis, own, spell: true, effect, caster);
     }
 
-    public static double VoltaxicBurstStackMore(int waitingStacks, IReadOnlyDictionary<uint, int> own)
+    public static double VoltaxicBurstStackMore(int waitingStacks, IReadOnlyDictionary<uint, int> own) =>
+        StackMultiplier(waitingStacks, own.GetValueOrDefault(Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack));
+
+    static double StackMultiplier(int waitingStacks, double pct) => 1 + Math.Max(0, waitingStacks) * Math.Max(0, pct) / 100d;
+
+    static double VoltaxicBurstStackMore(Player player, int waitingStacks, int effect, int quality, IReadOnlyDictionary<uint, int> own)
     {
         if (waitingStacks <= 0) return 1;
-        int perStackPct = Math.Max(0, own.GetValueOrDefault(Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack));
-        return perStackPct <= 0 ? 1 : 1 + (double)waitingStacks * perStackPct / 100d;
+        const uint stat = Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack;
+        double perStackPct = own.GetValueOrDefault(stat) + SkillsFor(player).FractionalQualityStat(effect, quality, stat);
+        return StackMultiplier(waitingStacks, perStackPct);
     }
 
     public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
@@ -238,7 +244,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 var centre = VoltaxicBurstTargetsCursor(liveCaster) ? aim : Player.Walk.Position(now);
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, liveSource.Stats, liveCaster);
-                double stackMore = VoltaxicBurstStackMore(remainingStacks, liveSource.Stats);
+                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks, liveSource.Effect, liveSource.Quality, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                     sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
@@ -272,7 +278,7 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, spell.Stats, caster);
-                double stackMore = VoltaxicBurstStackMore(remainingStacks, spell.Stats);
+                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks, spell.Effect, spell.Quality, spell.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
                 double corpseMore = Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
@@ -302,10 +308,12 @@ public static partial class Game
                 var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : placed.At;
                 int radius = VoltaxicBurstRadius(Player, placed.Effect, placed.Own, caster);
-                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(remainingStacks, placed.Own);
+                var gem = SupportedSkill(Player, placed.Skill);
+                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, remainingStacks,
+                    placed.Effect, gem.Quality, placed.Own);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
-                var supports = SupportedSkill(Player, placed.Skill).Supports;
+                var supports = gem.Supports;
                 PlacedAreaDamageLocked(Player, placed, centre, radius, now, totalMore, currentSkill: true,
                     spellDamage: true, spatialSpell: true,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius,
