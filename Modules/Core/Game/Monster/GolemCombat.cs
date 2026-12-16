@@ -1284,6 +1284,9 @@ public static partial class Game
             ailmentFactor *= Math.Max(0, 1 + lifeMore / 100d);
         ailmentFactor *= ControlledBlazeDamageFactor(supported.Stats, recentIgnites);
         double factor = ailmentFactor * SappedDamageFactor(g.Monster, now);
+        int burningMore = GolemStat(a.Stats, Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies);
+        if (burningMore != 0 && BurningTarget(player, target, now))
+            factor *= Math.Max(0, 1 + burningMore / 100d);
         if (!a.Attack.Spell && !a.Attack.Secondary && projectileDistance is double distance
             && (effects[Stat.KeystonePointBlank] != 0 || GolemStat(a.Stats, Stat.KeystonePointBlank) != 0))
             factor *= WardBreakEffects.PointBlank(distance);
