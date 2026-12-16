@@ -1623,6 +1623,7 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
+        if (target.Hostile) RecordMinionItemHit(g, now, critical);
         if (!critical) g.LastNonCriticalHitAt = now;
         else if (!a.Attack.Secondary && effects[Stat.OnslaughtOnCritDurationMs] is > 0 and var onslaught)
             GainMinionOnslaughtLocked(player, g, now, onslaught / 1000d);

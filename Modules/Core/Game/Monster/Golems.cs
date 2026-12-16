@@ -242,6 +242,8 @@ public static partial class Game
             replacement.RecallUntil = oldGolem.RecallUntil;
             replacement.RecallRate = oldGolem.RecallRate;
         }
+        if (MinionItemEvents.TryGetValue(oldGolem, out var events))
+            MinionItemEvents.AddOrUpdate(replacement, events);
         replacement.BlockedAt = oldGolem.BlockedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
         replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;

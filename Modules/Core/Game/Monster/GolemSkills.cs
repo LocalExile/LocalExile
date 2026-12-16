@@ -184,7 +184,12 @@ public static partial class Game
     }
 
     [Flags]
-    enum GearCondition { None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64 }
+    enum GearCondition
+    {
+        None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64,
+        Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
+        Offence = Hit | Critical, Kill = Killed | KilledCursed,
+    }
 
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
@@ -210,7 +215,53 @@ public static partial class Game
         new(GearCondition.Frozen, Stat.PhysicalDamagePlusPctWhileFrozen, Stat.PhysicalDamagePlusPct),
         new(GearCondition.Cursed, Stat.MovementVelocityPlusPctWhileCursed, Stat.BaseMovementVelocityPlusPct),
         new(GearCondition.Cursed, Stat.AdditionalSpellBlockPctWhileCursed, Stat.BaseSpellBlockPct),
+        new(GearCondition.Killed, Stat.MovementSpeedPlusPctIfEnemyKilledRecently, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Critical, Stat.SpellDamagePlusPctIfHaveCritRecently, Stat.SpellDamagePlusPct),
+        new(GearCondition.Killed, Stat.AttackSpeedPlusPctIfEnemyKilledRecently, Stat.AttackSpeedPlusPct),
+        new(GearCondition.Killed, Stat.CriticalStrikeChancePlusPctIfEnemyKilledRecently, Stat.CriticalStrikeChancePlusPct),
+        new(GearCondition.Critical, Stat.CriticalStrikeMultiplierPlusIfHaveNotDealtCriticalStrikeRecently, Stat.BaseCriticalStrikeMultiplierPlus, Absent: true),
+        new(GearCondition.Killed, Stat.CastSpeedPlusPctIfEnemyKilledRecently, Stat.CastSpeedPlusPct),
+        new(GearCondition.Critical, Stat.CriticalStrikeChancePlusPctIfHaveNotCritRecently, Stat.CriticalStrikeChancePlusPct, Absent: true),
+        new(GearCondition.Killed, Stat.MeleeWeaponRangePlusIfYouHaveKilledRecently, Stat.MeleeWeaponRangePlus),
+        new(GearCondition.Critical, Stat.GainVaalPactIfYouHaveCritRecently, Stat.KeystoneVaalPact),
+        new(GearCondition.Hit, Stat.EvasionRatingPlusPctIfYouHaveHitAnEnemyRecently, Stat.EvasionRatingPlusPct),
+        new(GearCondition.Critical, Stat.AdditionalBlockPctIfYouHaveCritRecently, Stat.MonsterBaseBlockPct),
+        new(GearCondition.KilledCursed, Stat.ElementalDamagePlusPctIfCursedEnemyKilledRecently, Stat.ElementalDamagePlusPct),
+        new(GearCondition.Critical, Stat.AttackSpeedPlusPctIfHaveCritRecently, Stat.AttackSpeedPlusPct),
+        new(GearCondition.Critical, Stat.CastSpeedPlusPctIfHaveCritRecently, Stat.CastSpeedPlusPct),
+        new(GearCondition.Killed, Stat.CriticalStrikeChancePlusPctForSpellsIfYouHaveKilledRecently, Stat.SpellCriticalStrikeChancePlusPct),
+        new(GearCondition.Killed, Stat.CriticalStrikeMultiplierPlusForSpellsIfYouHaventKilledRecently, Stat.SpellCriticalStrikeMultiplierPlus, Absent: true),
+        new(GearCondition.Critical, Stat.MinimumAddedFireDamageIfHaveCritRecently, Stat.GlobalMinimumAddedFireDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedFireDamageIfHaveCritRecently, Stat.GlobalMaximumAddedFireDamage),
+        new(GearCondition.Critical, Stat.MinimumAddedColdDamageIfHaveCritRecently, Stat.GlobalMinimumAddedColdDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedColdDamageIfHaveCritRecently, Stat.GlobalMaximumAddedColdDamage),
+        new(GearCondition.Critical, Stat.MinimumAddedLightningDamageIfHaveCritRecently, Stat.AttackMinimumAddedLightningDamage),
+        new(GearCondition.Critical, Stat.MinimumAddedLightningDamageIfHaveCritRecently, Stat.SpellMinimumAddedLightningDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedLightningDamageIfHaveCritRecently, Stat.AttackMaximumAddedLightningDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedLightningDamageIfHaveCritRecently, Stat.SpellMaximumAddedLightningDamage),
+        new(GearCondition.Killed, Stat.CriticalStrikeMultiplierPlusIfEnemyKilledRecently, Stat.BaseCriticalStrikeMultiplierPlus),
+        new(GearCondition.Hit, Stat.MovementSpeedPlusPctIfEnemyHitRecently, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Critical, Stat.GainPerfectAgonyIfYouHaveCritRecently, Stat.KeystoneAilmentCrit),
+        new(GearCondition.Critical, Stat.ElementalDamagePlusPctIfHaveCritRecently, Stat.ElementalDamagePlusPct),
+        new(GearCondition.Killed, Stat.LifeRecoveryRatePlusPctIfHaventKilledRecently, Stat.LifeRecoveryRatePlusPct, Absent: true),
+        new(GearCondition.Killed, Stat.EnergyShieldRecoveryRatePlusPctIfHaventKilledRecently, Stat.EnergyShieldRecoveryRatePlusPct, Absent: true),
     ];
+
+    static readonly RuleTable<GolemState.Golem, RecentEvents> MinionItemEvents = new();
+
+    static void RecordMinionItemHit(GolemState.Golem fighter, double now, bool critical)
+    {
+        if (GearConditions(fighter)?.Needs(GearCondition.Offence) == true)
+            MinionItemEvents.GetOrCreateValue(fighter).RecordHit(now, critical);
+    }
+
+    static void RecordMinionItemKill(GolemState.Golem fighter, double now, bool cursed)
+    {
+        if (GearConditions(fighter)?.Needs(GearCondition.Kill) != true) return;
+        var events = MinionItemEvents.GetOrCreateValue(fighter);
+        events.Record(StatConditions.KilledEnemy, now);
+        if (cursed) events.Record(StatConditions.KilledCursedEnemy, now);
+    }
 
     // Equipment refresh replaces the dictionary. Cache its dependencies, never the wearer's current state.
     sealed class MinionGearConditions
@@ -230,9 +281,11 @@ public static partial class Game
             Effects = relevant?.ToArray() ?? [];
         }
 
-        public GearCondition Read(SpawnedMonster m, double now)
+        public bool Needs(GearCondition kind) => (watch & kind) != 0;
+
+        public GearCondition Read(GolemState.Golem fighter, double now)
         {
-            bool Needs(GearCondition kind) => (watch & kind) != 0;
+            var m = fighter.Monster;
             var state = GearCondition.None;
             if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
             if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
@@ -241,7 +294,14 @@ public static partial class Game
             if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
             if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
             if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
-            return state;
+            if (Needs(GearCondition.Offence | GearCondition.Kill) && MinionItemEvents.TryGetValue(fighter, out var events))
+            {
+                if (events.Happened(StatConditions.HitEnemy, now)) state |= GearCondition.Hit;
+                if (events.Happened(StatConditions.Crit, now)) state |= GearCondition.Critical;
+                if (events.Happened(StatConditions.KilledEnemy, now)) state |= GearCondition.Killed;
+                if (events.Happened(StatConditions.KilledCursedEnemy, now)) state |= GearCondition.KilledCursed;
+            }
+            return state & watch;
         }
     }
 
@@ -365,9 +425,9 @@ public static partial class Game
             foreach (var (key, value) in statBuffs.Combined)
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
-        if (golem.Monster is { } body && GearConditions(golem) is { Effects.Length: > 0 } conditions)
+        if (golem.Monster is not null && GearConditions(golem) is { Effects.Length: > 0 } conditions)
         {
-            var state = conditions.Read(body, now);
+            var state = conditions.Read(golem, now);
             foreach (var effect in conditions.Effects)
             {
                 bool present = (state & effect.When) != 0;
@@ -1726,7 +1786,7 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
-            hash.Add(conditions.Read(golem.Monster, now));
+            hash.Add(conditions.Read(golem, now));
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;

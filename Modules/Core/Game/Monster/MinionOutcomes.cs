@@ -74,6 +74,7 @@ public static partial class Game
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
         (int X, int Y) at, double now)
     {
+        RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
         if (fighter.Definition.Kind == "AnimatedGuardian")
         {
