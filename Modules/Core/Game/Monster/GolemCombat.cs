@@ -2165,6 +2165,7 @@ public static partial class Game
         // Summon supports are separate and are handled by MinionHitChargesLocked.
         var skill = accepted.Stats;
         if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian"
+            && fighter.Monster.Effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0
             && GolemStat(skill, Stat.AddFrenzyChargeOnSkillHitPct) == 0
             && GolemStat(skill, Stat.AddPowerChargeOnSkillHitPct) == 0
             && GolemStat(skill, Stat.AddEnduranceChargeOnSkillHitPct) == 0
@@ -2199,9 +2200,15 @@ public static partial class Game
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
+        // GolemModifiers already folded these supports into the body. A second
+        // support roll would bypass the per-action cap or grant two charges.
+        int SupportChance(uint stat) =>
+            stat is Stat.AddPowerChargeOnCriticalStrikePct or Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct
+                && GolemStat(fighter.Own, stat) != 0 ? 0 : GolemStat(skillStats, stat);
+
         if (!ItemEffectRules.Enabled)
         {
-            if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
+            if (critical && RandomRolls.Chance(SupportChance(Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
         }
         else
@@ -2209,7 +2216,7 @@ public static partial class Game
             ChargeEvent.Hit? hit = null;
             foreach (var rule in ItemEffectRules.For(owner).MinionHitCharges)
             {
-                int chance = GolemStat(skillStats, rule.Stat);
+                int chance = SupportChance(rule.Stat);
                 if (chance <= 0) continue;
                 hit ??= new(critical, false, null, target.Rarity);
                 if (rule.When(hit, default) && RandomRolls.Chance(chance, 100, random))
@@ -2220,7 +2227,7 @@ public static partial class Game
         if (!ItemEffectRules.Enabled)
         {
             if (target.Ailments.FrozenAtDeath(now)
-                && RandomRolls.Chance(GolemStat(skillStats, Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
+                && RandomRolls.Chance(SupportChance(Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
             return;
         }
@@ -2228,7 +2235,7 @@ public static partial class Game
         ChargeEvent.Kill? kill = null;
         foreach (var rule in ItemEffectRules.For(owner).MinionKillCharges)
         {
-            int chance = GolemStat(skillStats, rule.Stat);
+            int chance = SupportChance(rule.Stat);
             if (chance <= 0) continue;
             kill ??= new(target.Rarity, target.Ailments.FrozenAtDeath(now), target.Poisons.StacksAtDeath(now));
             if (rule.When(kill, default) && RandomRolls.Chance(chance, 100, random))

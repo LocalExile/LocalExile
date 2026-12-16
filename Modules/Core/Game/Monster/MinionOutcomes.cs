@@ -88,9 +88,9 @@ public static partial class Game
         if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
             RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
-        // Handle equipment here so damage over time and secondary kills also use the
-        // victim's death snapshot. Skill grants stay on the skill's own hit path.
-        if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
+        // Equipment and Ice Bite use the death snapshot, including secondary kills.
+        if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian"
+            || fighter.Monster.Effects[Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct] != 0)
         {
             var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
                 victim.Poisons.StacksAtDeath(now))
