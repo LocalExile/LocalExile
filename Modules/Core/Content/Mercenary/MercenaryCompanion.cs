@@ -1098,6 +1098,10 @@ public sealed partial class MercenaryModule
                 }
                 if (hand.LocalStats is { } localSources)
                 {
+                    if (target?.Poisons.Stacks(now) >= 5)
+                        added = added.Add(DamageType.Chaos, new(
+                            localSources.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff,
+                            localSources.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff));
                     void AddWeaponLocalPer10(DamageType type, uint minStat, uint maxStat, uint attrStat)
                     {
                         int lo = localSources.GetValueOrDefault(minStat), hi = localSources.GetValueOrDefault(maxStat);
