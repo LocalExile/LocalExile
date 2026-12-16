@@ -198,7 +198,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
+    internal static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
         || monster.HasSourceValues && monster.SourceValues(BannerMaim).Any();
 
     static int BannerDamageTaken(SpawnedMonster monster) => monster.HasSourceValues

@@ -178,7 +178,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             life += LifeLeechVsShocked;
         if (LifeLeechVsChilled > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             life += LifeLeechVsChilled;
-        if (LifeLeechVsMaimed > 0 && target.MaimedUntil > now) life += LifeLeechVsMaimed;
+        if (LifeLeechVsMaimed > 0 && Game.EnemyMaimed(target, now)) life += LifeLeechVsMaimed;
         if (LifeLeechVsCursed > 0 && target.HasCurses && target.Curses.HasActive(now)) life += LifeLeechVsCursed;
         if (ManaLeechVsPoisoned > 0 && target.Poisons.Stacks(now) > 0) mana += ManaLeechVsPoisoned;
         if (Spell && EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
