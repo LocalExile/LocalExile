@@ -1104,8 +1104,6 @@ public sealed partial class MercenaryModule
                 Stat.OnFullEnergyShield => onFullEs || Get(Stat.OnFullEnergyShield) != 0 ? 1 : 0,
                 // MonsterModHit applies Enfeeble once from companion.Effects during live hits.
                 Stat.EnfeebleDamagePlusPctFinal when companion is not null => 0,
-                // The equipment dictionary has not evaluated the recent-critical condition.
-                Stat.MinimumAddedPhysicalDamageIfHaveCritRecently or Stat.MaximumAddedPhysicalDamageIfHaveCritRecently => 0,
                 _ => Get(key),
             };
             bool attackHit = isAttack && !baseAttack.Secondary;
@@ -1773,6 +1771,7 @@ public sealed partial class MercenaryModule
             {
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.EventsChanged(comp.HitRecovery.Recent, now)
                     || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
                         && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)

@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -9,7 +10,7 @@ public static partial class Game
     public sealed class CompanionHitRecovery
     {
         readonly LeechSession leech = new();
-        double killedAt = double.NegativeInfinity;
+        public RecentEvents Recent { get; } = new();
         MonsterModEffects? configured;
         uint maxLife, maxShield;
         int claws;
@@ -69,7 +70,8 @@ public static partial class Game
             SpawnedMonster target, MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill, Random random, double now)
         {
             if (body.Dead || body.Life == 0) return;
-            killedAt = now;
+            Recent.Record(StatConditions.KilledEnemy, now);
+            if (target.CursedAtDeath) Recent.Record(StatConditions.KilledCursedEnemy, now);
             int Get(uint key) => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0));
             var recovery = KillRecovery.From(Get, level);
             var k = ResolveKillRecovery(recovery, target, now, !LifeRecovery.NonLeechBlocked(Get), null, random, out int stacks);
@@ -97,7 +99,7 @@ public static partial class Game
             lifeRecoup.Clear();
             shieldRecoup.Clear();
             configured = null;
-            killedAt = double.NegativeInfinity;
+            Recent.Clear();
         }
 
         void Configure(SpawnedMonster body, EnergyShield shield, MonsterModEffects effects, int equippedClaws, double now)
@@ -145,6 +147,8 @@ public static partial class Game
         {
             if (body.Dead || body.Life == 0 || damage <= 0) return;
             bool isAttack = !attack.Spell && !attack.Secondary;
+            Recent.RecordHit(now, critical, isAttack);
+            if (target.Rarity == MonsterRarity.Unique) Recent.Record(StatConditions.HitUniqueEnemy, now);
             int Get(uint key) => key switch
             {
                 Stat.IsIgnited => body.Ignites.IgnitedAt(now) ? 1 : 0,
@@ -164,7 +168,7 @@ public static partial class Game
                 if (target.Curses.HasActive(now)) gain += sources.GainOnCursedAttackHit.Life;
             }
             if (critical) life += (long)sources.LifeLeechOnCritical + sources.LifeLeechOnAttackCritical;
-            if (now - killedAt is >= 0 and <= RecentEvents.WindowSeconds) life += sources.LifeAndManaLeechAfterKill;
+            if (Recent.Happened(StatConditions.KilledEnemy, now)) life += sources.LifeAndManaLeechAfterKill;
             var amounts = sources.TargetAmounts(target, now, taken, damage, life, 0, es);
             amounts.Life += sources.OverkillLife(damage, previousLife);
             if (critical && sources.NoLifeLeechOnCritical) amounts.Life = 0;

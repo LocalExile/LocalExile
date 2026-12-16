@@ -593,6 +593,7 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
+        uint previousLife = m.Life;
         double armourAtImpact = CompanionArmourAt(comp, now);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
         var effects = m.Effects;
@@ -675,6 +676,23 @@ public static partial class Game
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
                 blockLuck > 0, blockLuck < 0);
+        void RecordIncoming(bool tookDamage, bool suppressedSpell)
+        {
+            if (!CompanionDefences.TryGetValue(comp, out var binding)) return;
+            var recent = binding.Recovery.Recent;
+            recent.Record(StatConditions.BeenHit, now);
+            if (blocked)
+            {
+                recent.Record(StatConditions.Blocked, now);
+                recent.Record(spellHit ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
+            }
+            if (suppressedSpell) recent.Record(StatConditions.SuppressedSpell, now);
+            if (!tookDamage) return;
+            recent.Record(StatConditions.TakenDamage, now);
+            if (spellHit) recent.Record(StatConditions.TakenSpellDamage, now);
+            if (previousLife > m.Life && (previousLife - m.Life) * 100L >= 15L * m.MaxLife)
+                recent.Record(StatConditions.TakenSavageHit, now);
+        }
         void ChillAttackerWhenHit()
         {
             if (comp.IsPermanent && source is { Hostile: true, Dead: false, Life: > 0 }
@@ -747,6 +765,7 @@ public static partial class Game
             }
             if (!glancing && effects[Stat.BaseBlockPctDamageTaken] <= 0 && effects[Stat.BlockPctDamageTakenFromElemental] <= 0)
             {
+                RecordIncoming(false, false);
                 CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, false, random, now);
                 ChillAttackerWhenHit();
                 return false;
@@ -896,6 +915,7 @@ public static partial class Game
             }
         }
         ChillAttackerWhenHit();
+        RecordIncoming(finalDamage > 0, suppressed);
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now);
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)

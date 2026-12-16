@@ -952,11 +952,13 @@ public sealed partial class MercenaryModule
             bool esRecharging = false;
             var nearby = MercenaryEquipment.Presence.None;
             (int Endurance, int Frenzy, int Power) charges = default;
+            IReadOnlySet<string> recent = new HashSet<string>();
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
+                    recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -967,8 +969,8 @@ public sealed partial class MercenaryModule
                         nearby = PresenceAtLocked(player, reached.Monster.Walk.Position(now), now, watched);
                     }
                 }
-            var computed = MercenaryEquipment.ComputeActive(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging, nearby, charges);
+            var computed = MercenaryEquipment.ComputeInCombat(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
+                merc.Skills, received, esRecharging, nearby, charges, recent);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;

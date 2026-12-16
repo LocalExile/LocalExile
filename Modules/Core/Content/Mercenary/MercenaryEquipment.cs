@@ -45,6 +45,53 @@ public static class MercenaryEquipment
     [Flags]
     internal enum Presence { None = 0, Unique = 1, Pinnacle = 2 }
 
+    // Only events recorded for this actor have a known truth value. The owner is never the subject.
+    static readonly HashSet<string> KnownEvents =
+    [
+        StatConditions.HitEnemy, StatConditions.HitUniqueEnemy, StatConditions.Crit, StatConditions.Crit8Seconds,
+        StatConditions.NonCrit, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy, StatConditions.BeenHit,
+        StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.SuppressedSpell,
+        StatConditions.TakenDamage, StatConditions.TakenSpellDamage, StatConditions.TakenSavageHit,
+    ];
+    static readonly IReadOnlySet<string> NoEvents = new HashSet<string>();
+
+    // Most conditions resolve while summing each item. Recent-event rolls also need a list of
+    // dependencies to refresh on expiry. Keep the three per-contact defences on their precise clock.
+    static string[] ApplyItemRolls(Dictionary<uint, int> stats, Dictionary<uint, int> rolls, StatConditions.Subject subject,
+        IReadOnlySet<string>? recent)
+    {
+        HashSet<string>? keys = null;
+        void Add(uint stat, int value) => stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + value);
+        subject = subject with { Recent = recent, KnownRecent = KnownEvents };
+        foreach (var (id, value) in rolls)
+        {
+            if (recent is not null && value != 0 && id is not (Stat.XArmourIfYouHaveBlockedRecently
+                or Stat.AttackBlockPctIfBlockedASpellRecently or Stat.SpellBlockPctIfBlockedAnAttackRecently))
+            {
+                string name = Stats.Name(id);
+                if (id == Stat.BlockChanceOnDamageTakenPct)
+                    (keys ??= []).Add(StatConditions.TakenDamage);
+                else if (id == SavageHitAttackSpeed)
+                    (keys ??= []).Add(StatConditions.TakenSavageHit);
+                else if (name.Contains("recently", StringComparison.Ordinal)
+                    && StatConditions.TryRecentEvent(name, out string key, out _) && KnownEvents.Contains(key))
+                {
+                    (keys ??= []).Add(key);
+                    var state = StatConditions.Of(name, subject);
+                    if (!StatConditions.Counts(state)) continue;
+                    int amount = StatConditions.Counted(name, value, state, subject, Stats.Has, out var targets);
+                    if (targets is not null)
+                    {
+                        foreach (string target in targets) Add(Stat.Of(target), amount);
+                        continue;
+                    }
+                }
+            }
+            Add(id, value);
+        }
+        return keys is null ? [] : [.. keys];
+    }
+
     static Presence RequiredPresence(IEnumerable<Item> items)
     {
         Presence required = Presence.None;
@@ -71,6 +118,14 @@ public static class MercenaryEquipment
         int EquippedUniqueCount,
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
+        internal string[] WatchedEvents { get; init; } = [];
+        internal IReadOnlySet<string> AppliedEvents { get; init; } = NoEvents;
+        internal bool EventsChanged(RecentEvents events, double now)
+        {
+            foreach (string key in WatchedEvents)
+                if (events.Happened(key, now) != AppliedEvents.Contains(key)) return true;
+            return false;
+        }
         internal Presence Watched { get; init; }
         internal Presence Applied { get; init; }
         internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
@@ -555,8 +610,9 @@ public static class MercenaryEquipment
 
     // Both the encounter and the follower use the equipment rows of the items they actually wear.
     static ((byte Row, InventoryItem Item)[] Equipment, Item[] Equipped,
-        ConditionalHandSlots Hands, IReadOnlyDictionary<string, bool> Flags, IReadOnlyDictionary<string, bool> Conditions)
-        ApplyEquipmentMods(Dictionary<uint, int> stats, IReadOnlyList<InventoryItem> items, Presence nearby, bool duel)
+        ConditionalHandSlots Hands, IReadOnlyDictionary<string, bool> Flags, IReadOnlyDictionary<string, bool> Conditions,
+        string[] WatchedEvents)
+        ApplyEquipmentMods(Dictionary<uint, int> stats, IReadOnlyList<InventoryItem> items, Presence nearby, bool duel, IReadOnlySet<string>? recent = null)
     {
         var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
         if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
@@ -579,6 +635,11 @@ public static class MercenaryEquipment
         var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
         var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
             static _ => false, Program.Items, activeSet: true, static () => false);
+        if (recent is not null)
+        {
+            conditions[RecentlyDamagedByHitItemFlag] = recent.Contains(StatConditions.TakenDamage);
+            conditions[RecentSavageHitItemFlag] = recent.Contains(StatConditions.TakenSavageHit);
+        }
         foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
         var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);
         // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
@@ -594,8 +655,7 @@ public static class MercenaryEquipment
             DeferFold: duel ? null : static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
                 or "unique_ignite_chance_%_when_in_main_hand");
         var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
-        foreach (var (k, v) in modStats)
-            stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        var events = ApplyItemRolls(stats, modStats, subject, recent);
         if (sources.Length > equipped.Length)
         {
             AbyssJewels.Count(sources, Program.Items, Stats, stats);
@@ -614,6 +674,11 @@ public static class MercenaryEquipment
             && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
             stats.Remove(conflux);
         ItemStatAliases.Apply(stats);
+        if (!duel)
+        {
+            ApplyFlaggedItemStats(stats, flags);
+            ApplyRecentSavageHitItemStats(stats, Program.Stats, flags);
+        }
         if (rings.Left is not null || rings.Right is not null)
             ApplyRingSlotStats(equipment, NoInactive, null, Program.Items, subject, stats);
         void Polaric(Item? ring, Item? opposite, uint key)
@@ -632,7 +697,7 @@ public static class MercenaryEquipment
         EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
         EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
         EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
-        return (equipment, equipped, hands, flags, conditions);
+        return (equipment, equipped, hands, flags, conditions, events);
     }
 
     static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
@@ -799,11 +864,19 @@ public static class MercenaryEquipment
     internal static ComputedStats ComputeActive(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
-        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges)
+        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges) =>
+        ComputeInCombat(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, charges, NoEvents);
+
+    internal static ComputedStats ComputeInCombat(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
+        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges,
+        IReadOnlySet<string> recent)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
-        var (equipment, equipped, hands, flags, conditions) = ApplyEquipmentMods(stats, items, nearby, duel: false);
+        var (equipment, equipped, hands, flags, conditions, events) = ApplyEquipmentMods(stats, items, nearby, duel: false, recent);
         var watched = RequiredPresence(equipped);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
@@ -1216,6 +1289,8 @@ public static class MercenaryEquipment
 
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
+            WatchedEvents = events,
+            AppliedEvents = recent,
             Watched = watched,
             Applied = nearby & watched,
             ChargeSnapshot = watchCharges ? charges : null,
