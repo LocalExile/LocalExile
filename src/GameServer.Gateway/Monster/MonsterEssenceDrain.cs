@@ -100,7 +100,8 @@ public sealed class MonsterEssenceDrain
         Advance(now, factor, dealt, factorBetween, damageToKill, null);
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
-        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate)
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor = null)
     {
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
@@ -116,9 +117,10 @@ public sealed class MonsterEssenceDrain
                 if (i.Until > t) next = Math.Min(next, i.Until);
                 if (i.Start > t) next = Math.Min(next, i.Start);
             }
-            if (Strongest(t) is { } strongest)
+            if (Strongest(t, casterFactor: casterFactor) is { } strongest)
             {
-                double segment = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+                double segment = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1)
+                    * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
@@ -168,12 +170,18 @@ public sealed class MonsterEssenceDrain
         return taken is { } t && t.Until > now ? t.Cast with { Seconds = t.Until - now } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false)
+    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
     {
         (Cast Cast, double Start, double Until)? best = null;
+        double bestDps = double.NegativeInfinity;
         foreach (var i in instances)
-            if (i.Start <= t && i.Until > t && (!spreadOnly || i.Cast.CanSpread)
-                && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
+        {
+            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread) continue;
+            double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
+            if (dps <= bestDps) continue;
+            best = i;
+            bestDps = dps;
+        }
         return best;
     }
 }

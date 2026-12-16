@@ -345,7 +345,8 @@ static partial class Game
                                 CreditSiphonRegenerationLocked(player, cast.Caster, earned);
                                 regeneration += earned;
                             }
-                        });
+                        }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
+                    ? RavenousDealtFactor(caster, m) : 1);
                 ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
