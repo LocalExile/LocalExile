@@ -136,7 +136,19 @@ public sealed class LeceHandshakeTests : IDisposable
     {
         ConfigureContent();
         player.Connection.Session = new("test", null!, new ConnectionCiphers(new byte[64], false));
-        Assert.Contains("server-pack", await LeceHandshake.AdmitAsync(player, Stream.Null, [], default));
+        string? refusal = await LeceHandshake.AdmitAsync(player, Stream.Null, [], default);
+        Assert.NotNull(refusal);
+        Assert.Contains("server-pack", refusal);
+        Assert.Contains("missing LECE handshake", refusal);
         Assert.Empty(replies);
+
+        // Pre-0x001d refusal encodes as S→C 0x0026 Disconnect with 1-based BackendErrors Disconnected (0x0d) and UTF-16LE reason text.
+        byte[] wire = InstanceProtocol.Disconnect(InstanceProtocol.DisconnectErrorCode, refusal);
+        var reader = new LoginReader(wire);
+        Assert.Equal(InstanceProtocol.DisconnectId, reader.U16());
+        Assert.Equal((ushort)0x0d, reader.U16());
+        Assert.Equal(refusal, reader.WStr());
+        Assert.False(reader.Short);
+        Assert.Equal(wire.Length, reader.Position);
     }
 }

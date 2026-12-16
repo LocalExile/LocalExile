@@ -992,8 +992,11 @@ public static class InstanceProtocol
 
     /// <summary>S→C 0x26 (u16 code, wstr message; handler 0x1421505f0): clean instance disconnect. Code 0x2d2 with an
     /// empty message is handled specially by 0x140d52ce0 to produce an empty reason string (no "Abnormal disconnect" log
-    /// or popup).</summary>
+    /// or popup). Any non-0x0f code (such as <see cref="DisconnectErrorCode"/>, 1-based <c>BackendErrors</c> row 12
+    /// <c>Disconnected</c> = <c>0x0d</c>) paired with a non-empty message renders that message directly on the client's
+    /// disconnect banner even before S→C 0x1d.</summary>
     public const ushort DisconnectId = 0x26;
+    public const ushort DisconnectErrorCode = 0x0d;
     public const ushort DisconnectCleanCode = 0x2d2;
 
     public static byte[] Disconnect(ushort code = DisconnectCleanCode, string message = "") =>
