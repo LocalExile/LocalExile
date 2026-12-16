@@ -6,6 +6,68 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal static Task CreateMercenaryDecoyTotem(Player player, uint sourceId, SpawnedMonster source, int effect,
+        int varietyRow, (int X, int Y) at, int limit)
+    {
+        var catalog = SkillsFor(player);
+        var (skillLevel, native, _, _) = GolemData.Skill(catalog, effect, source.Level);
+        int radius = native.GetValueOrDefault(Stat.BaseTotemRange);
+        double duration = native.GetValueOrDefault(Stat.BaseTotemDuration) / 1000d;
+        double cast = Math.Max(0.1, catalog.CastTimeMs(effect) / 1000d);
+        if (radius <= 0 || duration <= 0 || Monsters.Find(varietyRow.ToString()) is not { } variety)
+            return Task.CompletedTask;
+        byte level = source.Level;
+        uint life = (uint)Math.Max(1, Monsters.BaseLife(variety, level) ?? 1);
+        int size = Math.Clamp(variety.ObjectSize - 1, 0, 127);
+        var skills = new Dictionary<uint, int>(native)
+        {
+            [Stat.IsTotem] = 0,
+            [Stat.BaseSkillIsTotemified] = 0,
+            [Stat.SkillIsTotemified] = 0,
+            [Stat.UsesNoMana] = 1,
+            [Stat.SkillIsNonPathing] = 1,
+            [Stat.ActiveSkillAreaOfEffectRadius] = radius,
+        };
+        if (catalog.FindByRow(TotemActionSkill, effect, skillLevel, [.. skills.Select(p => (p.Key, p.Value))]) is not { } grant)
+            return Task.CompletedTask;
+        return Place();
+
+        async Task Place()
+        {
+            var area = player.Area;
+            bool Valid() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == sourceId
+                && !source.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(sourceId), source);
+            await EnsureMonsterTypeSent(player, variety, level, Valid);
+            await SendWorldBatch(player, [], admission =>
+            {
+                if (!Valid()) return null;
+                uint id = player.TakeObjectId();
+                bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y));
+                if (CollisionEscape.Find(at, player.Layout.GridW, player.Layout.GridH, Floor,
+                        player.MonsterPlacementBlockers(id), maxRadius: TotemPlacementSearchRadius, moverSize: size) is not { } cell)
+                    return null;
+                double now = AreaTime(player);
+                var decoy = new TotemState.Totem(id, 0, cell, life, now + duration, null,
+                    grantedId: TotemActionSkill, row: variety.Row, varietyId: variety.Id, level: level, effectRow: effect)
+                {
+                    MercenaryOwner = source, DecoyRadius = radius, DecoyCastSeconds = cast, BodySize = size, RosterRemovalSent = true,
+                };
+                var blob = new MonsterObject(cell.X, cell.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
+                    TransitionState: variety.TransitionStates, Team: 0, Skills: [grant])
+                    { LifeData = variety.LifeData, Chain = variety.Chain, IsMinion = true };
+                var bytes = new WorldRecordBuilder(player, admission);
+                bytes.Create(id, InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob.Blob()));
+                bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+                player.Totems.PlaceMercenaryDecoy(decoy, Math.Max(1, limit), now);
+                player.SetObjectBlocker(id, cell.X, cell.Y, size, true, null, blocksPlayer: false);
+                StartTotemTimer(player);
+                return TotemRecords(player, bytes);
+            });
+        }
+    }
+
     public static (Player Owner, TotemState.Totem Source, double Until)? DecoyTarget(SpawnedMonster monster, double now)
     {
         if (monster.DecoyTaunt is not { } taunt) return null;
@@ -36,7 +98,7 @@ public static partial class Game
             ApplyDecoyTauntLocked(player, totem, now);
         }
         if (!player.Area.Monsters.Values.Any(m => DecoyCanTaunt(m, totem, totem.DecoyRadius, now))
-            || TotemCastSeconds(player, totem, now) is not double seconds) return;
+            || (totem.DecoyCastSeconds ?? TotemCastSeconds(player, totem, now)) is not double seconds) return;
         totem.TauntAt = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, totem.At.X, totem.At.Y,
             totem.GrantedId, ++totem.Sequence, 0x0408));
@@ -446,7 +508,7 @@ public static partial class Game
         if (sigil != 1) rolled = rolled.Scale(sigil);
         bool elementalHit = !rolled[DamageType.Fire].IsZero || !rolled[DamageType.Cold].IsZero || !rolled[DamageType.Lightning].IsZero;
         int eleResBonus = elementalHit
-            ? ActorScale.Saturate((long)TotemElementalResistanceBonus(CharacterPlayerStats(player)) + totem.SkillElementalResistancePct)
+            ? ActorScale.Saturate((totem.MercenaryOwner is null ? (long)TotemElementalResistanceBonus(CharacterPlayerStats(player)) : 0) + totem.SkillElementalResistancePct)
             : 0;
         var resisted = rolled.Select((type, range) =>
         {
@@ -509,7 +571,7 @@ public static partial class Game
             && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
             StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
-        RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
+        if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
         if (attacker.Hostile) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
         {
@@ -521,7 +583,7 @@ public static partial class Game
         {
             TotemVitality.Remove(totem);
             totem.DiedAt = clock;
-            TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
+            if (totem.MercenaryOwner is null) TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
         }
         return true;
     }

@@ -86,6 +86,8 @@ public sealed class TotemState
         /// <summary>Its corpse meal; null unless it is a Devouring Totem.</summary>
         public Devour? Devour => devour;
         public double DecoyRadius { get; init; }
+        public SpawnedMonster? MercenaryOwner { get; init; }
+        public double? DecoyCastSeconds { get; init; }
         public int BodySize { get; init; }
         public double? TauntAt;
         public double DecoyStunnedUntil;
@@ -117,7 +119,7 @@ public sealed class TotemState
         }
         /// <summary>Whether its removal from the owner's minion roster was written.</summary>
         public bool RosterRemovalSent;
-        public bool Alive(double now) => DiedAt is null && Life > 0 && now < Until;
+        public bool Alive(double now) => DiedAt is null && Life > 0 && now < Until && MercenaryOwner?.Dead != true;
     }
 
     readonly List<Totem> _totems = [];
@@ -130,7 +132,14 @@ public sealed class TotemState
 
     public IReadOnlyList<Totem> All => _totems;
     public HashSet<uint> PendingPlacements { get; } = [];
-    public IEnumerable<Totem> Living(double now) => _totems.Where(t => t.Alive(now));
+    public IEnumerable<Totem> Living(double now) => _totems.Where(t => t.MercenaryOwner is null && t.Alive(now));
+
+    public void PlaceMercenaryDecoy(Totem totem, int limit, double now)
+    {
+        var same = _totems.Where(t => ReferenceEquals(t.MercenaryOwner, totem.MercenaryOwner) && t.Alive(now)).ToArray();
+        foreach (var old in same.Take(same.Length - limit + 1)) old.DiedAt = now;
+        _totems.Add(totem);
+    }
     public void Clear()
     {
         _totems.Clear();
@@ -216,7 +225,7 @@ public sealed class TotemState
     /// <summary>The totems whose duration ended and that had not died yet: they die now.</summary>
     public List<Totem> Expire(double now)
     {
-        var expired = _totems.Where(t => t.DiedAt is null && now >= t.Until).ToList();
+        var expired = _totems.Where(t => t.DiedAt is null && (now >= t.Until || t.MercenaryOwner?.Dead == true)).ToList();
         foreach (var t in expired) t.DiedAt = now;
         return expired;
     }

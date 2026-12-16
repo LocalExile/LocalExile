@@ -2756,7 +2756,9 @@ public sealed partial class MercenaryModule
             int limit = Math.Max(1, sum.Limit) + Math.Max(0,
                 comp.Computed.StatValues.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed)
                 + (supp?.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed) ?? 0));
-            int activeCount = comp.ActiveSummons.Count(a => a.SourceEffect == skill.Effect);
+            int activeCount = catalog.EffectId(skill.Effect) == "DecoyTotemMercenary"
+                ? player.Totems.All.Count(t => ReferenceEquals(t.MercenaryOwner, comp.Monster) && t.Alive(now))
+                : comp.ActiveSummons.Count(a => a.SourceEffect == skill.Effect);
             if (activeCount < limit)
                 return (skill, null);
         }
@@ -3747,6 +3749,16 @@ public sealed partial class MercenaryModule
         // Place totem/summon slightly beside target/companion
         var here = comp.Monster.Walk.Position(now);
         var placeAt = ((here.X + at.X) / 2, (here.Y + at.Y) / 2);
+
+        if (SkillsFor(player).EffectId(effect) == "DecoyTotemMercenary")
+        {
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            int decoyLimit = Math.Max(1, summon.Limit) + Math.Max(0, comp.Monster.Effects[Stat.BaseNumberOfTotemsAllowed]
+                + (support?.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed) ?? 0));
+            ProjectilesFor(player).Enqueue(() => CreateMercenaryDecoyTotem(player, comp.EntityId, comp.Monster,
+                effect, summon.Variety, placeAt, decoyLimit));
+            return;
+        }
 
         MonsterAttack bodyAttack;
         if (summon.Effect >= 0 && Monsters.Find(summon.Variety.ToString()) is { } bodyVar
