@@ -1760,7 +1760,7 @@ public static partial class Game
             if (!coldOnly)
             {
                 MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
-                    controlledBlaze, recentIgnites);
+                    controlledBlaze, recentIgnites, against, profile is { CheckContact: true } ? contact : null);
                 ApplyMinionDecayLocked(player, g, a, id, target, now);
             }
             if (damage > 0 && a.Attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)

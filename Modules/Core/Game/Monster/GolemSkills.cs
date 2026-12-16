@@ -1169,7 +1169,8 @@ public static partial class Game
             }
             MinionHitProfiles.Add(ability, profile);
 
-            MinionHitProfile BuildHitProfile(int extraDamage, DamagePacket? contactDamage = null, bool iceCone = false, bool secondary = false)
+            MinionHitProfile BuildHitProfile(int extraDamage, DamagePacket? contactDamage = null, bool iceCone = false, bool secondary = false,
+                TargetStateEffects against = default, AllyContact contactMods = default, bool atContact = false)
             {
                 int AilmentStat(uint name)
                 {
@@ -1178,13 +1179,29 @@ public static partial class Game
                     {
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 30,
-                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease),
+                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease
+                            + against.AilmentIncreased + contactMods.AilmentIncrease),
+                        Stat.PhysicalDamagePlusPct => ActorScale.Saturate((long)value + contactMods.Physical),
+                        Stat.FireDamagePlusPct => ActorScale.Saturate((long)value + contactMods.Fire),
+                        Stat.ElementalDamagePlusPct => ActorScale.Saturate((long)value + against.ElementalIncreased),
                         _ => value,
                     };
                 }
                 string ailmentHand = secondary ? "secondary" : hand;
-                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !spell && !secondary && projectile is null),
-                    (contactDamage ?? rawDamage).Scale(more), iceCone ? coneConversion! : conversion, AilmentStat);
+                // Only additions to the base damage can feed ailments. Hit-only damage stays in WithAddedDamage.
+                var source = contactDamage ?? rawDamage;
+                if (canAddDamage && contactDamage is null)
+                {
+                    source = against.AddBaseTo(source, addedDamageEffectiveness);
+                    if (contactMods.Flat is { } flat) source = source.Add(flat.Scale(addedDamageEffectiveness));
+                }
+                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !spell && !secondary && projectile is null)
+                {
+                    BleedIncreased = against.BleedIncreased,
+                    BleedMorePct = against.BleedMorePct,
+                    BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
+                    IgniteIncreased = against.IgniteIncreased,
+                }, source.Scale(more), against.ApplyConversionGain(iceCone ? coneConversion! : conversion), AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, ailmentHand, AilmentStat),
                     mods.Stats, raw, spell && !secondary, ailmentHand, includeActorBaseArea: true);
                 double elementalMore = MinionElementalArmyMore(golem.Own);
@@ -1204,6 +1221,8 @@ public static partial class Game
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
                     CheckTarget = checkTarget,
                     CheckContact = checkContact,
+                    AilmentsAtContact = !atContact && (checkTarget || checkContact)
+                        ? (state, ally) => BuildHitProfile(extraDamage, contactDamage, iceCone, secondary, state, ally, true) : null,
                     HitWithAddedDamage = canAddDamage && contactDamage is null ? WithAddedDamage : null,
                 };
 

@@ -14,6 +14,7 @@ public static partial class Game
         public TargetStateContext TargetContext { get; init; }
         public bool CheckTarget { get; init; }
         public bool CheckContact { get; init; }
+        public Func<TargetStateEffects, AllyContact, MinionHitProfile>? AilmentsAtContact { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
         public Func<DamageRange, DamageRange, DamageRange, TargetStateEffects, AllyContact, DamagePacket>? HitWithAddedDamage { get; init; }
     }
@@ -68,9 +69,19 @@ public static partial class Game
 
     static void MinionAilmentsLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now, double factor,
-        bool controlledBlaze, int recentIgnites)
+        bool controlledBlaze, int recentIgnites, TargetStateEffects against = default, AllyContact? contact = null)
     {
         if (!MinionHitProfiles.TryGetValue(ability, out var profile)) return;
+        if (contact is { } ally) factor *= ally.AilmentMore;
+        if (profile.AilmentsAtContact is { } resolve && (against.AilmentIncreased != 0 || against.ElementalIncreased != 0
+            || against.HasAddedBase || against.HasConversionGain || against.BleedIncreased != 0 || against.BleedMorePct != 0
+            || against.BleedDotMultiplierPlus != 0 || against.IgniteIncreased != 0
+            || contact is { } changes && (changes.AilmentIncrease != 0 || changes.Physical != 0 || changes.Fire != 0 || changes.Flat is not null)))
+        {
+            profile = resolve(against, contact.GetValueOrDefault());
+            // The replacement was built from the original skill. Preserve any repeat or echo scaling.
+            if (MinionDamageScalings.TryGetValue(ability, out var scaling)) factor *= scaling.AilmentMore;
+        }
         ApplyMinionAilmentsLocked(player, minion, ability.Effect, own, id, target, critical, now, profile, factor,
             controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary);
     }
