@@ -2,12 +2,34 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static ChargeEvent.SkillUse? AllyChargeUse(Player player, SpawnedMonster body, int effect, bool spell, bool curse = false, bool trap = false)
+    {
+        if (effect < 0 || body.Dead || body.Life == 0) return null;
+        var effects = body.Effects;
+        if ((!spell || effects[Stat.GainXPowerChargesOnCastingASpell] == 0)
+            && effects[Stat.GainFrenzyPowerEnduranceChargesOnVaalSkillUse] == 0
+            && effects[Stat.GainPowerChargeOnVaalSkillUsePct] == 0
+            && effects[Stat.GainPowerChargeOnCurseCastPct] == 0
+            && effects[Stat.GainPowerChargeWhenThrowingTrapPct] == 0) return null;
+        var skills = SkillsFor(player);
+        return new(skills.IsVaal(effect), curse || CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? ""),
+            trap || skills.HasType(effect, "Trapped"), spell) { Effect = effect };
+    }
+
     // A piercing projectile or splash can land after the next swing. Keep the once-per-use rolls
     // with the companion, separate from the owner's skill and charge state.
     public sealed class CompanionCharges
     {
         readonly Dictionary<ushort, SkillCriticalRoll> actions = [];
         readonly Queue<ushort> order = [];
+
+        public void SkillStarted(Player player, uint id, SpawnedMonster body, int effect, MonsterAttack attack, bool curse, IReadOnlyDictionary<uint, int>? skill, double now)
+        {
+            bool trap = attack.Trap is not null || skill?.GetValueOrDefault(Stat.IsTrap) is > 0
+                || skill?.GetValueOrDefault(Stat.BaseSkillIsTrapped) is > 0;
+            if (AllyChargeUse(player, body, effect, attack.Spell, curse, trap) is { } use)
+                Apply(player, id, body, body.Effects, default, use, AreaRng(player), now);
+        }
 
         public void Hit(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
             IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, bool spell, bool melee, bool critical,

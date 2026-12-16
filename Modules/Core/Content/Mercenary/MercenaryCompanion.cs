@@ -3203,6 +3203,10 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
+        comp.Charges.SkillStarted(player, comp.EntityId, m, skill.Effect, attack,
+            m.Effects[Stat.GainPowerChargeOnCurseCastPct] != 0
+                && MercenaryTables.CanonicalCurseName(SkillsFor(player).EffectId(skill.Effect)) is not null,
+            offence.SkillStats, now);
         if (skill.Effect == CompanionDivineRetribution) comp.DivineRetributionUntil = 0;
         if (comp.ShieldPool.Current < comp.ShieldPool.Maximum
             && RandomRolls.Chance(m.Effects[Stat.EnergyShieldRechargesOnSkillUseChancePct], 100, AreaRng(player)))

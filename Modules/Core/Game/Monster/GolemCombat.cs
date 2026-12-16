@@ -710,7 +710,12 @@ public static partial class Game
                 InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
                     NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags)];
         }
-        if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
+        if (pending.RepeatIndex == 0)
+        {
+            GolemStartCooldown(g, a, now);
+            if (AllyChargeUse(player, g.Monster, a.Effect, a.Attack.Spell) is { } use)
+                ApplyMinionItemCharges(player, g, use, default, now, AreaRng(player));
+        }
         if (a.Effect == SpectreSolarCannon && double.IsFinite(pending.At))
             ProjectilesFor(player).MarkSpectreSolarCannon(pending, pending.At - now);
         // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
