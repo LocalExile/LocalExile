@@ -419,10 +419,11 @@ public static partial class Game
         exerted ? modifiers with { DoubleDamageChance = Math.Max(100, modifiers.DoubleDamageChance) } : modifiers;
 
     static HitRollModifiers WithExertedAttackRollModifiers(HitRollModifiers modifiers, bool intimidating,
-        int warcries, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int warcries, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool ambush = false)
     {
         var next = WithIntimidatingCryExert(modifiers, intimidating);
-        if (warcries <= 0) return next;
+        if (warcries <= 0 && !ambush) return next;
         long bonusDouble = (long)playerStats.GetValueOrDefault(Stat.EmpoweredAttackDoubleDamagePctChance)
             + (skillStats?.GetValueOrDefault(Stat.EmpoweredAttackDoubleDamagePctChance) ?? 0);
         if (bonusDouble <= 0) return next;
