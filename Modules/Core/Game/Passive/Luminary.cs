@@ -709,6 +709,13 @@ public static partial class Game
                 InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
                     SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
             }
+            if (comp.IsPermanent && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
+                && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
+            {
+                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                source.PresentationChanged?.Invoke();
+            }
         }
         if (blocked)
         {
@@ -801,7 +808,7 @@ public static partial class Game
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
-        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
+        double fortificationFactor = Math.Min(EnemyFortificationHitFactor(m, now), Math.Max(0, 1 - sharedFortification / 100d));
         bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
         double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
@@ -869,9 +876,20 @@ public static partial class Game
         int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
         int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
         int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
-        // Preserve the typed hit before Ward and resource routing divide it into separate payments.
+        // Preserve the typed hit before Aegis, Ward and resource routing divide it into separate payments.
         if (finalDamage > 0 && CompanionDefences.TryGetValue(comp, out var connected))
             connected.Recovery.Recoup(m, connected.Shield, mitigated, now, suppressed, critical, source.Hostile);
+        if (comp.PhysicalAegis.Exists && mitigated[DamageType.Physical].Min > 0)
+        {
+            int physMitigated = (int)Math.Clamp(Math.Round(mitigated[DamageType.Physical].Min), 0, int.MaxValue);
+            int absorbedAegis = physMitigated - comp.PhysicalAegis.Absorb(physMitigated, now);
+            if (absorbedAegis > 0)
+            {
+                nonChaosDamage = Math.Max(0, nonChaosDamage - absorbedAegis);
+                nonChaosTotal = Math.Max(0, nonChaosTotal - absorbedAegis);
+                finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
+            }
+        }
         int absorbedWard = finalDamage - comp.Ward.Damage(finalDamage, now, stat => m.Effects[stat]);
         int wardNonChaos = Math.Min(nonChaosDamage, absorbedWard);
         nonChaosDamage -= wardNonChaos;
@@ -1026,7 +1044,12 @@ public static partial class Game
 
     /// <summary>Offence bonuses granted to a linked companion by Destructive Link or Flame Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkOffence(int FireMin = 0, int FireMax = 0, int Ignite = 0,
-        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0);
+        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0)
+    {
+        // The mercenary adds these at contact after resolving the owner's link bonuses.
+        public int OwnerMeleeMore { get; init; }
+        public int Trauma { get; init; }
+    }
 
     public static CompanionLinkOffence CompanionLinkOffenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)

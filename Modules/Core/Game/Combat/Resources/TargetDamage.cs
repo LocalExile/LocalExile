@@ -187,7 +187,7 @@ public static partial class Game
         if (Get(Stat.DamageDealtPlusPctToBeasts) is int vsBeasts and not 0 && target.Variety is { } beast
             && MonsterModRolls.HasVarietyTag(beast.Row, "beast")) ailment += vsBeasts;
         int hindered = Get(Stat.DamagePlusPctVsHinderedEnemies);
-        if (hindered != 0 && (target.HinderedUntil > at || target.TotemHinderedUntil > at
+        if (hindered != 0 && (target.HinderedUntil > at || target.TotemHinderedUntil > at || target.AbyssalHinderedUntil > at
             || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(player.Area, target, at) > 0
             || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
             || VoidSphereHinder(player.Area, target, at) > 0 || TornadoHinder(player.Area, target, at) > 0))

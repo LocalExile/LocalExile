@@ -3,8 +3,8 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     internal const string WitheringStepEffect = "WitheringStep";
-    internal const ushort WitheringStepBuffRow = 1360; // BuffDefinitions slither
-    internal const int WitheringStepBaseRadius = 24;
+    public const ushort WitheringStepBuffRow = 1360; // BuffDefinitions slither
+    public const int WitheringStepBaseRadius = 24;
 
     sealed class WitheringStepState
     {

@@ -7,7 +7,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<uint, SpawnedMonster>> BloodSpellMonsters = new();
     static readonly RuleTable<SpawnedMonster, BloodSpellEffects> BloodSpellDebuffs = new();
 
-    sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges, DamageType Type);
+    public sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges, DamageType Type, uint? SourceId = null);
     sealed class BloodSpellEffects(double now)
     {
         internal readonly BloodSpellDamage Tendrils = new(now, ExsanguinateDamageRow);
@@ -85,7 +85,7 @@ public static partial class Game
             if (cast.Reap)
             {
                 // Keep weaker applications that outlast the strongest one, and marks from other casters.
-                Active.RemoveAll(a => ReferenceEquals(a.Cast.Caster, cast.Caster)
+                Active.RemoveAll(a => ReferenceEquals(a.Cast.Caster, cast.Caster) && a.Cast.SourceId == cast.SourceId
                     && a.Cast.BloodCharges == cast.BloodCharges && a.Ends <= until && a.Cast.Dps <= cast.Dps);
             }
             else if (Active.Count == 3)
@@ -113,7 +113,7 @@ public static partial class Game
                     ? application.Cast.Dps > visible.Value.Cast.Dps : application.Ends > visible.Value.Ends))
                     visible = application;
             int stacks = buffRow == ReapDamageRow ? Math.Min(1, Active.Count) : Active.Count;
-            uint source = visible?.Cast.Caster.Id ?? 0;
+            uint source = visible?.Cast.SourceId ?? visible?.Cast.Caster.Id ?? 0;
             ushort skill = visible?.Cast.Skill ?? 0;
             double until = visible?.Ends ?? 0;
             if (stacks == shownStacks && source == shownSource && skill == shownSkill && until == shownUntil) return;
@@ -217,7 +217,7 @@ public static partial class Game
         static double Factor(double pct) => Math.Max(0, 1 + pct / 100d);
     }
 
-    static void ApplyBloodSpellLocked(GameArea area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)
+    public static void ApplyBloodSpellLocked(GameArea area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)
     {
         if (monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace) return;
         if (!BloodSpellDebuffs.TryGetValue(monster, out var effects))

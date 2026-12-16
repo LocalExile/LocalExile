@@ -272,6 +272,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   in-place duel body, rolled `0x8080+` skills with inline supports, owner links and full stats (offline only),
   and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
+  Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
   gem Rucksack, show the `MercenaryEncounter` map icon, and exclude the empty Bladereach build.

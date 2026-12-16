@@ -68,6 +68,12 @@ public static partial class Game
                 endClip: endClip is { } end ? (end.Clip, ProjectileRuntime.Time(end.Seconds)) : null);
         }
 
+        public void TravelEffect((int X, int Y) from, (int X, int Y) to, string ao, double seconds)
+        {
+            Effect(from.X, from.Y, ao, ProjectileRuntime.Time(seconds),
+                captureMovement: move => move(to.X, to.Y, (float)seconds));
+        }
+
         void LeavePod(ToxicPod pod, SpawnedMonster m)
         {
             if (!ToxicVines.TryGetValue(m, out var vines)) return;

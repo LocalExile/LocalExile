@@ -19,7 +19,7 @@ public static partial class Game
         TimedLifeRecovery? blockRegen;
         readonly RecoupRecovery lifeRecoup = new(), shieldRecoup = new();
 
-        internal void Recoup(SpawnedMonster body, EnergyShield shield, DamagePacket taken, double now,
+        public void Recoup(SpawnedMonster body, EnergyShield shield, DamagePacket taken, double now,
             bool suppressed, bool critical, bool enemy)
         {
             int Get(uint key) => body.Effects[key];

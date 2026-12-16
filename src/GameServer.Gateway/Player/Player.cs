@@ -225,6 +225,7 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
     /// none.</summary>
@@ -819,6 +820,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Hindered by a spell hit until when, shown with the client's hinder buff (ReminderTextHinder: 4 seconds);
     // hindered enemies have 30% reduced movement speed (Game.HinderSeconds and the walk factor).
     public double HinderedUntil = double.NegativeInfinity, HinderShownUntil;
+    public double AbyssalHinderedUntil = double.NegativeInfinity;
+    public int AbyssalHinderPct;
     public double TotemHinderedUntil = double.NegativeInfinity;
     public List<(double Until, int Pct)>? WitherHinders;
     public ushort HinderBuff;
@@ -1228,6 +1231,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <see cref="ApplyTypedDamageLocked"/> when unset.</summary>
     public Func<Player, int, bool, double, int>? ApplyHitTypedDamageLocked { get; init; }
     public WardState Ward { get; } = new();
+    public PhysicalAegisState PhysicalAegis { get; } = new();
     public Func<uint>? CurrentEnergyShield { get; init; }
     public Func<bool>? EnergyShieldFull { get; init; }
 

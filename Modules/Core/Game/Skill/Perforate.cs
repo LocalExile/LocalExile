@@ -162,10 +162,10 @@ public static partial class Game
         return outsideAlong * outsideAlong + outsideAcross * outsideAcross <= (double)body * body;
     }
 
-    internal readonly record struct PerforateStep((int X, int Y) Centre, int Radius,
+    public readonly record struct PerforateStep((int X, int Y) Centre, int Radius,
         (int X, int Y)? LineStart, (int X, int Y)? LineEnd, int LineHalfWidth);
 
-    internal static PerforateStep[] PerforateSteps((int X, int Y) from, (int X, int Y) aim, int reach,
+    public static PerforateStep[] PerforateSteps((int X, int Y) from, (int X, int Y) aim, int reach,
         int count, bool sand, bool bloodshed, int areaScale, int placementAreaShare, ushort sequence,
         uint owner, byte detail = 2, uint repeatsLeft = 0, uint repeatVariant = 0)
     {
