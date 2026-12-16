@@ -150,7 +150,7 @@ public static partial class Game
     public static double TrapTriggerRadius(Func<uint, int> get)
     {
         int increased = get(Stat.TrapTriggerRadiusPlusPct);
-        double code = 10 * Math.Max(0, 1 + increased / 100d);
+        double code = 10 * Math.Sqrt(Math.Max(0, 1 + increased / 100d));
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("trap_trigger_radius", code, s_trapTriggerRadiusInputs, [increased]);
     }
