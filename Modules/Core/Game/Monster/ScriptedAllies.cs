@@ -355,7 +355,7 @@ public static partial class Game
         {
             int Contact(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0)
                 + (weaponLocal?.GetValueOrDefault(key) ?? 0));
-            AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random);
+            AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random, sourceId);
         }
         if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
             && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
@@ -455,7 +455,7 @@ public static partial class Game
     }
 
     static void AllyHitDebuffsLocked(Player player, uint id, SpawnedMonster target, MonsterAttack attack, bool critical,
-        bool wasFull, double now, Func<uint, int> get, Random random)
+        bool wasFull, double now, Func<uint, int> get, Random random, uint sourceId)
     {
         // Secondary hits can trigger global modifiers, but are neither attacks nor spells.
         int Contact(uint key) => attack.Secondary && key is Stat.AttacksIntimidateOnHitPct or Stat.LocalChanceToIntimidateOnHitPct
@@ -465,6 +465,8 @@ public static partial class Game
             ? 0 : get(key);
         bool spell = attack.Spell && !attack.Secondary;
         HitDebuffsOnHitLocked(target, Contact, spell, critical, now, random, wasFull);
+        WitherOnHitLocked(target, key => wasFull && key == Stat.CanOnlyInflictWitherAgainstFullLifeEnemies ? 0 : get(key),
+            now, random, sourceId);
         var blind = BlindHitInput.Capture(Contact);
         int chilled = get(Stat.BlindChilledEnemiesOnHitPct);
         if (chilled != 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)

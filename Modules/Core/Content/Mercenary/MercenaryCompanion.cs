@@ -290,7 +290,7 @@ public sealed partial class MercenaryModule
         MonsterIgnites.Settings Bleed,
         MonsterPoisons.Settings Poison,
         IReadOnlyDictionary<uint, int>? WeaponLocal,
-        int WitherChancePct,
+        int AdditionalWitherChance,
         int AdditionalChains,
         int PierceCount,
         bool AlwaysPierce,
@@ -2050,8 +2050,7 @@ public sealed partial class MercenaryModule
             Bleed: bleed,
             Poison: poison,
             WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
-            WitherChancePct: ActorScale.Saturate((long)Get(Stat.WitheredOnHitChancePct)
-                + (unholyMight ? 25 : 0)),
+            AdditionalWitherChance: unholyMight ? 25 : 0,
             AdditionalChains: Math.Max(0, Get(Stat.NumberOfChains)),
             PierceCount: Math.Max(0, Get(Stat.ProjectileBaseNumberOfTargetsToPierce)),
             AlwaysPierce: Get(Stat.AlwaysPierce) != 0,
@@ -6336,7 +6335,7 @@ public sealed partial class MercenaryModule
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
         int avatarCrit = comp.Avatar.Read(now).Active ? effects[Stat.CriticalStrikeChancePlusPctWhileYouHaveAvatarOfFire] : 0;
-        if (avatarCrit != 0 || supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
+        if (avatarCrit != 0 || offence.AdditionalWitherChance != 0 || supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
             || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
@@ -6348,6 +6347,7 @@ public sealed partial class MercenaryModule
             if (supportStats is not null)
                 foreach (var (k, v) in supportStats)
                     AddStat(k, v);
+            AddStat(Stat.WitheredOnHitChancePct, offence.AdditionalWitherChance);
             AddStat(Stat.BaseChanceToIgnitePct, linkOff.Ignite);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
@@ -6552,8 +6552,6 @@ public sealed partial class MercenaryModule
             // ScriptedAllyHitLocked has already rolled the shared contact debuffs.
             if (!target.Dead)
             {
-                if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
-                    ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
                 foreach (var debuff in offence.Attack.Debuffs)
                     if (debuff.Row > 0 && debuff.Seconds > 0)
                         player.Area.Buffs.Set(targetId, global::BuffRows.Spec(debuff.Row, comp.EntityId, debuff.Stats, debuff.Seconds));
