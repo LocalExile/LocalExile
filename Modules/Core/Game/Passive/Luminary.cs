@@ -719,6 +719,7 @@ public static partial class Game
             }
             if (!glancing && effects[Stat.BaseBlockPctDamageTaken] <= 0 && effects[Stat.BlockPctDamageTakenFromElemental] <= 0)
             {
+                CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, false, random, now);
                 ChillAttackerWhenHit();
                 return false;
             }
@@ -862,6 +863,8 @@ public static partial class Game
             }
         }
         ChillAttackerWhenHit();
+        // One charge event per accepted hit, even when the shield and life take separate portions.
+        CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now);
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
         {
             var sourceEffects = source.Effects;

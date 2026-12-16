@@ -49,6 +49,16 @@ public static partial class Game
             Apply(player, id, body, effects, weapon, kill, random, now);
         }
 
+        internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
+            bool blocked, bool spell, bool critical, Random random, double now)
+        {
+            var body = companion.Monster;
+            if (body.Dead || body.Life == 0) return;
+            Apply(player, companion.EntityId, body, effects, default, new ChargeEvent.WhenHit(critical) { Spell = spell }, random, now);
+            if (blocked)
+                Apply(player, companion.EntityId, body, effects, default, new ChargeEvent.Block(spell), random, now);
+        }
+
         static void Apply(Player player, uint id, SpawnedMonster body, MonsterModEffects effects, WeaponProfile weapon,
             ChargeEvent trigger, Random random, double now)
         {
