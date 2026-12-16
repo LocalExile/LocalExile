@@ -464,7 +464,8 @@ public sealed class PlayerElementalAilments
             }
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
-                kind == Kind.Ignite ? redirectIgnite : null, seconds);
+                kind == Kind.Ignite ? redirectIgnite : null, seconds,
+                kind == Kind.Freeze ? Source(Stat.FreezeMinimumDurationXMs) : 0);
             double SourceFactor(uint stat) => Math.Max(0, 1 + Source(stat) / 100d);
             // These fields already carry the skill portion. Only add the monster portion here.
             int WithMonster(int value, uint stat) => ActorScale.Saturate((long)value + (settings.SourceEffects?[stat] ?? 0));
@@ -547,7 +548,9 @@ public sealed class PlayerElementalAilments
             if (hasOverrides)
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
                     [chillSelfPct, chillEffectFinalPct]);
-            double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod, 30, settings.MinimumChill);
+            int minimumChill = Math.Max(settings.MinimumChill, Math.Max(Source(Stat.ChillMinimumSlowPctFromMastery),
+                Math.Max(Source(Stat.ChillMinimumSlowPct), Source(Stat.ChillMinimumSlowPctFromSkill))));
+            double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod, 30, minimumChill);
             if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
                 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal)
                 * Duration(Stat.ChillDurationPlusPct, settings.ChillDurationPlusPct));
@@ -568,7 +571,8 @@ public sealed class PlayerElementalAilments
             if (hasOverrides)
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
-            double shock = MonsterElementalAilments.Effectiveness(lightning * AsThough(MonsterElementalAilments.Kind.Shock), 1, shockMod, ShockCap(get), settings.MinimumShock);
+            double shock = MonsterElementalAilments.Effectiveness(lightning * AsThough(MonsterElementalAilments.Kind.Shock), 1, shockMod, ShockCap(get),
+                Math.Max(settings.MinimumShock, Source(Stat.ShockMinimumDamageTakenIncreasePct)));
             int shockChance = wasChilled ? ActorScale.Saturate((long)settings.ShockChance + Source(Stat.ChanceToShockChilledEnemiesPct))
                 : settings.ShockChance;
             if (!settings.NeverShock && shock >= 5 && (forcedNonDamaging || RandomRolls.Chance(shockChance, 100, random)))
@@ -609,7 +613,7 @@ public sealed class PlayerElementalAilments
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null,
-        Func<double, double, bool>? redirect = null, double sourceSeconds = 0)
+        Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
@@ -630,6 +634,8 @@ public sealed class PlayerElementalAilments
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
+        // A minimum can extend a successful freeze only after the 300 ms check.
+        if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
         if (redirect?.Invoke(magnitude, sourceSeconds) == true) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
