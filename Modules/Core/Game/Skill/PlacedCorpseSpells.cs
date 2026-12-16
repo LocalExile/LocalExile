@@ -195,6 +195,9 @@ public static partial class Game
             double multiplier = placement?.DamageMore ?? more;
             var context = new SkillDamageContext(SkillHitKind.Secondary, caster);
             if (context.Suppressed) return;
+            if (totem)
+                multiplier *= TotemDamageMorePerAllowance(Player, supported.Effect, own, owner,
+                    Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
             DamagePacket ResolveHit(DamagePacket damage) => context.Hit(PlayerHitDamage.Resolve(damage, Get, conversion,
                 spell: false, area: true, projectile: false,
                 supportModifiers: modifiers, skillTypes: types, secondary: true)).Scale(multiplier);
