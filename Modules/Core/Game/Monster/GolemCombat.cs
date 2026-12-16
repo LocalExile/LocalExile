@@ -1641,8 +1641,10 @@ public static partial class Game
             MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
-        if (attackHit && damage > 0)
-            MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+        var recovery = profile?.Recovery;
+        if (damage > 0)
+            MinionGainsOnHitLocked(player, g, recovery, id, target, now,
+                curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
         if (attackHit && hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
             GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
         if (damage > 0)
@@ -1652,8 +1654,8 @@ public static partial class Game
                 ? (curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0)
                     + (target.MaimedUntil > now ? effects[Stat.LifeLeechFromAttackDamagePermyriadVsMaimedEnemies] : 0) : 0;
             bool instantLeech = attackHit && g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalLifeLeechIsInstant) > 0;
-            GrantMinionLifeLeech(player, g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech, instantLeech);
-            if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now, attackHit);
+            GrantMinionLifeLeech(player, g, target, recovery?.Life ?? DamagePacket.Empty, mitigated, damage, now, markLeech, instantLeech);
+            if (recovery is not null) GrantMinionShieldLeech(g, target, recovery.EnergyShield, mitigated, damage, now, attackHit);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
@@ -1822,16 +1824,30 @@ public static partial class Game
         else player.Minions.OutputQueue.Add(new([], null, golem.Id, body, PlayerMinions.OutputKind.Life));
     }
 
-    static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
-        int curseGain)
+    static void MinionGainsOnHitLocked(Player player, GolemState.Golem minion, LeechSources? sources,
+        uint id, SpawnedMonster target, double now, int curseGain)
     {
-        var monster = minion.Monster;
-        if (monster.Life >= monster.MaxLife) return;
-        var local = minion.Weapon?.LocalSources;
-        long gain = (long)monster.Effects[Stat.BaseLifeGainPerTarget] + GolemStat(ability.Stats, Stat.BaseLifeGainPerTarget)
-            + (local?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0)
-            + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0)
-            + curseGain;
+        if (sources is null)
+        {
+            if (curseGain > 0) RecoverMinionLifeLocked(player, minion, curseGain);
+            return;
+        }
+        if (sources.GainOnHit.EnergyShield > 0 && GolemCurrent(player, minion))
+            RecoverMinionShieldLocked(player, minion, sources.GainOnHit.EnergyShield, now);
+        if (minion.Monster.Life >= minion.Monster.MaxLife) return;
+        long gain = (long)sources.GainOnHit.Life + curseGain;
+        if (sources.LifeOnBlindedHit > 0 && Blinded(player, id, now)) gain += sources.LifeOnBlindedHit;
+        if (sources.LifeOnBleedingHit > 0 && target.Bleeds.IgnitedAt(now)) gain += sources.LifeOnBleedingHit;
+        if (sources.LifeOnIgnitedHit > 0 && target.Ignites.IgnitedAt(now)) gain += sources.LifeOnIgnitedHit;
+        if (sources.GainOnCursedAttackHit.Life > 0 && target.HasCurses && target.Curses.HasActive(now))
+            gain += sources.GainOnCursedAttackHit.Life;
+        if (sources.LifeOnElementalAilmentHit > 0)
+            gain += JewelRound5LifeGainOnHitFromAilments(sources.LifeOnElementalAilmentHit, target, now);
+        if (sources.LifeOnLeechingHit > 0 && (MinionShieldLeeching(minion, now)
+            || MinionLifeLeeches.TryGetValue(minion, out var leech) && leech.Timed.Active(now)))
+            gain += sources.LifeOnLeechingHit;
+        if (sources.ChanceToGain200LifeOnAttackHit > 0
+            && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player))) gain += 200;
         RecoverMinionLifeLocked(player, minion, gain);
     }
 

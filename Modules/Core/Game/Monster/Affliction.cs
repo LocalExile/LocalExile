@@ -190,7 +190,7 @@ public static partial class Game
         int poisonChance = effects[Stat.BaseChanceToPoisonOnHitPct]
             + (damage[DamageType.Chaos].Max > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0);
         var profile = new MinionHitProfile(ignite, MonsterIgnites.Settings.None, poison, poisonChance,
-            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration, DamagePacket.Empty, DamagePacket.Empty);
+            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration);
         int effect = SkillsFor(player).EffectRow(AfflictionEffect);
         foreach (var (id, target) in player.Area.MonstersNear(at, radius + 10).ToArray())
         {

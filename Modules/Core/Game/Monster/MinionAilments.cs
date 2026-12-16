@@ -6,7 +6,7 @@ public static partial class Game
 {
     sealed record MinionHitProfile(MonsterIgnites.Settings Ignite, MonsterIgnites.Settings Bleed,
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
-        DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
+        LeechSources? Recovery = null, GolemState.Ability? AgainstIgnited = null)
     {
         public GolemState.Ability? ContactArea { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }

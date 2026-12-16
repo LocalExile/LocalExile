@@ -1089,15 +1089,8 @@ public static partial class Game
             string hand = spell ? "spell" : "main_hand";
             var weaponLocal = spell ? null : golem.Weapon?.LocalSources;
             var penetration = damage.MaxTotal > 0 ? Penetration.Of(mods.Stats, Stats, !spell, raw, weaponLocal) : default;
-            int LeechStat(uint name) => mods[name] + Raw(name);
-            var lifeLeech = damage.MaxTotal > 0 && mods[Stat.CannotLeech] == 0 && mods[Stat.BaseCannotLeech] == 0
-                && mods[Stat.CannotLeechLife] == 0 && mods[Stat.BaseCannotLeechLife] == 0
-                ? LeechSources.Coefficients("life", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
-                : DamagePacket.Empty;
-            var shieldLeech = damage.MaxTotal > 0 && mods[Stat.CannotLeech] == 0 && mods[Stat.BaseCannotLeech] == 0
-                && mods[Stat.CannotLeechEnergyShield] == 0 && mods[Stat.BaseCannotLeechEnergyShield] == 0
-                ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
-                : DamagePacket.Empty;
+            int LeechStat(uint name) => ActorScale.Saturate((long)mods[name] + Raw(name));
+            var recovery = LeechSources.From(LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault);
             var targetContext = new TargetStateContext(Spell: spell, Melee: types.Contains(19), Projectile: projectileSkill,
                 Bow: golem.Weapon is { Bow: true }, HasWeapon: golem.Weapon is not null, EffectId: id);
             bool checkTarget = MinionHasTargetCritical(mods.Stats, raw, targetContext)
@@ -1228,7 +1221,7 @@ public static partial class Game
                 int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + (secondary ? 0 : poison.WeaponChance
                     + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct));
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
-                    penetration, lifeLeech, shieldLeech)
+                    penetration, secondary ? LeechSources.From(LeechStat, false, secondary: true) : recovery)
                 {
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
                     CheckTarget = checkTarget,
