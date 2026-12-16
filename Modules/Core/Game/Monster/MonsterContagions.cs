@@ -103,20 +103,24 @@ static partial class Game
 
     /// <summary>A Contagion cast: once the area cast clip reaches its contact (as AreaSkillHit times a spell), every live
     /// hostile monster within the radius of the centre is affected. It has no hit, so it deals nothing until it ticks.</summary>
-    internal static async Task CastContagion(Player player, int effect, ushort skillId, (int X, int Y) from, (int X, int Y) to,
+    internal static async Task<bool> CastContagion(Player player, int effect, ushort skillId, (int X, int Y) from, (int X, int Y) to,
         MonsterContagion.Cast cast, int repeat, double radiusMore, int action, bool instant, Func<bool> current)
     {
         int? castMs = CastMs(player, effect, skillId);
-        if (castMs is null) return;
+        if (castMs is null) return false;
         double delay = castMs.Value / 1000.0
             * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         int radius = (int)Math.Round(cast.Radius * radiusMore);
         var centre = SpellCentre(player, effect, from, to);
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
-        if ((!instant && player.ActionCount != action) || player.Closed || !current()) return;
+        if ((!instant && player.ActionCount != action) || player.Closed || !current()) return false;
         using (ProjectileMutation(player))
-            if (current()) ApplyContagionLocked(player, centre, cast with { Radius = radius });
+        {
+            if (!current()) return false;
+            ApplyContagionLocked(player, centre, cast with { Radius = radius });
+            return true;
+        }
     }
 
     // Diagnostic lines are queued for the area's next frame when it has a driver, so Console I/O never runs
@@ -345,7 +349,7 @@ static partial class Game
                     if (!m.Dead && m.Life > 0)
                     {
                         state.Accrue(m, now);
-                        Commit(id, m, state.Damage(), DotOwner(player, state.DamagingCaster), "Fleshrend", DamageType.Physical);
+                        Commit(id, m, state.Damage(), DotOwner(player, state.DamagingCaster), "Fleshrend", DamageType.Physical, origin: state.Origin);
                     }
                     if (m.Dead || m.Life == 0) state.Stacks.Clear();
                     PresentFleshrend(player.Area, id, state);
@@ -390,7 +394,7 @@ static partial class Game
                         state.Accrue(m, now);
                         int damage = (int)Math.Clamp(state.Carry, 0, int.MaxValue);
                         state.Carry -= damage;
-                        Commit(id, m, damage, DotOwner(player, state.DamagingCaster), "Blight", DamageType.Chaos);
+                        Commit(id, m, damage, DotOwner(player, state.DamagingCaster), "Blight", DamageType.Chaos, origin: state.Origin);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentBlight(player.Area, id, state, living);
@@ -422,7 +426,7 @@ static partial class Game
                         burn.Accrue(m, now);
                         int damage = (int)Math.Clamp(burn.Carry, 0, int.MaxValue);
                         burn.Carry -= damage;
-                        Commit(id, m, damage, DotOwner(player, burn.DamageOwner), "Scorching Ray", DamageType.Fire);
+                        Commit(id, m, damage, DotOwner(player, burn.DamageOwner), "Scorching Ray", DamageType.Fire, origin: burn.Origin);
                     }
                     bool living = !m.Dead && m.Life > 0;
                     PresentScorchingRay(player.Area, id, burn, now, living);
@@ -438,7 +442,7 @@ static partial class Game
                 if (!m.Dead && m.Life > 0)
                 {
                     dot.Accrue(m, now);
-                    Commit(id, m, dot.TakeDamage(), DotOwner(player, dot.Owner), by, DamageType.Physical, dot.LastReapDamageEnd);
+                    Commit(id, m, dot.TakeDamage(), DotOwner(player, dot.Owner), by, dot.Type, dot.LastReapDamageEnd, origin: dot.Origin);
                     dot.ExpiredMarks?.Clear();
                     dot.LastReapDamageEnd = null;
                 }
@@ -480,7 +484,8 @@ static partial class Game
                     var winner = dot.WinnerAt(fraction);
                     var owner = DotOwner(player, winner?.Caster);
                     double lootAt = Math.BitDecrement(dot.SampleTime(fraction));
-                    Commit(id, m, damage, owner, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
+                    Commit(id, m, damage, owner, by, DamageType.Chaos, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt),
+                        origin: winner?.Origin ?? previous?.Origin ?? default);
                     // Its own damage killed it partway through the tick: what affected it then spreads, with the
                     // time it had left then (also when this tick ended it).
                     if (m.Life == 0) dot.Died(fraction);
@@ -517,7 +522,8 @@ static partial class Game
             }
 
             void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, DamageType type,
-                double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
+                double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null,
+                CombatSourceContext origin = default)
             {
                 if (damage <= 0) return;
                 uint lifeBefore = m.Life;
@@ -538,7 +544,7 @@ static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now, origin.AsDot(effect));
                 hits.Add((id, m, m.Life, damage, owner, effect));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

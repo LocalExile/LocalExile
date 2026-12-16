@@ -230,6 +230,7 @@ public static partial class Game
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
                 e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,
                 player.IgniteRandom, out double perSecond)) return null;
+        ReportAilment(player, id, target, "bleed", 0, perSecond, settings.Seconds / target.RecipientDebuffRate, now);
         target.Bleeds.Stacks = settings.Stacks;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
             BleedAreas.AddOrUpdate(target, new(player.Area, player.Instance, new(player)));

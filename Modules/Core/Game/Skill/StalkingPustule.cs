@@ -27,12 +27,14 @@ public static partial class Game
         var lifetime = CombatLifetime;
         ushort skillId = source.Id;
         int effect = gem.Effect;
+        var origin = TriggeredSource(player, skillId, effect, victim.KillingBlow.Source);
         player.Area.Defer(_ =>
         {
             if (!CurrentGameWork || !ReferenceEquals(lifetime, CombatLifetime) || !player.ProjectileActive(epoch)
                 || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player))
                 return;
 
+            using var attribution = new CombatSourceScope(origin);
             using var mutation = ProjectileMutation(player, advance: false);
             var session = ProjectilesFor(player);
             if (!session.Active) return;
@@ -63,7 +65,11 @@ public static partial class Game
                 && player.PlayerLife > 0;
 
             session.ReleaseVolatileDead(skillId, at, now, Current,
-                (centre, radius, time) => ApplyStalkingPustuleOrbHitLocked(player, session, skillId, live, centre, radius, time));
+                (centre, radius, time) =>
+                {
+                    using var contact = new CombatSourceScope(origin);
+                    ApplyStalkingPustuleOrbHitLocked(player, session, skillId, live, centre, radius, time);
+                });
 
             var action = InstanceProtocol.InstantAction(player.Id, skillId, at.X, at.Y,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,

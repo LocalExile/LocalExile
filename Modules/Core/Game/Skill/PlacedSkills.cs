@@ -617,7 +617,7 @@ public static partial class Game
 
     static async Task<bool> PlaceSkill(Player player,
         (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
-        VaalUseReservation? vaalUse, uint manaCost, bool triggered, CooldownUseTicket? cooldownUse)
+        VaalUseReservation? vaalUse, uint manaCost, bool triggered, CooldownUseTicket? cooldownUse, CombatSourceContext origin)
     {
         double seconds;
         int randomExtra;
@@ -824,6 +824,7 @@ public static partial class Game
                         {
                             LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
+                            CombatSource = origin,
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                             EnemiesCanTrigger = enemiesCanTrigger,
@@ -1367,6 +1368,8 @@ public static partial class Game
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes, ref double warpDelay,
         ref List<PlacedTrapBirth>? nestedBirths)
     {
+        using var attribution = new CombatSourceScope(ExecutionSource(player, original.Skill, original.Effect,
+            original.Mine ? SkillDelivery.Mine : SkillDelivery.Trap, original.CombatSource));
         if (original.Mine && MinedLightningTraps.TryGetValue(original.Own, out var trap))
         {
             ReleaseMinedLightningTrapLocked(player, original, trap, now, bytes, ref nestedBirths);
@@ -2126,6 +2129,8 @@ public static partial class Game
         int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0,
         int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
     {
+        using var attribution = new CombatSourceScope(ExecutionSource(player, placed.Skill, placed.Effect,
+            placed.Mine ? SkillDelivery.Mine : SkillDelivery.Trap, placed.CombatSource));
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var owner = CharacterPlayerStats(player);

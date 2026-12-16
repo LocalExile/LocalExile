@@ -428,7 +428,7 @@ public sealed partial class DeepwaterModule : IModule
         {
             if (kill.PlayerKill || kill.Monster.Rarity < MonsterRarity.Rare) return;
             var modMonster = global::Game.ModMonster(kill.Monster, kill.At);
-            var payload = new MonsterKill(kill.Player, modMonster);
+            var payload = kill.ToMonsterKill(modMonster);
             if (kill.Monster.Rarity == MonsterRarity.Unique)
             {
                 kill.Later(() => DeepwaterFairgraves.OnMonsterKilled(module, payload));

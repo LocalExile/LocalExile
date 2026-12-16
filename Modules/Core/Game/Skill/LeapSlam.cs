@@ -154,9 +154,8 @@ public static partial class Game
         bool Valid() => session.Active && player.ProjectileActive(epoch) && PlayerStateAllowsAction(player)
             && player.ActionInterruptionGeneration == use.InterruptionGeneration
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(use.At + use.Timing.Land)), () =>
+        session.ScheduleContact(ProjectileRuntime.Time(use.At + use.Timing.Land), Valid, () =>
         {
-            if (!Valid()) return;
             var own = SupportedSkill(player, skillId).Stats;
             LeapSlamDisplaceOccupants(player, use.Landing,
                 SkillRadius(player, WithIncreasedSkillArea(own, fistArea), spell: false, effect: gem.Effect) * radiusMore,
@@ -172,7 +171,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: landed sequence=0x{sequence:x4} "
                 + $"from=({use.From.X}, {use.From.Y}) at=({use.Landing.X}, {use.Landing.Y}), hit={count}, "
                 + $"animation={use.Timing.Animation}, land={use.Timing.Land:0.000000}s (t={ProjectileWorldTime(player):0.000000})");
-        });
+        }, criticalRoll);
         return Task.CompletedTask;
     }
 }

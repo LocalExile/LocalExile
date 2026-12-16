@@ -85,7 +85,7 @@ public static partial class Game
         double sealDelay = 0, double damageMore = 1, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
     {
         int? castMs = CastMs(player, gem.Effect, skillId);
-        if (castMs is null) return;
+        if (castMs is null) { criticalRoll?.Cast?.Finish(false); return; }
         bool TokenCurrent() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         double delay;
         delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
@@ -95,28 +95,33 @@ public static partial class Game
             suspendExtraAreas: suspendExtraAreas);
     }
 
-    static async Task TriggerStormCall(Player player, ushort skillId,
+    static async Task<bool> TriggerStormCall(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current,
         bool allowDead, SpawnedMonster? brandedTarget, bool extraUnnerveOnHit = false)
     {
-        if (!current()) return;
+        if (!current()) return false;
         var from = origin ?? player.Walk.Position(AreaTime(player));
         var areas = SpellCascadeAreas(player, gem.Effect, SupportedSkill(player, skillId).Stats, from, aim);
-        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead, brandedTarget: brandedTarget,
+        bool placed = await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead, brandedTarget: brandedTarget,
             extraUnnerveOnHit: extraUnnerveOnHit);
         foreach (var area in areas)
             await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead, brandedTarget: brandedTarget,
                 extraUnnerveOnHit: extraUnnerveOnHit);
+        return placed;
     }
 
-    static async Task PlaceStormCallMarker(Player player, ushort skillId,
+    static async Task<bool> PlaceStormCallMarker(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at, int repeat,
         SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current,
         bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SpawnedMonster? brandedTarget = null,
         bool extraUnnerveOnHit = false)
     {
-        if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current()) return;
+        if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current())
+        {
+            criticalRoll?.Cast?.Finish(false);
+            return false;
+        }
         var spell = SupportedSkill(player, skillId);
         var own = spell.Stats;
         var playerStats = CharacterPlayerStats(player);
@@ -125,7 +130,7 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         int radius = SkillRadius(player, own, spell: true, gem.Effect);
         var (loop, impact, variation) = StormCallArt(player, gem.Gem);
-        if (!current() || !sacrifice.Current) return;
+        if (!current() || !sacrifice.Current) { criticalRoll?.Cast?.Finish(false); return false; }
         double now = AreaTime(player);
         var intensity = CastingIntensity(player, skillId);
         var distiller = CastingMasterDistiller(player, skillId);
@@ -136,6 +141,7 @@ public static partial class Game
             player.ProjectileEpoch, addedChaos, use);
         var markers = player.StormCall;
         lock (markers) markers.Place(marker);
+        criticalRoll?.Cast?.Finish(true);
         if (suspendExtraAreas is not null && !sacrifice.Triggered
             && playerStats.GetValueOrDefault(Stat.CreateSandMirageOnContactForDamagingNonChannelSpells) > 0)
         {
@@ -163,6 +169,7 @@ public static partial class Game
             await StormCallStrike(player, marker, removeMarker: false);
         }
         _ = StrikeStormCallsWhenDue(player, marker.StrikeAt, marker.Epoch);
+        return true;
     }
 
     static async Task StrikeStormCallsWhenDue(Player player,

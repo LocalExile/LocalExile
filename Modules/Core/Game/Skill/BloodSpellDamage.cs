@@ -17,9 +17,14 @@ public static partial class Game
 
     sealed class BloodSpellDamage(double at, ushort buffRow)
     {
-        internal readonly record struct Application(BloodSpellCast Cast, double Ends);
+        internal readonly record struct Application(BloodSpellCast Cast, double Ends)
+        {
+            public CombatSourceContext Origin { get; init; } = CombatSourceScope.Current;
+        }
         internal readonly List<Application> Active = [];
         internal Player? Owner;
+        internal CombatSourceContext Origin;
+        internal DamageType Type;
         internal List<Application>? ExpiredMarks;
         internal double? LastReapDamageEnd;
         internal bool Idle => Active.Count == 0;
@@ -50,6 +55,8 @@ public static partial class Game
                     strongest = application.Cast.Dps;
                     strongestType = application.Cast.Type;
                     Owner = application.Cast.Caster;
+                    Origin = application.Origin;
+                    Type = strongestType;
                 }
                 if (end > at)
                 {

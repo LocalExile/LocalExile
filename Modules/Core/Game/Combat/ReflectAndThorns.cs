@@ -98,7 +98,7 @@ public static partial class Game
         if (lifeDamage <= 0)
         {
             ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
-                critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
+                critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted, afterWard: afterWard);
             return;
         }
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
@@ -116,7 +116,7 @@ public static partial class Game
             player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byMinion: byMinion, byHit: false));
         }
         ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
-            critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
+            critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted, afterWard: afterWard);
     }
 
     static bool PunishmentCastReflectImmune(Player player, IReadOnlyDictionary<uint, int> playerStats, double now) =>

@@ -453,7 +453,8 @@ public static partial class Game
         WarcryReleased(player, at, radius, epoch, "");
 
     static async Task WarcryReleased(Player player,
-        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null)
+        (int X, int Y) at, int radius, int epoch, string effectId, IReadOnlyDictionary<uint, int>? own = null,
+        CombatSourceContext origin = default)
     {
         List<Player>? onslaught = null;
         Dictionary<uint, int> stats;
@@ -568,7 +569,7 @@ public static partial class Game
         }
         double releasedAt = AreaTime(player);
         if (Get(CorpseExplosionStat) is int percent and > 0)
-            await ExplodeCorpses(player, at, radius, epoch, percent, stats, own);
+            await ExplodeCorpses(player, at, radius, epoch, percent, stats, own, SecondaryArea(origin, "deathrattle"));
         bool current;
         current = player.ProjectileActive(epoch) && player.PlayerLife > 0;
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
@@ -710,7 +711,7 @@ public static partial class Game
     // warcry scan reaches each corpse after distance / radius * 0.22 s, so the explosions follow that wave order.
     static async Task ExplodeCorpses(Player player,
         (int X, int Y) at, int radius, int epoch, int percent, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int>? own)
+        IReadOnlyDictionary<uint, int>? own, CombatSourceContext origin)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int blast = SkillArea.Radius(CorpseExplosionRadius, Get, spell: false);
@@ -747,6 +748,7 @@ public static partial class Game
             using (ProjectileMutation(player))
             {
                 if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse) || !IsCorpse(corpse)) continue;
+                using var attribution = new CombatSourceScope(origin);
                 // Gone for the client (0x2bd below), so gone here too: a later removal (a projectile kill's) must not send it again.
                 double now = ProjectileWorldTime(player);
                 corpse.CorpseConsumed = true;

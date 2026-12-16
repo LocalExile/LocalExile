@@ -143,14 +143,13 @@ static partial class Game
                 && SameTriggerSource(source, SupportedSkill(player, skillId))
                 && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
             ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, Valid);
-            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact), () =>
+            session.ScheduleContact(ProjectileRuntime.Time(start + contact), Valid, () =>
             {
-                if (!Valid()) return;
                 var hit = index > 0 && repeatTargets is not null
                     ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
                 ReleaseBoneshatter(player, session, skillId, gem, from, hit.At, hit.Target,
                     criticalRoll, sequence, index, cryExerted, ruthless, traumaUse, ancestralTargets, rallyingDamage);
-            });
+            }, criticalRoll);
         }
         return Task.CompletedTask;
     }

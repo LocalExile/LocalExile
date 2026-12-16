@@ -62,7 +62,7 @@ public static class Act9To10Encounters
         GameEvents.Kill.Add(id, kill =>
         {
             if (kill.PlayerKill || kill.Player.Layout.Id != GarukhanKiraEncounter.Area) return;
-            var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
+            var payload = kill.ToMonsterKill(global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GarukhanKiraEncounter.OnMonsterKilled(payload));
         });
 
@@ -86,7 +86,7 @@ public static class Act9To10Encounters
         GameEvents.Kill.Add(id, kill =>
         {
             if (kill.PlayerKill || kill.Player.Layout.Id != PlaguewingBannonEncounter.Area) return;
-            var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
+            var payload = kill.ToMonsterKill(global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => PlaguewingBannonEncounter.OnMonsterKilled(payload));
         });
 

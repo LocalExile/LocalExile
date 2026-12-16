@@ -9,6 +9,10 @@ Nothing yet.
 
 ## Partly working
 
+- Combat events link skill uses to hits, ailments, damage over time and kills by execution ID.
+  Gateway tests cover overkill, projectile contact, managed buffs and channel interruption.
+  Live client checks remain open.
+
 - Merged gems and mod grants share skill IDs, bar bindings and native cast admission. The default Gateway suite
   covers ground, monster and placeable casts, channels, owner unload and missing-gem recovery.
   Live client verification remains open.

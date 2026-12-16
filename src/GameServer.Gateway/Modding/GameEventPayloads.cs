@@ -7,6 +7,7 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 {
     /// <summary>Retained world identity; zero for callers without a registered object.</summary>
     public uint ObjectId { get; init; }
+    public KillingBlow KillingBlow { get; init; }
 }
 
 /// <summary>A monster hit applied to a player (<see cref="GameEvents.MonsterHitTaken"/>): <paramref name="Incoming"/> per type
@@ -36,7 +37,16 @@ public readonly record struct MonsterHitDealt(
     bool DirectPlayerHit,
     bool KillingBlow,
     bool Reflected,
-    double Now);
+    double Now)
+{
+    public CombatSourceContext Source { get; init; }
+    public int Overkill { get; init; } = KillingBlow ? CombatSourceContext.ComputeOverkill(Damage, LifeLost, ShieldLost) : 0;
+    public ushort SkillId => Source.SkillId;
+    public string? EffectId => Source.EffectId;
+    public int GrantedEffectRow => Source.GrantedEffectRow;
+    public ulong ExecutionId => Source.ExecutionId;
+    public string SourceActor => Source.SourceActorOrSelf;
+}
 
 /// <summary>A typed damage-over-time tick applied to a monster (<see cref="GameEvents.MonsterDamageOverTime"/>), after
 /// mitigation and resource absorption. <paramref name="Damage"/> is the mitigated tick before clamping to remaining
@@ -50,13 +60,52 @@ public readonly record struct MonsterDamageOverTime(
     int LifeLost,
     int ShieldLost,
     bool KillingBlow,
-    double Now);
+    double Now)
+{
+    public CombatSourceContext Source { get; init; }
+    public int Overkill { get; init; } = KillingBlow ? CombatSourceContext.ComputeOverkill(Damage, LifeLost, ShieldLost) : 0;
+    public ushort SkillId => Source.SkillId;
+    public string? EffectId => Source.EffectId;
+    public int GrantedEffectRow => Source.GrantedEffectRow;
+    public ulong ExecutionId => Source.ExecutionId;
+    public string SourceActor => Source.SourceActorOrSelf;
+    public string? SourceTag => Source.SourceTag;
+}
 
 /// <summary>A monster the player killed, after its kill was committed (<see cref="GameEvents.MonsterKilled"/>).</summary>
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)
 {
+    public CombatSourceContext Source { get; init; } = Monster.KillingBlow.Source;
+    public int Overkill { get; init; } = Monster.KillingBlow.Overkill;
+    public int KillingDamage { get; init; } = Monster.KillingBlow.Damage;
+    public int LifeLost { get; init; } = Monster.KillingBlow.LifeLost;
+    public int ShieldLost { get; init; } = Monster.KillingBlow.ShieldLost;
+    public bool KillingHitWasDot { get; init; } = Monster.KillingBlow.Source.IsDamageOverTime;
+    public bool KillingHitWasCritical { get; init; } = Monster.KillingBlow.Critical;
+    public GameServer.Core.World.DamageType? KillingDamageType { get; init; } = Monster.KillingBlow.Type;
+    public ushort SkillId => Source.SkillId;
+    public string? EffectId => Source.EffectId;
+    public int GrantedEffectRow => Source.GrantedEffectRow;
+    public ulong ExecutionId => Source.ExecutionId;
+    public string SourceActor => Source.SourceActorOrSelf;
     public IPlayer ModPlayer => Program.PlayerOf(Player);
 }
+
+public readonly record struct SkillCastEvent(Player Player, CombatSourceContext Source, int TargetX, int TargetY,
+    uint TargetObjectId, int CastTimeMs, bool IsChannel, bool IsRepeat, double Now, string? Reason = null);
+
+public readonly record struct ProjectileLifecycleEvent(Player Player, long ProjectileId, CombatSourceContext Source,
+    double OriginX, double OriginY, double TargetX, double TargetY, int ProjectileRow, double Speed,
+    int PiercesRemaining, int ChainsRemaining, int ForksRemaining, double Now, string? Reason = null);
+
+public readonly record struct ProjectileHitEvent(Player Player, long ProjectileId, CombatSourceContext Source,
+    uint TargetId, SpawnedMonster Target, double X, double Y, bool Pierced, bool Chained, bool Forked, bool Destroyed, double Now);
+
+public readonly record struct BuffLifecycleEvent(Player Player, string Owner, string BuffId, ushort BuffRow,
+    int Stacks, int DurationMs, bool Refreshed, CombatSourceContext Source, double Now, string? Reason = null);
+
+public readonly record struct AilmentAppliedEvent(Player Player, uint TargetId, SpawnedMonster Target, string Ailment,
+    CombatSourceContext Source, double Magnitude, double Dps, int DurationMs, double Now);
 
 /// <summary>An option picked in an NPC's dialogue (an <c>NPCTalk</c> row).</summary>
 /// <param name="Player">Who picked it.</param>

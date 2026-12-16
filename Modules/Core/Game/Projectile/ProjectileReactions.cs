@@ -322,7 +322,7 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
         var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
-        foreach (var run in GameEvents.Kill.For(player)) run(kill);
+        GameEvents.RunKillHandlers(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(position, player.Walk.Position(now)) <= ExperienceRange)

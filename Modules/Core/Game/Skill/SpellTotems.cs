@@ -676,6 +676,7 @@ public static partial class Game
                 }
             }
             var session = ProjectilesFor(player);
+            using var attribution = new CombatSourceScope(SkillSource(player, totem.SkillId, gem.Effect, CombatActors.Totem));
             ushort sequence = ++totem.Sequence;
             int scourgeStages = totem.Ballista && IsChannelledScourgeArrow(gem.Effect)
                 ? ScourgeMaxStages(SupportedSkill(player, totem.SkillId)) : 0;

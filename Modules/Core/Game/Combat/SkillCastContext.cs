@@ -101,6 +101,7 @@ public static partial class Game
     /// </summary>
     sealed record SkillCastContext
     {
+        public CombatSourceContext Source { get; init; } = CombatSourceScope.Current;
         public required Player Player { get; init; }
         public ushort SkillId { get; init; }
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem { get; init; }
@@ -239,6 +240,8 @@ public static partial class Game
     /// </summary>
     sealed class AreaHitExecutionState(SkillCastContext context)
     {
+        public bool DebuffReleased;
+        public CombatSourceContext Source;
         public SkillCastContext Context { get; } = context;
         public SkillUseModifiers Overlay => Context.UseOverlay;
         public Player Player => Context.Player;

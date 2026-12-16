@@ -756,8 +756,14 @@ public sealed class MonsterElementalAilments
 
     /// <summary>The ground owns its expiry with an optional explicit base magnitude (e.g. shocked_ground_base_magnitude_override).</summary>
     public bool KeepGroundAura(Kind kind, ulong source, double until, double now, Func<uint, int> attacker,
-        Func<uint, int> target, uint owner, ShockRules rules, int? stated)
+        Func<uint, int> target, uint owner, ShockRules rules, int? stated) =>
+        KeepGroundAura(kind, source, until, now, attacker, target, owner, rules, stated, out _);
+
+    // A retained aura still counts as contact, but only an actual application has a new effect.
+    public bool KeepGroundAura(Kind kind, ulong source, double until, double now, Func<uint, int> attacker,
+        Func<uint, int> target, uint owner, ShockRules rules, int? stated, out Effect? applied)
     {
+        applied = null;
         double magnitude = now >= until || Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target, stated, rules);
         for (int i = 0; i < effects.Count; i++)
         {
@@ -769,8 +775,10 @@ public sealed class MonsterElementalAilments
             RemoveAura(kind, source);
             break;
         }
-        return magnitude > 0 && Apply(new(kind, now, until, magnitude)
-            { AuraSource = source, FixedGroundExpiry = true, Source = owner }, attacker, target, new(rules, default)) is not null;
+        if (magnitude > 0)
+            applied = Apply(new(kind, now, until, magnitude)
+                { AuraSource = source, FixedGroundExpiry = true, Source = owner }, attacker, target, new(rules, default));
+        return applied is not null;
     }
 
     public void RemoveAura(Kind kind, ulong source) => effects.RemoveAll(e => e.Kind == kind && e.AuraSource == source);

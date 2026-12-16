@@ -172,6 +172,8 @@ public static partial class Game
         var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true);
         var mods = HitResistMods(playerStats, source.Stats);
         var penetration = Penetration.Of(playerStats, Stats, true, source.Stats);
+        var origin = ExecutionSource(player, skillId, source.Effect, SkillDelivery.Direct);
+        using var attribution = new CombatSourceScope(origin);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -192,7 +194,8 @@ public static partial class Game
 
             // 1. Secondary minion-life Fire explosion (19% of minion max life scaled by stageMore).
             if (minionLife > 0)
-                session.ApplyCorpseExplosion(skillId, minionLife, at, radius, now, more: stageMore, minionExplosion: true);
+                using (new CombatSourceScope(SecondaryArea(origin, "death_wish")))
+                    session.ApplyCorpseExplosion(skillId, minionLife, at, radius, now, more: stageMore, minionExplosion: true);
 
             // 2. Spell base Fire damage component around the exploded minion.
             if (!spellPacket.IsZero)

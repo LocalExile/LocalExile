@@ -39,14 +39,13 @@ public static partial class Game
                 && (index == 0 || player.ActionCount == action) && (ticket?.Current(player) ?? true)
                 && SameTriggerSource(source, SupportedSkill(player, id));
             ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, Valid);
-            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact), () =>
+            session.ScheduleContact(ProjectileRuntime.Time(start + contact), Valid, () =>
             {
-                if (!Valid()) return;
                 var hit = index > 0 && repeatTargets is not null
                     ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(target, aim);
                 ReleaseSmite(player, session, id, gem, from, hit.At, hit.Target,
                     critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
-            });
+            }, critical);
         }
         return Task.CompletedTask;
     }

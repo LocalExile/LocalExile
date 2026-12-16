@@ -462,6 +462,7 @@ public sealed class ProjectileEntity
     public int GroundBounces { get; internal set; }
     public int ChainsRemaining => Chain;
     public int PiercesRemaining => Pierce;
+    public int ForksRemaining => Fork;
     public int CompletedChains { get; internal set; }
     public int EnemiesPierced { get; internal set; }
     public int SuccessfulHits { get; internal set; }

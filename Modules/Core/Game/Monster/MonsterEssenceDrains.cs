@@ -365,7 +365,8 @@ static partial class Game
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, DamageType.Chaos, damage, (uint)before, shieldBefore, now);
+                ReportMonsterDotLocked(owner ?? player, id, m, DamageType.Chaos, damage, (uint)before, shieldBefore, now,
+                    (winner ?? lastDamaging)?.Origin.AsDot("essence_drain") ?? default);
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
 

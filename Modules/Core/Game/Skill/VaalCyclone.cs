@@ -31,6 +31,7 @@ public static partial class Game
             player.Walk.Cancel(at);
             VaalCyclones.AddOrUpdate(player, run);
         }
+        paid.CriticalRoll?.Cast?.Defer();
         _ = RunVaalCyclone(player, gem, source, run, at, interval, sequence, paid);
         return true;
     }
@@ -70,6 +71,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
+            paid.CriticalRoll?.Cast?.Finish(false);
             lock (LevelUpdatesFor(player).Gate)
                 if (VaalCyclones.TryGetValue(player, out var current) && ReferenceEquals(run, current))
                     VaalCyclones.Remove(player);

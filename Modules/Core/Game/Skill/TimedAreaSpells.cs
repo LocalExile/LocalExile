@@ -26,9 +26,8 @@ public static partial class Game
                 && sourceLifetime is not null && Player.GemSourceLifetimes.IsCurrent(sourceLifetime)
                 && sacrifice.Current && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
-            Runtime.Schedule(release, () =>
+            ScheduleContact(release, () => Current() && commit(), () =>
             {
-                if (!Current() || !commit()) return;
                 double now = ProjectileWorldTime(Player);
                 if (effect == ForceWallEffect)
                 {
@@ -180,7 +179,7 @@ public static partial class Game
                     (skill, corpse, pos, radius, at) =>
                         ApplyCorpseExplosion(skill, corpse.MaxLife, pos, radius, at, more: more * beidatMore),
                     firstTarget: target);
-            });
+            }, critical);
 
             void Hit((int X, int Y) at, int radius, double atTime, double stageMore = 1, int extraCriticalIncrease = 0,
                 Func<uint, (int X, int Y), bool>? targetFilter = null, SupportedGem? spellSource = null,

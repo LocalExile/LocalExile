@@ -56,6 +56,7 @@ public static partial class Game
             if (!canChill) monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
             if (chill is not null)
             {
+                ReportElementalAilment(player, monster, chill);
                 RecoverLifeOnNewChillLocked(player, monster, chill, playerStats);
                 player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
             }

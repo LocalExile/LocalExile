@@ -120,6 +120,7 @@ public static partial class Game
         if (player.PlayerLife == 0) return;
         double now = ProjectileWorldTime(player);
         if (dead.Poisons.Strongest(now) is not var (perSecond, _)) return;
+        using var attribution = new CombatSourceScope(dead.Poisons.StrongestOrigin(now));
         dps = perSecond;
         seconds = SpreadPoisonSeconds(name => sources.GetValueOrDefault(name));
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
@@ -135,6 +136,7 @@ public static partial class Game
             if (m.Poisons.Add(now, dps, lasts, default, player, preventsLifeRegeneration:
                 sources.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0))
             {
+                ReportAilment(player, mid, m, "poison", 0, dps, lasts / m.RecipientDebuffRate, now);
                 player.Area.ActivePoisonMonsters.Add(mid);
                 InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
                     countAsInflicted: true, playerStats: sources);

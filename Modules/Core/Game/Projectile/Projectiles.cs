@@ -209,6 +209,7 @@ public static partial class Game
             Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area))
             {
                 WrapScheduled = command => WrapCelestialAttackScheduled(WrapMasterDistillerScheduled(command)),
+                ContactContinued = p => ResolveContact(p, null),
             };
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
@@ -335,6 +336,7 @@ public static partial class Game
 
         public void Advance()
         {
+            using var events = new LifecycleBatch();
             // Match the existing XP -> connection lock order. Kill reactions may gain XP synchronously.
             lock (LevelUpdatesFor(Player).Gate)
             {
@@ -366,6 +368,7 @@ public static partial class Game
 
         public void AdvanceTo(long at)
         {
+            using var events = new LifecycleBatch();
             lock (LevelUpdatesFor(Player).Gate)
             {
                 if (!Active) { Invalidate(); return; }
@@ -392,38 +395,73 @@ public static partial class Game
 
         public void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release) => Schedule(at, valid, release, null);
 
-        internal void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release, Action? released)
+        internal void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release, Action? released, SkillCriticalRoll? roll = null)
         {
-            if (Active)
-                Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
-                {
-                    if (!Active || !valid()) return;
-                    try
-                    {
-                        if (release() is not { } use) return;
-                        ReleaseNow(use);
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
-                        return;
-                    }
-                    released?.Invoke();
-                });
+            ScheduleDelivery(at, valid, () =>
+            {
+                if (release() is not { } use) return false;
+                ReleaseNow(use);
+                return true;
+            }, roll, released);
         }
 
-        internal void ScheduleContact(long at, Func<bool> valid, Action contact)
+        internal void ScheduleContact(long at, Func<bool> valid, Action contact, SkillCriticalRoll? roll = null) =>
+            ScheduleDelivery(at, valid, () => { contact(); return true; }, roll);
+
+        internal void ScheduleDelivery(long at, Func<bool> valid, Func<bool> deliver,
+            SkillCriticalRoll? roll = null, Action? released = null) =>
+            ScheduleDelivery(at, valid, deliver, roll, released, null);
+
+        // Chain Hook determines its travel time and target at swing start. Track one pending use
+        // through both callbacks so cancellation between them still reaches the original cast.
+        internal void ScheduleWindup(long at, Func<bool> valid, SkillCriticalRoll roll,
+            Func<(long At, Func<bool> Deliver)?> prepare) =>
+            ScheduleDelivery(at, valid, null, roll, null, prepare);
+
+        void ScheduleDelivery(long at, Func<bool> valid, Func<bool>? deliver, SkillCriticalRoll? roll,
+            Action? released, Func<(long At, Func<bool> Deliver)?>? prepare)
         {
+            var origin = roll?.Source is { ExecutionId: > 0 } saved ? saved : CombatSourceScope.Current;
+            var cast = DeferCast(roll?.Cast ?? schedulingCast);
             if (!Active) return;
-            Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
+            try
             {
-                if (!Active || !valid()) return;
-                try { contact(); }
+                Runtime.Schedule(Math.Max(Runtime.Now, at), Release);
+            }
+            catch
+            {
+                SettleCast(cast, false, "error");
+                throw;
+            }
+
+            void Release()
+            {
+                using var scope = new CombatSourceScope(origin);
+                try
+                {
+                    if (!Active || !valid()) { SettleCast(cast, false); return; }
+                    if (deliver is null)
+                    {
+                        if (prepare!() is not { } contact) { SettleCast(cast, false); return; }
+                        deliver = contact.Deliver;
+                        Runtime.Schedule(Math.Max(Runtime.Now, contact.At), Release);
+                        return;
+                    }
+                    bool delivered = deliver();
+                    SettleCast(cast, delivered);
+                    if (delivered) released?.Invoke();
+                }
                 catch (InvalidOperationException ex)
                 {
+                    SettleCast(cast, false, "error");
                     Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
                 }
-            });
+                catch (Exception ex)
+                {
+                    SettleCast(cast, false, ex is OperationCanceledException ? "cancelled" : "error");
+                    throw;
+                }
+            }
         }
 
         /// <summary>Releases a resolved use at the runtime's current instant. Call in the area's frame.</summary>
@@ -477,10 +515,17 @@ public static partial class Game
 
         public void Invalidate()
         {
+            using var events = new LifecycleBatch();
             // Retirement clears the same flight collection the pump advances. Serialize both under the mutation gate.
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
+            if (windups is not null)
+            {
+                foreach (var cast in windups) cast.Finish(false, Player.LeavingArea ? "area_change" : "unload");
+                windups.Clear();
+            }
+            FinishChannelSource(Player, Player.ChannelGeneration, false, Player.LeavingArea ? "area_change" : "unload");
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -1155,7 +1200,7 @@ public static partial class Game
         TerrainContact? TraceSlope(ProjectileVector from, ProjectileVector to, ProjectileAimHeight.Ray ray) =>
             ProjectileGeometry.TraceGrid(from, to, (x, y) => Wall(x, y) || ray.Blocks(x, y, gridHeight));
 
-        public ProjectileHitResult Hit(ProjectileDamage contact)
+        ProjectileHitResult CommitContact(ProjectileDamage contact)
         {
             if (!Active) return ProjectileHitResult.Miss;
             // A monster's shot: the player is the target and the monster's damage pipeline commits the hit.
@@ -1228,7 +1273,8 @@ public static partial class Game
                 }
                 var ownerStats = CharacterPlayerStats(Player);
                 var origin = RoundCell(contact.Projectile.Use.Origin);
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
+                var ownedHit = ApplyMonsterHitCoreLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
+                    cullPlayer: null, chaosDamage: 0, critical: crit,
                     allyAt: shot.Spell ? null : origin, cull: shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
                         : MinionCullLocked(Player, null, origin, contactTime));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
@@ -1855,6 +1901,9 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            var origin = ProjectileSource(p);
+            using var attribution = new CombatSourceScope(origin);
+            if (origin.ExecutionId != 0) ReportFlight(value, origin);
             if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
             if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
                 VaalCausticTrailEvent(value, trail, valid);
@@ -2418,10 +2467,12 @@ public static partial class Game
     public sealed class ProjectileMutationScope : IDisposable
     {
         readonly System.Threading.Lock experience;
+        readonly LifecycleBatch events;
         public ProjectileMutationScope(Player player, bool advance, string? phase)
         {
             experience = LevelUpdatesFor(player).Gate;
             experience.Enter();
+            events = new();
             try
             {
                 player.Area.AssertOwner();
@@ -2431,6 +2482,10 @@ public static partial class Game
             }
             catch { Dispose(); throw; }
         }
-        public void Dispose() => experience.Exit();
+        public void Dispose()
+        {
+            experience.Exit();
+            events.Dispose();
+        }
     }
 }

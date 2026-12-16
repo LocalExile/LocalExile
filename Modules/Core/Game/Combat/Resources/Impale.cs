@@ -194,6 +194,7 @@ public static partial class Game
 
         // The killing contact has settled. This is the reflected damage of the active impales, including one
         // inflicted by that contact. Their remaining hits stay with the corpse for a later Call of Steel.
+        using var attribution = new CombatSourceScope(SecondaryArea(killed.KillingBlow.Source, "impale", reflected: true));
         var centre = killed.Walk.Position(now);
         var session = ProjectilesFor(player);
         long at = ProjectileRuntime.Time(now);
@@ -203,7 +204,7 @@ public static partial class Game
                 || Dist(centre, enemy.Walk.Position(now)) > KillingBlowImpaleRadius) continue;
             int damage = MonsterImpaleDamage(enemy, stored, now);
             if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre,
-                singleType: DamageType.Physical) is not { } hit)
+                reflected: true, singleType: DamageType.Physical) is not { } hit)
                 continue;
             var enemyAt = enemy.Walk.Position(now);
             var order = HitOrder(player, player.Id);

@@ -147,6 +147,7 @@ public static partial class Game
             CannotReturn = true,
         };
         var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
+        using var attribution = new CombatSourceScope(TriggeredSource(player, source.Id, gem.Effect));
         var snapshot = new WeaponAreaTriggerSnapshot(playerStats, WeaponFor(player),
             CaptureSkillCriticalRoll(player, source.Id),
             SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
@@ -218,6 +219,7 @@ public static partial class Game
             elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
+        using var attribution = new CombatSourceScope(snapshot?.CriticalRoll.Source ?? TriggeredSource(player, skillId, gem.Effect));
         var criticalRoll = snapshot is null ? CaptureSkillCriticalRoll(player, skillId) : snapshot.CriticalRoll;
         int critChance = snapshot?.CritChance ?? SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);

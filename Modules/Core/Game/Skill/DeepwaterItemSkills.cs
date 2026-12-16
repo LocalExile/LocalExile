@@ -31,6 +31,7 @@ public static partial class Game
         public int Radius;
         public ushort SkillId;
         public SupportedGem Gem = null!;
+        public CombatSourceContext Origin;
         public int Epoch;
     }
 
@@ -122,6 +123,7 @@ public static partial class Game
             Range = range,
         };
 
+        using var attribution = new CombatSourceScope(TriggeredSource(player, source.Id, gem.Effect));
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -232,6 +234,7 @@ public static partial class Game
             Radius = radius,
             SkillId = source.Id,
             Gem = gem,
+            Origin = TriggeredSource(player, source.Id, gem.Effect),
             Epoch = player.ProjectileEpoch,
         });
         return true;
@@ -306,6 +309,7 @@ public static partial class Game
             int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
                 extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
             int critMultiplier = SupportedCriticalMultiplier(player, barnacle.Gem, null, playerStats);
+            using var attribution = new CombatSourceScope(barnacle.Origin);
             var critRoll = CaptureSkillCriticalRoll(player, barnacle.SkillId);
             var hitRolls = HitRollsFor(playerStats).ForSkill(barnacle.Gem.Stats.GetValueOrDefault, spell: false,
                 elementalSkill: IsElementalSkill(player, barnacle.Gem.Effect), area: true);

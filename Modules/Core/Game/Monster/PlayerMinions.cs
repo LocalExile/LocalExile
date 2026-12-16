@@ -341,6 +341,8 @@ public static partial class Game
         PlayerMinions.Minion minion, double now)
     {
         if (minion.Explodes is not { } blast) return;
+        using var attribution = new CombatSourceScope(CombatSourceContext.Create(effectId: minion.Skill,
+            flags: CombatSourceFlags.Secondary | CombatSourceFlags.Area, sourceActor: CombatActors.Minion));
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit, int Damage)>();
         int amount;
         using (ProjectileMutation(player))

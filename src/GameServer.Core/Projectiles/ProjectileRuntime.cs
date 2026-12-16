@@ -27,6 +27,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     long removals, prunedAt;
     public long Now { get; private set; }
     public Func<Action, Action>? WrapScheduled { get; set; }
+    /// <summary>After successful direct contact, when the flight continues instead of publishing End.</summary>
+    public Action<ProjectileEntity>? ContactContinued { get; set; }
     public IReadOnlyCollection<ProjectileEntity> Projectiles => projectiles.Values;
     public static long Time(double seconds) => checked((long)Math.Round(seconds * QuantaPerSecond));
 
@@ -707,6 +709,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             bool needsNearby = (!p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0)) || (!p.Profile.CannotChain && p.Chain > 0);
             if (Continue(p, needsNearby ? world.Actors(Now, Now) : [], splitBonus, targetPierces, target))
             {
+                // Fork and split already ended the parent. End publishes its final contact before expiry.
+                if (result == ProjectileHitResult.Hit && projectiles.ContainsKey(p.Id)) ContactContinued?.Invoke(p);
                 if (p.Profile.EndEmission is { EmitOnContinueContact: true } emission)
                     EmitAfterEnd(p, emission, emission.ExcludeImpactTarget ? target.Key : null);
                 return;
@@ -1005,6 +1009,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 Math.Round(a.X) == Math.Round(b.X) && Math.Round(a.Y) == Math.Round(b.Y);
             p.SegmentOrigin = p.Position;
             p.Direction = delta.Unit; p.Remaining = Math.Max(.001, delta.Length + p.Profile.ReturnOvershoot);
+            if (hitTarget is not null) ContactContinued?.Invoke(p);
             p.Speed *= p.Profile.ReturnSpeedMultiplier;
             Publish(ProjectileEventKind.Redirect, p);
             return;

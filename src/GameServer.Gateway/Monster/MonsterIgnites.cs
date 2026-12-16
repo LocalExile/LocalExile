@@ -197,12 +197,14 @@ public sealed class MonsterIgnites
         bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0,
         KillLootSupport Loot = default, Player? SpreadOwner = null)
     {
+        public CombatSourceContext Origin { get; init; }
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
     {
+        public CombatSourceContext Origin { get; init; }
         public bool Malediction { get; init; }
     }
 
@@ -295,9 +297,10 @@ public sealed class MonsterIgnites
 
     // The damage per second of the live instances: the Stacks strongest by effective DPS, where an aggravated bleed
     // scales by (1 + aggravatedExtra) and competes as one instance rather than adding on top of a stronger unaggravated one.
-    double Dealing(List<Ignite> live, double aggravatedExtra, out Player? spreadOwner)
+    double Dealing(List<Ignite> live, double aggravatedExtra, out Player? spreadOwner, out CombatSourceContext origin)
     {
         spreadOwner = null;
+        origin = default;
         if (live.Count == 0) return 0;
         int limit = Math.Max(1, Stacks);
         if (hasConcurrentIgnites)
@@ -312,6 +315,7 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
+                origin = ignite.Origin;
                 spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
             }
             return strongest;
@@ -319,6 +323,7 @@ public sealed class MonsterIgnites
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
+            if (total == 0) origin = ignite.Origin;
             if (total == 0 && (ignite.Proliferated || ignite.Spread == 0)) spreadOwner = ignite.SpreadOwner;
             total += Effective(ignite);
         }
@@ -332,6 +337,7 @@ public sealed class MonsterIgnites
     public double AccruedThrough => last;
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
+    public CombatSourceContext DamageSource { get; private set; }
     public Player? DamageSpreadOwner { get; private set; }
 
     public DegenLootSource? EarliestLootAt(double now)
@@ -375,6 +381,7 @@ public sealed class MonsterIgnites
         target.active.AddRange(active);
         target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
+        target.DamageSource = DamageSource;
         target.carry = carry;
         target.expiryRate = expiryRate;
         target.Stacks = Stacks;
@@ -453,13 +460,20 @@ public sealed class MonsterIgnites
 
     /// <summary>The strongest ignite's damage per second at <paramref name="now"/> (0 when none burns; the
     /// <see cref="Stacks"/> strongest together).</summary>
-    public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _);
+    public double PerSecond(double now) => Dealing(active.Where(i => i.From <= now && now < i.Until).ToList(), 0, out _, out _);
 
-    public double StrongestDamagePerSecond(double now)
+    public double StrongestDamagePerSecond(double now) => StrongestDamagePerSecond(now, out _);
+
+    public double StrongestDamagePerSecond(double now, out CombatSourceContext origin)
     {
+        origin = default;
         double strongest = 0;
         foreach (var ignite in active)
-            if (ignite.From <= now && now < ignite.Until) strongest = Math.Max(strongest, ignite.DamagePerSecond);
+            if (ignite.From <= now && now < ignite.Until && ignite.DamagePerSecond > strongest)
+            {
+                strongest = ignite.DamagePerSecond;
+                origin = ignite.Origin;
+            }
         return strongest;
     }
 
@@ -548,7 +562,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: spreadOwner) { Malediction = malediction });
+            SpreadOwner: spreadOwner) { Malediction = malediction, Origin = CombatSourceScope.Current });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -574,7 +588,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot) { Origin = CombatSourceScope.Current });
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -602,7 +616,7 @@ public sealed class MonsterIgnites
             double mid = (cuts[k - 1] + cuts[k]) / 2;
             double seconds = cuts[k] - cuts[k - 1];
             var live = active.Where(i => i.From <= mid && mid < i.Until).ToList();
-            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner) * Math.Max(0, factor);
+            double mitigated = Dealing(live, aggravatedExtra, out var spreadOwner, out var origin) * Math.Max(0, factor);
             if (mitigated > 0 && seconds > 0)
             {
                 lastDamageAt = cuts[k];
@@ -610,6 +624,7 @@ public sealed class MonsterIgnites
                 {
                     DamageLoot = EarliestLootAt(mid);
                     DamageSpreadOwner = spreadOwner;
+                    DamageSource = origin;
                     DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
                 }
             }
@@ -678,7 +693,7 @@ public sealed class MonsterIgnites
     {
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner) { Malediction = i.Malediction };
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner) { Malediction = i.Malediction, Origin = i.Origin };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -706,7 +721,7 @@ public sealed class MonsterIgnites
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner) { Malediction = s.Malediction });
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner) { Malediction = s.Malediction, Origin = s.Origin });
         return true;
     }
 

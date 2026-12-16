@@ -58,15 +58,18 @@ public static partial class Game
             SkillCriticalRoll? critical, ushort sequence = 0, int repeat = 0, double damageMore = 1,
             SpawnedMonster? brandedTarget = null, uint targetId = 0, bool allowDead = false, bool extraUnnerveOnHit = false)
         {
-            if (!Active || !current()) return;
+            if (!Active || !current())
+            {
+                (critical?.Cast ?? schedulingCast)?.CancelUnscheduled("cancelled");
+                return;
+            }
             var source = SupportedSkill(Player, gem.Id);
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             double dotMore = GhorrDotMore(Player, gem.Id);
             long released = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
-            Runtime.Schedule(released, () =>
+            ScheduleContact(released, () => CurrentSource() && (sacrifice.Triggered || current()), () =>
             {
-                if (!CurrentSource() || !sacrifice.Triggered && !current()) return;
                 int Own(uint key) => source.Stats.GetValueOrDefault(key);
                 var caster = CharacterPlayerStats(Player);
                 var effect = SkillsFor(Player).EffectId(gem.Effect);
@@ -213,7 +216,7 @@ public static partial class Game
                 else if (IsVoltaxicBurst(effect))
                     ScheduleVoltaxicBurst(gem, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
                         sequence, repeat, damageMore, brandedTarget, beidatMore);
-            });
+            }, critical);
 
             bool CurrentSource() => Active && !Player.Paused && (allowDead || Player.PlayerLife > 0) && sacrifice.Current
                 && (!sacrifice.Triggered || current())

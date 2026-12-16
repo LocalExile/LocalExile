@@ -174,6 +174,11 @@ public static partial class Game
             var supported = SupportedSkill(Player, skill);
             var device = placement?.Device;
             bool playerHit = device is null && !totem;
+            var source = ExecutionSource(Player, skill, supported.Effect, totem ? SkillDelivery.Totem
+                : device is null ? SkillDelivery.Direct : device.Mine ? SkillDelivery.Mine : SkillDelivery.Trap,
+                device?.CombatSource ?? default);
+            using var attribution = new CombatSourceScope(source with
+                { Flags = source.Flags | CombatSourceFlags.Secondary | CombatSourceFlags.Area });
             var caster = device?.Offense?.Caster ?? (playerHit ? owner : TotemCasterStats(owner));
             var own = device?.Own ?? supported.Stats;
             var combined = MergeSkillStats(caster, own);

@@ -44,6 +44,7 @@ public sealed class DamageAura
     internal readonly Dictionary<uint, double> Applications = [];
     internal Dictionary<uint, double>? IndependentCarry { get; init; }
     internal KillLootSupport Loot;
+    internal CombatSourceContext Origin;
 }
 
 public static partial class Game
@@ -69,6 +70,9 @@ public static partial class Game
     /// <summary>Starts a damage aura around the player: its zone in the area and its step every frame while it runs.</summary>
     static void StartDamageAura(Player player, DamageAura aura)
     {
+        aura.Origin = (aura.Skill == 0 ? CombatSourceContext.Create()
+            : ExecutionSource(player, aura.Skill, SupportedSkill(player, aura.Skill).Effect,
+                aura.Totem is null ? SkillDelivery.Direct : SkillDelivery.Totem)).AsDot(aura.Name);
         uint sourceId = aura.Totem?.Id ?? player.Id;
         var zone = new Zone
         {
@@ -135,7 +139,8 @@ public static partial class Game
         await MonsterKilled(player, id, monster, byHit: false);
     }
 
-    static void ApplyPlayerAuraDotLocked(Player player, uint id, SpawnedMonster monster, int damage, DamageType type, double now)
+    static void ApplyPlayerAuraDotLocked(Player player, uint id, SpawnedMonster monster, int damage, DamageType type, double now,
+        CombatSourceContext source = default)
     {
         uint lifeBefore = monster.Life;
         uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, monster);
@@ -150,7 +155,7 @@ public static partial class Game
             CleanupDeadMonsterLocked(player.Area, id, monster);
             CollectVaalSoulAtDeathLocked(player, monster);
         }
-        ReportMonsterDotLocked(player, id, monster, type, damage, lifeBefore, shieldBefore, now);
+        ReportMonsterDotLocked(player, id, monster, type, damage, lifeBefore, shieldBefore, now, source);
         if (stageStarts) CommitBossStage(player, id, monster, now);
     }
 
@@ -190,7 +195,7 @@ public static partial class Game
                     if (aura.IndependentCarry is { } independent) independent[id.Value] = carry;
                     else m.Burn = carry;
                     if (damage == 0) continue;
-                    ApplyPlayerAuraDotLocked(player, id.Value, m, damage, damageOverTime.Type, now);
+                    ApplyPlayerAuraDotLocked(player, id.Value, m, damage, damageOverTime.Type, now, aura.Origin);
                     if (m.Life == 0)
                     {
                         aura.Applications.Remove(id.Value);

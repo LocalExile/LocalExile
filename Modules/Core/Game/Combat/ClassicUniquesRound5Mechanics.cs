@@ -86,7 +86,8 @@ public static partial class Game
     {
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
-        double dps = killed.Ignites.StrongestDamagePerSecond(now);
+        double dps = killed.Ignites.StrongestDamagePerSecond(now, out var origin);
+        using var attribution = new CombatSourceScope(origin);
         if (!double.IsFinite(dps) || dps <= 0) return 0;
         double remaining = killed.Ignites.Until - now;
         double duration = double.IsFinite(remaining) && remaining > 0 ? remaining : BerekIgniteDurationSeconds;
@@ -106,6 +107,7 @@ public static partial class Game
                 continue;
             if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {
+                ReportAilment(player, mid, other, "ignite", 0, dps, duration / other.RecipientDebuffRate, now);
                 other.LastHitBy ??= player;
                 if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
                 else player.Area.ActiveIgniteMonsters.Add(mid);

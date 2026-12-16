@@ -96,8 +96,9 @@ public static partial class Game
         if (target.Ignites.TryApply(ignite, critical, now,
             ActorScale.Saturate((long)target.Effects[Stat.AvoidIgnitePct] + target.Effects[Stat.BaseAvoidIgnitePct]
                 + target.Effects[Stat.AvoidAllElementalStatusPct]),
-            target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player)))
+            target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player), out double igniteDps))
         {
+            ReportAilment(player, id, target, "ignite", 0, igniteDps, ignite.Seconds / target.RecipientDebuffRate, now);
             if (controlledBlaze)
             {
                 var skills = minion.RecentSkillIgnites ??= [];
@@ -124,9 +125,13 @@ public static partial class Game
             var p = profile.Poison;
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
-            if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons, out _, loot: loot, owner: player))
+            double seconds = p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]);
+            if (ApplyHitPoisonsLocked(target.Poisons, now, dps, seconds,
+                profile.AdditionalPoisons, out double appliedDps, loot: loot, owner: player))
+            {
+                ReportAilment(player, id, target, "poison", 0, appliedDps, seconds / target.RecipientDebuffRate, now);
                 player.Area.ActivePoisonMonsters.Add(id);
+            }
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));
     }

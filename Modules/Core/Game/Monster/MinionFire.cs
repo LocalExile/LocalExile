@@ -181,7 +181,8 @@ public static partial class Game
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, field.At);
             }
             else if (target.Life == 1) OwnedKillLocked(target, 1);
-            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
+            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now,
+                field.Minion.CombatSource.AsDot("infernal_legion"));
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Infernal Legion", playerKill: false, damageOverTime: true, killerId: field.Minion.Id);
@@ -223,6 +224,7 @@ public static partial class Game
         double raw = MinionFireDamage(minion, basis, damageOverTime: false)
             * DoedreSewers.MinionDamageFactor(player);
         var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
+        using var attribution = new CombatSourceScope(SecondaryArea(minion.CombatSource, "minion_instability"));
         var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
@@ -297,7 +299,7 @@ public static partial class Game
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
-        if (ApplyMonsterHitLocked(player, target, damage, allyAt: at, cull: cull) is not { } hit) return false;
+        if (ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at, cull: cull, singleType: DamageType.Fire) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, id, target, now);

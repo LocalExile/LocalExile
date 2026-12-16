@@ -108,7 +108,7 @@ public static class Act6To8Encounters
         GameEvents.Kill.Add(owner, kill =>
         {
             if (kill.PlayerKill || kill.Player.Layout.Id != GemlingLegionEncounter.Area) return;
-            var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
+            var payload = kill.ToMonsterKill(global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GemlingLegionEncounter.OnMonsterKilled(payload));
         });
 
@@ -128,7 +128,7 @@ public static class Act6To8Encounters
         {
             if (kill.PlayerKill || kill.Player.Layout.Id != Act6To8SideBossPolish.ToxicConduits
                 || kill.VarietyId != Act6To8SideBossPolish.LingeringAberration) return;
-            var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
+            var payload = kill.ToMonsterKill(global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => Act6To8SideBossPolish.OnMonsterKilled(payload));
         });
     }

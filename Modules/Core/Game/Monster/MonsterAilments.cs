@@ -694,6 +694,8 @@ public static partial class Game
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (best is { Owner: { } owner } spread)
                 m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
+            if (started && best is { } applied)
+                ReportAilment(applied.Owner ?? player, id, m, "ignite", 0, applied.DamagePerSecond, applied.Until - now, now, applied.Origin);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
@@ -1146,6 +1148,14 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell, source: playerAilmentOwned ? player.Id : 0);
+        if (GameEvents.AilmentApplied.Any)
+        {
+            ReportElementalAilments(player, m, added);
+            foreach (var (ailment, instance) in alternate)
+                ReportAilment(player, targetId, m, ailment.Kind switch
+                    { AlternateKind.Scorch => "scorch", AlternateKind.Brittle => "brittle", _ => "sap" },
+                    instance.Magnitude, 0, instance.Until - now, now);
+        }
         if (owned && Player(Stat.KeystoneSharedSuffering) != 0)
         {
             foreach (var effect in added)

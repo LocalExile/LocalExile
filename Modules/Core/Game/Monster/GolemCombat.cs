@@ -757,6 +757,7 @@ public static partial class Game
             return;
         }
         var a = action.Ability; var at = g.Monster.Walk.Position(now);
+        using var attribution = new CombatSourceScope(MinionSource(player, a.Attack));
         if (ReleaseAscendedSentinelAttack(player, g, action, at, now)) return;
         if (g.Definition.Kind == ItemHarbingerFamily)
         {
@@ -823,7 +824,7 @@ public static partial class Game
             (dps, unitDps) = (dps * DoedreSewers.MinionDamageFactor(player), unitDps * DoedreSewers.MinionDamageFactor(player));
             g.Hazards.Add(new(a.Effect, at, now + GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0, a.Radius,
                 dps, DamageType.Chaos, Follows: true, Wither: a.Effect == 4337,
-                UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now });
+                UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now, Origin = CombatSourceScope.Current });
             return;
         }
         if (a.Effect == 5908)
@@ -907,7 +908,7 @@ public static partial class Game
             (dps, unitDps) = (dps * DoedreSewers.MinionDamageFactor(player), unitDps * DoedreSewers.MinionDamageFactor(player));
             if (dps > 0 || (unitDps > 0 && g.Definition.IsGolem))
                 g.Hazards.Add(new(a.Effect, at, now + 5, a.Radius, dps, DamageType.Fire,
-                    UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now });
+                    UnitDamagePerSecond: unitDps, NormalDamageIncrease: normalIncrease) { LastAt = now, Origin = CombatSourceScope.Current });
         }
         if (a.Effect == 4839)
         {
@@ -1232,6 +1233,7 @@ public static partial class Game
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         bool targetWasFullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
+        using var attribution = new CombatSourceScope(MinionSource(player, a.Attack));
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
@@ -1302,9 +1304,10 @@ public static partial class Game
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
-        target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
+        ReportElementalAilments(player, target,
+            target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
-            coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+            coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0));
         RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
@@ -1749,6 +1752,7 @@ public static partial class Game
                 double resisted = DamageModel.Mitigate(DamagePacket.Of(hazard.Type, raw, raw), t => MonsterDotResistance(m, t, now))[hazard.Type].Min;
                 double total = resisted * taken + hazard.DamageCarry.GetValueOrDefault(id);
                 int damage = (int)Math.Floor(total); hazard.DamageCarry[id] = total - damage;
+                using var attribution = new CombatSourceScope(hazard.Origin.AsDot("minion_hazard"));
                 if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, hazard.Type == DamageType.Chaos ? damage : 0, allyAt: centre,
                     damageOverTimeType: hazard.Type) is not { } hit) continue;
                 if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }

@@ -116,6 +116,7 @@ public static partial class Game
 
     public sealed class ActiveBrand
     {
+        internal CombatSourceContext Origin;
         public required long Id;
         public required ushort SkillId;
         public required int Effect;
@@ -188,6 +189,7 @@ public static partial class Game
 
     sealed class PendingMeteor
     {
+        internal CombatSourceContext Origin;
         public required uint VisualId;
         public required ushort SkillId;
         public required int Effect;
@@ -205,7 +207,7 @@ public static partial class Game
 
     internal sealed class WintertideEndDot(SpawnedMonster monster, double now)
     {
-        readonly record struct Effect(double Start, double Until, double Dps, Player? Owner);
+        readonly record struct Effect(double Start, double Until, double Dps, Player? Owner, CombatSourceContext Origin);
         public readonly SpawnedMonster Monster = monster;
         readonly List<Effect> effects = [];
         double last = now, carry;
@@ -214,7 +216,8 @@ public static partial class Game
         public double Until => effects.Count == 0 ? 0 : effects.Max(e => e.Until);
         public bool NeedsAdvance(double now) => now > last;
 
-        public void Apply(double start, double until, double dps, Player? owner = null) => effects.Add(new(start, until, dps, owner));
+        public void Apply(double start, double until, double dps, Player? owner = null, CombatSourceContext origin = default) =>
+            effects.Add(new(start, until, dps, owner, origin));
 
         public bool HasOwner(Player owner) => effects.Exists(e => ReferenceEquals(e.Owner, owner));
 
@@ -251,6 +254,7 @@ public static partial class Game
             if (now <= last) return 0;
             int dealt = 0;
             Player? owner = carryOwner;
+            CombatSourceContext origin = default;
             double damage = carry;
             void Settle()
             {
@@ -258,6 +262,7 @@ public static partial class Game
                 if (whole <= 0) return;
                 dealt += whole;
                 damage -= whole;
+                using var attribution = new CombatSourceScope(origin);
                 apply?.Invoke(owner, whole);
             }
             while (last < now && effects.Count > 0)
@@ -278,6 +283,7 @@ public static partial class Game
                         damage = 0;
                         owner = strongest.Owner;
                     }
+                    origin = strongest.Origin;
                     damage += (next - last) * strongest.Dps * (factorBetween?.Invoke(last, next) ?? factor);
                 }
                 last = next;
@@ -299,6 +305,7 @@ public static partial class Game
         public (int Stages, int MaxStages) WintertideIntensity;
         public double WintertideCarry;
         public double WintertidePending;
+        public CombatSourceContext WintertideOrigin;
         public SpawnedMonster? WintertideTarget;
     }
 
@@ -640,19 +647,21 @@ public static partial class Game
             await WhilePaused(player);
             if (player.Closed || player.LeavingArea || !current() || player.ActionInterruptionGeneration != recoveryGeneration
                 || !SameTriggerSource(source, SupportedSkill(player, skillId))) break;
-            spawned |= await ResolveCastBrand(player, skillId, gem, to, recoveryGeneration, current);
+            spawned |= await ResolveCastBrand(player, skillId, gem, to, recoveryGeneration, current, criticalRoll?.Source ?? default);
         }
         return spawned;
     }
 
     internal static async Task<bool> ResolveCastBrand(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) to,
-        int? recoveryGeneration, Func<bool> current)
+        int? recoveryGeneration, Func<bool> current, CombatSourceContext origin = default)
     {
+        origin = ExecutionSource(player, skillId, gem.Effect, SkillDelivery.Direct, origin);
         bool spawned = false;
         await SendWorldBatch(player, [], admission =>
         {
             var bytes = new WorldRecordBuilder(player, admission);
+            using var attribution = new CombatSourceScope(origin);
             spawned = ResolveCastBrandLocked(player, skillId, gem.Effect, to, recoveryGeneration, current, bytes);
             return bytes.Count > 0 ? bytes.Build() : null;
         });
@@ -689,6 +698,9 @@ public static partial class Game
         var place = player.Layout.WalkableFor(to.X, to.Y, 0) ? to : totem?.At ?? player.Walk.Position(now);
         var session = ProjectilesFor(player);
 
+        var origin = ExecutionSource(player, skillId, effect, totem is not null ? SkillDelivery.Totem
+            : placement is null ? SkillDelivery.Direct : placement.Device.Mine ? SkillDelivery.Mine : SkillDelivery.Trap,
+            placement?.Device.CombatSource ?? default);
         for (int i = 0; i < count; i++)
         {
             while (state.Brands.Count >= maxTotal && state.Brands.Count > 0)
@@ -698,6 +710,7 @@ public static partial class Game
             var distiller = totem is null ? CastingMasterDistiller(player, skillId)
                 : TotemDistillers.TryGetValue(totem, out var capturedDistiller) ? capturedDistiller : null;
             if (distiller is not null) BrandDistillers.Add(brand, distiller);
+            brand.Origin = origin;
             brand.Placement = placement;
             brand.Totem = totem;
             if (placement is null) brand.SourceLifetime = CaptureGemSourceLifetimeLocked(player, skillId, effect);
@@ -992,6 +1005,7 @@ public static partial class Game
                 chance += BrandStat(playerStats, "wintertide_and_arcanist_brand_branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%");
             if (chance > 0 && AreaRng(player).Next(100) < chance && kill.Monster.MaxLife > 0)
             {
+                using var attribution = new CombatSourceScope(SecondaryArea(kill.Source, "branded_explosion"));
                 double chaosDmg = kill.Monster.MaxLife * 0.25;
                 double now = AreaTime(player);
                 foreach (var (id, m) in player.Area.Monsters.ToArray())
@@ -1006,6 +1020,7 @@ public static partial class Game
                     int damage = physical == 0 ? chaos : ActorScale.Saturate((long)chaos + MonsterTakesMitigated(m,
                         DamagePacket.Of(DamageType.Physical, physical, physical), spell: false, now));
                     if (damage <= 0 || ApplyTypedMonsterHitLocked(player, m, damage, chaos,
+                        breakdown: mitigated.Add(DamageType.Physical, new(physical, physical)),
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
                     CommitAcceptedHitLocked(player, id, m, hit, damage, now, "branded enemy explosion", playerKill: true);
@@ -1180,6 +1195,7 @@ public static partial class Game
                 vis.WintertideTarget = target;
                 vis.WintertideCarry = vis.WintertidePending = 0;
             }
+            vis.WintertideOrigin = brand.Origin.AsDot("wintertide");
             vis.WintertidePending += (until - from) * brand.WintertidePrimaryDps
                 * MonsterDotTakenOver(target, DamageType.Cold, from, until, until);
         }
@@ -1433,6 +1449,7 @@ public static partial class Game
         ProjectileSession session, BrandState state, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
         double now, WorldRecordBuilder bytes, uint recallCircle = 0)
     {
+        using var attribution = new CombatSourceScope(brand.Origin);
         switch (brand.Family)
         {
             case BrandFamily.Conduit:
@@ -1539,6 +1556,7 @@ public static partial class Game
 
         state.Meteors.Add(new PendingMeteor
         {
+            Origin = brand.Origin,
             VisualId = visualId,
             SkillId = brand.SkillId,
             Effect = brand.Effect,
@@ -1559,6 +1577,7 @@ public static partial class Game
         Player player, BrandState state, PendingMeteor meteor, IReadOnlyDictionary<uint, int> playerStats,
         double now, WorldRecordBuilder bytes)
     {
+        using var attribution = new CombatSourceScope(meteor.Origin);
         if (meteor.Totem is not null) playerStats = TotemCasterStats(playerStats);
         using var distillerScope = meteor.Totem is { } totem && TotemDistillers.TryGetValue(totem, out var distiller)
             ? new MasterDistillerScope(distiller) : null;
@@ -1930,7 +1949,7 @@ public static partial class Game
                 || m.OwnerId is not null || Dist(m.Walk.Position(now), at) > radius) continue;
             var end = WintertideEndsOf.GetValue(m, target => new(target, now));
             state.WintertideEnds[id] = end;
-            end.Apply(now, now + duration / m.RecipientDebuffRate, dps, player);
+            end.Apply(now, now + duration / m.RecipientDebuffRate, dps, player, brand.Origin.AsDot("wintertide_end"));
             if (canChill)
                 WintertideChillLocked(player, brand, m, duration, now, Get, playerStats);
         }
@@ -1940,6 +1959,7 @@ public static partial class Game
     {
         foreach (var (id, vis) in state.MonsterVisuals)
         {
+            using var attribution = new CombatSourceScope(vis.WintertideOrigin);
             double pending = vis.WintertidePending;
             if (!(pending > 0)) continue;
             vis.WintertidePending = 0;

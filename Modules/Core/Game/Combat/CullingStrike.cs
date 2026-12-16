@@ -119,6 +119,7 @@ public static partial class Game
             damage = (int)Math.Min(damage, Math.Max(0, (long)m.Life - 1));
             threshold = 0;
         }
+        m.Culled = false;
         uint beforeHit = m.Life;
         var hitOrder = HitOrder(player, player.Id);
         var lifeOrder = new WorldOrder(hitOrder.Key, hitOrder.Life);
@@ -152,6 +153,7 @@ public static partial class Game
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
 
+        m.Culled = hit.Life == 0;
         if (hit.Life == 0 && m.Hostile)
         {
             if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));

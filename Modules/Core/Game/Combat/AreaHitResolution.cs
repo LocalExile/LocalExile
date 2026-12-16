@@ -494,6 +494,8 @@ public static partial class Game
     static VictimHitOutcome ExecuteVictimHitLocked(AreaHitExecutionState state, int victim, uint id, SpawnedMonster m,
         bool isSplashVictim, double splashScale, bool sunderShockwave)
     {
+        using var attribution = new CombatSourceScope(isSplashVictim || sunderShockwave
+            ? state.Source with { Flags = state.Source.Flags | CombatSourceFlags.Area } : state.Source);
         var context = state.Context;
         var overlay = state.Overlay;
         if (state.TectonicSlamMore != 1 || overlay.Boneshatter is not null)

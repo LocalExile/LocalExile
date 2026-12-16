@@ -56,17 +56,17 @@ public sealed class BreachWorldHost
         uint id = kill.Monster.ObjectId;
         if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.ContainsKey(id))
         {
-            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            var death = kill.ToMonsterKill(ModMonster(kill.Monster, kill.At));
             kill.Later(() => Unstable.CreditDeath(death, instance, encounter, indirect: true));
         }
         else if (Hives.Of(instance) is { } hive && hive.AllMonsterIds.ContainsKey(id))
         {
-            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            var death = kill.ToMonsterKill(ModMonster(kill.Monster, kill.At));
             kill.Later(() => Hives.CreditDeath(death, instance, hive, indirect: true));
         }
         else if (Fortresses.Of(instance) is { } fortress && fortress.AllMonsterIds.ContainsKey(id))
         {
-            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            var death = kill.ToMonsterKill(ModMonster(kill.Monster, kill.At));
             kill.Later(() => Fortresses.CreditDeath(death, instance, fortress, indirect: true));
         }
     }

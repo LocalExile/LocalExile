@@ -7,6 +7,8 @@
 public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
+    internal CombatSourceContext Source { get; set; } = CombatSourceScope.Current;
+    internal Game.CastLifecycle? Cast { get; set; }
     int? bifurcatedValue;
     internal bool Forced { get; set; }
     internal bool AmbushExerted { get; private set; }

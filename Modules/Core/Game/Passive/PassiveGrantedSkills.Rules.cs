@@ -576,6 +576,7 @@ public static partial class Game
                 own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
             else return;
         }
+        var origin = TriggeredSource(player, 0, skill.Effect);
         var area = SkillAreaStats(player, own, skill.Effect);
         int radius = SkillArea.Radius(PassiveGrantedSkills.FootstepExplosionRadius,
             name => name is var k ? area.GetValueOrDefault(k) : 0, spell: true);
@@ -604,6 +605,7 @@ public static partial class Game
 
         using (ProjectileMutation(player))
         {
+            using var attribution = new CombatSourceScope(origin);
             // Revalidate the actual grant after visual output. A refunded/retired source cannot admit a stale plan.
             if (!CurrentSource() || player.Closed || player.LeavingArea
                 || player.RageRetired || player.PlayerLife == 0 || player.Paused || !FootstepSkills(player, ProjectileWorldTime(player)).Contains(skill)) return;

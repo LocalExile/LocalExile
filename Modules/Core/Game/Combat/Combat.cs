@@ -38,13 +38,14 @@ public static partial class Game
         return generation;
     }
 
-    internal static void AbortStartedChannel(Player player, int? generation)
+    internal static void AbortStartedChannel(Player player, int? generation, string reason = "aborted")
     {
         if (generation is not int started) return;
+        using var events = new LifecycleBatch();
         lock (LevelUpdatesFor(player).Gate)
         {
             if (player.ChannelGeneration != started) return;
-            FinishModChannel(player, started, release: false);
+            FinishModChannel(player, started, release: false, reason);
             ChannelHitSupports.Remove(player);
             double at = AreaTime(player);
             RetireChargedDashLocked(player, started);
@@ -663,6 +664,11 @@ public static partial class Game
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
             still: () => PlayerActionCurrent(player, action), attack: true);
+        int attackEffect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attackId ? SkillsFor(player).EffectRow(attackId) : -1;
+        criticalRoll.Source = SkillSource(player, use.SkillId, attackEffect, flags: CombatSourceFlags.Attack
+            | (ranged ? CombatSourceFlags.Projectile : CombatSourceFlags.Melee));
+        criticalRoll.Cast = CastLifecycle.Begin(player, criticalRoll.Source, target, use.TargetId, DurationMs(duration));
+        using var windup = new AttackWindup(criticalRoll.Cast);
         criticalRoll.Forced |= ConsumeLashOfRetributionCritLocked(player, begun);
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
@@ -699,12 +705,15 @@ public static partial class Game
             if (!started && !await SendOrdinaryRangedAction(player, actionRecords, actionLog, action, projectileEpoch)) return;
         }
         else if (!started) await SendWorldRecords(player, player.Id, () => actionRecords, actionLog, still: () => PlayerActionCurrent(player, action));
-        if (m.Life == 0) return;
+        if (m.Life == 0)
+        {
+            if (!ranged) criticalRoll.Cast?.Finish(false, "target_lost");
+            return;
+        }
         // A ranged target is an aim, not a reserved hit: the released arrow/bolt owns collision and damage.
         if (ranged) return;
         // A Strike's spirit strikes and previous-location strike are chosen as the swing starts, as the client chooses them
         // (StrikeTargets): the default attack is a Strike.
-        int attackEffect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attackId ? SkillsFor(player).EffectRow(attackId) : -1;
         var ownPenetration = attackEffect >= 0
             ? SkillsFor(player).EffectStats(attackEffect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2) : null;
         if (distiller.Any)
@@ -725,6 +734,7 @@ public static partial class Game
         double contact = DefaultAttackContactDelay(player, duration, here, stop, departedAt, arrive, use.Sequence);
         await AreaDelay(player, started ? Math.Max(0, begun + contact - AreaTime(player)) : contact);
         await WhilePaused(player);
+        criticalRoll.Cast?.Finish(PlayerActionCurrent(player, action) && player.PlayerLife > 0);
         // A swing breaks the breakables it reaches, as a click or a chest-opening warcry does (GameEvents.BreakablesHit).
         await GameEvents.RunBreakablesHit(player, target, 2);
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
@@ -789,6 +799,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} cancelled by a later action");
                     return false;
                 }
+                using var attribution = new CombatSourceScope(isSplash
+                    ? criticalRoll.Source with { Flags = criticalRoll.Source.Flags | CombatSourceFlags.Area } : criticalRoll.Source);
                 // A message-level scope can predate the swing; contact reads a fresh caller snapshot.
                 using var contactStats = new PlayerStatScope(player, fresh: true);
                 // Settle Rage at accepted contact before this hit's gain. It is a final multiplier on the attack packet,
@@ -1059,7 +1071,7 @@ public static partial class Game
                 }
                 ReportMonsterHitLocked(player, targetId, m, damage, damage - directDamage, initialChaosDamage,
                     lifeBefore, shieldBefore, critical, directPlayerHit: true, reflected: false, contactAt,
-                    breakdown: defaultTaken);
+                    breakdown: defaultTaken, afterWard: afterWard);
                 int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
@@ -2656,26 +2668,28 @@ public static partial class Game
             ? landing : origin;
     }
 
-    static Action PrepareTriggeredWintryBlast(Player player, ProjectileSession session, ushort skillId,
+    static Action PrepareTriggeredWintryBlast(Player player, TriggerPayloadContext ctx, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, uint targetId,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget)
     {
         var critical = CaptureSkillCriticalRoll(player, skillId);
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem, triggered: true);
         bool Current() => current() && sacrifice.Current && player.PlayerLife > 0 && !InTown(player);
-        return () => session.Enqueue(async () =>
+        return () => ctx.Enqueue(async () =>
         {
-            if (!Current()) return;
+            if (!Current()) return false;
             var now = ProjectileWorldTime(player);
             var origin = player.Walk.Position(now);
             var landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
             if (landing != origin)
             {
-                if (await CommitTravelLanding(player, landing, Current) is not { } departure) return;
+                if (await CommitTravelLanding(player, landing, Current) is not { } departure) return false;
                 origin = departure;
             }
+            critical.Source = ctx.Source;
             await Hit(origin);
             if (landing != origin) await Hit(landing);
+            return true;
         });
 
         Task Hit((int X, int Y) centre) => AreaSkillHitForUse(null, player, skillId, gem, centre, centre,
@@ -2922,15 +2936,15 @@ public static partial class Game
             double release = start + AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false));
             var pen = actionToken is int rainAction
                 ? SchedulePoetsPen(player, session, skillId, sequence, rainAction, start + attackSeconds, to) : null;
-            session.Runtime.Schedule(Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(release)), () =>
+            session.ScheduleContact(GameServer.Core.Projectiles.ProjectileRuntime.Time(release),
+                () => player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
+                    && (cooldownUse?.Current(player) ?? (actionToken is null || PlayerActionCurrent(player, actionToken.Value)))
+                    && SameTriggerSource(source, SupportedSkill(player, skillId))
+                    && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null, () =>
             {
-                if (session.Active && player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
-                    && SameTriggerSource(source, SupportedSkill(player, skillId)) && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null)
-                {
-                    ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
-                    pen?.Invoke();
-                }
-            });
+                ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
+                pen?.Invoke();
+            }, rainCritical);
             return Task.CompletedTask;
         }
         // Winter Orb's orb fires its own volleys while the channel runs (WinterOrb.cs), not once at the cast.
@@ -3061,7 +3075,9 @@ public static partial class Game
         var timedAreaCast = TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)) ? CastMs(player, gem.Effect, skillId) : null;
         var fallingStorm = IsFallingStorm(player, gem.Effect) && CastMs(player, gem.Effect, skillId) is int stormCast
             ? (Session: ProjectilesFor(player), Cast: stormCast) : ((ProjectileSession Session, int Cast)?)null;
-        bool CanReleaseTimedSpell() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
+        bool CanReleaseTimedSpell() => player.PlayerLife > 0 && !player.LeavingArea && !player.Closed
+            && player.ActionInterruptionGeneration == recoveryGeneration
+            && (cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken));
         if (doubleStrikePairs is { } pairs) return PlayDoubleStrikePairs(pairs);
         if (!spell && meleeRepeats > 0 && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action)
             return PlayFlickerStrikeRepeats();
@@ -3342,13 +3358,12 @@ public static partial class Game
             }
             if (SpatialSpellEffect(SkillsFor(player).EffectId(gem.Effect)) && CastMs(player, gem.Effect, skillId) is int spatialCast)
             {
-                bool Current() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
                 double windup = sealDelay + spatialCast / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 var session = ProjectilesFor(player);
                 for (int i = -1; i < cascadeAreas.Count; i++)
                     session.ScheduleSpatialSpell(gem, from, i < 0 ? to : cascadeAreas[i], windup + WaveDelay(i),
-                        Current, sacrifice, criticalRoll, sequence, repeat, more, targetId: i < 0 ? targetId : 0);
+                        CanReleaseTimedSpell, sacrifice, criticalRoll, sequence, repeat, more, targetId: i < 0 ? targetId : 0);
                 continue;
             }
             void Hit((int X, int Y) centre, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, double wave = 0) => jobs.Add(ExecuteAreaSkillHitAsync(new SkillCastContext
@@ -3720,7 +3735,9 @@ public static partial class Game
             // Winter Orb's orb outlives its channel (WinterOrb.cs): it keeps firing on its decaying stages until the
             // duration they leave runs out, and death or an area change retires it with the connection. It has no object
             // of its own to remove: the client draws the orb from the stage buff.
-            FinishModChannel(player, generation, release: false);
+            FinishModChannel(player, generation, release: false,
+                player.LeavingArea || player.Closed ? "area_change" : !CurrentGameWork ? "unload"
+                : player.PlayerLife == 0 || player.HitRecovery.Active(AreaTime(player)) ? null : "aborted");
             if (orbEffect != 0) WinterOrbRelease(player, generation, action);
             if (snipe) await FinishSnipe(player, generation, action);
             if (scourge) RetireScourgeChannel(player, generation, action);
@@ -3915,6 +3932,7 @@ public static partial class Game
 
     static (int X, int Y)? EndChannel(Player player, double at)
     {
+        using var events = new LifecycleBatch();
         var session = player.ProjectileRuntime as ProjectileSession;
         var lycia = session?.LyciaChannel;
         if (session is not null && lycia is not null)
@@ -3922,6 +3940,7 @@ public static partial class Game
                 FinishLyciaChannel(session, lycia, GameServer.Core.Projectiles.ProjectileRuntime.Time(at));
         lock (LevelUpdatesFor(player).Gate)
         {
+            using var attribution = new CombatSourceScope(player.ChannelCombatSource.Source);
             FinishModChannel(player, player.ChannelGeneration, release: true);
             var landing = ReleaseChargedDashLocked(player, at);
             ReleaseDivineIreLocked(player, at, lycia);
@@ -4505,15 +4524,17 @@ public static partial class Game
         HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
     static uint CaptureMonsterShieldForDotLocked(GameArea area, SpawnedMonster m) =>
-        GameEvents.MonsterDamageOverTime.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
+        (GameEvents.MonsterDamageOverTime.Any || GameEvents.Kill.Any || GameEvents.MonsterKilled.Any)
+        && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
     static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
         int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
-        double now, DamagePacket? breakdown = null, DamageType? singleType = null)
+        double now, DamagePacket? breakdown = null, DamageType? singleType = null, int? afterWard = null)
     {
         if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
             GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
-        if (!GameEvents.MonsterHitDealt.Any) return;
+        bool killed = lifeBefore > 0 && m.Life == 0;
+        if (!killed && !GameEvents.MonsterHitDealt.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0
             ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
@@ -4567,23 +4588,51 @@ public static partial class Game
         }
         phys += extraPhys;
 
+        var source = CombatSourceScope.Current;
+        if (source.ExecutionId == 0) source = CombatSourceContext.Create(flags: CombatSourceFlags.Secondary, depth: TriggerDepth);
+        if (reflected) source = source with { Flags = source.Flags | CombatSourceFlags.Reflected };
+        int overkill = killed ? CombatSourceContext.ComputeOverkill(afterWard ?? damage, lifeLost, shieldLost) : 0;
+        if (killed && m.Culled) source = source with { Flags = source.Flags | CombatSourceFlags.Culling };
+        if (killed)
+        {
+            int largest = Math.Max(Math.Max(phys, fire), Math.Max(cold, Math.Max(lightning, chaos)));
+            DamageType? type = largest == 0 ? singleType : largest == phys ? DamageType.Physical
+                : largest == fire ? DamageType.Fire : largest == cold ? DamageType.Cold
+                : largest == lightning ? DamageType.Lightning : DamageType.Chaos;
+            m.KillingBlow = new(source, damage, lifeLost, shieldLost, critical, type) { Overkill = overkill };
+        }
+        if (!GameEvents.MonsterHitDealt.Any) return;
         GameEvents.RunMonsterHitDealt(new MonsterHitDealt(
             player, targetId, m, damage, lifeLost, shieldLost,
             phys, fire, cold, lightning, chaos,
-            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now));
+            critical, directPlayerHit, killed, reflected, now)
+            { Source = source, Overkill = overkill });
     }
 
     static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
-        int damage, uint lifeBefore, uint shieldBefore, double now)
+        int damage, uint lifeBefore, uint shieldBefore, double now, CombatSourceContext source = default)
     {
-        if (!GameEvents.MonsterDamageOverTime.Any) return;
+        bool killed = lifeBefore > 0 && m.Life == 0;
+        if (!killed && !GameEvents.MonsterDamageOverTime.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0
             ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
             : 0;
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
+        CommitDotEvent(player, targetId, m, type, damage, lifeLost, shieldLost, killed, now, source);
+    }
+
+    static void CommitDotEvent(Player player, uint targetId, SpawnedMonster m, DamageType type, int damage,
+        int lifeLost, int shieldLost, bool killed, double now, CombatSourceContext source, int? tickOverkill = null)
+    {
+        if (source.ExecutionId == 0) source = CombatSourceScope.Current.AsDot(source.SourceTag);
+        source = source.AsDot();
+        int overkill = killed ? tickOverkill ?? CombatSourceContext.ComputeOverkill(damage, lifeLost, shieldLost) : 0;
+        if (killed) m.KillingBlow = new(source, damage, lifeLost, shieldLost, false, type) { Overkill = overkill };
+        if (!GameEvents.MonsterDamageOverTime.Any) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
-            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now));
+            player, targetId, m, type, damage, lifeLost, shieldLost, killed, now)
+            { Source = source, Overkill = overkill });
     }
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
@@ -4601,6 +4650,7 @@ public static partial class Game
         double hitNow = ProjectileWorldTime(player);
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || MapPlayerRadiusBlocksDamage(player, m, hitNow)) return null;
         bool dot = damageOverTimeType is not null;
+        var source = CombatSourceScope.Current;
         // A closed door between the player and the monster stops the player's own hits, whatever the skill (a minion's hit
         // comes from its own place, allyAt). Damage over time already running and reflected damage go on.
         if (!dot && !reflected && playerSource && allyAt is null && player.SightBarrier.Count > 0)
@@ -4727,11 +4777,11 @@ public static partial class Game
         TriggerElementalRelicLocked(player, m, hit: !dot && damage > 0, killed: m.Life == 0, allyAt);
         if (!dot && allyAt is null && damage > 0 && !player.Reservations.Secondary) ReservationHitLocked(player, m);
         if (damageOverTimeType is { } dotType)
-            ReportMonsterDotLocked(player, m.ObjectId, m, dotType, damage, before, shieldBefore, hitNow);
+            ReportMonsterDotLocked(player, m.ObjectId, m, dotType, damage, before, shieldBefore, hitNow, source);
         else
             ReportMonsterHitLocked(player, m.ObjectId, m, damage, totalImpaleBonus, initialChaosDamage,
                 before, shieldBefore, critical, directPlayerHit: ownHit ?? (allyAt is null), reflected: reflected, hitNow,
-                breakdown: breakdown, singleType: singleType);
+                breakdown: breakdown, singleType: singleType, afterWard: afterWard);
         return new(m.Life, starts);
     }
 

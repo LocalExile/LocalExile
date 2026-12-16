@@ -726,6 +726,9 @@ public static partial class Game
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
+            if (criticalRoll.Source.ExecutionId == 0)
+                criticalRoll.Source = SkillSource(player, skillId, gem.Effect, depth: 1);
+            using var attribution = new CombatSourceScope(criticalRoll.Source);
             // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
             int exertingWarcries = w.VaalDouble || w.Repeating ? 0
                 : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries

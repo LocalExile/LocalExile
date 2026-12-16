@@ -6,6 +6,8 @@ public sealed record SkillExecution(Player Player, ushort SkillId, Game.Supporte
     uint Emitter = 0, int Repeat = 0, int Stage = 0, double DamageMore = 1)
 {
     internal SkillCriticalRoll? CriticalRoll { get; init; }
+    public CombatSourceContext Source { get; init; } = Game.ExecutionSource(Player, SkillId, Skill.Effect, Delivery);
+    internal CombatSourceContext ResolvedSource => Game.ExecutionSource(Player, SkillId, Skill.Effect, Delivery, Source);
 }
 
 /// <summary>Callbacks run synchronously on the game timeline after native admission and payment.
@@ -41,8 +43,14 @@ public static class SkillExecutionRegistry
 {
     internal sealed record Entry(long Id, string Owner, SkillHandler Handler)
     {
-        public bool Invoke(SkillExecution context, Action<SkillExecution>? callback) => callback is null
-            || GameEventOwners.Guard(Owner, nameof(SkillHandler), () => callback(context));
+        public bool Invoke(SkillExecution context, Action<SkillExecution>? callback)
+        {
+            if (callback is null) return true;
+            var source = context.ResolvedSource;
+            if (source != context.Source) context = context with { Source = source };
+            using var scope = new CombatSourceScope(source);
+            return GameEventOwners.Guard(Owner, nameof(SkillHandler), () => callback(context));
+        }
     }
 
     static long next;
@@ -137,7 +145,7 @@ public static partial class Game
         if (!Current()) return false;
         var use = new SkillExecution(player, state.SkillId, skill, state.From, state.To, state.TargetId, state.Sequence,
             state.Context.TriggeredCurrent is null ? SkillDelivery.Direct : SkillDelivery.Trigger,
-            player.Id, DamageMore: state.VaalUse?.PactDamageMore ?? 1) { CriticalRoll = state.CriticalRoll };
+            player.Id, DamageMore: state.VaalUse?.PactDamageMore ?? 1) { CriticalRoll = state.CriticalRoll, Source = state.Source };
         if (state.Context.Immediate || state.Context.LocationInstant || SkillsFor(player).IsInstant(skill.Effect))
             return RunModSkill(use, registration);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
@@ -151,8 +159,15 @@ public static partial class Game
         for (int i = 0; i <= repeats; i++)
         {
             var release = use with { Repeat = i };
-            session.ScheduleContact(ProjectileRuntime.Time(start + contact + i * seconds), Current,
-                () => RunModSkill(release, registration));
+            bool Valid()
+            {
+                if (SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(skill.Effect))?.Id == registration
+                    && GemSourceLifetimeCurrentLocked(player, state.SkillId, skill.Effect, lifetime)) return Current();
+                state.Cast?.Finish(false, "unload");
+                return false;
+            }
+            session.ScheduleDelivery(ProjectileRuntime.Time(start + contact + i * seconds), Valid,
+                () => RunModSkill(release, registration), state.CriticalRoll);
         }
         return true;
     }
@@ -164,7 +179,7 @@ public static partial class Game
     {
         var player = state.Player;
         var use = new SkillExecution(player, state.SkillId, SupportedSkill(player, state.SkillId), state.From,
-            state.To, state.TargetId, state.Sequence, SkillDelivery.Direct, player.Id);
+            state.To, state.TargetId, state.Sequence, SkillDelivery.Direct, player.Id) { Source = state.Source };
         ModChannels.AddOrUpdate(player, new(state.ChannelGeneration!.Value, entry.Id, use));
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
         return entry.Invoke(use, entry.Handler.OnChannelStart);
@@ -174,19 +189,24 @@ public static partial class Game
     {
         if (!ModChannels.TryGetValue(player, out var channel) || channel.Generation != generation) return false;
         var entry = SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(channel.Use.Skill.Effect));
-        if (entry?.Id != channel.Registration) { AbortStartedChannel(player, generation); return true; }
+        if (entry?.Id != channel.Registration)
+        {
+            AbortStartedChannel(player, generation, "unload");
+            return true;
+        }
         var handler = entry.Handler;
         var use = channel.Use with { Skill = SupportedSkill(player, channel.Use.SkillId) };
         if (use.Stage < handler.MaxStages) use = use with { Stage = use.Stage + 1 };
         ModChannels.AddOrUpdate(player, channel with { Use = use });
         if (!entry.Invoke(use, handler.OnChannelTick ?? handler.Execute)
             || use.Stage != channel.Use.Stage && !entry.Invoke(use, handler.OnChannelStage))
-            AbortStartedChannel(player, generation);
+            AbortStartedChannel(player, generation, "aborted");
         return true;
     }
 
-    static void FinishModChannel(Player player, int generation, bool release)
+    static void FinishModChannel(Player player, int generation, bool release, string? reason = null)
     {
+        FinishChannelSource(player, generation, release, reason);
         if (!ModChannels.TryGetValue(player, out var channel) || channel.Generation != generation) return;
         ModChannels.Remove(player);
         var entry = SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(channel.Use.Skill.Effect));

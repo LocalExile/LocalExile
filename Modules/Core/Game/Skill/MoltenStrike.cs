@@ -186,7 +186,15 @@ public static partial class Game
                 recoveryGeneration, targetId, sequence, actionToken, cooldownUse, roll, acceptedAt,
                 repeat, meleeRepeats, attackSeconds, repeat * repeatInterval, ruthless,
                 fifthAttack, repeat == 0 ? armFifthBuff : (ushort)0, cryExerted, ancestralTargets, rallyingDamage, traumaUse, repeatTargets));
-        return Task.WhenAll(jobs);
+        var swings = Task.WhenAll(jobs);
+        return roll.Cast is { } cast ? AwaitSwings(swings, cast) : swings;
+
+        static async Task AwaitSwings(Task swings, CastLifecycle cast)
+        {
+            await swings;
+            // No swing reached contact if the use is still pending.
+            cast.Finish(false);
+        }
     }
 
     public static Task ExecuteMoltenStrikeSwing(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -290,6 +298,7 @@ public static partial class Game
         {
             if (!Current() || Replaced() || player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused)
                 return;
+            criticalRoll.Cast?.Finish(true);
             double now = ProjectileWorldTime(player);
             var playerAt = player.Walk.Position(now);
             // A dual-wielded use's hand (AttackHands): its reach, hit, chance and local modifiers.
@@ -514,6 +523,8 @@ public static partial class Game
                 bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
+                using var attribution = new CombatSourceScope(ExecutionSource(player, skillId, gem.Effect,
+                    SkillDelivery.Direct, criticalRoll.Source));
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).WithHand(playerStats, hand), cullPlayer: null,
                     chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now),

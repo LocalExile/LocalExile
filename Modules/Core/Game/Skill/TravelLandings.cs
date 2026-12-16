@@ -63,19 +63,18 @@ public static partial class Game
         {
             int index = repeat;
             long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup + index * interval));
-            session.Runtime.Schedule(release, () => Release(index));
+            session.ScheduleDelivery(release, () => SourceCurrent() && current(), () => Release(index), critical);
         }
         return true;
 
-        void Release(int repeat)
+        bool Release(int repeat)
         {
-            if (!SourceCurrent() || !current()
-                || !vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return;
+            if (!vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return false;
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var origin = vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination;
             var landing = MovementLanding(player, gem.Effect, origin, aim);
             // Repeats may use the exact destination of the preceding marker.
-            if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
+            if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return false;
             var playerStats = CharacterPlayerStats(player);
             int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
             double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own);
@@ -85,7 +84,7 @@ public static partial class Game
                 {
                     if (SourceCurrent()) WarpEnemies(player, session, gem, origin, landing, source, critical, SourceCurrent, vaalDamageMore);
                 });
-                return;
+                return true;
             }
             var castSacrifice = sacrifice ??= new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
             castSacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
@@ -107,6 +106,7 @@ public static partial class Game
                     if (departure != landing) await Hit(landing);
                 });
             });
+            return true;
         }
     }
 

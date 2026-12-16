@@ -50,6 +50,8 @@ public static partial class Game
                 }
             }
             if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot, walkAction)) return;
+            BeginGroundShot(player, use.SkillId, aim, duration, shot.CriticalRoll);
+            using var windup = new AttackWindup(shot.CriticalRoll.Cast);
             using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
                 still: () => OrdinaryRangedReleaseCurrent(player, shot.Action, epoch), attack: true);
@@ -59,6 +61,13 @@ public static partial class Game
                 aim, duration, shot.Action, epoch, projectileId, use.Slot, shot.CriticalRoll, distiller);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+    }
+
+    internal static void BeginGroundShot(Player player, ushort skill, (int X, int Y) aim, double duration, SkillCriticalRoll roll)
+    {
+        int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
+        roll.Source = SkillSource(player, skill, effect, flags: CombatSourceFlags.Attack | CombatSourceFlags.Projectile);
+        roll.Cast = CastLifecycle.Begin(player, roll.Source, aim, 0, DurationMs(duration));
     }
 
     // The original action guards release only. Once created, an arrow or wand bolt owns the area's flight lifetime.

@@ -98,6 +98,68 @@ public static partial class Game
         public bool AllowDead;
         public bool TriggerbotsMayReplaceOrigin;
         public TriggerPayloadOptions Options = DefaultTriggerPayloadOptions;
+        public CombatSourceContext Source;
+        public Action? Prepared;
+
+        public void Release()
+        {
+            using var attribution = new CombatSourceScope(Source);
+            var cast = CastLifecycle.Begin(Player, Source, Aim, PreferredTarget, 0);
+            var previous = schedulingCast;
+            schedulingCast = cast;
+            try
+            {
+                // Some routes also notify their caller when the trigger is no longer valid.
+                bool current = cast is null || Current();
+                Prepared!();
+                if (cast is { Deferred: false }) cast.Finish(current);
+            }
+            catch (OperationCanceledException)
+            {
+                cast?.CancelUnscheduled("cancelled");
+                throw;
+            }
+            finally
+            {
+                schedulingCast = previous;
+                cast?.CancelUnscheduled();
+            }
+        }
+
+        // Capture this release, not a mutable context field. The output queue can run after another use
+        // or be discarded on teardown, so the session tracks the cast until delivery or invalidation.
+        public void Enqueue(Func<Task> deliver) => Enqueue(async () =>
+        {
+            await deliver();
+            return true;
+        });
+
+        public void Enqueue(Func<Task<bool>> deliver)
+        {
+            var cast = Session.DeferCast(schedulingCast);
+            var source = Source;
+            Session.Enqueue(async () =>
+            {
+                try
+                {
+                    if (!Session.Active || !Current()) { Session.SettleCast(cast, false); return; }
+                    Task<bool> delivery;
+                    using (new CombatSourceScope(source)) delivery = deliver();
+                    Session.SettleCast(cast, await delivery);
+                }
+                catch (Exception ex)
+                {
+                    Session.SettleCast(cast, false, ex is OperationCanceledException ? "cancelled" : "error");
+                    throw;
+                }
+            });
+        }
+
+        public Task<bool> ReleaseUtility()
+        {
+            using var attribution = new CombatSourceScope(Source);
+            return TryReleaseTriggeredNonProjectile(Player, Session, SkillId, Aim, Current, PreferredTarget, AllowDead);
+        }
     }
 
     public sealed class TriggeredActionToken
@@ -177,6 +239,7 @@ public static partial class Game
                     bool ran = c.Current() && RunModSkill(new(c.Player, c.SkillId, c.Gem,
                         c.BrandOrigin ?? c.Player.Walk.Position(AreaTime(c.Player)), c.Aim, c.PreferredTarget,
                         c.Options.ActionToken?.Sequence ?? 0, SkillDelivery.Trigger, c.Player.Id), registration);
+                    if (!ran) schedulingCast?.Finish(false, "aborted");
                     c.Options.ReleaseCompleted?.Invoke(ran);
                 };
             }),

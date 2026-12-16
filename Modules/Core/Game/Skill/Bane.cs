@@ -37,22 +37,25 @@ public static partial class Game
     static int BaneSupportRow(Player player, SupportedGem bane) => SkillsFor(player).EffectRow(
         SkillsFor(player).EffectId(bane.Effect) == "BaneAltX" ? "SupportDarkRitualAltX" : "SupportDarkRitual");
 
-    static async Task CastBane(Player player, ushort skill, SupportedGem gem, (int X, int Y) from, (int X, int Y) to,
+    static async Task<bool> CastBane(Player player, ushort skill, SupportedGem gem, (int X, int Y) from, (int X, int Y) to,
         int repeat, double radiusMore, Func<bool> current)
     {
-        if (CastMs(player, gem.Effect, skill) is not int milliseconds) return;
+        if (CastMs(player, gem.Effect, skill) is not int milliseconds) return false;
+        var source = CombatSourceScope.Current;
         double delay = milliseconds / 1000d
             * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         double contact = AreaTime(player) + delay;
         while (player.Paused || AreaTime(player) < contact)
         {
-            if (player.Closed || player.LeavingArea || !current()) return;
+            if (player.Closed || player.LeavingArea || !current()) return false;
             await AreaWait(PlayerUpdateRole.Minions, 25);
         }
         {
             var live = SupportedSkill(player, skill);
-            if (player.Closed || player.LeavingArea || !current() || !SameLinkedSkillSource(gem, live)) return;
+            if (player.Closed || player.LeavingArea || !current() || !SameLinkedSkillSource(gem, live)) return false;
+            using var attribution = new CombatSourceScope(source);
             BaneContactLocked(player, skill, live, SpellCentre(player, gem.Effect, from, to), radiusMore, ProjectileWorldTime(player));
+            return true;
         }
     }
 
