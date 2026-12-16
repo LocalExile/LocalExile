@@ -297,6 +297,7 @@ public static partial class Game
         List<Charges.Carried> carried;
         if (player.PlayerLife == 0) ChargesOf(player).Die();
         carried = ChargesOf(player).State.Carry(AreaTime(player));
+        if (ChargesOf(player).State.CarryBrine(AreaTime(player)) is { } brine) carried.Add(brine);
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
@@ -379,6 +380,12 @@ public static partial class Game
         }
         if (AtMaximum(ChargeType.Power) && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
             finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
+        if (session.Brine is int brine and > 0)
+        {
+            finalAdded[Stat.CurrentBrineCharges] = brine;
+            foreach (var (perCharge, total) in BrineCharges.Gains)
+                finalAdded[total] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(total) + (long)Coefficient(perCharge) * brine);
+        }
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))
@@ -647,13 +654,22 @@ public static partial class Game
             // their stats (a Frenzy Charge's speed) and orbited the character with nothing on the bar until they ran out.
             if (InTown(player))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area dropped in town: " +
-                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)}")));
+                    string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
-                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
+                    string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
+        }
+        if (player.PlayerLife > 0)
+        {
+            // A hot-reload retired the previous session and cleared Buffs on the player; re-state any surviving charges
+            // against current limits before the first step clamps them to the default maximum of 3.
+            session.ForgetShown();
+            if (player.Connection.PlayerSent
+                && (session.State.Brine.Held > 0 || Charges.Types.Any(t => session.State.Held(t) > 0)))
+                session.Observe(PlayerStatValues(player).GetValueOrDefault);
         }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
@@ -699,7 +715,7 @@ public static partial class Game
         {
             var session = ChargesOf(player);
             if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || session.AnyPresentationHeld(updates.Schedule.Now(player))
-                || ChargePresentationPending(session) || session.BowArrowsChanged
+                || ChargePresentationPending(session) || session.BowArrowsChanged || session.BrineChanged
                 || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
             ChargeTickers.Remove(updates);
             return false;
@@ -768,8 +784,9 @@ public static partial class Game
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (countsChanged)
             {
-                await SendChargeStats(player,
-                    string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}")));
+                string summary = string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}"));
+                if (session.Brine > 0) summary += $", {session.Brine} brine";
+                await SendChargeStats(player, summary);
             }
         }
         catch (OperationCanceledException) when (updates.Stop.IsCancellationRequested) { }

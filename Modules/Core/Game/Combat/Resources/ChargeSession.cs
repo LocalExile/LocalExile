@@ -11,7 +11,7 @@ using GameServer.Core.World;
 /// <see cref="Die"/> takes every gained charge at once. <see cref="Presentation"/> says which charge buffs the client
 /// must get or lose. Not thread-safe: the Gateway calls it in the area's frame.
 /// </summary>
-public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType, double>? gained = null,
+public sealed partial class ChargeSession(Charges.State? state = null, Action<ChargeType, double>? gained = null,
     Func<double>? clock = null, Func<double, double, double>? movingSeconds = null)
 {
     /// <summary>How often the ticker steps (seconds): expiry and periodic gains are this precise.</summary>
@@ -88,7 +88,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
     }
 
-    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0;
+    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0
+        || State.Brine.Held > 0;
 
     // With nothing held the ticker may have left the rate as it last was (TimesCharges): a gain rolled with these stats
     // is timed by their rate. Held charges keep the ticker's, as their deadlines always did.
@@ -142,6 +143,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         observedOnce = true;
         foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
+        Record(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
@@ -173,6 +175,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         timers.Reset();
         Degeneration.Clear(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
         LastHitAt = double.NegativeInfinity;
+        bool hadHeldBrine = State.Brine.Held > 0;
         bool any = State.Clear();
         Array.Clear(expected);
         Array.Clear(forcePresent);
@@ -181,7 +184,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         enduranceChargeLost = false;
         bool hadBowArrows = BowArrows != 0;
         BowArrows = 0;
-        if (hadBowArrows) Woken?.Invoke();
+        if ((hadHeldBrine || appliedBrine != 0) && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (any || hadBowArrows || hadHeldBrine || appliedBrine != 0) Woken?.Invoke();
         return any;
     }
 
@@ -363,6 +367,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+        observed[Charges.ConversionFlag(ChargeType.Endurance)] = stats(Charges.ConversionFlag(ChargeType.Endurance));
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -372,6 +378,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 State.Set(type, set.Count, now, limits[(int)type]);
                 expected[(int)type] = State.Held(type);   // the /charges command is not a loss
             }
+            if (set is { Type: null, Count: 0 }) State.Brine.Clear();
             log.Add(set.Type is { } t ? $"{Charges.Name(t)} charges set to {set.Count}" : "charges cleared");
             return;
         }
@@ -433,7 +440,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (var type in Charges.Types)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
         Settle(now, rng ?? Random.Shared, log);
-        bool changed = BowArrowsChanged;
+        bool changed = SettleBrine(now, log) | BowArrowsChanged;
         appliedBowArrows = BowArrows;
         foreach (var type in Charges.Types)
         {
@@ -502,12 +509,13 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             log.Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
+        if (TakeBrine(gain, toMaximum, now, rng, log)) return;
         int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
         // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
         // the gain leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
@@ -571,6 +579,6 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         return changes;
     }
 
-    /// <summary>Forgets the buffs sent (a new player object has none).</summary>
-    public void ForgetShown() => Array.Clear(shown);
+    /// <summary>Forgets the buffs sent (a new player object or post-reload session has none).</summary>
+    public void ForgetShown() => State.ForgetPresented();
 }
