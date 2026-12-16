@@ -4159,7 +4159,7 @@ public sealed partial class MercenaryModule
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
             }
-            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null, expiresToTrigger));
+            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload with { IsPlacedDeviceHit = true }, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null, expiresToTrigger) { Mine = mine, CannotRearm = native.GetValueOrDefault(Stat.MineCannotRearm) != 0 });
         }
     }
 
@@ -5070,6 +5070,7 @@ public sealed partial class MercenaryModule
 
         uint previousLife = target.Life;
         bool reaping = offence.Attack is { Effect: 10415, Spell: true };
+        bool bearTrap = offence.Attack is { Effect: 2100, IsPlacedDeviceHit: true };
         long beforePools = reaping || bearTrap ? (long)target.Life + MonsterEnergyShieldOf(target).Current : 0;
         bool attackDamageDealt = false;
         var attack = intimidatingExert ? offence.Attack with { IntimidatingExert = true } : offence.Attack;
@@ -5088,6 +5089,9 @@ public sealed partial class MercenaryModule
                 {
                     long lost = beforePools - target.Life - MonsterEnergyShieldOf(target).Current;
                     if (lost > 0 && reaping) GrantCompanionSoulrendLeech(player, comp, target, lost, now);
+                    if (lost > 0 && bearTrap && !target.Dead && target.Life > 0 && NativeMonsterSkillStats(SkillsFor(player), 2100, m.Level) is { } native)
+                        BearTrapOnHitLocked(target, ActorScale.Saturate(lost), now, stat => m.Effects[stat], native.GetValueOrDefault);
+                }
                 attackDamageDealt = weaponHit;
                 int claws = (hands.MainHand?.ItemClass == "Claw" ? 1 : 0) + (hands.OffHand?.ItemClass == "Claw" ? 1 : 0);
                 comp.HitRecovery.Hit(player, comp.EntityId, m, comp.ShieldPool, claws, targetId, target, previousLife,
