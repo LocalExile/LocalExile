@@ -53,6 +53,7 @@ public sealed partial class MercenaryModule
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
         public bool EarthquakePending;
+        public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
         public readonly List<CompanionSummon> ActiveSummons = [];
         public int GuardPoolRemaining;
         public int GuardAbsorbPct;
@@ -193,6 +194,9 @@ public sealed partial class MercenaryModule
         public double NextActAt = nextActAt;
     }
     const int SteelskinAllyEffect = 10614;
+
+    sealed record CompanionDomination(Player Owner, CompanionRuntime Source, double Until, double SentinelSeconds, int Limit);
+    static readonly RuleTable<SpawnedMonster, Dictionary<uint, CompanionDomination>> CompanionDominations = new();
 
     sealed record PendingCompanionAttack(MonsterKitSkill Skill, MonsterAttack ScaledAttack, uint TargetId,
         SpawnedMonster Target, (int X, int Y) From, (int X, int Y) Aim, double ContactAt, int Generation,
@@ -514,7 +518,7 @@ public sealed partial class MercenaryModule
             companions.Remove(player);
             comp.Closed = true;
             entityId = comp.EntityId;
-            cleanupIds = CollectAndClearCompanionObjects(comp);
+            cleanupIds = CollectAndClearCompanionObjects(player, comp);
             ClearCompanionSharedAuras(player, entityId);
             ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
             ClearCompanionTauntsLocked(player, entityId);
@@ -574,7 +578,7 @@ public sealed partial class MercenaryModule
             if (companions.TryGetValue(player, out var comp))
             {
                 comp.Closed = true;
-                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(comp));
+                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(player, comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -614,9 +618,12 @@ public sealed partial class MercenaryModule
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
     }
 
-    static List<uint> CollectAndClearCompanionObjects(CompanionRuntime comp)
+    static List<uint> CollectAndClearCompanionObjects(Player player, CompanionRuntime comp)
     {
         List<uint> ids = [];
+        foreach (var (id, sentinel) in comp.DominatedSentinels)
+            if (RetireCompanionSentinelLocked(player, id, sentinel)) ids.Add(id);
+        comp.DominatedSentinels.Clear();
         foreach (var s in comp.ActiveStrikes)
             if (s.HasVisual && s.MarkerId != 0) ids.Add(s.MarkerId);
         foreach (var t in comp.ActiveTraps)
@@ -3964,6 +3971,8 @@ public sealed partial class MercenaryModule
 
         if (hit)
         {
+            if (offence.Attack.Effect == 1339 && !target.Dead)
+                MarkCompanionDominationLocked(player, comp, targetId, target, now);
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
             ushort flags = MonsterHitFlags(blocked: false, critical: false);
@@ -4170,7 +4179,7 @@ public sealed partial class MercenaryModule
         m.Dead = true;
         m.Aggro = false;
         comp.Closed = true;
-        var cleanupIds = CollectAndClearCompanionObjects(comp);
+        var cleanupIds = CollectAndClearCompanionObjects(player, comp);
         ClearCompanionSharedAuras(player, comp.EntityId);
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -4364,6 +4373,92 @@ public sealed partial class MercenaryModule
                 CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false, pending.Sequence);
             }
         }
+    }
+
+    static void MarkCompanionDominationLocked(Player player, CompanionRuntime comp, uint id, SpawnedMonster enemy, double now)
+    {
+        if (enemy.Rarity == MonsterRarity.Unique || enemy.Effects[Stat.CannotBeDominated] != 0
+            || enemy.Effects[Stat.CannotBeConvertedOrDominated] != 0
+            || NativeMonsterSkillStats(SkillsFor(player), 1339, comp.Monster.Level) is not { } stats) return;
+        uint cap = enemy.Rarity switch
+        {
+            MonsterRarity.Rare => Stat.BaseMaxNumberOfDominatedRareMonsters,
+            MonsterRarity.Magic => Stat.BaseMaxNumberOfDominatedMagicMonsters,
+            _ => Stat.BaseMaxNumberOfDominatedNormalMonsters,
+        };
+        double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        double sentinelSeconds = stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d;
+        int limit = stats.GetValueOrDefault(cap);
+        if (seconds <= 0 || sentinelSeconds <= 0 || limit <= 0) return;
+        CompanionDominations.GetOrCreateValue(enemy)[comp.EntityId] = new(player, comp, now + seconds, sentinelSeconds, limit);
+        player.Area.Buffs.Set(id, new(107, comp.EntityId, U68: Buff.Seconds(seconds)));
+    }
+
+    static void OnCompanionDominatedKill(KillContext kill)
+    {
+        if (!CompanionDominations.TryGetValue(kill.Monster, out var marks)) return;
+        CompanionDominations.Remove(kill.Monster);
+        double now = AreaTime(kill.Player);
+        foreach (var mark in marks.Values.Where(mark => now < mark.Until))
+            kill.Later(() => RaiseCompanionSentinel(mark, kill.Monster, kill.At));
+    }
+
+    static async Task RaiseCompanionSentinel(CompanionDomination mark, SpawnedMonster corpse, (int X, int Y) at)
+    {
+        var player = mark.Owner;
+        var comp = mark.Source;
+        if (Monsters.Find("Metadata/Monsters/Axis/AxisEliteSoldierDominatingBlow") is not { Supported: true } variety) return;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !comp.Closed
+            && player.Companion?.EntityId == comp.EntityId && !comp.Monster.Dead && corpse.Dead
+            && !corpse.CorpseConsumed && !corpse.Ailments.Shattered
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse);
+        if (!Current()) return;
+        byte level = comp.Monster.Level;
+        var mods = MonsterModRolls.Create(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords, corpse.Rarity, level);
+        var spot = player.Layout.Near(at);
+        uint spawned = await SpawnMonster(player, variety, level, corpse.Rarity, spot.X, spot.Y,
+            friendly: true, instanceOwned: true, mods: mods, unrisen: false, ownedCurrent: Current,
+            ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SourceKey, 0, corpse.ObjectId),
+                (MonsterObject.SelfKey, 1, id)],
+            owned: (id, sentinel) =>
+            {
+                double born = AreaTime(player);
+                foreach (var (oldId, old) in comp.DominatedSentinels.ToArray())
+                    if (old.Dead || old.ExpiresAt <= born || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(oldId), old))
+                        comp.DominatedSentinels.Remove(oldId);
+                var sameRarity = comp.DominatedSentinels.Where(pair => pair.Value.Rarity == corpse.Rarity)
+                    .OrderBy(pair => pair.Value.ExpiresAt).ToArray();
+                for (int i = 0; i <= sameRarity.Length - mark.Limit; i++)
+                {
+                    var (oldId, old) = sameRarity[i];
+                    if (RetireCompanionSentinelLocked(player, oldId, old))
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(oldId), "Mercenary Sentinel replaced",
+                            WorldId: oldId, RemovesObject: true));
+                    comp.DominatedSentinels.Remove(oldId);
+                }
+                sentinel.SummonerId = comp.EntityId;
+                sentinel.Aggro = true;
+                sentinel.AlliedFighter = true;
+                sentinel.NoRewards = true;
+                sentinel.ExpiresAt = born + mark.SentinelSeconds;
+                comp.DominatedSentinels[id] = sentinel;
+                corpse.CorpseConsumed = true;
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(corpse.ObjectId), "Mercenary Sentinel consumes corpse",
+                    WorldId: corpse.ObjectId, RemovesObject: true));
+            });
+        if (spawned != 0) await PublishMinionOutcomes(player);
+    }
+
+    static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
+    {
+        if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
+        sentinel.Dead = true;
+        sentinel.Life = 0;
+        sentinel.ActionGeneration++;
+        player.Area.Monsters.Remove(id);
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.Minions.Attacks.Remove(id);
+        return true;
     }
 
 }
