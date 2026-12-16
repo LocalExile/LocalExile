@@ -172,6 +172,9 @@ public static partial class Game
         player.SkillReadyAt[key] = now + cooldown.RemainingSeconds;
         if (preventsCooldown) cooldown.SynchronizeNativeReset(source.Id, plan.BaseMilliseconds);
         else cooldown.ConfirmNativeUse(cooldown.UseVersion, source.Id, synchronizeProgress: true);
+        var stats = CharacterPlayerStats(player);
+        int radius = SkillRadius(player, WarcryRadius, gem.Stats, spell: false, source.Effect, stats);
+        ApplyIntimidatingCryLocked(player, gem.Stats, stats, now, applyMovementBuff: true, skillId: source.Id, radiusOverride: radius);
         Console.WriteLine($"[gateway] Cat Stealth loss triggers Intimidating Cry skill=0x{source.Id:x4} source={grant.Host} t={now:0.000000}");
         var at = player.Walk.Position(now);
         return InstanceProtocol.InstantAction(player.Id, source.Id, at.X, at.Y,
