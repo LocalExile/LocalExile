@@ -3,6 +3,11 @@
 Part of [Status](../Status.md); what to build next in this area is in
 [roadmap/skills-and-combat.md](../roadmap/skills-and-combat.md).
 
+## Server checks
+
+- Scripted allies, hired mercenaries, converted monsters and beast companions use their own hit conditions for ailments and debuffs. Exposure from these allies no longer counts as the player's recent exposure.
+- Mercenary poison uses the skill's damage sources and poison limits. Damage over time checks the final damage type and the caster and skill restrictions. Righteous Fire self-damage stays separate.
+
 ## Works (verified with the real client)
 
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.

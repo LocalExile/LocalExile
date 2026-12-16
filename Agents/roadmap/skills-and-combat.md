@@ -4,6 +4,10 @@ Part of the [Roadmap](../Roadmap.md); what already works in this area is in
 [status/skills-and-combat.md](../status/skills-and-combat.md).
 Items keep the Roadmap's priority groups, and are in rough priority order within each group.
 
+## Party verification
+
+- In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit the same enemy. Compare attack and spell poison when the enemy already has stacks.
+
 ## 1. Quality of life
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
