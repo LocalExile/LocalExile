@@ -114,7 +114,8 @@ public static partial class Game
                 || !MonsterPresent(player, id, monster))
                 continue;
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
                 continue;
             if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts
                 && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
