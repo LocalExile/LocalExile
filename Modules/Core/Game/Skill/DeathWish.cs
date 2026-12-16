@@ -81,22 +81,23 @@ public static partial class Game
     {
         uint mana = 0, life = 0;
         bool stopped;
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            if (!DeathWishCurrent(player, channel)) return;
-            stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
-                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
-            if (stopped)
+        using (new LifecycleBatch())
+            lock (LevelUpdatesFor(player).Gate)
             {
-                ReleaseDeathWishLocked(player, now, lycia);
-                AbortStartedChannel(player, channel.Generation);
-                if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                if (!DeathWishCurrent(player, channel)) return;
+                stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
+                    useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
+                if (stopped)
+                {
+                    ReleaseDeathWishLocked(player, now, lycia);
+                    AbortStartedChannel(player, channel.Generation);
+                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                }
+                else
+                {
+                    SelectNextDeathWishMinionLocked(player, channel, now);
+                }
             }
-            else
-            {
-                SelectNextDeathWishMinionLocked(player, channel, now);
-            }
-        }
         if (stopped)
         {
             await SendPlayerMana(player, "Death Wish channel stopped");

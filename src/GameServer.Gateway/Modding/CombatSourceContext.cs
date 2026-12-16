@@ -50,12 +50,12 @@ public readonly record struct CombatSourceContext
         new()
         {
             SkillId = skillId, EffectId = effectId, GrantedEffectRow = grantedEffectRow, ExecutionId = NextExecutionId(),
-            SourceActor = sourceActor, Depth = depth, SourceTag = sourceTag,
+            SourceActor = sourceActor, Depth = Math.Max(0, depth), SourceTag = sourceTag,
             Flags = depth > 0 ? flags | CombatSourceFlags.Triggered : flags,
         };
 
     public CombatSourceContext AsDot(string? tag = null) =>
-        this with { Flags = Flags | CombatSourceFlags.DamageOverTime, SourceTag = tag ?? SourceTag };
+        this with { Flags = Flags | CombatSourceFlags.DamageOverTime, SourceTag = string.IsNullOrEmpty(tag) ? SourceTag : tag };
 }
 
 /// <summary>Stored at damage commit, before death notifications can be deferred to another frame.</summary>

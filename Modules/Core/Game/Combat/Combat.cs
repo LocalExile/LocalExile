@@ -3741,40 +3741,41 @@ public static partial class Game
             if (orbEffect != 0) WinterOrbRelease(player, generation, action);
             if (snipe) await FinishSnipe(player, generation, action);
             if (scourge) RetireScourgeChannel(player, generation, action);
-            lock (LevelUpdatesFor(player).Gate)
-            {
-                if (paymentAtStart is { } starting && starting.Generation == generation && starting.Action == action)
-                    StartPaidChannelRecovery(player, starting, AreaTime(player));
-                if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
-                    player.PaidChannel = null;
-                if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
-                    ChannelHitSupports.Remove(player);
-                if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
+            using (new LifecycleBatch())
+                lock (LevelUpdatesFor(player).Gate)
                 {
-                    double endedAt = AreaTime(player);
-                    var (x, y) = player.Walk.Position(endedAt);
-                    player.Walk.Order(x, y, endedAt);
-                    SetChannelSkill(player, 0, endedAt);
-                    player.ChannelGeneration++;
-                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    if (paymentAtStart is { } starting && starting.Generation == generation && starting.Action == action)
+                        StartPaidChannelRecovery(player, starting, AreaTime(player));
+                    if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
+                        player.PaidChannel = null;
+                    if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
+                        ChannelHitSupports.Remove(player);
+                    if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
+                    {
+                        double endedAt = AreaTime(player);
+                        var (x, y) = player.Walk.Position(endedAt);
+                        player.Walk.Order(x, y, endedAt);
+                        SetChannelSkill(player, 0, endedAt);
+                        player.ChannelGeneration++;
+                        MarkPlayerStats(player, PlayerStatStep.Sources);
+                    }
+                    if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
+                        && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
+                        WitherChannels.Remove(player);
+                    if (flameblast?.Blood is not null && player.ChannelGeneration == generation)
+                    {
+                        AbortStartedChannel(player, generation);
+                        if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                    }
+                    else if (flameblast is not null) RetireFlameblastLocked(player, generation);
+                    if (deathWish is not null) RetireDeathWishLocked(player, generation);
+                    if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
+                        && ReferenceEquals(aimedPulse, currentPulse))
+                    {
+                        if (incinerate is not null) RetireIncinerateLocked(player, generation);
+                        else AimedPulseChannels.Remove(player);
+                    }
                 }
-                if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
-                    && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
-                    WitherChannels.Remove(player);
-                if (flameblast?.Blood is not null && player.ChannelGeneration == generation)
-                {
-                    AbortStartedChannel(player, generation);
-                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
-                }
-                else if (flameblast is not null) RetireFlameblastLocked(player, generation);
-                if (deathWish is not null) RetireDeathWishLocked(player, generation);
-                if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
-                    && ReferenceEquals(aimedPulse, currentPulse))
-                {
-                    if (incinerate is not null) RetireIncinerateLocked(player, generation);
-                    else AimedPulseChannels.Remove(player);
-                }
-            }
             EndCycloneStages(player, generation, AreaTime(player));
             RetireBladeFlurry(player, generation);
             (int X, int Y)? dashLanding = null;
@@ -4592,7 +4593,7 @@ public static partial class Game
         if (source.ExecutionId == 0) source = CombatSourceContext.Create(flags: CombatSourceFlags.Secondary, depth: TriggerDepth);
         if (reflected) source = source with { Flags = source.Flags | CombatSourceFlags.Reflected };
         int overkill = killed ? CombatSourceContext.ComputeOverkill(afterWard ?? damage, lifeLost, shieldLost) : 0;
-        if (killed && m.Culled) source = source with { Flags = source.Flags | CombatSourceFlags.Culling };
+        if (killed && !reflected && m.Culled) source = source with { Flags = source.Flags | CombatSourceFlags.Culling };
         if (killed)
         {
             int largest = Math.Max(Math.Max(phys, fire), Math.Max(cold, Math.Max(lightning, chaos)));

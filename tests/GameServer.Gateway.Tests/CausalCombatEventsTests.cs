@@ -19,6 +19,10 @@ public sealed class CausalCombatEventsTests
         Assert.Equal(empty, empty with { SourceActor = null! });
         Assert.Equal(0, CombatSourceContext.ComputeOverkill(1, int.MaxValue, int.MaxValue));
         Assert.Equal(int.MaxValue, CombatSourceContext.ComputeOverkill(int.MaxValue, int.MinValue, int.MinValue));
+        var nonNegative = CombatSourceContext.Create(depth: -5, sourceTag: "orig");
+        Assert.Equal(0, nonNegative.Depth);
+        Assert.False(nonNegative.IsTriggered);
+        Assert.Equal("orig", nonNegative.AsDot("").SourceTag);
     }
 
     [Fact]
@@ -58,6 +62,21 @@ public sealed class CausalCombatEventsTests
         }
         GameEvents.RunSkillCastStarted(sample);
         Assert.Equal(1, seen);
+        int recursiveCalls = 0;
+        try
+        {
+            GameEvents.SkillCastStarted.Add(Owner, e =>
+            {
+                recursiveCalls++;
+                GameEvents.RunSkillCastStarted(e);
+            });
+            GameEvents.RunSkillCastStarted(sample);
+            Assert.Equal(32, recursiveCalls);
+        }
+        finally
+        {
+            GameEventOwners.Release(Owner, GameEventOwners.ModuleRank);
+        }
         static void Idle()
         {
             GameEvents.RunSkillCastStarted(default);
@@ -237,6 +256,18 @@ public sealed class CausalCombatEventsTests
         Assert.Equal(2, cancelled.Count);
         Assert.Equal((starts[^1].Source, "error"), (cancelled[^1].Source, cancelled[^1].Reason));
         Assert.Equal(2, releases.Count);
+
+        // Closing a player connection with a deferred cast must report area_change (not unload).
+        using var closeWire = new CaptureWire();
+        var (closingPlayer, closingSession) = ModCastIntegrationTests.CreatePlayer(closeWire, Owner);
+        var closingRoll = new SkillCriticalRoll(0);
+        Game.BeginGroundShot(closingPlayer, SkillCatalog.FirstSkillId, (125, 100), .5, closingRoll);
+        closingSession.Schedule(closingSession.Runtime.Now + 1000, () => true, () => null, null, closingRoll);
+        closingPlayer.Closed = true;
+        closingSession.Invalidate();
+        Assert.Equal("area_change", cancelled[^1].Reason);
+        PlayerInventories.Forget(closingPlayer.Character.Name!);
+        Game.GemSkillIdsOf.TryRemove(closingPlayer.Character.Name!, out _);
     }
 
     static async Task QueuedTrigger(Player player, Game.ProjectileSession session)
@@ -312,6 +343,17 @@ public sealed class CausalCombatEventsTests
         var kill = new KillContext(player, silent, "", (0, 0));
         Assert.Equal((125, 85, source), (kill.KillingDamage, kill.Overkill, kill.Source));
         Assert.Equal(kill.Source, kill.ToMonsterKill(Game.ModMonster(silent, kill.At)).Source);
+
+        // Double-disposing a public ProjectileMutationScope must stay idempotent and not underflow LifecycleBatch depth.
+        var castEvents = new List<SkillCastEvent>();
+        using (GameEvents.SkillCastStarted.Add(Owner, castEvents.Add))
+        {
+            using (var doubleDisposed = Game.ProjectileMutation(player, advance: false))
+                doubleDisposed.Dispose();
+            var roll = new SkillCriticalRoll(0);
+            Game.BeginGroundShot(player, SkillCatalog.FirstSkillId, (125, 100), .5, roll);
+            Assert.Single(castEvents);
+        }
     }
 
     static void Buffs(Player player)
@@ -344,6 +386,10 @@ public sealed class CausalCombatEventsTests
             Game.GainTimedBuff(player, new("timed-bond", ushort.MaxValue, []), 3);
         Game.ClearTimedBuffsOnDeath(player);
         Assert.Equal(("timed-bond", "death", origin), (changes[^1].BuffId, changes[^1].Reason, changes[^1].Source));
+        int beforeInvalid = changes.Count;
+        Game.GainTimedBuff(player, new("nan-bond", ushort.MaxValue, []), double.NaN);
+        Game.GainTimedBuff(player, new("inf-bond", ushort.MaxValue, []), double.PositiveInfinity);
+        Assert.Equal(beforeInvalid, changes.Count);
     }
 
     static async Task BloodBond(Player player, Game.ProjectileSession session)
@@ -441,14 +487,16 @@ public sealed class CausalCombatEventsTests
             new Random(1), false, 0, default, out _, cannotCrit: true, ignoreEvasion: true));
         Assert.Equal((CombatActors.Minion, attack.SkillId), (hits[^1].SourceActor, hits[^1].SkillId));
         Assert.True(hits[^1].Source.IsMelee);
-        Ground(player, session, use.Source);
+        await Ground(player, session, use.Source);
     }
 
-    static void Ground(Player player, Game.ProjectileSession session, CombatSourceContext source)
+    static async Task Ground(Player player, Game.ProjectileSession session, CombatSourceContext source)
     {
         var ticks = new List<MonsterDamageOverTime>();
+        var groundKill = new TaskCompletionSource<KillContext>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = GameEvents.MonsterDamageOverTime.Add(Owner, ticks.Add);
-        var victim = Target(player, 47, 5);
+        using var killSub = GameEvents.Kill.Add(Owner, k => { if (k.Monster.ObjectId == 47) groundKill.TrySetResult(k); });
+        var victim = Target(player, 47, 5, notifyKill: true);
         var fire = CombatSourceContext.Create(11, "fire", 17, CombatSourceFlags.Area);
         using (new CombatSourceScope(fire))
             session.PlaceDamageGround(new(105, 105), 12, 1, DamageType.Fire, 1000, session.Runtime.Now);
@@ -461,6 +509,8 @@ public sealed class CausalCombatEventsTests
         Assert.Equal(lethal.Source, victim.KillingBlow.Source);
         Assert.Equal(ticks.Where(t => t.Target == victim).Sum(t => t.Damage) - 5, lethal.Overkill);
         Assert.Equal(lethal.Overkill, victim.KillingBlow.Overkill);
+        var committedKill = await groundKill.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((lethal.Source, lethal.Overkill), (committedKill.Source, committedKill.Overkill));
     }
 
     static void AdvancePastRelease(Player player, Game.ProjectileSession session)
@@ -486,6 +536,8 @@ public sealed class CausalCombatEventsTests
         using var apply = GameEvents.AilmentApplied.Add(Owner, ailments.Add);
         var victim = Target(player, 44, 25, true);
         Game.InitMonsterEnergyShield(player.Area, victim, 15);
+        var defaultTagged = Target(player, 48, 200);
+        Assert.True(SkillModHelpers.ApplySkillDamageOverTime(use with { Source = default }, 48, new(DamageType.Lightning, 20, 2)));
         Assert.True(SkillModHelpers.ApplySkillDamageOverTime(use, 44, new(DamageType.Cold, 250, 2)));
         using (new CombatSourceScope(use.Source))
         {
@@ -505,12 +557,14 @@ public sealed class CausalCombatEventsTests
         Assert.Equal((125, 25, 15, 85), (lethal.Damage, lethal.LifeLost, lethal.ShieldLost, lethal.Overkill));
         Assert.Equal("IceNova", lethal.SourceTag);
         Assert.Equal(lethal.Source, victim.KillingBlow.Source);
+        Assert.Contains(dots, d => d.Target == defaultTagged && d.SourceTag == "IceNova" && d.ExecutionId > 0);
         foreach (string name in new[] { "ignite", "bleed", "poison" })
         {
             Assert.Contains(ailments, a => a.Ailment == name && a.Source.ExecutionId == use.Source.ExecutionId && a.Dps > 0);
             Assert.Contains(dots, d => d.SourceTag == name);
         }
-        Assert.All(dots, d => Assert.True(d.Source.IsDamageOverTime && d.ExecutionId == use.Source.ExecutionId));
+        Assert.All(dots, d => Assert.True(d.Source.IsDamageOverTime
+            && (d.Target == defaultTagged || d.ExecutionId == use.Source.ExecutionId)));
     }
 
     static void Projectiles(SkillExecution use, Game.ProjectileSession session)

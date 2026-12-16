@@ -653,19 +653,20 @@ public static partial class Game
             {
                 state.RecordSpellWindup();
                 if (SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect)
-                    lock (LevelUpdatesFor(player).Gate)
-                    {
-                        var source = SupportedSkill(player, skillId);
-                        state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
-                        BeginBladeFlurry(player, source, skillId, state.Action, state.ChannelGeneration.Value,
-                            state.Sequence, state.To, state.VaalUse);
-                        if (player.PaidChannel is { } paidChannel)
-                            CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
-                        if (SupportedChannelSeconds(player, skillId) is double duration)
-                            RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration, effect: gem.Effect);
-                        player.LockstepChannelAimPending = false;
-                        player.LastLockstepChannelAim = null;
-                    }
+                    using (new LifecycleBatch())
+                        lock (LevelUpdatesFor(player).Gate)
+                        {
+                            var source = SupportedSkill(player, skillId);
+                            state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
+                            BeginBladeFlurry(player, source, skillId, state.Action, state.ChannelGeneration.Value,
+                                state.Sequence, state.To, state.VaalUse);
+                            if (player.PaidChannel is { } paidChannel)
+                                CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
+                            if (SupportedChannelSeconds(player, skillId) is double duration)
+                                RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration, effect: gem.Effect);
+                            player.LockstepChannelAimPending = false;
+                            player.LastLockstepChannelAim = null;
+                        }
             }
             await PublishVaalUse(player, state.VaalUse);
             if (state.Current() && OnslaughtOnVaalUse(player)) await SendKillOnslaught(player);
@@ -723,45 +724,46 @@ public static partial class Game
         var gem = state.Gem;
         bool bladeFlurry = IsBladeFlurry(player, gem.Effect);
         bool chargedDash = IsChargedDash(player, gem.Effect);
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
-            DeferPaidChannelCooldown(player, paymentGem, state.CooldownUse);
-            if (player.PaidChannel is { } paidChannel)
-                CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
-            if (IsDivineIre(player, gem.Effect))
-                BeginDivineIre(player, skillId, state.Sequence, paymentGem, state.ChannelGeneration.Value, state.Action, state.To);
-            if (IsStormbind(player, gem.Effect))
-                BeginStormbind(player, paymentGem, gem, state.Sequence, state.ChannelGeneration.Value, state.Action, state.To, cost);
-            string? aimedEffect = SkillsFor(player).EffectId(gem.Effect);
-            if (aimedEffect == WitherEffect)
-                WitherChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To));
-            if (IsAimedPulseEffect(aimedEffect))
-                AimedPulseChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To)
-                {
-                    Incinerate = IsIncinerate(aimedEffect) ? BeginIncinerate(player, paymentGem, state.Action) : null,
-                    StormBurst = IsStormBurst(aimedEffect)
-                        ? BeginStormBurst(player, skillId, state.Sequence, paymentGem, state.Action) : null,
-                });
-            if (IsFlameblast(aimedEffect))
-                BeginFlameblast(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
-            if (IsDeathWish(aimedEffect))
-                BeginDeathWish(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence);
-            if (bladeFlurry)
-                BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
-            if (chargedDash)
-                BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
-                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
-            if (state.PaidMomentum is { } channelMomentum)
+        using (new LifecycleBatch())
+            lock (LevelUpdatesFor(player).Gate)
             {
-                GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));
-                state.PaidMomentum = null;
+                state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
+                DeferPaidChannelCooldown(player, paymentGem, state.CooldownUse);
+                if (player.PaidChannel is { } paidChannel)
+                    CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
+                if (IsDivineIre(player, gem.Effect))
+                    BeginDivineIre(player, skillId, state.Sequence, paymentGem, state.ChannelGeneration.Value, state.Action, state.To);
+                if (IsStormbind(player, gem.Effect))
+                    BeginStormbind(player, paymentGem, gem, state.Sequence, state.ChannelGeneration.Value, state.Action, state.To, cost);
+                string? aimedEffect = SkillsFor(player).EffectId(gem.Effect);
+                if (aimedEffect == WitherEffect)
+                    WitherChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To));
+                if (IsAimedPulseEffect(aimedEffect))
+                    AimedPulseChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To)
+                    {
+                        Incinerate = IsIncinerate(aimedEffect) ? BeginIncinerate(player, paymentGem, state.Action) : null,
+                        StormBurst = IsStormBurst(aimedEffect)
+                            ? BeginStormBurst(player, skillId, state.Sequence, paymentGem, state.Action) : null,
+                    });
+                if (IsFlameblast(aimedEffect))
+                    BeginFlameblast(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
+                if (IsDeathWish(aimedEffect))
+                    BeginDeathWish(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence);
+                if (bladeFlurry)
+                    BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
+                if (chargedDash)
+                    BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
+                        player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
+                if (state.PaidMomentum is { } channelMomentum)
+                {
+                    GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));
+                    state.PaidMomentum = null;
+                }
+                bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
+                player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
+                BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
+                if (walkChanges) player.ApplyMovementSpeed();
             }
-            bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
-            player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
-            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
-            if (walkChanges) player.ApplyMovementSpeed();
-        }
         player.LastLockstepChannelAim = null;
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
         if (bladeFlurry || chargedDash

@@ -556,6 +556,8 @@ public static partial class Game
         _ = AreaFrames.Start(async () =>
         {
             try { await Release(); }
+            catch (OperationCanceledException) { cast?.Finish(false, "cancelled"); throw; }
+            catch { cast?.Finish(false, "error"); throw; }
             finally { cast?.Finish(false); }
         });
 

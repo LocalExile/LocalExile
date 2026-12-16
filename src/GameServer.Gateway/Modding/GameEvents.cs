@@ -1575,16 +1575,30 @@ public static class GameEvents
         }
     }
 
+    const int MaxCombatDispatchDepth = 32;
+    [ThreadStatic] static int _combatDispatchDepth;
+
     static void DispatchCombat<T>(GameEvent<Action<T>> handlers, Player player, in T value, string name)
     {
         var snapshot = handlers.Snapshot;
-        var league = Program.LeagueFor(player);
-        foreach (var subscriber in snapshot)
+        if (snapshot.IsEmpty) return;
+        if (_combatDispatchDepth >= MaxCombatDispatchDepth)
         {
-            if (!subscriber.AppliesTo(league, player)) continue;
-            try { subscriber.Run(value); }
-            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, name, ex); }
+            Console.WriteLine($"[events] {name} exceeded max re-entrancy depth ({MaxCombatDispatchDepth}), skipped");
+            return;
         }
+        var league = Program.LeagueFor(player);
+        _combatDispatchDepth++;
+        try
+        {
+            foreach (var subscriber in snapshot)
+            {
+                if (!subscriber.AppliesTo(league, player)) continue;
+                try { subscriber.Run(value); }
+                catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, name, ex); }
+            }
+        }
+        finally { _combatDispatchDepth--; }
     }
 
     public static readonly GameEvent<Action<SkillCastEvent>> SkillCastStarted = new();

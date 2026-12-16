@@ -56,15 +56,29 @@ public static partial class Game
     [ThreadStatic] static int lifecycleDepth;
     [ThreadStatic] static List<Action>? lifecycleEvents;
 
-    readonly struct LifecycleBatch : IDisposable
+    struct LifecycleBatch : IDisposable
     {
-        public LifecycleBatch() => lifecycleDepth++;
+        bool active;
+
+        public LifecycleBatch()
+        {
+            active = true;
+            lifecycleDepth++;
+        }
 
         public void Dispose()
         {
+            if (!active) return;
+            active = false;
+            if (lifecycleDepth <= 0)
+            {
+                lifecycleDepth = 0;
+                return;
+            }
             if (--lifecycleDepth != 0 || lifecycleEvents is not { } events) return;
             lifecycleEvents = null;
-            foreach (var publish in events) publish();
+            for (int i = 0; i < events.Count; i++)
+                GameEventOwners.Guard(nameof(LifecycleBatch), nameof(PublishLifecycle), events[i]);
         }
     }
 

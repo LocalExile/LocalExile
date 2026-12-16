@@ -10,13 +10,16 @@ public static partial class Game
         Dictionary<long, (ProjectileHitEvent Hit, int Pierced, int Chained)>? contacts;
         HashSet<CastLifecycle>? windups;
 
-        static readonly Lazy<Dictionary<string, int>> projectileRows = new(() =>
-        {
-            Dictionary<string, int> rows = new(StringComparer.Ordinal);
-            foreach (var row in ClientTables.TableOrEmpty("Projectiles"))
-                if (row.Text("Id") is { } id) rows.TryAdd(id, row.Index);
-            return rows;
-        });
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Dictionary<string, int>> projectileRowsByKey = new();
+
+        static Dictionary<string, int> ProjectileRows() =>
+            projectileRowsByKey.GetValue(ClientTables.CacheKey, static _ =>
+            {
+                Dictionary<string, int> rows = new(StringComparer.Ordinal);
+                foreach (var row in ClientTables.TableOrEmpty("Projectiles"))
+                    if (row.Text("Id") is { } id) rows.TryAdd(id, row.Index);
+                return rows;
+            });
 
         CombatSourceContext ProjectileSource(ProjectileEntity p, bool area = false)
         {
@@ -56,7 +59,7 @@ public static partial class Game
                 ProjectileEndReason.Teardown => "area_change", _ => value.Reason.Value.ToString().ToLowerInvariant(),
             };
             var payload = new ProjectileLifecycleEvent(Player, p.Id, source, p.Use.Origin.X, p.Use.Origin.Y,
-                p.Use.Aim.X, p.Use.Aim.Y, projectileRows.Value.GetValueOrDefault(p.Profile.Id, -1), p.Speed,
+                p.Use.Aim.X, p.Use.Aim.Y, ProjectileRows().GetValueOrDefault(p.Profile.Id, -1), p.Speed,
                 p.PiercesRemaining, p.ChainsRemaining, p.ForksRemaining, value.At / (double)ProjectileRuntime.QuantaPerSecond, reason);
             if (spawn) PublishLifecycle(payload, GameEvents.RunProjectileSpawned);
             else PublishLifecycle(payload, GameEvents.RunProjectileExpired);

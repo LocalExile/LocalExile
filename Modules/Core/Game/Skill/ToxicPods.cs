@@ -148,11 +148,15 @@ public static partial class Game
                         CleanupDeadMonsterLocked(Player.Area, id, monster);
                         monster.LastHitBy = Player;
                         CollectVaalSoulAtDeathLocked(Player, monster);
+                        ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at, origin);
                         Enqueue(() => DotKilled(Player, id, monster));
                     }
-                    else if (!Player.Connection.LockstepClient)
-                        World(id, InstanceProtocol.LifeUpdate(id, life));
-                    ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at, origin);
+                    else
+                    {
+                        if (!Player.Connection.LockstepClient)
+                            World(id, InstanceProtocol.LifeUpdate(id, life));
+                        ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at, origin);
+                    }
                 }
                 if (now < end) Runtime.Schedule(Math.Min(end, now + ProjectileRuntime.QuantaPerSecond / 10), Tick);
                 else

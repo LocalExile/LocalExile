@@ -58,7 +58,8 @@ public static partial class Game
         return SkillSource(player, attack.SkillId, attack.Effect ?? -1, CombatActors.Minion, flags: flags);
     }
 
-    static int DurationMs(double seconds) => (int)Math.Clamp(Math.Round(1000 * seconds), 0, int.MaxValue);
+    static int DurationMs(double seconds) => double.IsNaN(seconds) || seconds <= 0 ? 0
+        : (int)Math.Clamp(Math.Round(1000 * seconds), 0, int.MaxValue);
 
     static CombatSourceContext TriggeredSource(Player player, ushort id, int effect, CombatSourceContext parent = default)
     {

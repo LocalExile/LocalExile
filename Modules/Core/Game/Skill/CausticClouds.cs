@@ -665,14 +665,20 @@ public static partial class Game
                     monster.LastHitBy = player;
                     CleanupDeadMonsterLocked(area, id, monster);
                     CollectVaalSoulAtDeathLocked(player, monster);
-                    source.Enqueue(() => DotKilled(player, id, monster));
-                }
-                else if (!player.Connection.LockstepClient)
-                    source.World(id, InstanceProtocol.LifeUpdate(id, life));
-                if (life == 0 || GameEvents.MonsterDamageOverTime.Any)
                     ReportGroundDotsLocked(credited, id, monster, exposure, physical, fire, cold,
                         chaos, desecrated, wallPrimary, wallSecondary, siphoning,
                         lifeBefore, shieldBefore, at);
+                    source.Enqueue(() => DotKilled(player, id, monster));
+                }
+                else
+                {
+                    if (!player.Connection.LockstepClient)
+                        source.World(id, InstanceProtocol.LifeUpdate(id, life));
+                    if (GameEvents.MonsterDamageOverTime.Any)
+                        ReportGroundDotsLocked(credited, id, monster, exposure, physical, fire, cold,
+                            chaos, desecrated, wallPrimary, wallSecondary, siphoning,
+                            lifeBefore, shieldBefore, at);
+                }
             }
         }
 
@@ -705,10 +711,14 @@ public static partial class Game
             void Report(DamageGround? ground, int amt, bool final = false)
             {
                 if (ground is null || amt <= 0) return;
-                if (!final && ReferenceEquals(ground, credited)) { creditedDamage += amt; return; }
+                if (!final && ReferenceEquals(ground, credited))
+                {
+                    creditedDamage = ActorScale.Saturate((long)creditedDamage + amt);
+                    return;
+                }
                 acc += amt;
-                int nextLife = (int)Math.Round(lifeLost * ((double)acc / sum));
-                int nextShield = (int)Math.Round(shieldLost * ((double)acc / sum));
+                int nextLife = acc == sum ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
+                int nextShield = acc == sum ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
                 string tag = ground.Desecrated ? "desecrated_ground" : ground.Type switch
                 {
                     DamageType.Chaos => "caustic_cloud", DamageType.Fire => "burning_ground",

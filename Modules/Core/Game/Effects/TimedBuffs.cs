@@ -33,12 +33,9 @@ public static partial class Game
         public double Until = double.NegativeInfinity, SentUntil = double.NegativeInfinity;
         public bool Applied => double.IsFinite(SentUntil);
     }
-    static void ReportBuffGain(Player player, TimedBuff buff, bool refreshed, double now)
-    {
-        if (!GameEvents.BuffApplied.Any) return;
-        GameEvents.RunBuffApplied(new(player, buff.Owner ?? "Game", buff.BuffId ?? buff.Spec.Id, buff.Spec.Row,
-            buff.Stacks, buff.DurationMs, refreshed, buff.Source, now));
-    }
+    static BuffLifecycleEvent SnapshotBuffGain(Player player, TimedBuff buff, bool refreshed, double now) =>
+        new(player, buff.Owner ?? "Game", buff.BuffId ?? buff.Spec.Id, buff.Spec.Row,
+            buff.Stacks, buff.DurationMs, refreshed, buff.Source, now);
 
     static void ReportBuffEnd(Player player, TimedBuff buff, string reason)
     {
@@ -131,27 +128,29 @@ public static partial class Game
 
     static bool GainTimedBuffLocked(Player player, BuffSpec spec, double seconds, double effect, double now)
     {
-        if (seconds <= 0 || player.PlayerLife == 0) return false;
+        if (!double.IsFinite(seconds) || seconds <= 0 || player.PlayerLife == 0) return false;
         var set = TimedBuffs.GetOrCreateValue(player);
         bool statsDirty;
-        bool present, running;
-        TimedBuff? buff;
+        bool present;
+        BuffLifecycleEvent? applied = null;
         lock (set)
         {
-            if (!set.ById.TryGetValue(spec.Id, out buff)) set.ById[spec.Id] = buff = new();
+            if (!set.ById.TryGetValue(spec.Id, out var buff)) set.ById[spec.Id] = buff = new();
             if (now + seconds <= buff.Until) return false;
-            running = now < buff.Until;
-            if (CombatSourceScope.Current is { ExecutionId: > 0 } source) buff.Source = source;
+            bool running = now < buff.Until;
+            if (!running) buff.Source = CombatSourceScope.Current;
+            else if (CombatSourceScope.Current is { ExecutionId: > 0 } source) buff.Source = source;
             buff.DurationMs = DurationMs(seconds);
             statsDirty = !running || !ReferenceEquals(buff.Spec, spec) || buff.Effect != effect;
             buff.Spec = spec;
             buff.Effect = effect;
             buff.Until = now + seconds;
             present = !running || buff.Until - buff.SentUntil >= TimedBuffRepresentSeconds;
+            if (GameEvents.BuffApplied.Any) applied = SnapshotBuffGain(player, buff, running, now);
         }
         // Its stats start to count, or change, with this gain: the sources step reads them again.
         if (statsDirty) MarkPlayerStats(player, PlayerStatStep.Sources);
-        ReportBuffGain(player, buff, running, now);
+        if (applied is { } payload) GameEvents.RunBuffApplied(in payload);
         // The client is told when the buff starts or its end moved enough; a gain on every hit otherwise costs nothing.
         if (!present) return false;
         PresentStats(player);

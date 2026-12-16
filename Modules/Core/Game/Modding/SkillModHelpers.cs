@@ -96,7 +96,8 @@ public static partial class Game
         var dots = set.Damage.GetOrCreateValue(monster);
         double now = ProjectileWorldTime(player);
         dots.SetExpiryRate(now, monster.RecipientDebuffRate);
-        using var scope = new CombatSourceScope(use.ResolvedSource.AsDot(use.Source.EffectId));
+        var dotSource = use.ResolvedSource;
+        using var scope = new CombatSourceScope(dotSource.AsDot(dotSource.EffectId));
         if (!dots.Add(now, dps, damage.RemainingSeconds, default, player)) return false;
         lock (sets)
         {

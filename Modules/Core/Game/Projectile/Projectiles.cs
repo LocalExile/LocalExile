@@ -520,12 +520,13 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
+            string cancelReason = Player.LeavingArea || Player.Closed ? "area_change" : "unload";
             if (windups is not null)
             {
-                foreach (var cast in windups) cast.Finish(false, Player.LeavingArea ? "area_change" : "unload");
+                foreach (var cast in windups) cast.Finish(false, cancelReason);
                 windups.Clear();
             }
-            FinishChannelSource(Player, Player.ChannelGeneration, false, Player.LeavingArea ? "area_change" : "unload");
+            FinishChannelSource(Player, Player.ChannelGeneration, false, cancelReason);
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -586,6 +587,7 @@ public static partial class Game
                 if (visual.Created) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
+            contacts?.Clear();
             vaalCausticTrailStarts?.Clear();
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
@@ -2467,7 +2469,8 @@ public static partial class Game
     public sealed class ProjectileMutationScope : IDisposable
     {
         readonly System.Threading.Lock experience;
-        readonly LifecycleBatch events;
+        LifecycleBatch events;
+        int disposed;
         public ProjectileMutationScope(Player player, bool advance, string? phase)
         {
             experience = LevelUpdatesFor(player).Gate;
@@ -2484,6 +2487,7 @@ public static partial class Game
         }
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
             experience.Exit();
             events.Dispose();
         }

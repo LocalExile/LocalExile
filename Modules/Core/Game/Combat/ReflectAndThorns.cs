@@ -113,10 +113,11 @@ public static partial class Game
             CleanupDeadMonsterLocked(player.Area, id, m);
             CollectVaalSoulAtDeathLocked(player, m);
             SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byMinion: byMinion, byHit: false));
         }
         ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
             critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted, afterWard: afterWard);
+        if (m.Life == 0)
+            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byMinion: byMinion, byHit: false));
     }
 
     static bool PunishmentCastReflectImmune(Player player, IReadOnlyDictionary<uint, int> playerStats, double now) =>
