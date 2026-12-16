@@ -332,7 +332,7 @@ public sealed partial class AccountStash
             HashSet<int> changed = [];
             List<CharacterSaves.SavedPlacement> retry = [];
             if (stash._moduleData.Remove(PendingRecoveryKey, out var json))
-                foreach (var p in JsonSerializer.Deserialize<List<CharacterSaves.SavedPlacement>>(json, Opts)!)
+                foreach (var p in JsonSerializer.Deserialize<List<CharacterSaves.SavedPlacement>>(json, Opts) ?? [])
                     pending.Add((-1, p));
             foreach (var (original, p) in pending)
             {
@@ -341,7 +341,8 @@ public sealed partial class AccountStash
                 var item = Restore(p);
                 int destination = original;
                 (byte X, byte Y)? cell = null;
-                if (original >= 0 && stash._tabs[original] is { Saved.Hidden: false } tab && Shape(item) is { } shape)
+                if (original >= 0 && stash._tabs[original] is { Saved.Hidden: false } tab
+                    && (tab.Saved.Type != StashRules.Trade || stash.IsTrade) && Shape(item) is { } shape)
                 {
                     if (stash.InTheWay(tab, p.X, p.Y, shape, Shape).Count == 0) cell = (p.X, p.Y);
                     else cell = stash.CellFor(original, item, Shape) ?? stash.FreeAnySlot(original, item);

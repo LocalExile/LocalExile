@@ -2022,7 +2022,9 @@ public sealed partial class PlayerInventories
         foreach (var placement in returning)
         {
             var bag = inv.ItemsIn(MainInventory);
-            if (FreeCellIn(MainInventory, bag, 1, 1, item => catalog.ByHash(item.TypeHash) is { } type
+            var (width, height) = catalog.ByHash(placement.Item.Type) is { } shape
+                ? (shape.Width, shape.Height) : ((byte)1, (byte)1);
+            if (FreeCellIn(MainInventory, bag, width, height, item => catalog.ByHash(item.TypeHash) is { } type
                     ? new Shape(type.Width, type.Height, type.Class) : null) is { } cell)
                 bag.Add(new InventoryItem(placement.Id, cell.X, cell.Y, CharacterSaves.FromSaved(placement.Item, catalog)));
             else inv._unavailableGems.Add((MainInventory, placement));

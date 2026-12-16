@@ -549,6 +549,12 @@ public sealed class ExecutableModSkillsTests : IDisposable
             File.WriteAllText(Path.Combine(temp.FullName, "content-row-map.json"), """{"schemaVersion":1,"tables":{}}""");
             Directory.CreateDirectory(Path.Combine(temp.FullName, "ANIMATION-CONTACTS.JSON"));
             Assert.Throws<InvalidDataException>(() => MergedContentLoader.Load(temp.FullName));
+            Directory.Delete(Path.Combine(temp.FullName, "ANIMATION-CONTACTS.JSON"));
+            File.WriteAllText(Path.Combine(temp.FullName, "animation-contacts.json"),
+                """{"schemaVersion":1,"rigs":{"rig":{"clips":{"c":{"lengthMs":10,"contactsMs":[4]}}}}}""");
+            if (!OperatingSystem.IsWindows())
+                File.WriteAllText(Path.Combine(temp.FullName, "ANIMATION-CONTACTS.JSON"), "not json");
+            Assert.Equal(4, MergedContentLoader.Load(temp.FullName)!.Animations!.Rigs["rig"].Clips!["c"].ContactsMs[0]);
         }
         finally { temp.Delete(true); }
     }

@@ -44,6 +44,8 @@ public static partial class Game
 {
     internal static Task ModAreaSkillHit(SkillExecution use, uint? target, int? radius, double damageMore)
     {
+        double totalMore = damageMore * use.DamageMore;
+        if (!double.IsFinite(totalMore) || totalMore < 0) return Task.CompletedTask;
         var player = use.Player;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId && g.Effect == use.Skill.Effect);
         if (gem.Name is null) return Task.CompletedTask;
@@ -55,7 +57,7 @@ public static partial class Game
             UseOverlay = new()
             {
                 Delivery = use.Delivery, Emitter = use.Emitter, TriggeredSpellSource = use.Skill,
-                DamageMore = damageMore * use.DamageMore, CriticalRoll = use.CriticalRoll,
+                DamageMore = totalMore, CriticalRoll = use.CriticalRoll,
                 RadiusOverride = radius, SingleStrikeTarget = target,
             },
         });
@@ -69,34 +71,55 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, Dictionary<(uint Player, int Effect, DamageType Type), SkillDotSet>> SkillDots = new();
 
+    internal static bool HasSkillDots(GameArea area)
+    {
+        if (!SkillDots.TryGetValue(area, out var sets)) return false;
+        lock (sets) return sets.Count != 0;
+    }
+
     internal static bool AddSkillDot(SkillExecution use, uint target, DamageOverTime damage)
     {
         var player = use.Player;
         using var mutation = ProjectileMutation(player);
+        double dps = damage.DamagePerSecond * use.DamageMore;
         if (damage.Expired || damage.DamagePerSecond <= 0 || !double.IsFinite(damage.TotalRemainingDamage)
+            || !double.IsFinite(dps) || dps <= 0
             || player.Area.Monsters.GetValueOrDefault(target) is not { Hostile: true, Dead: false, Life: > 0,
                 Invulnerable: false, EntranceGrace: false } monster) return false;
         var sets = SkillDots.GetOrCreateValue(player.Area);
         var key = (player.Id, use.Skill.Effect, damage.Type);
-        if (!sets.TryGetValue(key, out var set)) sets[key] = set = new();
+        SkillDotSet set;
+        lock (sets)
+        {
+            if (!sets.TryGetValue(key, out set!)) sets[key] = set = new();
+        }
         var dots = set.Damage.GetOrCreateValue(monster);
         double now = ProjectileWorldTime(player);
         dots.SetExpiryRate(now, monster.RecipientDebuffRate);
         using var scope = new CombatSourceScope(use.ResolvedSource.AsDot(use.Source.EffectId));
-        if (!dots.Add(now, damage.DamagePerSecond * use.DamageMore, damage.RemainingSeconds, default, player)) return false;
-        set.Targets.Add(target);
+        if (!dots.Add(now, dps, damage.RemainingSeconds, default, player)) return false;
+        lock (sets)
+        {
+            if (!sets.TryGetValue(key, out var active) || !ReferenceEquals(active, set)) sets[key] = set;
+            set.Targets.Add(target);
+        }
         return true;
     }
 
     internal static async Task TickSkillDots(Player player)
     {
         if (!SkillDots.TryGetValue(player.Area, out var sets)) return;
-        foreach (var (key, set) in sets.ToArray())
+        KeyValuePair<(uint Player, int Effect, DamageType Type), SkillDotSet>[] snapshot;
+        lock (sets) snapshot = [.. sets];
+        foreach (var (key, set) in snapshot)
         {
             await TickStrongestDots(player, set.Targets, set.Damage.GetOrCreateValue,
                 (monster, now) => MonsterDotTaken(monster, key.Type, now),
                 $"killed by {SkillsFor(player).EffectId(key.Effect)}", key.Type);
-            if (set.Targets.Count == 0) sets.Remove(key);
+            using (ProjectileMutation(player, advance: false))
+                lock (sets)
+                    if (set.Targets.Count == 0 && sets.TryGetValue(key, out var current) && ReferenceEquals(current, set))
+                        sets.Remove(key);
         }
     }
 }

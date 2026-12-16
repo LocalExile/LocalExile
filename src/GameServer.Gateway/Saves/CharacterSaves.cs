@@ -1015,7 +1015,7 @@ public static class CharacterSaves
 
     internal static SavedPlacement PendingGem(SavedPlacement placement) => placement with
     {
-        Item = placement.Item with { ContentData = new(placement.Item.ContentData!) { [SavedGemMarker] = "pending" } }
+        Item = placement.Item with { ContentData = new Dictionary<string, string>(placement.Item.ContentData ?? [], StringComparer.Ordinal) { [SavedGemMarker] = "pending" } }
     };
 
     static Dictionary<string, string>? SaveContent(Item item)

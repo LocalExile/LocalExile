@@ -25,7 +25,16 @@ public static partial class Game
         var scope = CurrentGrantScope(player)!;
         if (scope.ModGrants is not null) return scope.ModGrants;
         scope.ModGrants = []; // A provider can read the player's native skills.
-        return scope.ModGrants = GameEvents.ResolveSkillGrants(player, SkillsFor(player), out scope.LegacySkills);
+        var resolved = GameEvents.ResolveSkillGrants(player, SkillsFor(player), out scope.LegacySkills);
+        scope.ModGrants = resolved;
+        // Clear any native-only caches populated re-entrantly while resolving providers.
+        if (resolved.Count > 0)
+        {
+            scope.SkillSources = null;
+            scope.Gems = null;
+            scope.Supported.Clear();
+        }
+        return resolved;
     }
 
     public static bool IsExecutableSkillId(Player player, ushort id) =>

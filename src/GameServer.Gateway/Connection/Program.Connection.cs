@@ -253,8 +253,18 @@ public partial class Program
                 byte[] rest = [.. pending.Skip(InstanceProtocol.OpeningLength)];
                 if (MergedContentSnapshot.Current is { HasGameplayContent: true })
                 {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    reason = await LeceHandshake.AdmitAsync(player, stream, rest, timeout.Token);
+                    try
+                    {
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                        reason = await LeceHandshake.AdmitAsync(player, stream, rest, timeout.Token);
+                    }
+                    catch
+                    {
+                        Client.Release(player);
+                        PlayersByCiphers.Remove(ciphers);
+                        player.Connection.Ended.TrySetResult();
+                        throw;
+                    }
                     if (player.Connection.Session.Carry.Length > rest.Length)
                         total += player.Connection.Session.Carry.Length - rest.Length;
                     if (reason is not null)

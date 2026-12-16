@@ -16,6 +16,7 @@ public sealed class ModCastIntegrationTests
         WithCastWorld(async () =>
         {
             SocketCrafts();
+            ReentrantGrantScope();
             foreach (bool legacy in new[] { false, true })
                 foreach (string route in new[] { "ground", "monster", "placeable" })
                     await Cast(legacy, route);
@@ -95,6 +96,38 @@ public sealed class ModCastIntegrationTests
             Preserved(VaalCorruption.Apply(catalog, Program.Rolls, Game.Uniques, null, null, host, rng));
         Assert.False(Program.Rolls.Mirror(host)!.Sockets[1].HasAnyGem);
         Preserved(host);
+    }
+
+    static void ReentrantGrantScope()
+    {
+        string charName = Guid.NewGuid().ToString("N");
+        CharacterSaves.SetInventories(charName, []);
+        var p = new Player(new(1, "ReentrantTest", 1000, 1000, 100, 100, null, []), 1, 1)
+        {
+            Character = { Name = charName, ClassRow = 1 },
+            LeagueModule = new(new League("cast", "Standard", false, false), new HashSet<string>(["Game", Owner])),
+            Instance = new(),
+            Pools = new(90, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000),
+            PlayerLife = 10000, PlayerMana = 10000,
+        };
+        try
+        {
+            using var grants = GameEvents.RegisterSkillGrants(Owner, who =>
+            {
+                _ = Game.GemSkillEffects(who).ToList();
+                _ = Game.SupportedSkill(who, 0x103);
+                return [new(Owner, "reentrant", "Fireball")];
+            });
+            using var scope = new Game.PlayerStatScope(p);
+            var gem = Assert.Single(Game.GemSkillEffects(p));
+            Assert.Equal("Fireball", gem.Name);
+            Assert.Equal("reentrant", Game.SupportedSkill(p, gem.Id).ModGrant?.SourceKey);
+        }
+        finally
+        {
+            Game.GemSkillIdsOf.TryRemove(charName, out _);
+            PlayerInventories.Forget(charName);
+        }
     }
 
     internal static (Player, Game.ProjectileSession) CreatePlayer(CaptureWire wire, string owner, bool lockstep = false)

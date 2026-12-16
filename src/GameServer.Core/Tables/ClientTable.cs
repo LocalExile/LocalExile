@@ -373,7 +373,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool); continue; }
                 switch (column.Kind)
                 {
-                    case Kind.Boolean: column.SetInteger(i, (bool)v ? 1 : 0); break;
+                    case Kind.Boolean: column.SetInteger(i, (v is bool b ? b : Convert.ToInt64(v) != 0) ? 1 : 0); break;
                     case Kind.Integer: column.SetInteger(i, Convert.ToInt64(v)); break;
                     case Kind.Real: column.Reals![i] = Convert.ToDouble(v); break;
                     case Kind.Text: column.Texts![i] = pool.Intern((string)v); break;

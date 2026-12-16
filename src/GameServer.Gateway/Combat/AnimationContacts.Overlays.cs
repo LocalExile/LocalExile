@@ -67,7 +67,8 @@ public sealed partial class AnimationContacts
             foreach (var (stance, actions) in rig.Actions ?? [])
                 if (string.IsNullOrWhiteSpace(stance) || actions is null || actions.Keys.Any(string.IsNullOrWhiteSpace)
                     || actions.Values.Any(entries => entries is not { Length: > 0 }
-                    || entries.Any(e => e is null || e.BudgetSeconds <= 0 || string.IsNullOrWhiteSpace(e.Animation) == string.IsNullOrWhiteSpace(e.Alias))))
+                    || entries.Any(e => e is null || e.BudgetSeconds is double budget && (!double.IsFinite(budget) || budget <= 0)
+                        || string.IsNullOrWhiteSpace(e.Animation) == string.IsNullOrWhiteSpace(e.Alias))))
                     throw new InvalidDataException($"Invalid actions {ao}/{stance}");
         }
         return overlay;
@@ -84,6 +85,10 @@ public sealed partial class AnimationContacts
                 return cached.Actors;
             lock (overlayGate)
             {
+                merged = MergedContentSnapshot.Current?.Animations;
+                revision = overlays.Revision;
+                if (snapshot is { } current && current.Revision == revision && ReferenceEquals(current.Merged, merged))
+                    return current.Actors;
                 var result = new Dictionary<string, ActorAnimations>(stock, stock.Comparer);
                 if (merged is not null) Apply(result, merged);
                 foreach (var read in overlays.All) Apply(result, read());
@@ -124,10 +129,12 @@ public sealed partial class AnimationContacts
                     act.Actions[(stance, action)] = [.. entries.Select(e => new ActEntry(e.Animation, e.Alias, e.BudgetSeconds))];
             }
             foreach (var (name, windows) in rig.MeleeWindows ?? []) act.MeleeWindows[name] = [.. windows.OrderBy(w => w[0])];
+            var updatedClips = rig.Clips is { Count: > 0 }
+                ? new HashSet<string>(rig.Clips.Keys, StringComparer.OrdinalIgnoreCase) : null;
             foreach (var (stance, pool) in old.AttackPools)
                 actor.AttackPools[stance] = [.. pool.Select(entry =>
                 {
-                    if (rig.Clips?.ContainsKey(entry.Source) != true || !actor.Clips.TryGetValue(entry.Source, out var clip))
+                    if (updatedClips?.Contains(entry.Source) != true || !actor.Clips.TryGetValue(entry.Source, out var clip))
                         return entry;
                     int length = entry.Animation == entry.Source ? clip.Length : entry.LengthMs;
                     int? contact = FirstEventMs(clip, "contact", entry.BeginMs, entry.BeginMs + length);
