@@ -270,6 +270,7 @@ public static partial class Game
                     }
 
                     var centre = storm.Position(Player, when);
+                    var pulseAttack = storm.FollowsPlayer ? attack with { Weapon = HandWeapon(Player, attack.Hand) } : attack;
                     var hit = AreaSkillHitStrike(Player, gem.Id, gem, centre, centre, immediate: true, sequence,
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0,
                         criticalRoll: CaptureSkillCriticalRoll(Player, gem.Id), channelGeneration: null, targetId: 0,
@@ -277,7 +278,7 @@ public static partial class Game
                         swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0, firstContactAt: null,
                         ruthlessUse: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
                         onHit: null, scheduledSession: this, cryExerted, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
-                        retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
+                        retainedAttack: pulseAttack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Rage Vortex hit must not yield.");
                     hit.GetAwaiter().GetResult();
                     SchedulePulse(when + cadence);
