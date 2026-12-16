@@ -269,9 +269,10 @@ public static partial class Game
             var modifiers = gem.Supports.SelectMany(s => s.Stats)
                 .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
                 .Select(s => (s.Key, s.Value)).ToList();
-            packet = PlayerHitDamage.Resolve(basePacket, Get, DamageStats.Conversion(combined, Stats, attack: null),
-                spell: true, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
-                supportModifiers: modifiers, skillTypes: Supports.Of(gem.Effect)?.Types.ToHashSet() ?? []);
+            packet = new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(
+                PlayerHitDamage.Resolve(basePacket, Get, DamageStats.Conversion(combined, Stats, attack: null),
+                    spell: true, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
+                    supportModifiers: modifiers, skillTypes: Supports.Of(gem.Effect)?.Types.ToHashSet() ?? []));
         }
         if (packet.IsZero) return;
         int radius = SkillRadius(player, 24, gem.Stats, spell: !isAttack, gem.Effect, playerStats);

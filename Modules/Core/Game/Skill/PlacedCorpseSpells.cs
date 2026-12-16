@@ -193,9 +193,10 @@ public static partial class Game
             var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
             double multiplier = placement?.DamageMore ?? more;
-            DamagePacket ResolveHit(DamagePacket damage) => PlayerHitDamage.Resolve(damage, Get, conversion,
+            var context = new SkillDamageContext(SkillHitKind.Secondary, caster);
+            DamagePacket ResolveHit(DamagePacket damage) => context.Hit(PlayerHitDamage.Resolve(damage, Get, conversion,
                 spell: false, area: true, projectile: false,
-                supportModifiers: modifiers, skillTypes: types, secondary: true).Scale(multiplier);
+                supportModifiers: modifiers, skillTypes: types, secondary: true)).Scale(multiplier);
             var hit = ResolveHit(packet);
             double addedEffectiveness = SkillsFor(Player).DamageCoefficients(supported.Effect, supported.Level).Added / 10000d;
             var rng = AreaRng(Player);

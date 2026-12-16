@@ -164,8 +164,9 @@ public static partial class Game
             .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(source.Effect)?.Types.ToHashSet() ?? [];
         var spellPacket = maxFire > 0
-            ? PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,
-                spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types).Scale(stageMore)
+            ? new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(
+                PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,
+                    spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types)).Scale(stageMore)
             : DamagePacket.Empty;
 
         var rng = AreaRng(player);

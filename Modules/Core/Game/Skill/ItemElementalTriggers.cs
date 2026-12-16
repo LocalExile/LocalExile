@@ -420,8 +420,9 @@ public static partial class Game
                 .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
+            var packet = new SkillDamageContext(spellDamage ? SkillHitKind.Spell : SkillHitKind.Secondary, playerStats).Hit(
+                PlayerHitDamage.Resolve(basePacket, Get, conversion,
+                    spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage));
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
