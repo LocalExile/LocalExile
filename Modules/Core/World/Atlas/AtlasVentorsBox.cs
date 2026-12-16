@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using static Program;
 
 namespace GameServer.Modules.Atlas;
@@ -9,7 +10,7 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// Ventor's Strongbox (Gambling District, 3.29.1; poewiki, R7.2): the first open costs 250 Gold, each next one more, at most
 /// five opens, one random reward each; the open count and next cost are saved on the account. Lockpick spends the box without Gold.
-/// A Vaal Orb on the box is not implemented (no currency-on-strongbox path). The cost step,
+/// A Vaal Orb corrupts the box, and what it can corrupt then drops corrupted. The cost step,
 /// the reward weights and the confirming click before a dear open are estimated.
 /// </summary>
 public static partial class AtlasAnomalies
@@ -22,6 +23,8 @@ public static partial class AtlasAnomalies
     public const int BoxCostFactorMin = 6, BoxCostFactorMax = 12;
     const string BoxKey = "atlas.ventorsBox";
     const string BoxSpent = "Atlas/ventorsBoxSpent";
+    // On the instance: poewiki (Gambling District) has a new instance of the area lose the box's corruption and keep its cost.
+    const string BoxCorrupted = "Atlas/ventorsBoxCorrupted";
 
     // A module reload drops the encounter store, but the area still has the original chest and its updates.
     static EncounterState VentorEncounter(Player player, InstanceState instance) =>
@@ -81,6 +84,7 @@ public static partial class AtlasAnomalies
         return obj with
         {
             Model = unique.Model, NameWords = [unique.NameWord], Rarity = 3, Identified = true, Mods = mods,
+            Corrupted = player.Instance?.HasState(BoxCorrupted) == true,
             Stats = [(Stat.StrongboxGoldCostToOpen, cost), (Stat.StrongboxCanReopenXTimes, remaining)],
         };
     }
@@ -95,7 +99,7 @@ public static partial class AtlasAnomalies
         uint id = state.InteractiveObjectId;
         var magic = new BlobWriter();
         MagicProperties.Write(magic, obj.Rarity, obj.Identified, obj.Mods, obj.NameWords);
-        magic.U8(0);
+        magic.U8((byte)(obj.Corrupted ? 1 : 0));
         await global::Game.SendWorldRecords(player, id, () =>
         [
             InstanceEntities.StatsUpdate(id, obj.Stats),
@@ -158,13 +162,56 @@ public static partial class AtlasAnomalies
 
     static async Task DropBoxReward(Player player, EncounterState state, List<Item> rewards)
     {
+        bool corrupted = player.Instance.HasState(BoxCorrupted);
         for (int i = 0; i < rewards.Count; i++)
         {
+            if (corrupted && ItemsFor(player).ByHash(rewards[i].TypeHash) is { } type)
+                rewards[i] = global::Game.CorruptOneDrop(ItemsFor(player), RollsFor(player), UniquesFor(player), MapDevices,
+                    DropsFor(player).UniqueWeight, new(rewards[i], type), Random.Shared).Item;
             var at = player.Layout.Near((state.ObjX + 2 + i * 2, state.ObjY));
             var ground = new WorldItemObject(at.X, at.Y, rewards[i]);
             uint id = player.Instance.Ground.Add(ground, player);
             await global::Game.SendGroundItem(player, id, ground, "Ventor's Strongbox reward", justDropped: true);
         }
+    }
+
+    static Task<bool> UseItemOnVentorsBox(Player player, byte[] message) =>
+        message.Length != InstanceItems.UseItemOnObjectLength
+            ? Task.FromResult(false)
+            : UseCurrencyOnVentorsBox(player, new(InstanceItems.ReadUseItemOnObject(message)));
+
+    static Task<bool> UseItemTypeOnVentorsBox(Player player, byte[] message) =>
+        message.Length < InstanceItems.UseItemTypeOnObjectLength
+            ? Task.FromResult(false)
+            : UseCurrencyOnVentorsBox(player, new(InstanceItems.ReadUseItemTypeOnObject(message)));
+
+    /// <summary>A Vaal Orb corrupts the box for the rest of this instance. No other currency changes it (a Divine Orb only
+    /// breaks its price in the real game, which is not reproduced).</summary>
+    static async Task<bool> UseCurrencyOnVentorsBox(Player player, WorldObjectCurrency use)
+    {
+        if (player.Layout.Id != VentorsStrongboxArea || player.Instance is not { } instance) return false;
+        var state = VentorEncounter(player, instance);
+        if (state.InteractiveObjectId == 0 || state.InteractiveObjectId != use.TargetId) return false;
+        if (player.Closed || player.LeavingArea) return true;
+        if (state.Cleared || player.PlayerLife == 0)
+            return await use.Refuse(player, "You cannot use this strongbox right now.");
+        if (await LiveAnomalyOwner(player, state) is not { } owner) return true;
+        if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.ObjX, state.ObjY), 20))
+            return await use.Refuse(player, "You are too far from the strongbox.");
+        if (use.Find(player) is not { } stack)
+            return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
+        if (ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id != CurrencyEffects.VaalOrb)
+            return await use.Refuse(player, "This currency does nothing to the strongbox.");
+        // Claimed before the payment, so two party members cannot both spend an orb on it.
+        if (!instance.SetState(BoxCorrupted)) return await use.Refuse(player, "Target is corrupted.");
+        if (use.Pay(player, stack, $"Vaal Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } notify)
+        {
+            instance.ClearState(BoxCorrupted);
+            return await use.Refuse(player, "The item is no longer available.");
+        }
+        await notify();
+        await UpdateVentorAppearance(player, state, LoadBox(PersonalStashOf(owner)));
+        return true;
     }
 
     /// <summary>Opens the box for Gold (a click on it). The progress is the run owner's, kept on their account.</summary>
