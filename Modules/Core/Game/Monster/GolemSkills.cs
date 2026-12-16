@@ -946,11 +946,37 @@ public static partial class Game
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            bool melee = types.Contains(19);
+            bool bow = strikingWeapon is { Bow: true };
+            double SkillIncrease(DamageTypeHistory history)
+            {
+                bool Has(DamageTypeHistory type) => (history & type) != 0;
+                if (spell)
+                    return (Has(DamageTypeHistory.Physical) ? (double)mods[Stat.PhysicalDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Fire) ? mods[Stat.FireDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Cold) ? mods[Stat.ColdDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Lightning) ? mods[Stat.LightningDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Chaos) ? mods[Stat.ChaosDamageWithSpellSkillsPlusPct] : 0);
+                if (!catalog.IsAttack(effect)) return 0;
+                double amount = melee ? mods[Stat.MeleeDamagePlusPct] : 0;
+                if (bow) amount += (double)mods[Stat.BowDamagePlusPct] + mods[Stat.BowHitAndAilmentDamagePlusPct]
+                    + mods[Stat.DamagePlusPctWithBowSkills];
+                if (Has(DamageTypeHistory.Physical))
+                    amount += (double)mods[Stat.PhysicalAttackDamagePlusPct] + mods[Stat.PhysicalDamageWithAttackSkillsPlusPct]
+                        + (bow ? mods[Stat.PhysicalBowDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Elemental))
+                    amount += (double)mods[Stat.ElementalDamageWithAttackSkillsPlusPct] + (bow ? mods[Stat.BowElementalDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Fire))
+                    amount += (double)mods[Stat.FireDamageWithAttackSkillsPlusPct] + (melee ? mods[Stat.MeleeFireDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Cold)) amount += mods[Stat.ColdDamageWithAttackSkillsPlusPct];
+                if (Has(DamageTypeHistory.Lightning)) amount += mods[Stat.LightningDamageWithAttackSkillsPlusPct];
+                if (Has(DamageTypeHistory.Chaos)) amount += mods[Stat.ChaosDamageWithAttackSkillsPlusPct];
+                return amount;
+            }
             int withWeapon = 0;
             HitIncreases weaponIncreases = default;
             if (strikingWeapon?.ItemClass is not null)
             {
-                bool melee = types.Contains(19);
                 withWeapon = WeaponTypeDamage.Any(strikingWeapon, weaponDamageStat, melee);
                 weaponIncreases = WeaponTypeDamage.Of(strikingWeapon, weaponDamageStat, melee);
             }
@@ -984,7 +1010,7 @@ public static partial class Game
                     if (!secondary)
                     {
                         // Apply each family bonus once. A converted portion keeps the original types.
-                        increase += withWeapon;
+                        increase += withWeapon + SkillIncrease(path.History);
                         if ((path.History & DamageTypeHistory.Physical) != 0) increase += weaponIncreases.Physical;
                         if ((path.History & DamageTypeHistory.Elemental) != 0)
                             increase += weaponIncreases.Elemental;
