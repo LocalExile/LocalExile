@@ -6,28 +6,34 @@ public static partial class Game
 {
     sealed record MinionHitProfile(MonsterIgnites.Settings Ignite, MonsterIgnites.Settings Bleed,
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
-        DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
+        LeechSources? Recovery = null, GolemState.Ability? AgainstIgnited = null)
     {
         public WeaponProfile Hand { get; init; }
         public GolemState.Ability? ContactArea { get; init; }
         public IReadOnlyDictionary<DamageType, (GolemState.Ability Strike, GolemState.Ability FollowUp)>? WildStrike { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
-        public DamageRange AddedPhysicalAgainstBleeding { get; init; }
+        public TargetStateContext TargetContext { get; init; }
+        public bool AreaSkill { get; init; }
+        public bool ElementalSkill { get; init; }
+        public bool CheckTarget { get; init; }
+        public bool CheckContact { get; init; }
+        public Func<TargetStateEffects, AllyContact, MinionHitProfile>? AilmentsAtContact { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
-        public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
+        public Func<DamageRange, DamageRange, DamageRange, TargetStateEffects, AllyContact, DamagePacket>? HitWithAddedDamage { get; init; }
     }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default, int hitIncrease = 0, DamageRange addedLightning = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default,
+        DamageRange addedLightning = default, TargetStateEffects against = default, AllyContact contact = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
-        if (!profile.AddedPhysicalAgainstBleeding.IsZero && target.Bleeds.IgnitedAt(now))
-            added = added.Add(profile.AddedPhysicalAgainstBleeding);
-        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && addedLightning.IsZero && hitIncrease == 0) return ability.Attack.Damage;
-        var hit = resolve(added, addedFire, addedChaos, hitIncrease, addedLightning);
+        if (added.IsZero && addedFire.IsZero && addedLightning.IsZero && !against.HasDamageModifiers
+            && contact.HitIncrease == 0 && contact.Flat is null && contact.Physical == 0 && contact.Fire == 0
+            && contact.ColdHit == 0 && contact.LightningHit == 0) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire, addedLightning, against, contact);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }
@@ -65,20 +71,112 @@ public static partial class Game
         return ignites.Count;
     }
 
+    // Read conditions before the same hit can curse, taunt or ignite the target.
+    readonly record struct MinionAilmentHit(int ElementalChance, int FreezeDuration,
+        int BleedChance, int PoisonChance, bool AlwaysPoison)
+    {
+        public bool WasFullLife { get; init; }
+        public int WitherChance { get; init; }
+        public int ShockChance { get; init; }
+        public int CriticalEffect { get; init; }
+        public int ColdEffect { get; init; }
+        public int LightningEffect { get; init; }
+        public int ShockEffect { get; init; }
+        public bool AlwaysShock { get; init; }
+        public bool ChaosAilments { get; init; }
+        public int MinimumChill { get; init; }
+        public IReadOnlyDictionary<uint, int>? Weapon { get; init; }
+
+        public int Adjust(uint stat, int value)
+        {
+            if (stat is Stat.ChanceToShockPct or Stat.ChanceToFreezePct)
+            {
+                int chance = ActorScale.Saturate((long)value + ElementalChance + (stat == Stat.ChanceToShockPct ? ShockChance : 0));
+                return Weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) > 0 ? Math.Max(100, chance) : chance;
+            }
+            return stat switch
+            {
+                Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal
+                    => Weapon?.GetValueOrDefault(stat) ?? 0,
+                // Both the wither roll and its stack insertion check current life after damage.
+                Stat.CanOnlyInflictWitherAgainstFullLifeEnemies when WasFullLife => 0,
+                Stat.WitheredOnHitFor2SecondsPctChance => ActorScale.Saturate((long)value + WitherChance),
+                Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)value + FreezeDuration),
+                Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + ShockEffect + LightningEffect),
+                Stat.VirtualSapEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + LightningEffect),
+                Stat.VirtualChillEffectPlusPct or Stat.VirtualFrostburnEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + ColdEffect),
+                Stat.VirtualScorchEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect),
+                Stat.ChillMinimumSlowPct => Math.Max(value, MinimumChill),
+                Stat.AlwaysShock when AlwaysShock => 1,
+                Stat.ChaosDamageCanChill or Stat.ChaosDamageCanShock when ChaosAilments => 1,
+                _ => value,
+            };
+        }
+    }
+
+    static MinionAilmentHit MinionAilmentConditions(Player player, SpawnedMonster target, double now, bool attack,
+        bool spell, bool critical, bool wasFullLife, int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
+    {
+        bool cursed = target.HasCurses && target.Curses.HasActive(now);
+        int chance = cursed ? get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) : 0;
+        int freeze = cursed ? get(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0;
+        int Against(uint key, MonsterElementalAilments.Kind kind) =>
+            get(key) is int amount and not 0 && target.Ailments.Magnitude(kind, now) > 0 ? amount : 0;
+        long bleed = 0;
+        if (attack)
+        {
+            if (cursed) bleed = get(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                ? 100 : 25L * get(Stat.AttacksChanceToBleed25PctVsCursedEnemies);
+            int taunted = get(Stat.AttacksChanceToBleedOnHitPctVsTauntedEnemies);
+            if (taunted != 0 && TauntedForHit(player, target, now)) bleed += taunted;
+            bleed += IgnitedBleedChance(target, now, local);
+        }
+        long poison = chance;
+        if (cursed) poison += get(Stat.ChanceToPoisonPctVsCursedEnemies);
+        if (chaosDamage > 0) poison += get(Stat.ChaosDamageChanceToPoisonPct);
+        return new(chance, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
+            cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0)
+        {
+            WasFullLife = wasFullLife,
+            WitherChance = ActorScale.Saturate((cursed ? (long)get(Stat.WitheredOnHitChancePctVsCursedEnemies) : 0)
+                + (local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0)),
+            ShockChance = spell ? Against(Stat.SpellChanceToShockFrozenEnemiesPct, MonsterElementalAilments.Kind.Freeze) : 0,
+            CriticalEffect = critical && get(Stat.KeystoneElementalOverload) == 0 ? get(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0,
+            ColdEffect = Against(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies, MonsterElementalAilments.Kind.Shock),
+            LightningEffect = Against(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies, MonsterElementalAilments.Kind.Chill),
+            ShockEffect = cursed ? get(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0,
+            AlwaysShock = get(Stat.AlwaysShockLowLifeEnemies) != 0 && MonsterOnLowLife(target),
+            ChaosAilments = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
+            MinimumChill = get(Stat.ChillMinimumSlowPctFromMastery),
+            Weapon = local,
+        };
+    }
+
     static void MinionAilmentsLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now, double factor,
-        bool controlledBlaze, int recentIgnites)
+        bool controlledBlaze, int recentIgnites, MinionAilmentHit conditions, TargetStateEffects against = default, AllyContact? contact = null)
     {
         if (!MinionHitProfiles.TryGetValue(ability, out var profile)) return;
+        if (contact is { } ally) factor *= ally.AilmentMore;
+        if (profile.AilmentsAtContact is { } resolve && (against.AilmentIncreased != 0 || against.ElementalIncreased != 0
+            || against.HasAddedBase || against.HasConversionGain || against.BleedIncreased != 0 || against.BleedMorePct != 0
+            || against.BleedDotMultiplierPlus != 0 || against.IgniteIncreased != 0
+            || contact is { } changes && (changes.AilmentIncrease != 0 || changes.Physical != 0 || changes.Fire != 0 || changes.Flat is not null)))
+        {
+            profile = resolve(against, contact.GetValueOrDefault());
+            // The replacement was built from the original skill. Preserve any repeat or echo scaling.
+            if (MinionDamageScalings.TryGetValue(ability, out var scaling)) factor *= scaling.AilmentMore;
+        }
         ApplyMinionAilmentsLocked(player, minion, ability.Effect, own, id, target, critical, now, profile, factor,
-            controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary);
+            controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary, conditions: conditions);
     }
 
     static void ApplyMinionAilmentsLocked(Player player, GolemState.Golem minion, int effect,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now,
         MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0,
-        bool attackHit = false)
+        bool attackHit = false, MinionAilmentHit? conditions = null)
     {
+        var bonuses = conditions.GetValueOrDefault();
         // Snapshot the target before this hit can bleed it.
         var poison = profile.Poison;
         if (poison.TargetConditions is not null)
@@ -101,7 +199,7 @@ public static partial class Game
         {
             Loot = loot,
             Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
-                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + bonuses.ElementalChance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             CriticalNeedsIgniteChance = profile.Ignite.CriticalNeedsIgniteChance
                 || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
@@ -127,16 +225,27 @@ public static partial class Game
             ApplyIgniteFirePenaltyLocked(target, ignite, now);
             ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         }
-        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now,
+        var bleed = profile.Bleed with
+        {
+            Loot = loot,
+            Chance = ActorScale.Saturate((long)profile.Bleed.Chance + bonuses.BleedChance),
+            CriticalChance = ActorScale.Saturate((long)profile.Bleed.CriticalChance + bonuses.BleedChance),
+        };
+        if (BleedOnHitLocked(player, id, target, bleed, critical, now,
             reflect: false, playerOwned: false, attackHit: attackHit)
             is { } bleeding) packets.AddRange(bleeding);
         var source = minion.Monster.Effects;
         bool poisonCrit = critical && !poison.NeverFromCrit;
-        long poisonChance = profile.PoisonChance;
+        long poisonChance = (long)profile.PoisonChance + bonuses.PoisonChance;
         if (attackHit && poisonCrit) poisonChance += poison.WeaponCriticalChance;
-        if (target.HasCurses && target.Curses.HasActive(now))
+        if (attackHit && profile.TargetContext.Melee)
+        {
+            poisonChance += (long)source[Stat.ChanceToPoisonOnMeleeHitPct] + GolemStat(own, Stat.ChanceToPoisonOnMeleeHitPct);
+            if (poisonCrit) poisonChance += (long)source[Stat.PoisonOnMeleeCriticalStrikePct] + GolemStat(own, Stat.PoisonOnMeleeCriticalStrikePct);
+        }
+        if (conditions is null && target.HasCurses && target.Curses.HasActive(now))
             poisonChance += source[Stat.ChanceToPoisonPctVsCursedEnemies];
-        if (source[Stat.GlobalPoisonOnHit] != 0 || attackHit && source[Stat.BaseAttacksPoison] != 0)
+        if (bonuses.AlwaysPoison || source[Stat.GlobalPoisonOnHit] != 0 || attackHit && source[Stat.BaseAttacksPoison] != 0)
             poisonChance = Math.Max(100, poisonChance);
         int limit = source[Stat.CannotPoisonEnemiesWithXPoisons];
         if (poison.Seconds > 0 && (!poison.OnlyFromCrit || poisonCrit)

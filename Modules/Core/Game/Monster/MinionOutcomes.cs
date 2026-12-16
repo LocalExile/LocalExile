@@ -137,7 +137,14 @@ public static partial class Game
         long shieldPct = effects[Stat.RecoverEnergyShieldPctOnKill];
         if (victim.CursedAtDeath) shieldPct += effects[Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy];
         double gain = shield + fighter.MaximumShield * (double)shieldPct / 100;
-        if (gain < 1) return;
+        RecoverMinionShieldLocked(player, fighter, gain, now);
+    }
+
+    static void RecoverMinionShieldLocked(Player player, GolemState.Golem fighter, double gain, double now)
+    {
+        var body = fighter.Monster;
+        if (gain < 1 || fighter.ShieldPool.Full || fighter.MaximumShield == 0 || body.Dead || body.Life == 0
+            || body.Effects[Stat.CannotRecoverEnergyShield] != 0 || body.Effects[Stat.NoEnergyShieldRecovery] != 0) return;
         fighter.ShieldPool.Recover((uint)Math.Min(fighter.MaximumShield, gain),
             MonsterRecoveryCeiling(body, fighter.Shield, fighter.MaximumShield));
         if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))

@@ -247,6 +247,35 @@ public static partial class Game
         MonsterTakesRolled(m, default(HitRollModifiers).Against(m, now).ApplyDamageMultiplier(hit.Roll(random), random),
             spell, pen, now, random);
 
+    static bool MonsterResistanceIsZero(MonsterModEffects effects, DamageType type) =>
+        (DamageTypes.IsElemental(type) && effects[Stat.ZeroElementalResistance] != 0)
+        || (type switch
+        {
+            DamageType.Fire => effects[Stat.ZeroFireResistance],
+            DamageType.Cold => effects[Stat.ZeroColdResistance],
+            DamageType.Lightning => effects[Stat.ZeroLightningResistance],
+            DamageType.Chaos => effects[Stat.ZeroChaosResistance],
+            _ => 0,
+        }) != 0;
+
+    static int ScaleMonsterResistance(MonsterModEffects effects, DamageType type, int total)
+    {
+        int resistancePct = type switch
+        {
+            DamageType.Fire => effects[Stat.FireDamageResistancePlusPct] + effects[Stat.ElementalDamageResistancePlusPct]
+                + effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Cold => effects[Stat.ColdDamageResistancePlusPct] + effects[Stat.ElementalDamageResistancePlusPct]
+                + effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Lightning => effects[Stat.LightningDamageResistancePlusPct] + effects[Stat.ElementalDamageResistancePlusPct]
+                + effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Chaos => effects[Stat.AllDamageResistancePlusPct],
+            _ => 0,
+        };
+        if (resistancePct != 0)
+            total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
+        return total;
+    }
+
     /// <summary>A monster's resistance to one type of the player's hit: base and mod resistance compose before
     /// Monster.ot's 75% cap; penetration subtracts once after that cap, the cold one against a chilled monster at
     /// <paramref name="now"/> too (without a time it is not chilled).</summary>
@@ -259,15 +288,7 @@ public static partial class Game
         if ((type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
             || (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
                 && zeroResistance[(int)type] > now)
-            || (DamageTypes.IsElemental(type) && m.Effects[Stat.ZeroElementalResistance] != 0)
-            || (type switch
-            {
-                DamageType.Fire => m.Effects[Stat.ZeroFireResistance],
-                DamageType.Cold => m.Effects[Stat.ZeroColdResistance],
-                DamageType.Lightning => m.Effects[Stat.ZeroLightningResistance],
-                DamageType.Chaos => m.Effects[Stat.ZeroChaosResistance],
-                _ => 0,
-            }) != 0)
+            || MonsterResistanceIsZero(m.Effects, type))
             return resistance with
             {
                 Value = 0,
@@ -303,25 +324,7 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
             + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
-        int resistancePct = type switch
-        {
-            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
-                + m.Effects[Stat.AllDamageResistancePlusPct],
-            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
-                + m.Effects[Stat.AllDamageResistancePlusPct],
-            DamageType.Lightning => m.Effects[Stat.LightningDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
-                + m.Effects[Stat.AllDamageResistancePlusPct],
-            DamageType.Chaos => m.Effects[Stat.AllDamageResistancePlusPct],
-            _ => 0,
-        };
-        if (type is DamageType.Fire or DamageType.Cold && m.HasSourceValues)
-        {
-            int eye = 0;
-            foreach (var (_, percent) in m.SourceValues(EyeOfMaliceResistance)) eye = Math.Max(eye, percent);
-            resistancePct = ActorScale.Saturate((long)resistancePct + eye);
-        }
-        if (resistancePct != 0)
-            total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
+        total = ScaleMonsterResistance(m.Effects, type, total);
         return resistance with { Value = total,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
