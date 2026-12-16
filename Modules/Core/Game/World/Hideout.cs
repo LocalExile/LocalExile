@@ -53,6 +53,8 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         if (!Current() || !Allowed()) return;
+        await CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening guild stash");
+        if (!Current() || !Allowed()) return;
         player.GuildStashOpen = true;
         var guild = GuildStashOf(player);
         var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));

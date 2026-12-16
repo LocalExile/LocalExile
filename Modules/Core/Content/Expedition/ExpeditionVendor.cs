@@ -242,6 +242,7 @@ public static class ExpeditionVendor
             await SendDannigDiscountMapAsync(player, active);
 
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player,
             InstanceNpcs.Dialogue(npcObject, 0, false, [ShopTabId], [new InstanceNpcs.Choice(0, TabTitle(kind))]),
             $"0x008c open {TabTitle(kind)} ({npc.Npc.Name})");
@@ -531,6 +532,10 @@ public static class ExpeditionVendor
             try
             {
                 await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+                // The client keeps the glow (and its sound, by rarity) until the item shows in the inventory.
+                if (offer.IsGamble)
+                    await Send(player, InstanceItems.ItemUseResult(PlayerInventories.InventoryId(destRow), placed.Id, 0),
+                        $"0x0174 Expedition gambled item {placed.Id} reveal glow");
                 await Send(player,
                     InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
                     $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");

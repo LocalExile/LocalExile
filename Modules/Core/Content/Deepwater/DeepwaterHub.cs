@@ -67,6 +67,8 @@ public sealed partial class DeepwaterModule
             // LQF 1820 DeepwaterQuestChartTaken once the chart is taken (G: the trigger).
             if (!HasLeagueFlag(player, DeepwaterConstants.ChartTakenLeagueFlag))
                 await SetLeagueQuestFlags(player, [DeepwaterConstants.ChartTakenLeagueFlag]);
+            if (player.TalkingTo != 0 || player.NpcListReturn is not null)
+                await WorldOf(player).NpcClose("0x0084 close Valerie dialogue after tutorial chart");
             await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) after Valerie's chart");
         });
         GameEvents.InventoryRefusal.Add(id, (player, row, item) =>
