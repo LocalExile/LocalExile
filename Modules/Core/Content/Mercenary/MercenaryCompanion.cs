@@ -3093,6 +3093,12 @@ public sealed partial class MercenaryModule
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
 
+        if (effect is 4343 or 5542)
+        {
+            ReleaseCompanionChaosGroundLocked(player, comp, effect, pending.Aim, now);
+            return false;
+        }
+
         if (effect == SteelskinAllyEffect && attack.Use is { } guard)
         {
             if (pending.GuardRecipient is { } recipient
@@ -5313,6 +5319,31 @@ public sealed partial class MercenaryModule
         });
     }
 
+    static void ReleaseCompanionChaosGroundLocked(Player player, CompanionRuntime comp, int effect,
+        (int X, int Y) aim, double now)
+    {
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), support?.GetValueOrDefault(key) ?? 0);
+        int Get(uint key) => ActorScale.Add(key, actor.Effects[key], Own(key));
+        bool storm = effect == 4343;
+        int radius = SkillArea.Radius(SkillArea.BaseRadius(storm ? "SandstormChaosElementalMapBoss" : "OfferingOfJudgementChaos", Get),
+            Get, spell: true);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => actor.Effects[key], Own);
+        double dps = ChaosGroundDps(Get, Own, null);
+        if (dps <= 0 || duration <= 0 || radius <= 0) return;
+        var session = ProjectilesFor(player);
+        var from = actor.Walk.Position(now);
+        if (storm)
+        {
+            session.PlaceDamageGround(ProjectileSession.Vector(from), radius, duration, DamageType.Chaos,
+                dps, ProjectileRuntime.Time(now), motionAnchor: actor, groundArt: "ChaosSandstorm");
+            return;
+        }
+        var at = player.Layout.Near(aim);
+        double speed = SkillsFor(player).Projectile("Metadata/Projectiles/OfferingOfJudgementProjectileChaos")?.Speed ?? 1000;
+        double arrival = now + Dist(from, at) / Math.Max(1, speed / WorldUnits.PerCell);
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
     {
         if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
