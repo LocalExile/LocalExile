@@ -19,7 +19,11 @@ public static class MonsterStateMachine
     /// Returns <c>false</c> with <c>packet = null</c> (zero allocations) if the variety has no <c>StateMachine</c>,
     /// the state name does not exist, or the state already holds <paramref name="value"/>.
     /// </summary>
-    public static bool TrySet(Player player, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
+    public static bool TrySet(Player player, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet) =>
+        TrySet(player.Instance, player, id, monster, name, value, out packet);
+
+    /// <summary>Commit to the captured instance even when no viewer remains to receive the update.</summary>
+    public static bool TrySet(InstanceState? instance, Player? viewer, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
     {
         packet = null;
         if (monster.Variety is not { } variety || monster.States is not { } current) return false;
@@ -32,8 +36,8 @@ public static class MonsterStateMachine
             return false;
 
         var updated = current.Set(name, value);
-        Commit(player, id, monster, updated);
-        packet = InstanceEntities.StateMachineUpdate(id, (byte)componentIndex, updated);
+        Commit(instance, viewer, id, monster, updated);
+        if (viewer is not null) packet = InstanceEntities.StateMachineUpdate(id, (byte)componentIndex, updated);
         return true;
     }
 
@@ -63,7 +67,7 @@ public static class MonsterStateMachine
         }
         if (!changed) return false;
 
-        Commit(player, id, monster, updated);
+        Commit(player.Instance, player, id, monster, updated);
         packet = InstanceEntities.StateMachineUpdate(id, (byte)componentIndex, updated);
         return true;
     }
@@ -71,11 +75,12 @@ public static class MonsterStateMachine
     static bool IsClientWriter(MonsterCatalog.Variety variety, string name) =>
         variety.StateMeta.TryGetValue(name, out var meta) && meta.HasClientWriter;
 
-    static void Commit(Player player, uint id, SpawnedMonster monster, StateMachineData updated)
+    static void Commit(InstanceState? instance, Player? player, uint id, SpawnedMonster monster, StateMachineData updated)
     {
         monster.States = updated;
-        if (player.Instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
+        if (instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
             origins[id] = origin with { Object = origin.Object with { StateMachine = updated } };
+        if (player is null || player.Instance != instance) return;
         var owner = MonsterFlight.OriginOwner(player, id, monster);
         if (owner.MinionOrigins.TryGetValue(id, out var minionOrigin))
             owner.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { StateMachine = updated } };

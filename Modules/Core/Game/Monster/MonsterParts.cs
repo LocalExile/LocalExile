@@ -319,14 +319,13 @@ public static partial class Game
                 $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})", current);
             if (current() && hit.Part.AttachedVisualObjectId == attachedId) hit.Part.AttachedVisualObjectId = null;
         }
-        if (current()
-            && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag
-            && ResolveLiveAreaViewer(preferred, area, instance) is { } stateViewer)
+        if (current() && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag)
         {
             try
             {
-                if (MonsterStateMachine.TrySet(stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue, out var packet)
-                    && packet is not null)
+                var stateViewer = ResolveLiveAreaViewer(preferred, area, instance);
+                if (MonsterStateMachine.TrySet(instance, stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue, out var packet)
+                    && stateViewer is not null && packet is not null)
                     await SendWorldRecord(stateViewer, monsterId, packet, null,
                         still: () => current() && IsLiveAreaViewer(stateViewer, area, instance));
             }
