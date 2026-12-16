@@ -1016,6 +1016,8 @@ public sealed partial class MercenaryModule
                 variety = monster.Variety;
                 if (activeComp is not null)
                 {
+                    if (activeComp.Computed.Feast != computed.Feast)
+                        activeComp.FeastReadyAt = AreaTime(player) + FeastOfFleshIntervalMs / 1000d;
                     activeComp.Computed = computed;
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);

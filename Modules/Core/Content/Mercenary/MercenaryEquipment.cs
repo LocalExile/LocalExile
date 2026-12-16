@@ -77,6 +77,7 @@ public static class MercenaryEquipment
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
+        public WornGrantedSkills.Grant? Feast { get; init; }
         public int MaxMana { get; init; }
     }
 
@@ -1227,6 +1228,9 @@ public static class MercenaryEquipment
 
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
+            Feast = WornGrantedSkillOwner(player).For(equipment.Select(slot => (slot.Item1, slot.i)).ToArray())
+                .Where(grant => grant.EffectId == FeastOfFleshEffect)
+                .Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             Watched = watched,
             Applied = nearby & watched,
             ChargeSnapshot = watchCharges ? charges : null,

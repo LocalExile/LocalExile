@@ -73,6 +73,7 @@ public sealed partial class MercenaryModule
         public double NextBladefallVolley;
         public readonly SoulEaterState Souls = new(nonPlayer: true);
         public readonly PriorityQueue<double, double> Trauma = new();
+        public double FeastReadyAt;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -427,6 +428,7 @@ public sealed partial class MercenaryModule
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 
+        runtime.FeastReadyAt = runtime.LastTick + FeastOfFleshIntervalMs / 1000d;
         activeHandle.Ward.SetMaximum(computed.MaxWard);
         var aegisSkills = SkillsFor(player);
         foreach (var rolled in merc.Skills)
@@ -1829,7 +1831,8 @@ public sealed partial class MercenaryModule
             int traumaBefore = comp.Trauma.Count;
             while (comp.Trauma.TryPeek(out double expires, out _) && expires <= now) comp.Trauma.Dequeue();
             if (traumaBefore != comp.Trauma.Count) PresentCompanionTrauma(player, comp, now);
-            bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
+            bool lifeChanged = StepCompanionFeastLocked(player, comp, now);
+            lifeChanged |= StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             if (comp.ShieldPool.Current != comp.LastSentEs)
@@ -4115,6 +4118,27 @@ public sealed partial class MercenaryModule
         ProjectilesFor(player).BoneshatterPulse(at, radius, 0);
         ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, now, pending.UseOffHand,
             useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+    }
+
+    static bool StepCompanionFeastLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.Computed.Feast is not { } grant || now < comp.FeastReadyAt || InGracePeriod(player)
+            || player.PlayerLife == 0 || player.PendingTransfer is not null || InTown(player)) return false;
+        comp.FeastReadyAt = now + FeastOfFleshIntervalMs / 1000d;
+        var stats = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
+        var m = comp.Monster;
+        var at = m.Walk.Position(now);
+        int radius = SkillArea.Radius(FeastOfFleshBaseRadius, stats.GetValueOrDefault, spell: true);
+        int count = ConsumeFeastCorpsesLocked(player, ProjectilesFor(player), at, now, radius,
+            stats.GetValueOrDefault(Stat.NumberOfCorpsesToConsume, 10));
+        if (count == 0) return false;
+        int shield = stats.GetValueOrDefault(Stat.FeastOfFleshGainXEnergyShieldPerCorpseConsumed);
+        if (shield > 0 && m.Effects[Stat.CannotRecoverEnergyShield] == 0 && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
+            comp.ShieldPool.Recover((uint)(shield * count));
+        if (m.Effects[Stat.CannotRecoverLife] != 0 || LifeRecovery.NonLeechBlocked(key => m.Effects[key])) return false;
+        uint before = m.Life;
+        m.Life = (uint)Math.Min((long)m.MaxLife * CompanionRecoveryCeilingPct(m) / 100, m.Life + (long)count * stats.GetValueOrDefault(Stat.FeastOfFleshGainXLifePerCorpseConsumed));
+        return m.Life != before;
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
