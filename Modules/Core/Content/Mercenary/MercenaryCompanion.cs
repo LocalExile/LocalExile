@@ -157,6 +157,7 @@ public sealed partial class MercenaryModule
         /// <summary>What it does to the enemies in its area every half second before it goes off (Frost Bomb).</summary>
         public CompanionStrikePulse? Pulse { get; init; }
         public double NextPulseAt { get; init; }
+        public bool StrikesTogether { get; init; }
     }
     sealed record CompanionStrikePulse(string Art, int Exposure, int Recovery, double Seconds);
     sealed class CompanionTrap(uint id, MonsterAttack payload, int effect, (int X, int Y) at,
@@ -2075,6 +2076,10 @@ public sealed partial class MercenaryModule
         }
 
         // 1. Delayed Strikes (e.g. Storm Call / Frost Bomb)
+        HashSet<int>? strikingTogether = null;
+        foreach (var strike in comp.ActiveStrikes)
+            if (strike.StrikesTogether && now >= strike.StrikeAt)
+                (strikingTogether ??= []).Add(strike.Effect);
         for (int i = comp.ActiveStrikes.Count - 1; i >= 0; i--)
         {
             var strike = comp.ActiveStrikes[i];
@@ -2083,7 +2088,7 @@ public sealed partial class MercenaryModule
                 PulseCompanionStrikeLocked(player, strike, pulse, now);
                 comp.ActiveStrikes[i] = strike with { NextPulseAt = strike.NextPulseAt + 0.5 };
             }
-            if (now < strike.StrikeAt) continue;
+            if (now < strike.StrikeAt && (!strike.StrikesTogether || strikingTogether?.Contains(strike.Effect) != true)) continue;
             comp.ActiveStrikes.RemoveAt(i);
             if (strike.HasVisual && strike.MarkerId != 0)
                 (removals ??= []).Add(strike.MarkerId);
@@ -3617,7 +3622,10 @@ public sealed partial class MercenaryModule
         double radius = pending.ScaledAttack.AreaRadius > 0 ? pending.ScaledAttack.AreaRadius : 16;
         var baseAttack = UnscaledBaseAttack(comp, pending.Skill.Effect, pending.Skill.Attack) with { Strike = null };
         comp.ActiveStrikes.Add(new CompanionDelayedStrike(markerId, hasVisual, baseAttack,
-            pending.Skill.Effect, aim, radius, now + strike.Seconds, strike.ImpactArt, strike.ImpactSeconds));
+            pending.Skill.Effect, aim, radius, now + strike.Seconds, strike.ImpactArt, strike.ImpactSeconds)
+        {
+            StrikesTogether = strike.StrikesTogether,
+        });
     }
 
     static void PlaceCompanionBloodGroundLocked(Player player, CompanionRuntime comp, int effect,
