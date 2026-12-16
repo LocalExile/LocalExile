@@ -1211,6 +1211,8 @@ public static partial class Game
                     int value = mods[name] + Raw(name);
                     return name switch
                     {
+                        // Zero denotes a one-handed sword. An absent weapon needs the explicit empty-hand value.
+                        Stat.MainHandWeaponType => WeaponTypeStats.Of(strikingWeapon?.ItemClass),
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 30,
                         Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease),
