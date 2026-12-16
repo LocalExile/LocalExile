@@ -817,9 +817,22 @@ public static partial class Game
                         : Contact(main)).Scale(factor);
                 }
                 var hitPacket = WeaponHit(capturedInputs, offInputs, default);
-                var ignite = ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
-                var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
-                var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
+                string hand = w.Hand == AttackHand.Off ? "off_hand" : "main_hand";
+                var (handMain, handDual) = offInputs is null ? (1d, 1d) : HandDamageMore(player, skillStats);
+                MonsterIgnites.Settings Ignite(SupportedHitInputs main, SupportedHitInputs? second) =>
+                    ScaleSnipeIgnite(MergeSwingAilment(
+                        SupportedHandIgnite(player, skillId, false, hand, playerStats, main, 0),
+                        second is null ? null : SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, second, 0),
+                        handMain, handDual), factor);
+                var ignite = Ignite(capturedInputs, offInputs);
+                var bleed = ScaleSnipeIgnite(MergeSwingAilment(
+                    SupportedHandBleed(player, skillId, false, hand, playerStats, weapon, true, capturedInputs, 0),
+                    offInputs is null ? null : SupportedHandBleed(player, skillId, false, "off_hand", playerStats, off, true, offInputs, 0),
+                    handMain, handDual), factor);
+                var poison = ScaleSnipePoison(MergeSwingPoison(
+                    SupportedHandPoison(player, skillId, false, hand, playerStats, weapon, capturedInputs, 0),
+                    offInputs is null ? null : SupportedHandPoison(player, skillId, false, "off_hand", playerStats, off, offInputs, 0),
+                    handMain, handDual), factor);
                 var accuracy = SupportedAccuracy(player, skillId, w.Hand);
                 AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
                     ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
@@ -1002,8 +1015,8 @@ public static partial class Game
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                             decay: new(DecayActor.Player, More: factor));
                     knockback = TakeNativeKnockbackLocked(m);
-                        var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
-                            : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
+                        var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) && ReferenceEquals(offHitInputs, offInputs)
+                            ? ignite : Ignite(hitInputs, offHitInputs);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, playerIgnite: false) is { } ign)
