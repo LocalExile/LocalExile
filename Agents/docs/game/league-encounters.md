@@ -816,3 +816,11 @@ receive the floor map as mode 14 (presence flag 1) rather than combat modes. Com
 (state flag 1), current next choices and the boss. Room Aureus stays pending until one settlement on room clear;
 selection windows carry price percent, heal amounts and records and refresh after each pick; 0-Resolve defeat ends with
 mode 12 reason 0 without mode 10.
+
+Relic modifiers are read by stat, not by the modifier's Id (`SanctumRelics.ApplyRelicMods`): the client calls
+Inspiration "shield" and Aureus "gold" there. They are summed when the Sanctum starts and kept in the run
+(`RelicBonuses`); moving Relics later changes nothing. "At the start of each Floor" counts the first floor, and an
+avoided Affliction is not gained, so nothing that reacts to gaining one runs. Melee and projectile Resolve Avoidance
+relics (`_+%`) scale Resolve Avoidance while recently-hit adds flat chance, capped at 75%. "Monsters" in a modifier
+means every monster of the room, so a Guard or a boss gets that modifier and its own; minibosses count as bosses.
+Damage taken is a stat on the monster from its spawn; the Resolve cost of a hit is changed when it lands.

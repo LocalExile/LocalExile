@@ -28,6 +28,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check guardian hits and life recovery as charges reach their cap and expire in a party.
   Compare a hired mercenary with the same charge bonuses before and after changing equipment.
 
+- Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
+  temporary leech and recent hit bonuses without losing permanent equipment effects.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
 - Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
