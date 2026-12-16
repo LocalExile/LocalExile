@@ -104,30 +104,6 @@ public static partial class Game
         return new(Capped(DamageType.Fire), Capped(DamageType.Cold), Capped(DamageType.Lightning), Capped(DamageType.Chaos));
     }
 
-    // Include the same family inputs in the live refresh key and in the initial summon.
-    readonly record struct SummonBonuses(int Damage = 0, int Resistance = 0, int Speed = 0, int Life = 0,
-        int Area = 0, int PhysicalDot = 0, int Projectiles = 0);
-
-    static SummonBonuses SummonFamilyStats(string kind, IReadOnlyDictionary<uint, int> owner)
-    {
-        int Get(uint key) => GolemStat(owner, key);
-        return kind switch
-        {
-            "Spectre" => new(Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
-                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus)),
-            "AnimatedGuardian" => new(Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct)),
-            "AnimatedWeapon" or "VaalAnimatedWeapon" => new(Get(Stat.AnimateWeaponDamagePlusPct)),
-            "Skeleton" or "VaalSkeleton" => new(Get(Stat.SkeletonsDamagePlusPct)),
-            "Reaper" => new(Get(Stat.SummonedReaperDamagePlusPct), PhysicalDot: Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
-            "Absolution" or "VaalAbsolution" => new(Area: Get(Stat.AbsolutionMinionAreaOfEffectPlusPct)),
-            "HolyRelic" => new(Get(Stat.HolyRelicDamagePlusPct), Area: Get(Stat.HolyRelicAreaOfEffectPlusPct)),
-            "Agony" => new(Projectiles: Get(Stat.HeraldScorpionNumberOfAdditionalProjectiles)),
-            _ when kind == "VaalDomination" || kind.StartsWith("Dominating", StringComparison.Ordinal)
-                => new(Get(Stat.DominatingBlowMinionDamagePlusPct)),
-            _ => default,
-        };
-    }
-
     // Owner and skill sources feed the same actor stats. Some consumers read a base stat or a different name.
     static uint MinionSourceStat(string name) => name[7..] switch
     {
@@ -154,6 +130,30 @@ public static partial class Game
         "elemental_bow_damage_+%" => Stat.BowElementalDamagePlusPct,
         var plain => Stat.Of(plain),
     };
+
+    // Include the same family inputs in the live refresh key and in the initial summon.
+    readonly record struct SummonBonuses(int Damage = 0, int Resistance = 0, int Speed = 0, int Life = 0,
+        int Area = 0, int PhysicalDot = 0, int Projectiles = 0);
+
+    static SummonBonuses SummonFamilyStats(string kind, IReadOnlyDictionary<uint, int> owner)
+    {
+        int Get(uint key) => GolemStat(owner, key);
+        return kind switch
+        {
+            "Spectre" => new(Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
+                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus)),
+            "AnimatedGuardian" => new(Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct)),
+            "AnimatedWeapon" or "VaalAnimatedWeapon" => new(Get(Stat.AnimateWeaponDamagePlusPct)),
+            "Skeleton" or "VaalSkeleton" => new(Get(Stat.SkeletonsDamagePlusPct)),
+            "Reaper" => new(Get(Stat.SummonedReaperDamagePlusPct), PhysicalDot: Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
+            "Absolution" or "VaalAbsolution" => new(Area: Get(Stat.AbsolutionMinionAreaOfEffectPlusPct)),
+            "HolyRelic" => new(Get(Stat.HolyRelicDamagePlusPct), Area: Get(Stat.HolyRelicAreaOfEffectPlusPct)),
+            "Agony" => new(Projectiles: Get(Stat.HeraldScorpionNumberOfAdditionalProjectiles)),
+            _ when kind == "VaalDomination" || kind.StartsWith("Dominating", StringComparison.Ordinal)
+                => new(Get(Stat.DominatingBlowMinionDamagePlusPct)),
+            _ => default,
+        };
+    }
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,

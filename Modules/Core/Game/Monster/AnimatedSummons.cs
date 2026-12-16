@@ -130,6 +130,8 @@ public static partial class Game
                     fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
             }
         }
+        if (fighter.Definition.Kind is "Clone" or "AnimatedWeapon" or "VaalAnimatedWeapon")
+            ItemStatAliases.Apply(fighter.Gear);
     }
 
     static (byte Slot, byte X, byte Y)[] AnimatedGuardianPanelSlots = [];
