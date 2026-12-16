@@ -102,6 +102,9 @@ public static partial class Game
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
+        var ailmentRows = AilmentPanelStats.Compute(new("spell", Spell: true),
+            basePacket, conversion, Get);
+        var poison = PoisonSettingsFrom(ailmentRows, "spell", Get, player: player);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
@@ -112,6 +115,13 @@ public static partial class Game
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                 baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                 continue;
+            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts
+                && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
+                    gem.Stats, poison, now, rng, out _, out _))
+            {
+                player.Area.ActivePoisonMonsters.Add(id);
+                ShowPoisonBuff(player, id, monster, PoisonBuffToShow(player, monster, now));
+            }
             if (accepted.StageStarts)
             {
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
