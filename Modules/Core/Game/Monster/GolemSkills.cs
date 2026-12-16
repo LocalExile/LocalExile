@@ -718,6 +718,7 @@ public static partial class Game
             ? WeaponFor(player).AttackMs : golem.Weapon?.AttackMs ?? variety.AttackMs;
         double zombiePhysicalMore = golem.Definition.Kind == "Zombie"
             ? Math.Max(0, 1 + GolemStat(playerStats, Stat.ZombiePhysicalDamagePlusPctFinal) / 100d) : 1;
+        var minionHand = MinionWeaponProfile(player, golem);
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
         int shieldLeechIncrease = Own(Stat.DamagePlusPctWhileEsLeeching);
@@ -779,7 +780,15 @@ public static partial class Game
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
-            double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d) * (1 + (spell ? mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] : mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)) / 100.0);
+            bool melee = !spell && catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false };
+            // AttackAndCastSpeed is already folded into AttackSpeed in GolemModifiers.
+            long increasedSpeed = spell
+                ? (long)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct]
+                : (long)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct);
+            if (!spell && catalog.IsAttack(effect))
+                increasedSpeed += MinionAttackSpeed(minionHand, key => mods[key], melee);
+            double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
+                * (1 + increasedSpeed / 100.0);
             speed *= Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
             speed *= Math.Max(.01, 1 + Own(spell ? Stat.Of("active_skill_minion_cast_speed_+%_final") : Stat.ActiveSkillMinionAttackSpeedPlusPctFinal) / 100d);
             bool multistrike = MinionMultistrikeMatches(player, golem, effect);
@@ -940,13 +949,12 @@ public static partial class Game
             more *= HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, golem), playerStats);
             var types = new HashSet<int>();
             if (spell) types.Add(1);
-            else { types.Add(0); if (catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false }) types.Add(19); }
+            else { types.Add(0); if (melee) types.Add(19); }
             if (Raw(Stat.IsAreaDamage) != 0) types.Add(7);
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
-            bool melee = types.Contains(19);
             bool bow = strikingWeapon is { Bow: true };
             double SkillIncrease(DamageTypeHistory history)
             {
@@ -1248,6 +1256,36 @@ public static partial class Game
         }
         return result;
     }
+
+    // The owner can hold a different weapon. Resolve the hand actually used by the minion.
+    static WeaponProfile MinionWeaponProfile(Player player, GolemState.Golem golem)
+    {
+        var weapon = golem.Weapon;
+        string? itemClass = weapon?.ItemClass;
+        bool shield = golem.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } item
+            && ItemsFor(player).ByHash(item.TypeHash)?.Class == "Shield";
+        bool two = WeaponTypeDamage.TwoHanded(itemClass);
+        bool one = !two && itemClass is not null;
+        bool melee = weapon?.Melee ?? true;
+        var family = WeaponTypeDamage.FamilyOf(itemClass);
+        bool all = WeaponIdentity.AllOneHandMelee(weapon?.LocalSources);
+        return new WeaponProfile(shield, false, family == "staff", weapon?.Bow == true, false,
+            Unarmed: itemClass is null, OneHand: one, TwoHand: two, Melee: melee,
+            OneHandMelee: one && melee, TwoHandMelee: two && melee,
+            Axe: all || family == "axe", Sword: all || family == "sword", Mace: all || family == "mace",
+            Claw: all || family == "claw", Dagger: all || family == "dagger", Wand: family == "wand");
+    }
+
+    static long MinionAttackSpeed(WeaponProfile hand, Func<uint, int> get, bool melee) =>
+        AttackFamilySpeed(hand, get)
+        + (melee ? get(Stat.MeleeAttackSpeedPlusPct) : 0)
+        + (melee && hand.Unarmed ? get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.OneHand ? get(Stat.OneHandedAttackSpeedPlusPct) : 0)
+        + (hand.OneHandMelee ? get(Stat.OneHandedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.TwoHandMelee ? get(Stat.TwoHandedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.Shield ? (long)get(Stat.AttackSpeedPlusPctWhileHoldingShield) + get(Stat.ShieldAttackSpeedPlusPct) : 0)
+        + (hand.Bow ? get(Stat.BowAttackSpeedPlusPct) : 0)
+        + (hand.Staff ? get(Stat.StaffAttackSpeedPlusPct) : 0);
 
     static int MinionWeaponCritical(Player player, GolemState.Golem golem)
     {
