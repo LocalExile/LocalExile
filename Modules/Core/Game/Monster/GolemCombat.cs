@@ -1921,6 +1921,7 @@ public static partial class Game
         GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? releaseFrom = null)
     {
         if (a.Projectile is not { } p) return;
+        int closePenalty = Math.Clamp(GolemStat(a.Stats, Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100);
         bool nativeNova = nova;
         nova |= !p.Lobbed && (GolemStat(a.Stats, Stat.ProjectilesNova) != 0
             || GolemStat(g.Own, Stat.ProjectilesNova) != 0);
@@ -2071,7 +2072,8 @@ public static partial class Game
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
             if (astralImpact && !contact.IsArea) return ProjectileHitResult.Blocked;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
+            double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1)
+                * HostileProjectileOffense.CloseRangeFactor(closePenalty, contact.Projectile.Distance);
             if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
                 more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, releaseFrom is not null || !contact.IsArea,
