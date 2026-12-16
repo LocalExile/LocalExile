@@ -92,6 +92,8 @@ public static partial class MonsterSkills
 
     internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
     internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831;
+    internal const int MonsterSmokeMineEffect = 2806;
+    const int AxisLeapSlamFireEffect = 817, AxisLeapSlamFireDamageEffect = 818, AxisLeapSlamBurningGroundEffect = 5724;
     internal static bool IsCastProximityShield(int? effect) => effect is ProximityShieldEffect or LegionProximityShieldEffect;
 
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
@@ -101,7 +103,7 @@ public static partial class MonsterSkills
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
-        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike) return MonsterSkillShape.Travel;
+        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
@@ -837,6 +839,7 @@ public static partial class MonsterSkills
         }
         double contact = blackguardStrike && m.Variety is { } blackguard
             ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+            : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000 // leapslam_2hsword hit_ground
             : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
             : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
@@ -846,6 +849,16 @@ public static partial class MonsterSkills
                 if (delayedWarp)
                 {
                     await LandMonsterWarp(player, id, m, action, a, target, seq);
+                    break;
+                }
+                if (a.Effect == MonsterSmokeMineEffect)
+                {
+                    await LayMonsterSmokeMineCloud(player, id, m, from);
+                    break;
+                }
+                if (a.Effect == AxisLeapSlamFireEffect && m.Variety is { } leaper)
+                {
+                    await LandAxisLeapSlamFire(player, id, m, leaper, action, target, seq);
                     break;
                 }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
@@ -975,6 +988,41 @@ public static partial class MonsterSkills
         var hit = attack with { Use = null };
         await MonsterAreaHit(player, id, monster, hit, action, departure, radius, sequence);
         await MonsterAreaHit(player, id, monster, hit, action, destination, radius, sequence);
+    }
+
+    static async Task LandAxisLeapSlamFire(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
+        int action, (int X, int Y) target, ushort sequence)
+    {
+        var catalog = SkillsFor(player);
+        var slam = BossKits.TriggeredHit(player, monster, variety, AxisLeapSlamFireDamageEffect) with
+        {
+            AreaHitsAllPlayers = true,
+            AreaRadius = 15,
+        };
+        if (!slam.Damage.IsZero)
+            await MonsterAreaHit(player, id, monster, slam, action, target, slam.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
+        if (variety.GrantedEffects?.Contains(AxisLeapSlamBurningGroundEffect) != true || GroundKindOf("Fire") is not { } fire)
+            return;
+        var own = GolemData.Skill(catalog, AxisLeapSlamBurningGroundEffect, monster.Level).Stats;
+        int baseDpm = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5500),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        if (baseDpm <= 0 || duration <= 0) return;
+        int dpm = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(baseDpm, DamageType.Fire)
+            * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 1, int.MaxValue);
+        await PlaceHostileGround(player, id, fire, new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = dpm },
+            target, 14 * monster.Effects.AreaScaleFactor, duration);
+    }
+
+    static async Task LayMonsterSmokeMineCloud(Player player, uint id, SpawnedMonster monster, (int X, int Y) departure)
+    {
+        if (GroundKindOf("Smoke") is not { } smoke) return;
+        var own = GolemData.Skill(SkillsFor(player), MonsterSmokeMineEffect, monster.Level).Stats;
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        if (duration <= 0) return;
+        double radius = Math.Max(8, SkillArea.Radius(20, own.GetValueOrDefault, spell: true) * monster.Effects.AreaScaleFactor);
+        await PlaceHostileGround(player, id, smoke, new Dictionary<uint, int>(), departure, radius, duration);
     }
 
     static async Task LayMonsterFlameDashGround(Player player, uint id, SpawnedMonster monster, int effect,
@@ -1309,16 +1357,26 @@ public static partial class MonsterSkills
         if (!sent) return;
         try
         {
+            bool placesIce = own?.GetValueOrDefault(Stat.CyclonePlacesGroundIce) is > 0;
+            GroundKind? iceKind = placesIce ? GroundKindOf("Ice") : null;
+            double iceRadius = placesIce ? Math.Max(6, own!.GetValueOrDefault(Stat.CycloneIcePathRadius, 12)) * m.Effects.AreaScaleFactor : 0;
+            double iceDuration = placesIce
+                ? SkillDurationModifiers.Seconds(Math.Max(1000, own!.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5000)),
+                    key => m.Effects[key], key => own!.GetValueOrDefault(key))
+                : 0;
+            IReadOnlyDictionary<uint, int>? iceStats = iceKind is not null
+                ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 }
+                : null;
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
             var hitAttack = a with { Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius };
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;
+                var currentAt = m.Walk.Position(AreaTime(player));
+                if (iceKind is not null && iceStats is not null && iceDuration > 0)
+                    await PlaceHostileGround(player, id, iceKind, iceStats, currentAt, iceRadius, iceDuration);
                 if (!a.Damage.IsZero)
-                {
-                    var currentAt = m.Walk.Position(AreaTime(player));
                     await MonsterAreaHit(player, id, m, hitAttack, action, currentAt, radius, seq);
-                }
                 if (nextHit >= arrives) break;
             }
             await WaitMonsterActionTime(player, id, m, action, arrives);

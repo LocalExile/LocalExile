@@ -42,6 +42,13 @@ public static class MonsterCandidateCues
         [new("arrow_shot", RikerCarrier, MonsterComboDispatch.Projectile)];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> DisgustVomitBindings =
         [new("contact", DisgustVomitMortar, MonsterComboDispatch.Projectile)];
+    internal const int TentacleSnipe = 8069, TentacleSnipeAhead = 8070;
+    internal const int TentacleProjLeft = 1840, TentacleProjRight = 1841,
+        TentacleProjLeftAhead = 1842, TentacleProjRightAhead = 1843;
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> TentacleSnipeBindings =
+        [new("proj_left", TentacleProjLeft, MonsterComboDispatch.Projectile), new("proj_right", TentacleProjRight, MonsterComboDispatch.Projectile)];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> TentacleSnipeAheadBindings =
+        [new("proj_left", TentacleProjLeftAhead, MonsterComboDispatch.Projectile), new("proj_right", TentacleProjRightAhead, MonsterComboDispatch.Projectile)];
 
     public readonly record struct Cue(byte Animation, SkillCatalog.MonsterClipContact Clip);
 
@@ -89,6 +96,10 @@ public static class MonsterCandidateCues
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
         : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings
+        : parentEffect == TentacleSnipe && variety.GrantedEffects?.Contains(TentacleProjLeft) == true
+            && variety.GrantedEffects?.Contains(TentacleProjRight) == true ? TentacleSnipeBindings
+        : parentEffect == TentacleSnipeAhead && variety.GrantedEffects?.Contains(TentacleProjLeftAhead) == true
+            && variety.GrantedEffects?.Contains(TentacleProjRightAhead) == true ? TentacleSnipeAheadBindings
         : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
