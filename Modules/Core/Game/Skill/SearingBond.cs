@@ -84,7 +84,8 @@ public static partial class Game
         void Connect(uint target, (int X, int Y) end, bool show)
         {
             double length = Dist(totem.At, end);
-            if (length > range) return;
+            if (length > range || player.Layout.Sight is { } sight
+                && ClientPathfinder.LineBelow(totem.At, end, sight, 1)) return;
             if (show && linked.Add(target) && !source.Beams.ContainsKey(target))
             {
                 uint id = player.TakeObjectId();
