@@ -2981,6 +2981,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 4293)
+        {
+            ReleaseCompanionFaithBeaconsLocked(player, comp, pending, now);
+            return false;
+        }
+
         // 6. Delayed Strikes (Storm Call, Frost Bomb)
         if (attack.Strike is null && SkillPoisonStats.ActiveSkillId(effect) == "frost_bomb")
         {
@@ -4432,6 +4438,49 @@ public sealed partial class MercenaryModule
             session.ShowInfernalBlowExplosion(at, radius, corpse: false);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, when, false,
                 damageScale: percent * charges / 100d, lineOfSight: true, immolationExplosion: true);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+    }
+
+    static void ReleaseCompanionFaithBeaconsLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 4293;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int count = stats.GetValueOrDefault(Stat.NumberOfBeacons);
+        int scatter = stats.GetValueOrDefault(Stat.BeaconPlacementRadius);
+        double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        if (count <= 0 || scatter <= 0 || seconds <= 0) return;
+        var session = ProjectilesFor(player);
+        var aim = MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
+        var random = AreaRng(player);
+        HashSet<(int X, int Y)> cells = [aim];
+        for (int attempt = 0; cells.Count < count && attempt < count * 12; attempt++)
+        {
+            double angle = random.NextDouble() * Math.Tau;
+            double offset = Math.Sqrt(random.NextDouble()) * scatter;
+            var cell = player.Layout.Near((aim.X + (int)Math.Round(Math.Cos(angle) * offset),
+                aim.Y + (int)Math.Round(Math.Sin(angle) * offset)));
+            if (Dist(aim, cell) <= scatter) cells.Add(cell);
+        }
+        foreach (var cell in cells)
+            session.RainArt(ProjectileSession.Vector(cell), "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao", seconds);
+
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ScheduleContact(ProjectileRuntime.Time(now + seconds), Current, () =>
+        {
+            double when = ProjectileWorldTime(player);
+            var attack = pending.ScaledAttack;
+            double radius = attack.AreaRadius > 0 ? attack.AreaRadius : SkillArea.Radius(16, stats.GetValueOrDefault, spell: true);
+            foreach (var cell in cells)
+            {
+                session.RainArt(ProjectileSession.Vector(cell),
+                    "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_impact.ao", .8, radius);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, cell, radius, when, pending.UseOffHand,
+                    sequence: pending.Sequence);
+                PlaceCompanionConsecratedGroundLocked(player, cell, 6, when, 13);
+            }
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
     }
