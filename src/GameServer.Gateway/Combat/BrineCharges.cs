@@ -59,8 +59,11 @@ public sealed class BrineCharges
         return any;
     }
 
-    internal void Retime(double now, double previousRate, double rate) =>
+    internal void Retime(double now, double previousRate, double rate)
+    {
+        if (previousRate == rate || Held == 0) return;
         ExpiresAt = RecipientEffectTime.RetimedDeadline(ExpiresAt, now, previousRate, rate);
+    }
 
     internal void Restore(int held, double expiresAt) => (Held, ExpiresAt) = (held, expiresAt);
 }

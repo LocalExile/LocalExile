@@ -174,6 +174,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         timers.Reset();
         Degeneration.Clear(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
         LastHitAt = double.NegativeInfinity;
+        bool hadHeldBrine = State.Brine.Held > 0;
         bool any = State.Clear();
         Array.Clear(expected);
         Array.Clear(forcePresent);
@@ -182,10 +183,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         enduranceChargeLost = false;
         bool hadBowArrows = BowArrows != 0;
         BowArrows = 0;
-        bool hadBrine = appliedBrine != 0;
-        appliedBrine = 0;
-        if (hadBrine && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
-        if (any || hadBowArrows || hadBrine) Woken?.Invoke();
+        if ((hadHeldBrine || appliedBrine != 0) && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (any || hadBowArrows || hadHeldBrine || appliedBrine != 0) Woken?.Invoke();
         return any;
     }
 
