@@ -5171,6 +5171,7 @@ public sealed partial class MercenaryModule
         var catalog = SkillsFor(player);
         var off = EvaluateForEffectLocked(player, comp, effect, attack, null, now, useOffHand, useOverrideBase);
         var scaledProj = off.Attack.Projectile ?? off.Attack.Trap?.Projectile ?? proj;
+        if (effect == 10016) scaledProj = proj;
         var baseProj = useOverrideBase
             ? proj
             : (UnscaledBaseAttack(comp, effect, attack).Projectile
@@ -5237,6 +5238,8 @@ public sealed partial class MercenaryModule
             ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
                 with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
+        if (effect == 10016)
+            profile = GatewayProjectileSkillProfiles.Resolve("LancingSteel", scaledProj.Metadata, Get, speed, attack: true);
         if (effect == 3730 && scaledProj.Lobbed && Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0)
             profile = profile with
             {
@@ -5245,6 +5248,8 @@ public sealed partial class MercenaryModule
             };
         if (effect == 10865)
             profile = profile with { Range = Math.Max(1, attack.Range), HitRule = new(ProjectileHitScope.Projectile), ContactArea = null };
+        HashSet<ProjectileActorKey>? steelHits = effect == 10016 ? [] : null;
+        double steelRepeat = Math.Max(0, 1 + Get(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget) / 100d);
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau
             : count > 1 && profile.SpreadRadians <= 0 ? 0.45 : profile.SpreadRadians;
@@ -5267,7 +5272,7 @@ public sealed partial class MercenaryModule
             count = angles.Length;
             nativeVolley = new() { Angles = angles };
         }
-        profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
+        profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley ?? profile.NativeVolley };
         if (effect == 12361 && Get(Stat.ProjectilesForkAfterTravelingXUnitsDistance) is > 0 and var forkDistance)
             profile = profile with
             {
@@ -5361,12 +5366,14 @@ public sealed partial class MercenaryModule
             var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
                 piercedTarget: !contact.IsArea && contact.PiercesTarget, explosiveBlast: explosiveBlast);
             double phaseScale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
+            if (steelHits?.Contains(contact.Target) == true) phaseScale *= steelRepeat;
             hitOff = ScaleCompanionOffence(hitOff, phaseScale * hitScale, phaseScale * (ailmentScale ?? hitScale));
             if (ignoreProjectileEvasion) hitOff = hitOff with { IgnoreEvasion = true };
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
                 sequence: sequence);
             if (hit)
             {
+                steelHits?.Add(contact.Target);
                 if (!creepingFrost && attack.Ground is { } ground)
                 {
                     var unscaledGround = useOverrideBase ? attack : UnscaledBaseAttack(comp, effect, attack);
@@ -5466,6 +5473,8 @@ public sealed partial class MercenaryModule
         };
         use = use with { EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
             ? TargetAccuracy.CloseRangeCells : 0 };
+        if (steelHits is not null)
+            use = AimLancingSteelCluster(session, use with { CanEmit = Current }, Get(Stat.LancingSteelTargetingRangePlusPct), steelHits.Contains);
         if (effect == 12024)
         {
             var helix = SpectralHelixProfile(profile with { ContactArea = null }, Get);
