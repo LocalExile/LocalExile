@@ -287,17 +287,18 @@ public static partial class Game
             return critical;
         }
 
-        internal void HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
+        internal bool HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
             SkillCriticalRoll? criticalRoll, Func<uint, (int X, int Y), bool>? targetFilter,
             double damageMore, int extraShockChance)
         {
-            if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return;
+            if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return false;
             long at = Runtime.Now;
-            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)) return;
+            bool conduit = ConsumesConduitShock(SkillsFor(Player).EffectId(effect));
+            if (at < sphere.HitAgain || !HydroCurrent(sphere, at) || conduit && sphere.ShockedUntil <= at) return false;
             var position = sphere.Position(at);
             if ((position - Vector(centre)).Length > radius
                 || targetFilter?.Invoke(sphere.Id, ((int)Math.Round(position.X), (int)Math.Round(position.Y))) == false
-                || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return;
+                || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return false;
             var supported = SupportedSkill(Player, skill);
             var caster = CharacterPlayerStats(Player);
             var random = AreaRng(Player);
@@ -305,6 +306,7 @@ public static partial class Game
                 .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
             bool crit = RollHydroCritical(ref packet, skill, supported,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
+            if (conduit) sphere.ShockedUntil = 0;
             ApplyHydroHit(sphere, packet.Scale(damageMore), crit, caster, supported.Stats, at, random, extraShockChance);
         }
 
