@@ -479,6 +479,11 @@ public static class MonsterKitHooks
 
         static bool ValidFraction(double value) => value is >= 0 and <= 1;
 
+        if (attack.Storm is { CascadeCount: <= 0, DelayMs: <= 0 })
+            throw new ArgumentException("Storm intervals must be positive.", nameof(attack));
+        if (parentId is null && attack.Trap is not null)
+            throw new ArgumentException("Nested monster traps are not supported.", nameof(attack));
+
         // The timeline dispatches children directly, never another combo.
         if (parentId is null && attack.ComboSteps is { Count: > 0 })
             throw new ArgumentException("Nested monster combos are not supported.", nameof(attack));
@@ -504,6 +509,7 @@ public static class MonsterKitHooks
         return attack with
         {
             SkillId = parentId ?? attack.SkillId,
+            Trap = attack.Trap is { } trap ? SnapshotAttack(trap, null) : null,
             Debuffs = Snapshot(attack.Debuffs),
             HitDebuffs = Snapshot(attack.HitDebuffs),
             Use = attack.Use is { } use ? use with { Stats = SpawnedMonster.SnapshotTemporaryStats(use.Stats) } : null,
