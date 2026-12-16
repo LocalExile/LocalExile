@@ -1000,6 +1000,7 @@ public sealed partial class MercenaryModule
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
                 extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
+            HitIncreases weaponIncreases = default;
             if (attackHit)
             {
                 int perArmour = Get(ArmourAttackDamage.Per450Armour), perEvasion = Get(ArmourAttackDamage.Per450Evasion);
@@ -1014,7 +1015,20 @@ public sealed partial class MercenaryModule
                 }
                 if (isMelee && (companion is null || companion.Life == companion.MaxLife))
                     extraInc += Get(Stat.MeleeDamagePlusPctWhenOnFullLife);
-                if (isWand) extraInc += Get(Stat.WandDamagePlusPct);
+                if (hand is not null && !isShieldAttack)
+                {
+                    var weapon = new SkillCatalog.Unarmed(hand.AttackMs, 0, 0, hand.Range)
+                    {
+                        ItemClass = hand.ItemClass,
+                        LocalSources = hand.LocalStats,
+                        Bow = hand.IsBow,
+                        WieldingWand = hand.IsWand,
+                        Melee = hand.IsMelee,
+                        OffHand = useOffHand && weapons.OffHand is not null,
+                    };
+                    extraInc += WeaponTypeDamage.Any(weapon, Get, isMelee);
+                    weaponIncreases = WeaponTypeDamage.Of(weapon, Get, isMelee);
+                }
             }
             if (isTrapOrMine)
                 extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
@@ -1060,13 +1074,13 @@ public sealed partial class MercenaryModule
             int vsAilments = target is null || perAilment == 0 ? 0
                 : ActorScale.Saturate((long)perAilment * TargetStateSnapshot.From(target, now).ElementalAilmentCount);
             int blindFire = Get(Stat.FireDamagePlusPctToBlindedEnemies);
-            var extra = new HitIncreases
+            var extra = weaponIncreases with
             {
-                Elemental = ActorScale.Saturate((long)vsAilments + (attackHit ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
+                Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental + vsAilments
+                    + (attackHit ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
                 Fire = target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0,
-                Physical = !attackHit ? 0 : isWand ? Get(Stat.PhysicalWandDamagePlusPct)
-                    : !isMelee ? 0 : ActorScale.Saturate((long)(weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)
-                        + (hand is null ? 0 : Get(hand.IsTwoHand ? Stat.TwoHandedMeleePhysicalDamagePlusPct : Stat.OneHandedMeleePhysicalDamagePlusPct))),
+                Physical = ActorScale.Saturate((long)weaponIncreases.Physical
+                    + (attackHit && isMelee && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
             };
 
             double SkillMore(DamageTypeHistory history)
