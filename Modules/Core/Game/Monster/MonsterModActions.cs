@@ -339,7 +339,7 @@ public static partial class Game
             {
                 if (!ReferenceEquals(monster.Binding, binding)) return false;
                 var old = map.GetValueOrDefault(sourceKey);
-                if (visualBuffRow is ushort row and > 0)
+                if (visualBuffRow is ushort row and > 0 && global::BuffRows.Of(row) is not null)
                 {
                     ushort tag = 0;
                     if (old?.Visual is { } prior && prior.Row == row && old.Owns(targetArea, monsterId)

@@ -4712,7 +4712,9 @@ public static partial class Game
         bool inside;
         inside = !InGracePeriod(player) && player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), aim) <= radius;
         if (!inside) return;
-        foreach (var spec in a.Debuffs) await AddPlayerDebuff(player, spec.Row, id, spec.Stats, spec.Seconds);
+        foreach (var spec in a.Debuffs)
+            if (spec.Row == 0 || BuffRows.Of(spec.Row) is not null)
+                await AddPlayerDebuff(player, spec.Row, id, spec.Stats, spec.Seconds);
     }
 
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
@@ -6000,7 +6002,9 @@ public static partial class Game
             if (!hit.Blocked) await SendAttackerSlows(player, id);
             await GainFlaskChargesWhenHit(player, hit.Critical);
             if (hit.Debuffs is { } debuffs)
-                foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
+                foreach (var spec in debuffs.Specs)
+                    if (spec.Row == 0 || BuffRows.Of(spec.Row) is not null)
+                        await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }
 
         if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))

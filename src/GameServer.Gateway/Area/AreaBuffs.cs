@@ -384,7 +384,7 @@ public sealed class AreaBuffs(GameArea area)
                 {
                     uint entity = key.Entity;
                     bool had = written.TryGetValue(key, out var was);
-                    if (buff is null)
+                    if (buff is null || (buff.Row != 0 && BuffRows.Of(buff.Row) is null))
                     {
                         if (!had) continue;
                         RemoveWrittenLocked(key);
