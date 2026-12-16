@@ -320,7 +320,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre" && TryReserveWarlordImmortalCallLocked(player, g, here, now)) return;
         if (ability is null)
         {
-            if (spectre && defensive && g.Monster.Variety?.Id == SerpentWarrior
+            if (spectre && defensive && SpectreVarietyStartsWith(g, SerpentWarrior)
                 && g.Abilities.FirstOrDefault(a => SpectreShoulderMortar(a.Effect)) is { } mortar
                 && GolemStat(mortar.Stats, Stat.ProjectileMinimumRange) is > 0 and var minimum && distance < minimum)
             {
