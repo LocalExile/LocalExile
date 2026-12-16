@@ -840,7 +840,7 @@ public static partial class Game
             long bonus = LifeBonus(target);
             if (target.MaxLife > 0 && target.Life >= target.MaxLife) bonus += FullLife;
             if (target.Rarity == MonsterRarity.Unique) bonus += Unique;
-            if (target.TauntedUntil > at || target.DecoyTaunt is { } decoy && decoy.Until > at) bonus += Taunted;
+            if (Taunted != 0 && Game.IsTauntedForHit(target, at)) bonus += Taunted;
             if (target.FlinchUntil > at) bonus += Stunned;
             if (Burning != 0 && BurningAt(target, at, source)) bonus += Burning;
             if (Bleeding != 0 && target.Bleeds.IgnitedAt(at)) bonus += Bleeding;

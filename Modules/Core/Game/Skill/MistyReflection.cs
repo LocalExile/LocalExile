@@ -43,7 +43,7 @@ public static partial class Game
                 || enemy.Effects[Stat.CannotBeTaunted] != 0 || enemy.TauntedUntil > now
                 || DecoyTarget(enemy, now) is not null || ActiveMinionTaunter(player, id, enemy, now) is not null) continue;
             clone.Taunts[id] = now + seconds / enemy.RecipientDebuffRate;
-            MinionTauntSources.AddOrUpdate(enemy, clone);
+            MinionTauntSources.AddOrUpdate(enemy, new(player.Area, id, clone));
             enemy.Aggro = true;
         }
     }
