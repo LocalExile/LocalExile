@@ -725,6 +725,13 @@ public static partial class Game
                 return false;
             }
         }
+        if (comp.IsPermanent && !attack.Secondary && MinionMayTarget(source)
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
+            && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
+        {
+            source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+            source.PresentationChanged?.Invoke();
+        }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
                 extraRolls: 0, extraRollType: DamageType.Lightning,
                 typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
