@@ -3348,6 +3348,36 @@ public sealed partial class MercenaryModule
         player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
+    sealed class MercenaryLightningArrowLegs(double speed, int redirects, int parity) : IProjectileLegs
+    {
+        // shortcut: fixed leg length and turn angle until a client trajectory measures both.
+        const double Length = 18, Angle = Math.PI / 3;
+        double heading;
+        int turns;
+
+        public double Lifetime => (redirects + 1) * Length / speed + 1;
+        public bool EndsAfterLegs => true;
+
+        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
+        {
+            var delta = aim - from;
+            heading = Math.Atan2(delta.Y, delta.X);
+            return Leg(from);
+        }
+
+        public ProjectileLeg Next(ProjectileVector from, bool blocked) => Leg(from);
+
+        public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked)
+        {
+            if (blocked || turns >= redirects) return null;
+            heading += ((turns++ + parity) & 1) == 0 ? Angle : -Angle;
+            return new(Leg(from));
+        }
+
+        ProjectileLeg Leg(ProjectileVector from) =>
+            new(from + new ProjectileVector(Math.Cos(heading), Math.Sin(heading)) * Length, speed);
+    }
+
     static void ReleaseCompanionVaalGroundSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
     {
         const int effect = 9580;
@@ -5275,7 +5305,7 @@ public sealed partial class MercenaryModule
         double speed = Math.Max(1.0, ProjectileSpeed.CellsPerSecond(scaledProj.Speed, Get, Get));
         double maxRange = scaledProj.Lobbed ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
         double splashRadius = Math.Max(scaledProj.AreaRadius, off.Attack.AreaRadius);
-        bool lightningArrow = effect is 1943 or 1944;
+        bool lightningArrow = effect is 1943 or 1944 or 12345;
         int extraTargets = lightningArrow ? Get(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0;
         int nearbyRadius = lightningArrow
             ? SkillArea.Radius(Math.Max(18, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)), Get, spell: false) : 0;
@@ -5359,6 +5389,17 @@ public sealed partial class MercenaryModule
             };
         if (effect == 10849)
             profile = profile with { Returns = true, ReturnOvershoot = 0 };
+        if (effect == 12345)
+        {
+            int redirects = Math.Max(0, Get(Stat.VaalLightningArrowNumberOfRedirects));
+            if (Get(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0)
+                redirects += Math.Max(0, profile.Chain) + Math.Max(0, profile.Fork);
+            profile = profile with
+            {
+                Pierce = -1, CannotChain = true, CannotFork = true, CannotReturn = true,
+                Legs = i => new MercenaryLightningArrowLegs(speed, Math.Clamp(redirects, 0, 64), sequence + i),
+            };
+        }
         if (effect == 5294)
         {
             int ordinarySpeed = Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct);
