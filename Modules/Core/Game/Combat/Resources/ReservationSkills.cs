@@ -378,6 +378,16 @@ public static partial class Game
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.PreventsKill(m, now), skillStats: skill.Stats);
                     continue;
                 }
+                // Before the hit is applied: its stun can give it Culling Strike.
+                StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
+                        spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "")
+                    : tempest ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true,
+                        critical, playerStats, skill.Stats) : null;
+                if (stun is { } rolledStun)
+                {
+                    cull = StunCullsLocked(ref rolledStun, cull, m, playerStats, skill.Stats, now, AreaRng(player));
+                    stun = rolledStun;
+                }
                 var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
                 Action? onAccepted = counterLeech is { } sources && damage > 0
                     ? () => LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell, now, takenRules),
@@ -385,8 +395,6 @@ public static partial class Game
                     : null;
                 if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
                         critical: critical, onAccepted: onAccepted, breakdown: mitigated) is not { } hit) continue;
-                StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
-                    spell: false, critical, playerStats, skill.Stats, lifeBefore, localStunReduction: 0, weaponClass: "") : null;
                 if (thunder)
                 {
                     if (damage > 0) ReservationHitLocked(player, m);
@@ -407,8 +415,6 @@ public static partial class Game
                 {
                     ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
                     player.RecentEvents.RecordCriticalOutcome(now, critical);
-                    stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true,
-                        critical, playerStats, skill.Stats, lifeBefore);
                     CrueltyOnHitLocked(player, aura.SkillId, damage, lifeBefore, m.MaxLife, skill.Stats, now);
                     PhantasmsOnHitLocked(player, m, aura.SkillId, now, AreaRng(player), skill: skill.Stats);
                     ChargesOnHit(player, m, critical, spell: true, skill.Effect, skill.Level, skill.Quality,
