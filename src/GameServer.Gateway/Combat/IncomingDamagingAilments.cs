@@ -21,10 +21,11 @@ public sealed class IncomingDamagingAilments
     double bleedProtectedUntil = double.NegativeInfinity, poisonProtectedUntil = double.NegativeInfinity;
     double last = double.NegativeInfinity;
     double expiryRate = 1, poisonExpiryRate = 1;
-    // Lethe Shade: when a bleed or poison was last applied, the onset of the player's damaging-ailment DoT (with the
-    // ignite start in PlayerElementalAilments). NegativeInfinity while none has landed.
-    double latestStart = double.NegativeInfinity;
-    public double LatestStart => latestStart;
+    double latestBleedStart = double.NegativeInfinity, latestPoisonStart = double.NegativeInfinity;
+    public double LatestStart => LatestDamageStart(poisonCanDamage: true);
+
+    public double LatestDamageStart(bool poisonCanDamage) =>
+        poisonCanDamage ? Math.Max(latestBleedStart, latestPoisonStart) : latestBleedStart;
     /// <summary>The mitigated bleed amount passed to the non-chaos resource route in the last Advance. A chaos-converted bleed joins poison.</summary>
     public int LastBleedTaken { get; private set; }
     long bleedRevision, poisonRevision;
@@ -119,7 +120,7 @@ public sealed class IncomingDamagingAilments
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / expiryRate]);
         bleeds.Add(new(now, until, perSecond, source, reflected));
-        latestStart = now;
+        latestBleedStart = now;
         bleedRevision++;
         Changed?.Invoke();
         return true;
@@ -146,7 +147,7 @@ public sealed class IncomingDamagingAilments
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / poisonExpiryRate]);
         poisons.Add(new(now, until, perSecond, source, reflected));
-        latestStart = now;
+        latestPoisonStart = now;
         poisonRevision++;
         Changed?.Invoke();
         return true;
@@ -529,7 +530,7 @@ public sealed class IncomingDamagingAilments
         bleedProtectedUntil = poisonProtectedUntil = double.NegativeInfinity;
         last = double.NegativeInfinity;
         expiryRate = poisonExpiryRate = 1;
-        latestStart = double.NegativeInfinity;
+        latestBleedStart = latestPoisonStart = double.NegativeInfinity;
         // Keep revisions monotonic so a presentation snapshot from before a lifecycle clear can never compare
         // equal to a fresh empty state.
         bleedRevision++;
