@@ -710,7 +710,14 @@ public static partial class Game
                 InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
                     NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags)];
         }
-        if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
+        if (pending.RepeatIndex == 0)
+        {
+            GolemStartCooldown(g, a, now);
+            bool trap = a.Attack.Trap is not null || GolemStat(a.Stats, Stat.IsTrap) > 0
+                || GolemStat(a.Stats, Stat.BaseSkillIsTrapped) > 0;
+            if (AllyChargeUse(player, g.Monster, a.Effect, a.Attack.Spell, trap: trap) is { } use)
+                ApplyMinionItemCharges(player, g, use, default, now, AreaRng(player));
+        }
         if (a.Effect == SpectreSolarCannon && double.IsFinite(pending.At))
             ProjectilesFor(player).MarkSpectreSolarCannon(pending, pending.At - now);
         // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
@@ -1879,18 +1886,15 @@ public static partial class Game
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physicalShare, melee);
-        var stun = new StunHit(stunning,
-            ActorScale.Saturate((long)g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct]
-                + GolemStat(a.Stats, Stat.BaseStunThresholdReductionPlusPct)),
-            g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
-            Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
+        var stun = AllyStunModifiers(new StunHit(stunning, Melee: melee,
+            BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
         {
-            DoubleDurationChance = ActorScale.Saturate((long)effects[Stat.ChanceToDoubleStunDurationPct]
-                + GolemStat(a.Stats, Stat.ChanceToDoubleStunDurationPct)),
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
-        };
-        if (melee)
+        }, effects, a.Stats, targetWasFullLife, critical);
+        // WithMinionItemStun reads the combined gear, inherited and support chance from
+        // GolemModifiers. Keep the separate callback only for support-only actors.
+        if (melee && !HasMinionChargeSources(g))
         {
             int gain = GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
                 : GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStunPct);
@@ -1900,6 +1904,8 @@ public static partial class Game
                     if (RandomRolls.Chance(gain, 100, random)) GrantMinionChargeLocked(player, g, ChargeType.Endurance, 1, now);
                 } };
         }
+        if (stun.LifeGainedOnStun is > 0 and var lifeGain)
+            stun = stun with { OnStun = stun.OnStun + (() => RecoverMinionLifeLocked(player, g, lifeGain)) };
         var monsterEffects = g.Monster.Mods.Effects;
         int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
             && MinionShieldLeeching(g, now) ? shockEffect : 0;
@@ -1915,6 +1921,9 @@ public static partial class Game
         var appliedAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+        if (target.Hostile && appliedAilments.Count > 0 && WatchesItemEvent(g, GearCondition.FrozeEnemy)
+            && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Freeze))
+            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.FrozeEnemy, now);
         if (target.Hostile && effects[Stat.DamagePlusPctIfYouHaveShockedRecently] != 0
             && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Shock))
             g.LastShockedEnemyAt = now;
@@ -2145,7 +2154,9 @@ public static partial class Game
     static GolemState.Ability ReserveMinionChargeUse(GolemState.Golem fighter, GolemState.Ability ability)
     {
         var effects = fighter.Monster.Effects;
-        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0)
+        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0
+            && GolemStat(ability.Stats, Stat.AddFrenzyChargeOnSkillHitPct) == 0
+            && GolemStat(ability.Stats, Stat.AddPowerChargeOnCriticalStrikePct) == 0)
             return ability;
         var reserved = ability with { };
         if (MinionHitProfiles.TryGetValue(ability, out var profile)) MinionHitProfiles.Add(reserved, profile);
@@ -2156,13 +2167,24 @@ public static partial class Game
     static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
         GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
     {
-        if (!target.Hostile || !HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!target.Hostile) return;
+        // The monster's own granted effect can grant charges even without gear.
+        // Summon supports are separate and are handled by MinionHitChargesLocked.
+        var skill = accepted.Stats;
+        if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian"
+            && fighter.Monster.Effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0
+            && fighter.Monster.Effects[Stat.AddPowerChargeOnHitPct] == 0
+            && GolemStat(skill, Stat.AddFrenzyChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddPowerChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddEnduranceChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddPowerChargeOnCriticalStrikePct) == 0
+            && GolemStat(skill, Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct) == 0) return;
         var body = fighter.Monster;
         var effects = body.Effects;
         MinionChargeUses.TryGetValue(accepted, out var use);
         bool primary = use?.Hit != true;
         if (use is not null) use.Hit = true;
-        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Primary: primary,
+        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Skill: skill.GetValueOrDefault, Primary: primary,
             Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
             Bleeding: target.Bleeds.DiedBurning || target.Bleeds.BurningAt(now),
             Marked: target.MarkCastersAtDeath?.Contains(fighter.Id) ?? (target.HasCurses && target.Curses.HasMark(fighter.Id, now)),
@@ -2186,9 +2208,15 @@ public static partial class Game
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
+        // GolemModifiers already folded these supports into the body. A second
+        // support roll would bypass the per-action cap or grant two charges.
+        int SupportChance(uint stat) =>
+            stat is Stat.AddPowerChargeOnCriticalStrikePct or Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct
+                && GolemStat(fighter.Own, stat) != 0 ? 0 : GolemStat(skillStats, stat);
+
         if (!ItemEffectRules.Enabled)
         {
-            if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
+            if (critical && RandomRolls.Chance(SupportChance(Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
         }
         else
@@ -2196,7 +2224,7 @@ public static partial class Game
             ChargeEvent.Hit? hit = null;
             foreach (var rule in ItemEffectRules.For(owner).MinionHitCharges)
             {
-                int chance = GolemStat(skillStats, rule.Stat);
+                int chance = SupportChance(rule.Stat);
                 if (chance <= 0) continue;
                 hit ??= new(critical, false, null, target.Rarity);
                 if (rule.When(hit, default) && RandomRolls.Chance(chance, 100, random))
@@ -2207,7 +2235,7 @@ public static partial class Game
         if (!ItemEffectRules.Enabled)
         {
             if (target.Ailments.FrozenAtDeath(now)
-                && RandomRolls.Chance(GolemStat(skillStats, Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
+                && RandomRolls.Chance(SupportChance(Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct), 100, random))
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
             return;
         }
@@ -2215,7 +2243,7 @@ public static partial class Game
         ChargeEvent.Kill? kill = null;
         foreach (var rule in ItemEffectRules.For(owner).MinionKillCharges)
         {
-            int chance = GolemStat(skillStats, rule.Stat);
+            int chance = SupportChance(rule.Stat);
             if (chance <= 0) continue;
             kill ??= new(target.Rarity, target.Ailments.FrozenAtDeath(now), target.Poisons.StacksAtDeath(now));
             if (rule.When(kill, default) && RandomRolls.Chance(chance, 100, random))

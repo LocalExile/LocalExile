@@ -452,10 +452,13 @@ public static partial class Game
     {
         if (player.Summons.Fighters.Count == 0) return sources;
         int voidSpawns = 0;
+        double now = AreaTime(player), expires = double.PositiveInfinity;
         foreach (var fighter in player.Summons.Fighters.Values)
         {
             if (fighter.Definition.Kind is not ("SpectralWolf" or "SpectralTiger" or "Spider" or "Spectre" or VoidSpawnFamily) || !GolemCurrent(player, fighter)
-                || fighter.Monster.Dead || fighter.Monster.Life == 0) continue;
+                || fighter.Monster.Dead || fighter.Monster.Life == 0
+                || !player.Summons.Until.TryGetValue(fighter.Id, out double until) || now >= until) continue;
+            expires = Math.Min(expires, until);
             if (fighter.Definition.Kind == "Spectre") AddSpectreOwnerBenefits(player, sources, fighter);
             else if (fighter.Definition.Kind == VoidSpawnFamily) voidSpawns++;
             else if (fighter.Definition.Kind == "SpectralWolf")
@@ -475,6 +478,7 @@ public static partial class Game
                 Add(Stat.SummonedSpiderGrantsPoisonDamagePlusPct, Stat.BasePoisonDamagePlusPct, fighter);
             }
         }
+        if (double.IsFinite(expires)) StatsChangeAt(expires, () => AreaTime(player));
         if (voidSpawns > 0)
         {
             long extraChaos = (long)voidSpawns * sources.GetValueOrDefault(Stat.NonChaosDamagePctToAddAsChaosDamagePerVoidSpawn);
