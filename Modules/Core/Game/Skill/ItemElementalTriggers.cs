@@ -14,7 +14,7 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted)
+        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted, LeechSources? leech = null)
     {
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
@@ -29,10 +29,18 @@ public static partial class Game
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
                 CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        Action? acceptedLeech = null;
+        if (leech is { } sources && damage > 0)
+        {
+            int amount = damage;
+            bool crit = critical;
+            var components = MonsterTakenComponents(target, resisted, spell: true, now, takenRules);
+            acceptedLeech = () => LeechOnHitTargetLocked(player, target, components, amount, sources, id, crit);
+        }
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             cull: new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
             { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
-            critical: critical, breakdown: resisted);
+            critical: critical, breakdown: resisted, onAccepted: acceptedLeech);
         if (hit is { Life: > 0 })
             CoverInAshOnHitLocked(target, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
                 + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, stats, now)), now, random);
@@ -466,6 +474,7 @@ public static partial class Game
                     poison = PoisonSettingsFrom(profile, "spell", Get, applyTriggeredSpellPoison: true, player: player);
                     if (Get(Stat.GlobalPoisonOnHit) != 0) poison = poison with { TriggeredSpellPoisonsOnHit = true };
                 }
+                var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
@@ -501,7 +510,7 @@ public static partial class Game
                     }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                        out bool critical, out var resisted) is not { } accepted)
+                        out bool critical, out var resisted, leech) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
