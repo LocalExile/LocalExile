@@ -298,6 +298,23 @@ public static class DamageStats
         return false;
     }
 
+    // Enemy skill and modifier dictionaries can carry either the base or resolved restriction.
+    // Check the type dealt by the effect, even when its hit was of a different type.
+    public static bool ProhibitedOverTime(DamageType type, Func<uint, int> get, bool attack = false)
+    {
+        if (Prohibited(type, get, attack) || get(Stat.DealNoDamage) != 0
+            || get(Stat.DealNoDamageOverTime) != 0 || get(Stat.BaseDealNoDamageOverTime) != 0) return true;
+        return type switch
+        {
+            DamageType.Fire => get(Stat.DealNoFireDamage) != 0 || get(Stat.DealNoFireDamageOverTime) != 0,
+            DamageType.Cold => get(Stat.DealNoColdDamage) != 0 || get(Stat.DealNoColdDamageOverTime) != 0,
+            DamageType.Lightning => get(Stat.DealNoLightningDamage) != 0 || get(Stat.DealNoLightningDamageOverTime) != 0,
+            DamageType.Physical => get(Stat.DealNoPhysicalDamage) != 0 || get(Stat.DealNoPhysicalDamageOverTime) != 0,
+            DamageType.Chaos => get(Stat.DealNoChaosDamage) != 0 || get(Stat.DealNoChaosDamageOverTime) != 0,
+            _ => false,
+        };
+    }
+
     static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
         new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
 

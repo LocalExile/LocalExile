@@ -164,7 +164,7 @@ public sealed class MonsterIgnites
     /// <summary>The "deal damage faster" factor of the attacker's ignites (1 without one).</summary>
     public static double Faster(Func<uint, int> get) => Faster(get, attack: false);
 
-    static double Faster(Func<uint, int> get, bool attack)
+    internal static double Faster(Func<uint, int> get, bool attack)
     {
         double faster = (double)get(Stat.FasterBurnPct)
             + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)

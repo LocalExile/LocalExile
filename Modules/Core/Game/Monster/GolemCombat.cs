@@ -37,7 +37,7 @@ public static partial class Game
 
     static bool SpectreShieldCharge(int effect) => effect is 247 or 250;
     // shortcut: bound the AI's channelling time until the native AI hold condition is available.
-    const int SpectreBlightPulses = 5;
+    public const int SpectreBlightPulses = 5;
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
@@ -1053,7 +1053,7 @@ public static partial class Game
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags), null, g.Id, m, Action: gen, WorldId: g.Id));
     }
 
-    static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to)
+    public static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to)
     {
         if (m.Dead || m.Life == 0 || MonsterAsleep(player, id)) return null;
         double at;
@@ -2876,7 +2876,6 @@ public static partial class Game
                     }
                 }
                 if (suppressed || m.Effects.IsImmuneTo(hazard.Type)) continue;
-                bool elemental = DamageTypes.IsElemental(hazard.Type), chaos = hazard.Type == DamageType.Chaos;
                 double taken = Taken();
                 double normalDamage = hazard.DamagePerSecond * elapsed, recentDamage = deltaDamagePerSecond * activeSeconds;
                 if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(from, through))
@@ -2888,17 +2887,17 @@ public static partial class Game
                     taken = 1;
                 }
                 double raw = (normalDamage + recentDamage) * MeatShieldDamage(player, g.Own, m, now);
-                double resisted = DamageModel.Mitigate(DamagePacket.Of(hazard.Type, raw, raw), t => MonsterDotResistance(m, t, now))[hazard.Type].Min;
-                double total = resisted * taken + hazard.DamageCarry.GetValueOrDefault(id);
-                int damage = (int)Math.Floor(total); hazard.DamageCarry[id] = total - damage;
+                // Taken already accounts for the target's resistance, including inside each maim interval.
+                double total = raw * taken + hazard.DamageCarry.GetValueOrDefault(id);
+                int damage = (int)Math.Clamp(Math.Floor(total + 1e-9), 0, int.MaxValue);
+                hazard.DamageCarry[id] = Math.Max(0, total - damage);
                 if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, hazard.Type == DamageType.Chaos ? damage : 0, allyAt: centre,
                     damageOverTimeType: hazard.Type) is not { } hit) continue;
                 if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
                 CommitMinionHitLocked(player, id, m, hit, damage, now, $"golem {g.Id:x} ground damage",
                     source: g.Monster, skill: g.Own, fighter: g, damageOverTime: true);
 
-                double Taken(int? maimTaken = null) => MonsterDamageTaken(m, spell: true, now, elemental, hit: false, chaos,
-                    increasedPct: 0, overTime: true, maimTaken: maimTaken);
+                double Taken(int? maimTaken = null) => MonsterDotTaken(m, hazard.Type, now, maimTaken, spell: true);
             }
             if (now >= hazard.Until)
             {

@@ -5,36 +5,28 @@ internal sealed class FlameTouchedState
 {
     public WornGrantedSkills.Grant? Source { get; private set; }
     public bool RemoveAdrenaline { get; private set; }
-    double at, rate, pending;
-    public double TakenCarry, BypassCarry;
+    double at, rate;
+    internal readonly SelfFireExposure Exposure = new();
 
-    public void Start(WornGrantedSkills.Grant source, double now, int fireDamage, bool removeAdrenaline, DamageTakenWindow damageTime)
+    public void Start(WornGrantedSkills.Grant source, double now, int fireDamage, bool removeAdrenaline, Player player)
     {
-        Settle(now, damageTime);
+        Settle(now, player);
         Source = source;
         rate = Math.Max(0, fireDamage);
         RemoveAdrenaline = removeAdrenaline;
     }
 
-    public void End(double now, DamageTakenWindow damageTime)
+    public void End(double now, Player player)
     {
-        Settle(now, damageTime);
+        Settle(now, player);
         Source = null;
         rate = 0;
     }
 
-    public double TakeDamage(double now, DamageTakenWindow damageTime)
-    {
-        Settle(now, damageTime);
-        double damage = pending;
-        pending = 0;
-        return damage;
-    }
-
-    void Settle(double now, DamageTakenWindow damageTime)
+    public void Settle(double now, Player player)
     {
         if (now <= at) return;
-        pending += damageTime.Seconds(at, now) * rate;
+        Exposure.Accrue(player, at, now, rate);
         at = now;
     }
 }
@@ -66,7 +58,7 @@ public static partial class Game
     static void EndFlameTouched(Player player, double now)
     {
         if (FlameTouchedOf(player) is not { Source: not null } flame) return;
-        flame.End(now, GuardDamageOverTime(player, DamageType.Fire));
+        flame.End(now, player);
         player.WardBreak.EndSustainedAdrenaline(flame.RemoveAdrenaline);
         player.Area.Buffs.Clear(player.Id, FlameTouchedBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -102,7 +94,7 @@ public static partial class Game
                 activated = true;
                 var stats = CharacterPlayerStats(player);
                 flame.Start(source, now, stats.GetValueOrDefault(Stat.FireDamageTakenPerSecondWhileFlameTouched),
-                    stats.GetValueOrDefault(Stat.LoseAdrenalineOnLosingFlameTouched) != 0, GuardDamageOverTime(player, DamageType.Fire));
+                    stats.GetValueOrDefault(Stat.LoseAdrenalineOnLosingFlameTouched) != 0, player);
                 if (stats.GetValueOrDefault(Stat.GainAdrenalineOnGainingFlameTouched) != 0
                     && !AlreadyHasAdrenaline(player, now, stats))
                 {
@@ -125,19 +117,7 @@ public static partial class Game
     {
         if (FlameTouchedOf(player) is not { } flame) return;
         ReconcileFlameTouched(player, now);
-        double raw = flame.TakeDamage(now, GuardDamageOverTime(player, DamageType.Fire));
-        if (raw <= 0 || player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)
-            || HardcoreProgressBlocked(player)) return;
-        int Get(uint stat) => stats.GetValueOrDefault(stat);
-        if (PlayerImmunities(player, stats).Contains(DamageType.Fire)) return;
-        double resisted = DamageModel.Mitigate(raw, Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire));
-        int damage = PlayerTakenOverTime(player, resisted, Get, ref flame.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-            typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.FireDamageTakenPlusPct) + Get(Stat.ElementalDamageTakenPlusPct)),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        int life = DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, now, Get, ref flame.BypassCarry);
-        life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
-        player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
-        if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }
+        flame.Settle(now, player);
+        TakeSelfFireDamage(player, now, stats, flame.Exposure);
     }
 }

@@ -427,7 +427,11 @@ public static partial class Game
 
     // The player's additional physical and elemental damage reduction (Endurance Charges, passives) for hits taken.
     public static (int Physical, int Elemental) PlayerDamageReduction(Player player,
-        IReadOnlyDictionary<uint, int>? stats = null)
+        IReadOnlyDictionary<uint, int>? stats = null) =>
+        PlayerDamageReduction(player, stats, hit: true);
+
+    internal static (int Physical, int Elemental) PlayerDamageReduction(Player player,
+        IReadOnlyDictionary<uint, int>? stats, bool hit)
     {
         stats ??= CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -458,7 +462,7 @@ public static partial class Game
             pantheonPhysical += Math.Min(9L, (long)Math.Min(3, (int)Math.Floor(Math.Max(0, now - player.StationarySince))) * tukohamaPerSec);
         int leechReduction = Get(Stat.KeystoneStrengthOfBlood) != 0
             ? LeechOf(player).StrengthOfBloodReduction(ProjectileWorldTime(player)) : 0;
-        return (ActorScale.Saturate((long)reduction.Physical + Get(SiphoningHitReduction)
+        return (ActorScale.Saturate((long)reduction.Physical + (hit ? Get(SiphoningHitReduction) : 0)
             + minionReduction + pantheonPhysical + leechReduction), elemental);
     }
 

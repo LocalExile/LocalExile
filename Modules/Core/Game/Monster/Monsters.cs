@@ -171,8 +171,13 @@ public static partial class Game
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
+        // Explicitly zero totem placement flags on proxy skills (as SpellTotems.TotemProxy does): omitting them leaves
+        // GrantedEffectStatSets.ImplicitStats intact on the client, which tries to play LayTrap on the totem body.
         var totem = TotemFlags.ToHashSet();
-        return [.. stats.Where(s => !totem.Contains(s.Item1))];
+        return [.. stats.Where(s => !totem.Contains(s.Item1)
+                && s.Item1 is not (Stat.SkillIsNonPathing or Stat.UsesNoMana or Stat.ManaCost)),
+            .. TotemFlags.Select(static flag => (flag, 0)),
+            (Stat.SkillIsNonPathing, 1), (Stat.UsesNoMana, 1), (Stat.ManaCost, 0)];
     }
 
     /// <summary>The flags that make a skill a totem's summon (SpellTotems.TotemProxy clears the same).</summary>
@@ -5345,6 +5350,20 @@ public static partial class Game
         // The enemy must already be bleeding or have the required stacks before this hit applies its own.
         int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
+        if (attackHit)
+            incomingAilments = incomingAilments with
+            {
+                Attack = true,
+                IgniteChance = ActorScale.Saturate((long)incomingAilments.IgniteChance
+                    + incomingAilments.SourceStat(Stat.AttackIgniteChancePct)),
+            };
+        // Snapshot before this hit applies freeze or takes the victim across the low-life threshold.
+        if (incomingAilments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
+            && CriticalOnLowLife((uint)lifeBefore, player.PlayerMaxLife, stats))
+            incomingAilments = incomingAilments with { ShockChance = 100 };
+        else if (spellHit && incomingAilments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
+            incomingAilments = incomingAilments with { ShockChance = ActorScale.Saturate((long)incomingAilments.ShockChance + frozenShockChance) };
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
@@ -5360,15 +5379,17 @@ public static partial class Game
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
+            var alternateEffects = IncomingAlternateEffects(player, m, incomingAilments, now);
             ApplyPlayerAilmentsLocked(player, ailmentBaseHit, takenForAilments,
                 monsterCritical, blocked, now, stats, incomingAilments, source: id);
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
-                blocked, now, stats, incomingAilments, critical: monsterCritical, attack: attackHit);
+                blocked, now, stats, incomingAilments, monsterCritical, attackHit, alternateEffects);
         }
         if (!preventDamagingAilments)
             ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
                 skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
-                skillAlwaysBleeds: a.AlwaysBleedsOnHit);
+                skillAlwaysBleeds: a.AlwaysBleedsOnHit, skillStats: a.Ailments.SourceStats,
+                spell: spellHit, melee: meleeHit);
         if (!damageSuppressed)
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);

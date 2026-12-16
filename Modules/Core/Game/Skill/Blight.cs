@@ -14,7 +14,7 @@ public static partial class Game
         public readonly List<KeyValuePair<uint, SpawnedMonster>> Tick = [];
     }
 
-    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads);
+    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads, uint SourceId = 0);
     readonly record struct BlightLayer(BlightCast Cast, double Until);
     sealed class BlightDebuff(double now)
     {
@@ -215,16 +215,22 @@ public static partial class Game
             : unitDps * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-        var cast = new BlightCast(player, dps, limit, Spreads: false);
-        var origin = fighter.Monster.Walk.Position(now);
-        var direction = new AimedPulseChannel(ability.Skill, action.Generation, action.Aim).DirectionFrom(origin);
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
-        foreach (var (id, enemy) in player.Area.MonstersNear(origin, ability.Radius))
+        ApplyActorBlightPulse(player, fighter.Monster, action.Aim, ability.Radius, dps, limit, seconds, slow, hinder, now);
+    }
+
+    public static void ApplyActorBlightPulse(Player player, SpawnedMonster caster, (int X, int Y) aim,
+        double radius, double dps, int limit, double seconds, int slow, double hinder, double now)
+    {
+        var cast = new BlightCast(player, dps, limit, Spreads: false, SourceId: caster.ObjectId);
+        var origin = caster.Walk.Position(now);
+        var direction = new AimedPulseChannel(0, caster.ActionGeneration, aim).DirectionFrom(origin);
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, radius))
         {
             if (enemy is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null, WorldHidden: false }
                 || ArenaHazards.Untargetable(player, enemy)) continue;
             var at = enemy.Walk.Position(now);
-            if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > ability.Radius) continue;
+            if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > radius) continue;
             var state = BlightOn(player.Area, id, enemy, now);
             state.Accrue(enemy, now);
             double rate = Math.Max(.25, enemy.RecipientDebuffRate);
@@ -275,7 +281,11 @@ public static partial class Game
         if (count == 0) area.Buffs.Clear(id, BlightBuffRow, state.ShownSource);
         else
         {
-            if (state.ShownCount == 0) state.ShownSource = state.Layers[0].Cast.Caster.Id;
+            if (state.ShownCount == 0)
+            {
+                var cast = state.Layers[0].Cast;
+                state.ShownSource = cast.SourceId != 0 ? cast.SourceId : cast.Caster.Id;
+            }
             area.Buffs.Set(id, new(BlightBuffRow, state.ShownSource, Stacks: (ushort)count, KeepInstance: true));
         }
         state.ShownCount = count;

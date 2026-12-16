@@ -1036,8 +1036,6 @@ public static partial class Game
                 int extraRes = type == DamageType.Chaos ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
                 rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes, MaxResistance(player, type));
             }
-            if (type == DamageType.Physical && player.Walk.Moving(now))
-                rate *= Math.Max(0, 1 + Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) / 100.0);
             rates[(int)type] = rate;
         }
         player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],

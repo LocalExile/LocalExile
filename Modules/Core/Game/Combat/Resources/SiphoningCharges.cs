@@ -10,13 +10,21 @@ public static partial class Game
     const uint SiphoningDegen = Stat.PhysicalDamageTakenPerMinutePerSiphoningChargeIfHaveUsedASkillRecently;
     const uint SiphoningHitReduction = Stat.AdditionalPhysicalDamageReductionPctAgainstHits;
     public sealed record CarriedSiphoning(int Held, uint[] Sources, double Seconds, double UsedSeconds,
-        double Pending, double TakenCarry, double BypassCarry);
+        double Pending, double TakenCarry, double BypassCarry)
+    {
+        internal double[]? Guarded { get; init; }
+        internal double[]? TypedCarry { get; init; }
+    }
 
     public static CarriedSiphoning CaptureSiphoning(Player player, double at)
     {
         var state = SiphoningAt(player, at);
         return new(state.Held, [.. state.Sources], Math.Max(0, state.Until - at),
-            Math.Max(0, state.UsedUntil - at), state.Pending, state.TakenCarry, state.BypassCarry);
+            Math.Max(0, state.UsedUntil - at), state.Pending, state.TakenCarry, state.BypassCarry)
+        {
+            Guarded = state.Guarded?.ToArray(),
+            TypedCarry = state.TypedCarry?.ToArray(),
+        };
     }
 
     public static void RestoreSiphoning(Player player, CarriedSiphoning value, double at)
@@ -26,14 +34,24 @@ public static partial class Game
         state.Held = value.Held; state.Sources = [.. value.Sources];
         state.Until = at + value.Seconds; state.UsedUntil = at + value.UsedSeconds; state.At = at;
         state.Pending = value.Pending; state.TakenCarry = value.TakenCarry; state.BypassCarry = value.BypassCarry;
+        state.Guarded = value.Guarded?.ToArray();
+        state.TypedCarry = value.TypedCarry?.ToArray();
         state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
     }
 
     static void SettleSiphoning(Player player, SiphoningState state, double now)
     {
         double end = Math.Min(now, Math.Min(state.Until, state.UsedUntil));
-        if (end > state.At) state.Pending += GuardDamageOverTime(player, DamageType.Physical).Seconds(state.At, end)
-            * state.Held * state.PerMinute / 60d;
+        // A charge can expire between recovery steps. Retain the exposure for each
+        // destination window until the recovery owner supplies the actual shift stats.
+        if (end > state.At && state.Held > 0 && state.PerMinute > 0)
+        {
+            var guarded = state.Guarded ??= new double[5];
+            double rate = state.Held * state.PerMinute / 60d;
+            foreach (var type in DamageTypes.ConversionOrder)
+                guarded[(int)type] += GuardDamageOverTime(player, type).Seconds(state.At, end) * rate;
+            state.Pending = guarded[(int)DamageType.Physical];
+        }
         state.At = Math.Max(state.At, now);
         if (now >= state.Until && state.Held != 0) { state.Held = 0; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning); }
         bool active = state.Held > 0 && now < state.Until && now < state.UsedUntil && state.PerMinute > 0;
@@ -48,7 +66,7 @@ public static partial class Game
         {
             state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch; state.At = now;
             state.Held = state.Maximum = state.Gain = 0; state.Until = state.UsedUntil = 0;
-            state.Pending = state.TakenCarry = state.BypassCarry = 0; state.Sources.Clear();
+            state.ClearDamage(); state.Sources.Clear();
             state.Degenerating = false; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
         }
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
@@ -56,7 +74,7 @@ public static partial class Game
         {
             if (state.Held != 0 || state.Degenerating) { state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning); }
             state.Held = state.Maximum = state.Gain = 0; state.Sources.Clear();
-            state.Pending = state.TakenCarry = state.BypassCarry = 0; state.At = now; state.Degenerating = false;
+            state.ClearDamage(); state.At = now; state.Degenerating = false;
             return state;
         }
         var sources = player.StatSourcesCache;
@@ -75,7 +93,7 @@ public static partial class Game
         if (!state.Sources.SetEquals(hosts))
         {
             state.Sources = hosts; state.Held = 0; state.Until = state.UsedUntil = 0;
-            state.Pending = state.TakenCarry = state.BypassCarry = 0; state.At = now; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
+            state.ClearDamage(); state.At = now; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
         }
         SettleSiphoning(player, state, now);
         int count = active.Count(w => (w.Item.Influences & (ItemInfluence.Elder | ItemInfluence.Shaper)) != 0);
@@ -128,7 +146,7 @@ public static partial class Game
     {
         var state = player.Siphoning;
         state.Held = 0; state.Until = state.UsedUntil = 0;
-        state.Pending = state.TakenCarry = state.BypassCarry = 0; state.Degenerating = false; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
+        state.ClearDamage(); state.Degenerating = false; state.Revision++; MarkPlayerStats(player, PlayerStatStep.Siphoning);
     }
 
     public static IReadOnlyList<(uint Key, int Value)> SiphoningRawStatsLocked(Player player,
@@ -156,15 +174,31 @@ public static partial class Game
     public static int AdvanceSiphoningDamageLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         var state = SiphoningAt(player, now);
-        double raw = state.Pending; state.Pending = 0;
-        if (raw <= 0 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)) return 0;
+        if (state.Pending <= 0 && (state.Guarded is null || !state.Guarded.Any(x => x > 0))) return 0;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (PlayerImmunities(player, stats).Contains(DamageType.Physical)) return 0;
-        int damage = PlayerTakenOverTime(player, raw, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-            typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct), reductionPct: ChargeEffects.Reduction(Get).Physical,
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get, ref state.BypassCarry);
+        var guarded = state.Guarded;
+        double pending = state.Pending;
+        state.Pending = 0;
+        if (InGracePeriod(player) || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0
+            || HardcoreProgressBlocked(player))
+        {
+            if (guarded is not null) Array.Clear(guarded);
+            return 0;
+        }
+        var immune = PlayerImmunities(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Physical, 1, 1), Get);
+        int life = 0;
+        foreach (var (type, portion) in split.Components)
+        {
+            double raw = (guarded?[(int)type] ?? pending) * portion.Min;
+            if (raw <= 0 || immune.Contains(type)) continue;
+            ref double carry = ref (type == DamageType.Physical ? ref state.TakenCarry
+                : ref (state.TypedCarry ??= new double[5])[(int)type]);
+            int loss = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction, ref carry, ref state.BypassCarry);
+            life = ActorScale.Saturate((long)life + loss);
+        }
+        if (guarded is not null) Array.Clear(guarded);
         life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }

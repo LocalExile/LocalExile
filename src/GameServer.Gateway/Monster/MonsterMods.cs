@@ -375,15 +375,26 @@ public sealed class MonsterModEffects
 
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
+        int Get(uint key) => this[key];
+        // Decay and burning ground are not ailments. Check the final type, and keep
+        // increased damage additive and the generic and typed DoT multipliers together.
         string name = type.ToString().ToLowerInvariant();
-        double totalInc = (double)this[Stat.DamagePlusPct] + this[Stat.Of(name + "_damage_+%")]
-            + this[Stat.DamageOverTimePlusPct] + extraIncreased;
-        double dotMulti = (double)this[Stat.Of("damage_over_time_multiplier")]
-            + this[Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier")];
+        if (DamageStats.ProhibitedOverTime(type, Get)) return 0;
+        double totalInc = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.Of(name + "_damage_+%"))
+            + Get(Stat.DamageOverTimePlusPct) + extraIncreased
+            + (GameServer.Core.World.DamageTypes.IsElemental(type) ? Get(Stat.ElementalDamagePlusPct) : 0)
+            + (type == DamageType.Fire ? Get(Stat.BurnDamagePlusPct) : 0)
+            + (type == DamageType.Lightning ? 0 : Get(Stat.Of(name + "_damage_over_time_+%")));
+        // Retain the server-only keys for custom modules alongside the client's stat ids.
+        double dotMulti = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.Of(name + "_dot_multiplier_+"))
+            + Get(Stat.Of("damage_over_time_multiplier")) + Get(Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier"));
         int rarityMore = this[Stat.MonsterRarityDamagePlusPctFinal];
         int mapMore = this[MonsterModCatalog.MapHiddenDamageStat];
         int rarityMinus = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
-        double extraMore = More(_moreDamage);
+        double extraMore = More(_moreDamage)
+            * Math.Max(0, 1 + Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.TricksterDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap) / 100d);
         double code = Math.Max(0, perSecond) * Math.Max(0, 1 + totalInc / 100d)
             * Math.Max(0, 1 + dotMulti / 100d)
             * Math.Max(0, 1 + rarityMore / 100d)
@@ -499,12 +510,15 @@ public sealed class MonsterModEffects
     public bool IsImmuneTo(DamageType type) =>
         _immunityMask != 0 && (uint)type < 5 && (_immunityMask & (1 << (int)type)) != 0;
 
-    public int MaximumResistance(DamageType type)
+    public int MaximumResistance(DamageType type) => MaximumResistance(type, 0);
+
+    public int MaximumResistance(DamageType type, long additional)
     {
         int allBonus = this[Stat.AdditionalMaximumAllResistancesPct];
         bool isElemental = type is DamageType.Fire or DamageType.Cold or DamageType.Lightning;
         int eleBonus = isElemental ? this[Stat.AdditionalMaximumAllElementalResistancesPct] : 0;
-        int code = Math.Clamp(MaxResistance + allBonus + eleBonus, 0, 90);
+        allBonus = (int)Math.Clamp(allBonus + additional, int.MinValue, int.MaxValue);
+        int code = (int)Math.Clamp(MaxResistance + (long)allBonus + eleBonus, 0, 90);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_max_resistance", code, s_monsterMaxResistanceInputs,
                 [allBonus, eleBonus, isElemental ? 1 : 0]), 0, 90);
@@ -524,10 +538,12 @@ public sealed class MonsterModEffects
     }
 
     /// <summary>Final armour rating from the variety's base armour plus flat/increased armour mods.</summary>
-    public int Armour(int baseArmour)
+    public int Armour(int baseArmour) => Armour(baseArmour, 0, 0);
+
+    public int Armour(int baseArmour, long additionalFlat, long additionalIncreased)
     {
-        int flatArmour = this[Stat.BasePhysicalDamageReductionRating];
-        int incPct = this[Stat.PhysicalDamageReductionRatingPlusPct];
+        int flatArmour = ActorScale.Saturate(additionalFlat + this[Stat.BasePhysicalDamageReductionRating]);
+        int incPct = ActorScale.Saturate(additionalIncreased + this[Stat.PhysicalDamageReductionRatingPlusPct]);
         int finalPct = this[Stat.DeterminationAuraArmourPlusPctFinal];
         int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour)
             * Math.Max(0, 1 + incPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
