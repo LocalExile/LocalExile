@@ -5971,6 +5971,14 @@ public sealed partial class MercenaryModule
                     iceSession.ScheduleContact(ProjectileRuntime.Time(now), Current,
                         () => iceSession.ReleaseFrostWallRing(comp.EntityId, centre, radius, seconds, team: 2, Current));
             }
+            if (!offence.Attack.Spell && !offence.Attack.Secondary && !target.Dead && target.Life > 0
+                && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && comp.ActiveSelfBuffs.Any(buff => buff.Effect == 4033 && buff.Until > now)
+                && NativeMonsterSkillStats(SkillsFor(player), 4033, m.Level) is { } purity
+                && RandomRolls.Chance(purity.GetValueOrDefault(Stat.HeraldOfLightSummonChampionOnUniqueOrRareEnemyHitPct), 100, rng))
+                QueueCompanionHitSentinelLocked(player, comp, "Metadata/Monsters/Axis/AxisEliteSoldierHeraldOfLight",
+                    target.Walk.Position(now), purity.GetValueOrDefault(Stat.BaseNumberOfChampionsOfLightAllowed),
+                    purity.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
             if (offence.Attack.Effect == 11989 && !target.Dead && target.Life > 0
                 && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && NativeMonsterSkillStats(SkillsFor(player), 11989, m.Level) is { } absolution
