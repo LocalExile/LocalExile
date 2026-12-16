@@ -64,7 +64,7 @@ public static partial class Game
             + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
             + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m, now) + SabotageMineTakenPct(m)
-            + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
+            + (MonsterOnLowLife(m) ? HitCurseStat(m, Stat.DamageTakenPlusPctOnLowLife, now) : 0))
         * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
     static MonsterElementalAilments.ShockRules MonsterShockRules(Func<uint, int> get) =>
@@ -694,6 +694,8 @@ public static partial class Game
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (best is { Owner: { } owner } spread)
                 m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
+            if (best is { PreventsWitherExpiry: true } witherSpread)
+                ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";

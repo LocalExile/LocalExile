@@ -32,8 +32,19 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0
-        && (ulong)monster.Life * 2 <= monster.MaxLife;
+    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
+        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
+
+    internal static bool MonsterOnFullLife(SpawnedMonster monster) =>
+        !monster.Dead && MonsterLifeIsFull(monster, monster.Life);
+
+    internal static bool MonsterLifeIsFull(SpawnedMonster monster, uint life) =>
+        life > 0 && monster.MaxLife > 0
+        && (life >= monster.MaxLife
+            || monster.Effects.Stats.Count != 0
+                && (monster.Effects[Stat.FullLifeThresholdPctOverride] > 0
+                    || monster.Effects[Stat.YouCountAsFullLifeWhileAffectedByVulnerability] != 0)
+                && CountsAsFullLife(life, monster.MaxLife, monster.Effects.Stats));
     // Monster-domain Mods.dat rows, their names and effects; loaded with the first magic or rare monster.
     public static MonsterModCatalog MonsterModRolls = default!;
 
@@ -786,7 +797,7 @@ public static partial class Game
         if (noExtra || m.Effects.NoExtraCriticalDamage || m.Effects.CannotBeCrit) return 100;
         long ordinary = 300;
         if (!bonuses.FixedMultiplier)
-            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]
+            ordinary = (long)multiplier + HitCurseStat(m, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, at)
                 + bonuses.Against(m, at, source);
         if (ordinary > 100)
         {

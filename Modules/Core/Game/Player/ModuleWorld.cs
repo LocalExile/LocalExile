@@ -282,8 +282,7 @@ public static partial class Game
 
         public Task NpcClose(string log)
         {
-            player.InNpcTalk = false;
-            player.TalkingTo = 0;
+            ClearNpcDialogueState(player);
             return Send(InstanceNpcs.Talk(0), log);
         }
 

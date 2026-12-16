@@ -330,7 +330,8 @@ public static partial class Game
             if (!session.Active || player.PlayerLife == 0 || ResolveProjectileDefinition(snipeGem.Effect) is null) return 0;
             var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages);
             var critical = CaptureSkillCriticalRoll(player, skillId);
-            var use = CaptureGemProjectile(player, session, skillId, snipeGem, aim, critical);
+            var use = CaptureGemProjectile(player, session, skillId, snipeGem, aim, critical, weaponHand: null,
+                additionalArrows: TakeBowArrows(player, snipeGem.Effect));
             var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor);
             session.ReleaseNow(use with { Payload = scaled });
             fired = 1;

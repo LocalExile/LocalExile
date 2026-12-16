@@ -162,8 +162,7 @@ static partial class VendorsRules
         player.InNpcTalk = false; player.NpcFinishFlag = null; player.NpcFinishLeagueFlag = null;
         if (talkingNpc is not null && await VendorsFeature.BeginLillyGemIntroduction(player, talkingId, talkingNpc))
             return;
-        player.TalkingTo = 0;
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 quest reward claimed: dialogue ended");
+        await ContinueAfterNpcReward(player);
     }
 
     internal static async Task ClaimAllNpcRewards(Player player)
@@ -197,7 +196,7 @@ static partial class VendorsRules
         player.NpcRewardOffer = null; player.NpcRewardItems.Clear();
         if (claimed.GrantedFlags.Count > 0) await SetQuestFlags(player, claimed.GrantedFlags);
         if (claimed.LeagueFlagSet && data.TakenLeagueFlag is int league) await SetLeagueQuestFlags(player, [league]);
-        player.InNpcTalk = false; player.NpcFinishFlag = null; player.NpcFinishLeagueFlag = null; player.TalkingTo = 0;
-        await Send(player, InstanceNpcs.Talk(0), "0x0084 quest rewards claimed (take all): dialogue ended");
+        player.InNpcTalk = false; player.NpcFinishFlag = null; player.NpcFinishLeagueFlag = null;
+        await ContinueAfterNpcReward(player);
     }
 }

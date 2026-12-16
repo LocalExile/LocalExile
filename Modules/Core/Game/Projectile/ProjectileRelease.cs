@@ -184,8 +184,11 @@ public static partial class Game
         var effect = SkillsFor(player).EffectId(gem.Effect);
         bool nativeBarrage = IsBarrageGem(effect);
         // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
+        // A Barrage fits its whole volley in the attack time, so its count is settled here: arrows gained later wait.
+        int barrageArrows = attack ? BowArrowsFor(player, gem.Effect) : 0;
+        int arrowGains = ChargesOf(player).BowArrowsGains;
         int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
-            ? BarrageSupportCount(player, skillId, gem.Effect) : 0;
+            ? BarrageSupportCount(player, skillId, gem.Effect, barrageArrows) : 0;
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
         // (the early cancel it allows, LockstepPlayerFree) ended the client's attack there, so it ends this release too.
         bool cancelOnNewAction = !attack || player.Connection.LockstepClient || barrageCount > 1
@@ -228,7 +231,8 @@ public static partial class Game
             var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
             ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
+                    weaponHand: null, sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice,
+                    additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains)), completedAttack, barrageArrows);
             return Task.CompletedTask;
         }
         if (barrageCount > 1)
@@ -244,7 +248,7 @@ public static partial class Game
                     CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence,
                         repeatsLeft: 0, releaseDelay: first, cryExerted: cryExerted, sacrifice: sacrifice,
                         reoccurrenceMore: payment?.PactDamageMore ?? 1, rallyingDamage: rallyingDamage,
-                        playerAction: true), sequence, 0);
+                        playerAction: true, additionalArrows: TakeBarrageArrows(player, barrageArrows, arrowGains)), sequence, 0);
                 if (effect == VaalPowerSiphonEffect)
                 {
                     if (AimVaalPowerSiphon(player, use) is not { } aimed) return null;
@@ -341,7 +345,7 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid),
                 () => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
                     sequence: sequence, releaseDelay: delay, sacrifice: sacrifice, hitAndAilmentMore: paid.PactDamageMore,
-                    playerAction: true));
+                    playerAction: true, additionalArrows: TakeBowArrows(player, gem.Effect)));
             return Task.CompletedTask;
         }
         if (effect == VaalSpectralThrowEffect)
@@ -384,7 +388,7 @@ public static partial class Game
                 {
                     var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
                         sequence: sequence, releaseDelay: delay, cryExerted: cryExerted, sacrifice: sacrifice,
-                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
+                        hitAndAilmentMore: paid.PactDamageMore, playerAction: true, additionalArrows: TakeBowArrows(player, gem.Effect));
                     return PrepareVaalLightningArrow(use, attackSeconds,
                         SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct))
                         with { CanEmit = Valid };
@@ -444,7 +448,8 @@ public static partial class Game
                     var use = ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
-                            hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true),
+                            hitAndAilmentMore: releaseMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony, playerAction: true,
+                            additionalArrows: firstRelease ? TakeBowArrows(player, gem.Effect) : 0),
                         sequence, (uint)left);
                     if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
                     return use;
@@ -453,13 +458,14 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
-    static int BarrageSupportCount(Player player, ushort skill, int effect)
+    static int BarrageSupportCount(Player player, ushort skill, int effect, int additionalArrows)
     {
         var own = SupportedSkill(player, skill).Stats;
         if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(effect) is not { } definition)
             return 0;
         var stats = MergeSkillStats(CharacterPlayerStats(player), own);
-        var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1,
+        var profile = definition.Parameters.Resolve(key => ActorScale.Saturate((long)stats.GetValueOrDefault(key)
+                + (key == Stat.NumberOfAdditionalArrows ? additionalArrows : 0)), 1,
             FiresArrows(effect, stats.GetValueOrDefault(Stat.MainHandWeaponType), stats.GetValueOrDefault(Stat.SkillCanFireArrows)));
         return profile.CountConsumer == ProjectileCountConsumer.Primary ? profile.Count : 0;
     }
@@ -635,8 +641,9 @@ public static partial class Game
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
         int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
-        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null)
+        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null, int additionalArrows = 0)
     {
+        // additionalArrows: those this release alone fires (TakeBowArrows).
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         // Its damage, crit, ailments and secondary stages resolve the same supported gem rather than repeating the
@@ -688,6 +695,7 @@ public static partial class Game
                 merged.GetValueOrDefault(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand),
             Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + offHandProjectiles),
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
+            Stat.NumberOfAdditionalArrows => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + additionalArrows),
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
                 (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains),
             _ => merged.GetValueOrDefault(k),

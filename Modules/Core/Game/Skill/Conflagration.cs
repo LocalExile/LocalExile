@@ -72,7 +72,8 @@ public static partial class Game
         int count = ConflagrationArrowCount(Get, shot.Mirage);
         long now = session.Runtime.Now;
         double start = actionStart ?? now / (double)ProjectileRuntime.QuantaPerSecond;
-        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem);
+        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
+            selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
         // NapalmArrows (3.29.3c): shared pre-fall speed calculation with a .325 s base, .33 s fall,
         // then the gem's BlastRainArrowDelayMs for each additional arrow.
         double preFall = .325 * Math.Min(2.4, 100d / (100 + Math.Max(-99, speed)));

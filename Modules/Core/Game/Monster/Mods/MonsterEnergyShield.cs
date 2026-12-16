@@ -166,9 +166,12 @@ public static partial class Game
     /// <summary>Routes a damage-over-time tick through Energy Shield absorption: non-chaos DoTs deplete ES before Life
     /// and interrupt recharge; chaos DoTs interrupt recharge and bypass ES unless CI or Shavronne's-style non-bypass
     /// applies.</summary>
-    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now)
+    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now) =>
+        ApplyMonsterDotEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+
+    static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, int chaosDamage, double now)
     {
-        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaosDamage, now);
         if (lifeDamage > 0 && m.Kit.Count > 0 && !m.Invulnerable && !m.EntranceGrace)
             BossKits.TakeDamage(m, Math.Min(m.Life, (long)lifeDamage), dot: true);
         return lifeDamage;

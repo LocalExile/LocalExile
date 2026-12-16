@@ -145,7 +145,7 @@ static partial class Sirus
             // The transition fade waits on area frames. Never await that wait while holding Gate.
             _ = AreaFrames.Start(() => FadeTeleportPlayer(p, at, reason, () => CanPull(p, generation), freeze: false));
         }
-        readonly Dictionary<(Player, uint), (ArenaHazards.GroundCarry Shielded, double BypassingChaos)> carry = [];
+        readonly Dictionary<(Player, uint), double[]> carry = [];
         int special, apparitionRotation;
         /// <summary>`Sirus_Trace=1` logs every decision and every gate that holds (the splitter lives here, in the
         /// server, not in the client: the client only plays the action it is sent).</summary>
