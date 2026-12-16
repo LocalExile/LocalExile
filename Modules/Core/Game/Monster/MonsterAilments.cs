@@ -1211,12 +1211,15 @@ public static partial class Game
             }
             else if (effect.Kind == Kind.Shock)
             {
-                player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (owned && playerAilmentOwned)
+                {
+                    player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                    if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                }
                 if (owned && playerAilmentOwned && m.Hostile) ApplyShockManaLocked(player, playerStats, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
-                if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
                 if (owned && m.Hostile && !m.Dead && m.Life > 0 && Player(Stat.ShocksReflectedToSelf) == 0
                     && Effect(Stat.EnemiesShockedByYourHitsAreDebilitated) > 0)
                     ApplyDebilitateLocked(player, targetId, m, now, effect.Until - now);
