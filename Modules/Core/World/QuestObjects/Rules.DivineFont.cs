@@ -111,10 +111,12 @@ static partial class QuestobjectsRules
         // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
         if (DivineFontOffersCorrupted(player))
             picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
-        if (tier >= 4 && all.FirstOrDefault(o => o.Script == "exchange_gem_for_exceptional_gem") is { } exceptional)
-            picked.Add(exceptional);
-        if (tier >= 4 && all.FirstOrDefault(o => o.Script == "sacrifice_gem_for_treasure_keys") is { } keys)
-            picked.Add(keys);
+        if (tier >= 4)
+        {
+            var exchanges = all.Where(o => o.Script is ("exchange_gem_for_exceptional_gem"
+                or "sacrifice_gem_for_treasure_keys" or "sacrifice_gem_for_random_currency")).ToArray();
+            if (exchanges.Length > 0) picked.Add(exchanges[rng.Next(exchanges.Length)]);
+        }
         return picked;
     }
 
@@ -270,6 +272,16 @@ static partial class QuestobjectsRules
         {
             if (catalog.Find(TreasureKeyType) is { Supported: true } key)
                 await CommitDivineFontGem(player, session, slotItem, ItemCatalog.Create(key), "Divine Font Treasure Key");
+            return;
+        }
+
+        if (option.Script == "sacrifice_gem_for_random_currency")
+        {
+            var league = LeagueFor(player);
+            var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+            int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+            if (Game.RollWeightedCurrency(catalog, level, AreaRng(player), context) is { } reward)
+                await CommitDivineFontGem(player, session, slotItem, reward.Item, $"Divine Font currency ({reward.Type.Name})");
             return;
         }
 
