@@ -3109,6 +3109,12 @@ public sealed partial class MercenaryModule
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
 
+        if (effect == 10471)
+        {
+            ReleaseCompanionBaneLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect is 3290 or 3300)
         {
             ReleaseCompanionOfferingLocked(player, comp, effect, now);
@@ -5429,6 +5435,35 @@ public sealed partial class MercenaryModule
                 });
             await PublishMinionOutcomes(player);
         });
+    }
+
+    static void ReleaseCompanionBaneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 10471;
+        var catalog = SkillsFor(player);
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(catalog, effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), support?.GetValueOrDefault(key) ?? 0);
+        int Get(uint key) => ActorScale.Add(key, actor.Effects[key], Own(key));
+        int radius = SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => actor.Effects[key], Own);
+        double dps = ChaosGroundDps(Get, Own, Stat.DarkRitualDamagePlusPct);
+        var hexes = comp.Kit.Select(skill => (Skill: skill, Hex: MercenaryTables.CanonicalCurseName(catalog.EffectId(skill.Effect))))
+            .Where(entry => entry.Hex is not null && CurseCatalog.Hex(entry.Hex))
+            .Select(entry => (entry.Skill.Attack.SkillId, Hex: entry.Hex!,
+                Stats: NativeMonsterSkillStats(catalog, entry.Skill.Effect, actor.Level))).ToArray();
+        var at = pending.Aim;
+        foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
+        {
+            var point = monster.Walk.Position(now);
+            if (!MinionMayTarget(monster) || Dist(at, point) > radius || !MeleeArcSight(player, at, point)) continue;
+            foreach (var (skill, curse, stats) in hexes)
+                if (stats is not null)
+                    ScriptedAllyApplyCurseLocked(player, comp.EntityId, monster, skill, curse, stats, now, actor.Effects.Stats);
+            if (dps > 0 && seconds > 0)
+                (monster.Bane ??= new()).Apply(now, new(dps, seconds, radius, SpreadMore: 0, SkillId: pending.ScaledAttack.SkillId));
+        }
     }
 
     static bool CompanionOfferingCorpse(SpawnedMonster corpse) => corpse.Hostile && corpse.Dead && corpse.Life == 0
