@@ -45,7 +45,11 @@ public sealed class PlayerHitRecovery
     public static double Chance(int damage, uint maximumLife, Func<uint, int> get) =>
         Chance(damage, maximumLife, get, HitContext.Default);
 
-    public static double Chance(int damage, uint maximumLife, Func<uint, int> get, HitContext hit)
+    public static double Chance(int damage, uint maximumLife, Func<uint, int> get, HitContext hit) =>
+        Chance(damage, maximumLife, get, hit, applyEnergyShieldAvoidance: true);
+
+    public static double Chance(int damage, uint maximumLife, Func<uint, int> get, HitContext hit,
+        bool applyEnergyShieldAvoidance)
     {
         if ((damage <= 0 && !hit.AlwaysStun)
             || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
@@ -113,7 +117,7 @@ public sealed class PlayerHitRecovery
         if (hit.ExtraAvoidStunPct != 0) avoidPct = ActorScale.Saturate((long)avoidPct + hit.ExtraAvoidStunPct);
         chance = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
         // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
-        if (hit.HasCurrentEnergyShield) chance *= 0.5;
+        if (applyEnergyShieldAvoidance && hit.HasCurrentEnergyShield) chance *= 0.5;
         if (Quantities.HasOverrides)
             chance = Quantities.OfDouble("player_stun_final_chance", chance, StunFinalChanceInputs,
                 [rawChance, avoidPct, hit.HasCurrentEnergyShield ? 1 : 0]);
