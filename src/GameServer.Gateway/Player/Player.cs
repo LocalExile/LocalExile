@@ -148,6 +148,7 @@ public sealed class MonsterPlacedObjects
         double LandAt, double Armed, double Until, double TriggerRadius)
     {
         public bool Landed;
+        public (GolemState.Golem Owner, GolemState.Ability Ability)? Friendly { get; init; }
         /// <summary>Set off, it stays until <see cref="Until"/> only because its action draws the ground it left
         /// (Fire Trap's burning ground); it is set off no more.</summary>
         public bool Spent;
@@ -2046,6 +2047,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public LabyrinthDay.Entry? LabyrinthEntry;
     public int? NpcRewardOffer;
     public Dictionary<uint, Item> NpcRewardItems = [];
+    // Whether a window of the NPC talked to covers its dialogue (a shop, a sale, the divination trade), and whether an
+    // option was picked from its list since the click: closing that window then leads back to the list (NpcListReturn.cs).
+    public volatile bool NpcWindowOpen, NpcOptionPicked;
+    // The option list about to come back after such a window, or the talk after a claimed reward; null for neither.
+    public volatile NpcListReturn? NpcListReturn;
     // NPCs created on this connection by object id (town NPCs, /npc).
     public readonly Dictionary<uint, SpawnedNpc> Npcs = [];
 

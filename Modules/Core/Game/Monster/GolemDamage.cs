@@ -222,6 +222,36 @@ public static partial class Game
         return (int)Math.Clamp(spellChance, 0, Cap(effects[Stat.BaseMaximumSpellBlockPct]));
     }
 
+    static void PlaceGuardianBlockDesecrationLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        var effects = guardian.Monster.Effects;
+        double seconds = effects[Stat.DesecrateOnBlockDurationMs] / 1000d;
+        double radius = MinionFireRadius(guardian, effects[Stat.DesecrateOnBlockBaseRadius]);
+        double basis = effects[Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute] / 60d;
+        var (dps, _, _) = MinionHazardDamage(player, guardian, now, basis, area: true);
+        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.Prohibited(DamageType.Chaos, stat => effects[stat])) return;
+        var at = guardian.Monster.Walk.Position(now);
+        const int effect = (int)Stat.DesecrateOnBlockPctChanceToCreate;
+        if (guardian.Hazards.FirstOrDefault(h => h.Effect == effect && h.At == at && h.Radius == radius) is { } existing)
+        {
+            if (existing.Object is uint previous)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(previous), null, WorldId: previous, RemovesObject: true));
+            guardian.Hazards.Remove(existing);
+        }
+        uint? objectId = null;
+        if (GroundKindOf("Desecration") is { } kind)
+        {
+            uint id = player.TakeObjectId();
+            objectId = id;
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+            var ground = new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                ground.Blob()), null, WorldId: id, CreatesObject: true));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
+        }
+        guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
+    }
+
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
@@ -282,6 +312,25 @@ public static partial class Game
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
                 ApplyIntimidateLocked(source, now, double.PositiveInfinity, effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+            if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
+                && RandomRolls.Chance(effects[Stat.DesecrateOnBlockPctChanceToCreate], 100, random))
+                PlaceGuardianBlockDesecrationLocked(player, g, now);
+            int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
+            int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
+            if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
+                && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+            {
+                int BlockingStats(uint stat) => effects[stat];
+                int EnemyStats(uint stat) => source.Effects[stat];
+                double ailmentArea = AilmentArea(BlockingStats, static _ => 0, spell: false);
+                bool chilled = RandomRolls.Chance(chillOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, BlockingStats, EnemyStats, ailmentArea) is not null;
+                bool shocked = RandomRolls.Chance(shockOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, BlockingStats, EnemyStats, ailmentArea,
+                        stated: null, rules: MonsterShockRules(BlockingStats)) is not null;
+                if (chilled || shocked) source.PresentationChanged?.Invoke();
+            }
             if (GolemTracksBlockTypes(effects))
             {
                 var history = GolemBlocks.GetOrCreateValue(g);
@@ -352,7 +401,7 @@ public static partial class Game
         bool critical = false;
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
-        int extraRolls = m.Life == m.MaxLife ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
+        int extraRolls = MonsterOnFullLife(m) ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
         if (BoneFeederHitUnlucky(source, now)) extraRolls = Math.Min(extraRolls, -1);
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls),
@@ -394,13 +443,13 @@ public static partial class Game
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
-        double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
-        int physicalIncrease = effects[Stat.PhysicalDamageTakenPlusPct];
-        double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
-        int elementalIncrease = effects[Stat.ElementalDamageTakenPlusPct];
-        double elementalTaken = elementalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease);
-        int fireIncrease = effects[Stat.FireDamageTakenPlusPct];
-        double fireFactor = fireIncrease == 0 ? elementalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease + fireIncrease);
+        if (spellHit) increasedTaken += effects[Stat.BaseSpellDamageTakenPlusPct];
+        if (meleeThornsContact && !projectileContact) increasedTaken += effects[Stat.MeleeDamageTakenPlusPct];
+        if (projectileContact) increasedTaken += effects[Stat.ProjectileDamageTakenPlusPct];
+        if (MonsterOnLowLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnLowLife];
+        int movingPhysical = effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+        int stationaryElemental = effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        bool moving = (movingPhysical != 0 || stationaryElemental != 0) && m.Walk.Moving(now);
         int prevented = 0;
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
@@ -454,16 +503,9 @@ public static partial class Game
             {
                 double armour = GolemArmour(g, now);
                 double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
-                    + (effects.PhysicalReduction - CrushReduction(m, now)
+                    + (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
                         + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
-                if (actorSource && !reflectedPhysical && source.Variety is { } beast
-                    && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
-                    value = (int)Math.Clamp((long)value + effects[Stat.PhysicalDamageTakenPlusVsBeasts], 0, int.MaxValue);
-                if (!attack.Spell && !attack.Secondary)
-                    value = WardBreakEffects.RangedPhysical(
-                        (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue),
-                        projectileContact, key => effects[key]);
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
             {
@@ -479,10 +521,20 @@ public static partial class Game
             }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
-            if (type == DamageType.Fire)
-                value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, attack: false, key => effects[key]), 0, int.MaxValue);
-            double typeTaken = type == DamageType.Physical ? physicalTaken : type == DamageType.Fire ? fireFactor
-                : DamageTypes.IsElemental(type) ? elementalTaken : generalTaken;
+            long flat = effects[PlayerDamageTaken.TypedFlat(type)];
+            bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
+            if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast
+                && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
+                flat += effects[Stat.PhysicalDamageTakenPlusVsBeasts];
+            if (physicalAttack) flat += effects[Stat.PhysicalAttackDamageTakenPlus];
+            value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
+            if (physicalAttack)
+                value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);
+            double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)];
+            bool elemental = DamageTypes.IsElemental(type);
+            if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct] + (moving ? 0 : stationaryElemental);
+            double typeTaken = effects.DamageTaken(spellHit, increase);
+            if (elemental) typeTaken *= Math.Max(0, 1 + effects[Stat.ElementalDamageTakenPlusPctFinal] / 100d);
             value = (int)Math.Round(value * typeTaken * taken
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)
@@ -827,6 +879,7 @@ public static partial class Game
     {
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
+        GolemActionClocks.Remove(g);
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         SyncGuardianTyrantResistance(player, g, 0, now);

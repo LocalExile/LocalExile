@@ -97,7 +97,8 @@ public static partial class Game
         float facing = (float)Math.Atan2(direction.X, -direction.Y);
         int radius = SkillRadius(player, own, spell: false, effect);
         int waveRadius = SkillSecondaryRadius(player, own, spell: false, effect);
-        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem);
+        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
+            selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
         // Native 3.29.3c chooses a single aimed impact with a .33 s fall animation after the release delay.
         double preFall = .325 * Math.Min(2.4, 100d / (100 + speed));
         long now = session.Runtime.Now;

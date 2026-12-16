@@ -230,6 +230,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server checks cover hired mercenary hit damage from attributes, weapon families and converted damage types.
+
 - Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
@@ -397,7 +399,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
   The client's Life rate goes out as 0 at the cap.
 
-- Summoned followers stop pathless walk orders and retry when a route becomes available.
+- Followers return after repeated blocked steps unless rooted. Server checks cover hit timing and damage shifts.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
 - Summon totems select eligible corpses and blades, and offerings can target an eligible living zombie.
 - Spell Totem Support applies its final damage penalty canonically across area spell totems, Earthbreaker Support
@@ -697,6 +699,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ice Cyclone leaves chilled ground along the minion's path.
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
+- Hydra spectres fire Barrage in sequence ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
 - Itemised corpses can be raised as spectres; shared minion auras deduplicate buff icons and apply ally bonuses
@@ -1161,6 +1164,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
 - Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
   triggers from non-hit player shock sources as well as hit shocks.
+- Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).
 - Garb of the Ephemeral's nearby-ally action-speed floor reaches players, minions and Mercenaries (not checked live).

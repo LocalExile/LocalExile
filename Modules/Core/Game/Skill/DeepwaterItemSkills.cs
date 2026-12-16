@@ -258,7 +258,10 @@ public static partial class Game
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var modifiers = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value));
         var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Physical, modifiers, types);
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed);
+        int technique = playerStats.GetValueOrDefault(Stat.KeystonePreciseTechnique);
+        double more = technique == 0 ? 1 : PlayerHitDamage.PreciseTechniqueMore(technique,
+            WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
+        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed * more);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)

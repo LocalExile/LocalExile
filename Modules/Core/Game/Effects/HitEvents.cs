@@ -48,22 +48,20 @@ public static partial class Game
         m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
 
     /// <summary>"Your Marked enemy": a Mark this player cast is on the monster, not another player's.</summary>
-    public static bool MarkedBy(Player player, SpawnedMonster m)
-    {
-        foreach (var curse in m.Curses.All.Values)
-            if (curse.Mark && curse.Caster == player.Id) return true;
-        return false;
-    }
+    public static bool MarkedBy(Player player, SpawnedMonster m) =>
+        m.HasCurses && m.Curses.HasMark(player.Id, ProjectileWorldTime(player));
 
     /// <summary>Whether a rule or a subscriber listens for this player's hits: what a hit site asks before it works
     /// out something only the hit event needs.</summary>
     public static bool HitListened(Player player) => GameEvents.Combat.Any || EffectRules.Listens(player, EffectRules.What.Hit);
 
     /// <summary>"You have a Mark": a Mark this player cast is on some monster of the area.</summary>
-    public static bool HasMarkedEnemy(Player player)
+    public static bool HasMarkedEnemy(Player player) => HasMarkedEnemy(player, ProjectileWorldTime(player));
+
+    internal static bool HasMarkedEnemy(Player player, double at)
     {
         foreach (var monster in player.Area.Monsters.Values)
-            if (!monster.Dead && MarkedBy(player, monster)) return true;
+            if (!monster.Dead && monster.HasCurses && monster.Curses.HasMark(player.Id, at)) return true;
         return false;
     }
 

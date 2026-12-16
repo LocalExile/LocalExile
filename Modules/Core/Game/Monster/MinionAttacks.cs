@@ -271,20 +271,20 @@ public static partial class Game
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-                lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
+                lowLife: MonsterOnLowLife(t), fullLife: MonsterOnFullLife(m), lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now)
                     + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct),
                 additionalChance: BrittleCriticalChance(t, now),
-                additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
+                additionalBaseChance: HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
             double crit = 1;
             if (critical && !t.Effects.NoExtraCriticalDamage)
             {
                 double criticalBonus = .3
                     + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
                         + GolemStat(beast.Utility, Stat.BaseCriticalStrikeMultiplierPlus)
-                        + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
+                        + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now)) / 100d;
                 if (criticalBonus > 0)
                     criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
                 crit = 1 + criticalBonus;
@@ -303,7 +303,7 @@ public static partial class Game
                 ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
                 : offense.Roll(random);
         int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
-            + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
+            + (MonsterOnFullLife(m) ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
         rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
@@ -313,8 +313,14 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (beast is not null) penetration = MinionCursedEnemyPenetration(penetration, t, now,
             GolemStat(beast.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
+        int inversionChance = (beast?.Own.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0)
+            + (supported?.Stats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
+        bool invert = inversionChance > 0 && rolled.Components.Any(component =>
+                DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
+            && RandomRolls.Chance(inversionChance, 100, random);
         var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
-            cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
+            cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
+            invertElemental: invert);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
         int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
         int damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
@@ -322,7 +328,9 @@ public static partial class Game
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
-        var stun = new StunHit(stunning, effects[Stat.BaseStunThresholdReductionPlusPct],
+        int thresholdReduction = ActorScale.Saturate((long)effects[Stat.BaseStunThresholdReductionPlusPct]
+            + (supported?.Stats.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
+        var stun = new StunHit(stunning, thresholdReduction,
             effects[Stat.BaseStunDurationPlusPct], Melee: melee, BaseSeconds: baseStunSeconds)
         {
             MonsterAttacker = true,
@@ -360,7 +368,7 @@ public static partial class Game
             && effects[Stat.LifeLeechFromAnyDamagePermyriad] > 0 && !t.Invulnerable && !t.EntranceGrace
             && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0;
         uint lifeBefore = t.Life;
-        bool targetWasFullLife = t.MaxLife > 0 && lifeBefore >= t.MaxLife;
+        bool targetWasFullLife = MonsterLifeIsFull(t, lifeBefore);
         uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,

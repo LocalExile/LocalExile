@@ -32,8 +32,19 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0
-        && (ulong)monster.Life * 2 <= monster.MaxLife;
+    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
+        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
+
+    internal static bool MonsterOnFullLife(SpawnedMonster monster) =>
+        !monster.Dead && MonsterLifeIsFull(monster, monster.Life);
+
+    internal static bool MonsterLifeIsFull(SpawnedMonster monster, uint life) =>
+        life > 0 && monster.MaxLife > 0
+        && (life >= monster.MaxLife
+            || monster.Effects.Stats.Count != 0
+                && (monster.Effects[Stat.FullLifeThresholdPctOverride] > 0
+                    || monster.Effects[Stat.YouCountAsFullLifeWhileAffectedByVulnerability] != 0)
+                && CountsAsFullLife(life, monster.MaxLife, monster.Effects.Stats));
     // Monster-domain Mods.dat rows, their names and effects; loaded with the first magic or rare monster.
     public static MonsterModCatalog MonsterModRolls = default!;
 
@@ -786,7 +797,7 @@ public static partial class Game
         if (noExtra || m.Effects.NoExtraCriticalDamage || m.Effects.CannotBeCrit) return 100;
         long ordinary = 300;
         if (!bonuses.FixedMultiplier)
-            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]
+            ordinary = (long)multiplier + HitCurseStat(m, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, at)
                 + bonuses.Against(m, at, source);
         if (ordinary > 100)
         {
@@ -976,15 +987,14 @@ public static partial class Game
     }
 
     // The aura limits recovery to half of the pool, but it cannot take away resources already above that limit.
-    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum)
+    static int MonsterRecoveryCeilingPct(SpawnedMonster monster)
     {
         int pct = MonsterExecutionerLimits.TryGetValue(monster, out _) ? 50 : 100;
-        var effects = monster.Effects;
-        if (effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePct] is > 0 and var cap) pct = Math.Min(pct, cap);
-        if (effects[Stat.IsInRitual] != 0 && effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual] is > 0 and var ritual)
-            pct = Math.Min(pct, ritual);
-        return Math.Max(current, (uint)((long)maximum * pct / 100));
+        return Math.Min(pct, PetrifiedBlood.RecoveryCeilingPct(monster.Effects.Stats));
     }
+
+    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum) =>
+        Math.Max(current, (uint)((long)maximum * MonsterRecoveryCeilingPct(monster) / 100));
 
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 

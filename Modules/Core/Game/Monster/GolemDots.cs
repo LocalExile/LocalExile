@@ -53,11 +53,12 @@ public static partial class Game
         player.Area.Buffs.Clear(guardian.Id, DeathsOathDebuffRow, guardian.Id);
     }
 
-    static bool GolemChaosBypassesEnergyShield(GolemState.Golem golem)
+    internal static bool GolemChaosBypassesEnergyShield(GolemState.Golem golem)
     {
         var m = golem.Monster;
         var effects = m.Effects;
         return GolemStat(golem.Player, Stat.MinionChaosDamageDoesNotBypassEnergyShield) == 0
+            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
             && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
             && !(effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] != 0 && !MonsterOnLowLife(m));
     }
@@ -87,6 +88,37 @@ public static partial class Game
         return DamageTypes.IsElemental(type) ? factor * GolemElementalReductionFactor(m.Effects) : factor;
     }
 
+    // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage
+    // separate so they cannot turn into another type, bypass the shield or heal next tick.
+    static readonly RuleTable<Dictionary<uint, double>, Dictionary<uint, double[]>> GroundFractions = new();
+
+    internal static (long Life, bool Healed, bool Damaged) ApplyMinionGroundPacket(Player player, GolemState.Golem minion,
+        DamagePacket raw, double seconds, double now, double[] carry)
+    {
+        var body = minion.Monster;
+        var packet = PlayerDamageTaken.ShiftMonsterDot(body.Effects, raw);
+        long life = 0;
+        bool healed = false, damaged = false;
+        foreach (var (type, range) in packet.Components)
+        {
+            double taken = MinionGroundDamageTaken(player, minion, type, now);
+            if (taken <= 0) continue;
+            double exact = range.Min * seconds * taken + carry[(int)type];
+            double whole = Math.Floor(exact);
+            carry[(int)type] = exact - whole;
+            int amount = (int)Math.Min(int.MaxValue, whole);
+            if (amount <= 0) continue;
+            if (DamageTypes.IsElemental(type) && body.Effects[Stat.BaseElementalDamageHeals] != 0)
+            {
+                healed |= RecoverMinionElementalDamageAsLife(body, amount);
+                continue;
+            }
+            damaged = true;
+            life += minion.ShieldPool.Damage(amount, type == DamageType.Chaos && GolemChaosBypassesEnergyShield(minion), now);
+        }
+        return (life, healed, damaged);
+    }
+
     internal static void ApplyCampaignMinionGroundLocked(Player player, double now, double seconds, DamageType type,
         Func<(int X, int Y), double> damageRateAt, Dictionary<uint, double> carry, string log, bool chill = false)
     {
@@ -112,23 +144,19 @@ public static partial class Game
                     if (body.Dead || body.Life == 0) continue;
                 }
             }
-            double taken = MinionGroundDamageTaken(player, minion, type, now);
-            if (taken <= 0) continue;
-            if (chill && body.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+            if (chill && MinionGroundDamageTaken(player, minion, type, now) > 0 && body.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .5, now, _ => 0, key => body.Effects[key], stated: 30) is not null)
                 body.PresentationChanged?.Invoke();
 
             if (now <= from) continue;
-            double accrued = rate * (now - from) * taken + carry.GetValueOrDefault(minion.Id);
-            double whole = Math.Floor(accrued);
-            int amount = (int)Math.Min(int.MaxValue, whole);
-            carry[minion.Id] = accrued - whole;
-            if (amount == 0) continue;
-
-            bool heals = DamageTypes.IsElemental(type) && body.Effects[Stat.BaseElementalDamageHeals] != 0;
-            if (heals && !RecoverMinionElementalDamageAsLife(body, amount)) continue;
-            int life = heals ? 0 : minion.ShieldPool.Damage(amount,
-                bypass: type == DamageType.Chaos && GolemChaosBypassesEnergyShield(minion), now);
+            var fractions = GroundFractions.GetOrCreateValue(carry);
+            if (!carry.TryGetValue(minion.Id, out double previous) || !fractions.TryGetValue(minion.Id, out var slots))
+                fractions[minion.Id] = slots = new double[5];
+            slots[(int)type] = previous;
+            var (life, heals, damaged) = ApplyMinionGroundPacket(player, minion, DamagePacket.Of(type, rate, rate),
+                now - from, now, slots);
+            carry[minion.Id] = slots[(int)type];
+            if (!heals && !damaged) continue;
             PublishEnergyShieldLocked(player, minion);
             if (heals || life > 0)
             {
@@ -139,6 +167,7 @@ public static partial class Game
             }
             if (body.Life == 0)
             {
+                fractions.Remove(minion.Id);
                 carry.Remove(minion.Id);
                 GolemDieLocked(player, minion, now);
             }
@@ -186,7 +215,7 @@ public static partial class Game
         double bleedTakenAsFire = Math.Clamp(m.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
         if (bleedTakenAsFire > 0)
         {
-            bool moving = m.Bleeds.Stacks == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+            bool moving = m.Bleeds.StackLimitAt(to) == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
                 && (BleedCountsAsMoving(m, to) || IsEnsnared(m, to));
             double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
             bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
@@ -425,7 +454,6 @@ public static partial class Game
             double bleedCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
                 bleedDamage * bleedCrit, bleedDamage * bleedCrit, bleedSeconds);
-            target.Bleeds.Stacks = settings.Stacks;
             bool immune = CannotGainBleeding(victim);
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,

@@ -109,6 +109,7 @@ static class DivinationFeature
         player.Shop = null;
         player.BenchOpen = false;
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         player.ModuleWindow = Owner;
         player.ModuleWindowAnchor = (Owner, npc.X, npc.Y);
         Sessions.Add(player, new(id, npc));

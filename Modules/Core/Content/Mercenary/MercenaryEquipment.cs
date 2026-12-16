@@ -54,6 +54,7 @@ public static class MercenaryEquipment
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
+        public int MaxMana { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -616,7 +617,7 @@ public static class MercenaryEquipment
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
             var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods);
-            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
+            var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods);
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
@@ -733,7 +734,9 @@ public static class MercenaryEquipment
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
         stats[Stat.BaseMaximumLife] = stats.GetValueOrDefault(Stat.BaseMaximumLife) + str / 2;
-        stats[Stat.MeleePhysicalDamagePlusPct] = stats.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) + str / 5;
+        int meleeStrBonus = (int)Math.Clamp(DamageStats.StrengthDamageBonus(stat => stats.GetValueOrDefault(stat)), int.MinValue, int.MaxValue);
+        if (meleeStrBonus != 0)
+            stats[Stat.MeleePhysicalDamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) + meleeStrBonus);
         stats[Stat.AccuracyRating] = stats.GetValueOrDefault(Stat.AccuracyRating) + dex * 2;
         stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
         stats[Stat.BaseMaximumMana] = stats.GetValueOrDefault(Stat.BaseMaximumMana) + intel / 2;
@@ -977,6 +980,7 @@ public static class MercenaryEquipment
         {
             Weapons = weapons,
             MaxWard = maxWard,
+            MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
     }
