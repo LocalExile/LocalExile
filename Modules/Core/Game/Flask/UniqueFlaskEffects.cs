@@ -390,6 +390,11 @@ public static partial class Game
                     }
                 }
                 if (rate > 0) AccrueVaalSoulIntervalLocked(player, res, now, rate, from, next);
+                else
+                {
+                    res.VaalSoulCarry = 0;
+                    if (next > res.VaalSoulThrough) res.VaalSoulThrough = next;
+                }
                 from = next;
             }
         }

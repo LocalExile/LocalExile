@@ -539,8 +539,11 @@ public static partial class Game
     public static Dictionary<uint, int> WithTinctures(Player player, Dictionary<uint, int> sources)
     {
         if (!player.TinctureEffects.AnyEffective) return sources;
-        var (scaledStats, stacks, active, lingering) = player.TinctureEffects.EffectiveSnapshot(AreaTime(player));
+        double now = AreaTime(player);
+        var (scaledStats, stacks, active, lingering) = player.TinctureEffects.EffectiveSnapshot(now);
         if (!active && !lingering) return sources;
+        if (lingering && player.TinctureEffects.NextLingeringExpiry(now) is double lingerEnds)
+            StatsChangeIn(lingerEnds - now);
 
         void Set(string name, int value)
         {

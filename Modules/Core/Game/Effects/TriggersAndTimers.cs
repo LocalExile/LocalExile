@@ -367,7 +367,7 @@ public static partial class Game
                 if (HasOnslaught(player)) return true;
                 break;
             case "phasing":
-                if (player.IsPhasing) return true;
+                if (player.IsPhasingAt(now)) return true;
                 break;
             case "arcane_surge":
                 if (ArcaneSurgeActive(player, now)) return true;

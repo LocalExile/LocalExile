@@ -286,7 +286,7 @@ public static class Flasks
                 double earliestEnd = Math.Max(advancedThrough, effect.Started) + current.Remaining;
                 if (at + Done < earliestEnd) return double.PositiveInfinity;
                 if (effect.Queue == 0) return Math.Min(earliestEnd, at);
-                var pending = _running.Where(r => r.Effect.Queue == effect.Queue)
+                var pending = _running.Where(r => r.Effect.Queue == effect.Queue && r.Remaining > Done)
                     .Select(r => new Running(r.Effect) { Remaining = r.Remaining }).ToList();
                 double endAt = double.PositiveInfinity;
                 AdvanceQueue(pending, effect.Queue, advancedThrough, at, (r, started, seconds) =>
@@ -323,7 +323,7 @@ public static class Flasks
                 for (int queue = 1; queue <= 2; queue++)
                 {
                     if ((queues & (1 << queue)) == 0) continue;
-                    var pending = _running.Where(r => r.Effect.Queue == queue)
+                    var pending = _running.Where(r => r.Effect.Queue == queue && r.Remaining > Done)
                         .Select(r => new Running(r.Effect) { Remaining = r.Remaining }).ToList();
                     AdvanceQueue(pending, queue, advancedThrough, next, (r, start, seconds) =>
                     {

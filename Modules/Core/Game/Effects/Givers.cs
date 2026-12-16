@@ -174,7 +174,7 @@ public static partial class Game
             }
             if (HasOnslaught(player))
                 AddBuff("onslaught", _ => 0, NoSourceData);
-            if (player.IsPhasing)
+            if (player.IsPhasingAt(now))
                 AddBuff("phasing", _ => 0, NoSourceData);
             if (ArcaneSurgeActive(player, now))
                 AddBuff("arcane_surge", _ => 0, NoSourceData);

@@ -106,7 +106,7 @@ public static class FlaskRecovery
             * Math.Max(0, 100L + character(Stat.PathfinderFlaskLifeToRecoverPlusPctFinal)) / 100.0;
         double mana0 = Amount(type.ManaPerUse, Stat.LocalFlaskManaToRecoverPlusPct, Stat.FlaskManaToRecoverPlusPct);
         int localSpeed = L(Stat.LocalFlaskRecoverySpeedPlusPct), charSpeed = character(Stat.FlaskRecoverySpeedPlusPct);
-        double commonRate = (100.0 + localSpeed) / 100.0 * (100.0 + charSpeed) / 100.0;
+        double commonRate = Math.Max(0, 100.0 + localSpeed) / 100.0 * Math.Max(0, 100.0 + charSpeed) / 100.0;
         if (Quantities.HasOverrides) commonRate = Quantities.OfDouble("flask_common_recovery_rate", commonRate, CommonRateInputs, [localSpeed, charSpeed]);
         // Pinned PoB CalcPerform calculates each resource independently: generic rate × that pool's rate.
         // A hybrid's faster Mana recovery must not accelerate its Life recovery or shorten its remaining Life effect.
@@ -116,7 +116,7 @@ public static class FlaskRecovery
             double code = poolInstant >= 100 ? 0
                 : type.Seconds * Math.Max(0, 100.0 + localDur) / 100.0 * Math.Max(0, 100.0 + durationInc) / 100.0
                     * Math.Max(0, 100.0 + L(Stat.LocalFlaskDurationPlusPctFinal)) / 100.0
-                    / Math.Max(0.01, commonRate * (100.0 + typed) / 100.0);
+                    / Math.Max(0.01, commonRate * Math.Max(0, 100.0 + typed) / 100.0);
             return !Quantities.HasOverrides ? code : Quantities.OfDouble("flask_recovery_seconds", code, SecondsInputs, [type.Seconds, localDur, durationInc, commonRate, typed, poolInstant]);
         }
         double lifeSeconds = type.LifePerUse > 0 ? Seconds(Stat.FlaskLifeRecoveryRatePlusPct, lifeInstant) : 0;

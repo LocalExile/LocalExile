@@ -452,6 +452,18 @@ public static class Tinctures
             }
         }
 
+        public double? NextLingeringExpiry(double now)
+        {
+            if (!_hasLingering) return null;
+            lock (_lock)
+            {
+                double next = double.PositiveInfinity;
+                foreach (var l in _lingering)
+                    if (l.Ends > now) next = Math.Min(next, l.Ends);
+                return double.IsFinite(next) ? next : null;
+            }
+        }
+
         public bool EffectiveAt(double now)
         {
             if (_anyActive) return true;
