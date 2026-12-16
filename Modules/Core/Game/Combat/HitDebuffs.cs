@@ -116,23 +116,45 @@ public static partial class Game
             if (until <= from || percent <= 0) return;
             firstStart = Math.Min(firstStart, from);
             lastEnd = Math.Max(lastEnd, until);
-            int i = effects.FindIndex(effect => effect.Source == source && effect.Percent == percent
-                && effect.Until >= from && until >= effect.From);
-            if (i < 0) effects.Add((from, until, percent, source));
-            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent, source);
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var effect = effects[i];
+                if (effect.Source == source && effect.Percent == percent && effect.Until >= from && until >= effect.From)
+                {
+                    effects[i] = (Math.Min(effect.From, from), Math.Max(effect.Until, until), percent, source);
+                    return;
+                }
+            }
+            effects.Add((from, until, percent, source));
+        }
+
+        public TimedEnemyModifier Copy()
+        {
+            var copy = new TimedEnemyModifier();
+            foreach (var effect in effects) copy.Add(effect.From, effect.Until, effect.Percent, effect.Source);
+            return copy;
         }
 
         public void EndSource(uint source, double now)
         {
             bool changed = false;
-            for (int i = 0; i < effects.Count; i++)
+            for (int i = effects.Count - 1; i >= 0; i--)
             {
                 var entry = effects[i];
                 if (entry.Source != source || entry.Until <= now) continue;
-                effects[i] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
+                if (now <= entry.From) effects.RemoveAt(i);
+                else effects[i] = (entry.From, now, entry.Percent, source);
                 changed = true;
             }
-            if (changed) lastEnd = effects.Max(effect => effect.Until);
+            if (!changed) return;
+            firstStart = double.PositiveInfinity;
+            lastEnd = double.NegativeInfinity;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                firstStart = Math.Min(firstStart, entry.From);
+                lastEnd = Math.Max(lastEnd, entry.Until);
+            }
         }
 
         public void Retime(double now, double oldRate, double rate)
@@ -225,8 +247,129 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 
-    public static int HinderChaosDamageTakenPct(SpawnedMonster monster, double now) =>
-        HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+    public static int HinderChaosDamageTakenPct(SpawnedMonster monster, double now)
+    {
+        if (CannotBeHindered(monster)) return 0;
+        int pct = HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+        if (monster.HasCurses) pct = Math.Max(pct, monster.Curses.HinderChaosDamageTaken(now));
+        return Math.Max(pct, GroundHinderChaosTaken(monster, now));
+    }
+
+    static int GroundHinderChaosTaken(SpawnedMonster monster, double now)
+    {
+        if (monster.ActiveArea is not { } area || !monster.Hostile || monster.Dead || monster.WorldHidden) return 0;
+        return Math.Max(StormbindHinderModifiers(area, monster, now).ChaosTaken,
+            Math.Max(VoidSphereHinderModifiers(area, monster, now).ChaosTaken,
+                TornadoHinderModifiers(area, monster, now).ChaosTaken));
+    }
+
+    static bool CannotBeHindered(SpawnedMonster monster) =>
+        monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0;
+
+    /// <summary>The life regeneration the monster's hinders take away: the recorded ones and those of its curses.</summary>
+    static TimedEnemyModifier? HinderRegenerationOf(SpawnedMonster monster)
+    {
+        HinderRegeneration.TryGetValue(monster, out var recorded);
+        if (monster.ExistingCurses is not { HinderReducesRegeneration: true } curses || CannotBeHindered(monster)) return recorded;
+        var all = recorded?.Copy() ?? new TimedEnemyModifier();
+        foreach (var (from, until, percent) in curses.HinderRegenerationPeriods()) all.Add(from, until, percent);
+        return all;
+    }
+
+    /// <summary>A character's modifiers on the enemies he Hinders, as a placed source of Hinder took them when it was made.</summary>
+    readonly record struct HinderModifiers(int RegenerationReduction, int ChaosTaken)
+    {
+        public static HinderModifiers Of(IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill = null) => new(
+            Math.Clamp(-Sum(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct, caster, skill), 0, 100),
+            Math.Max(0, Sum(Stat.HinderEnemyChaosDamageTakenPlusPct, caster, skill)));
+
+        public HinderModifiers Strongest(HinderModifiers other) => new(
+            Math.Max(RegenerationReduction, other.RegenerationReduction), Math.Max(ChaosTaken, other.ChaosTaken));
+
+        static int Sum(uint stat, IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill) =>
+            ActorScale.Saturate((long)caster.GetValueOrDefault(stat) + (skill?.GetValueOrDefault(stat) ?? 0));
+    }
+
+    // The Hinder of Stormbind's runes, a Void Sphere and a Tornado is on a monster while it stands there. Chaos damage
+    // taken is queried live in GroundHinderChaosTaken; each monster step carries life regeneration reduction across
+    // intervals and ends it once the monster is out.
+    const uint GroundHinderSource = uint.MaxValue;
+    const double GroundHinderHold = .25;
+
+    static uint GrantedHinderSource(uint playerId) => uint.MaxValue - 1 - playerId;
+
+    static void StepGroundHinderModifiersLocked(GameArea area, SpawnedMonster monster, double now, bool hindered)
+    {
+        int regeneration = hindered
+            ? Math.Max(StormbindHinderModifiers(area, monster, now).RegenerationReduction,
+                Math.Max(VoidSphereHinderModifiers(area, monster, now).RegenerationReduction,
+                    TornadoHinderModifiers(area, monster, now).RegenerationReduction))
+            : 0;
+        HoldHinderRegenerationLocked(monster, now, GroundHinderHold, regeneration, GroundHinderSource);
+    }
+
+    static void HoldHinderRegenerationLocked(SpawnedMonster monster, double now, double hold, int regenerationReduction, uint source)
+    {
+        if (regenerationReduction <= 0 && !HinderRegeneration.TryGetValue(monster, out _)) return;
+        var regeneration = HinderRegeneration.GetOrCreateValue(monster);
+        regeneration.EndSource(source, now);
+        regeneration.Add(now, now + hold, regenerationReduction, source);
+    }
+
+    /// <summary>The modifiers of a Hinder that lasts as long as its source is near: held until the next step, ended by a
+    /// step that gives none.</summary>
+    static void HoldHinderModifiersLocked(SpawnedMonster monster, double now, double hold, HinderModifiers modifiers, uint source)
+    {
+        HoldHinderRegenerationLocked(monster, now, hold, modifiers.RegenerationReduction, source);
+        if (modifiers.ChaosTaken > 0 || HinderChaosTaken.TryGetValue(monster, out _))
+        {
+            var chaosTaken = HinderChaosTaken.GetOrCreateValue(monster);
+            chaosTaken.ForgetEnded(now);
+            chaosTaken.EndSource(source, now);
+            chaosTaken.Add(now, now + hold, modifiers.ChaosTaken, source);
+        }
+    }
+
+    static void EndHinderModifiersLocked(SpawnedMonster monster, double now, uint source)
+    {
+        if (HinderRegeneration.TryGetValue(monster, out var regeneration)) regeneration.EndSource(source, now);
+        if (HinderChaosTaken.TryGetValue(monster, out var chaosTaken))
+        {
+            chaosTaken.ForgetEnded(now);
+            chaosTaken.EndSource(source, now);
+        }
+    }
+
+    // A grant to nearby enemies that Hinders (Singularity) is a temporary stat source with is_hindered and its own slow.
+    const double GrantedHinderHold = 2 * GrantStepMs / 1000d;
+
+    static bool Hinders(IReadOnlyDictionary<uint, int>? stats) => stats is not null && stats.GetValueOrDefault(Stat.IsHindered) != 0;
+
+    static bool HasGrantedHinder(SpawnedMonster monster)
+    {
+        if (monster.TemporaryStats.Count == 0 || CannotBeHindered(monster)) return false;
+        foreach (var stats in monster.TemporaryStats.Values)
+            if (Hinders(stats)) return true;
+        return false;
+    }
+
+    /// <summary>The slows of the granted Hinders on the monster, in %: the strongest one and their sum.</summary>
+    static (int Strongest, int Sum) GrantedHinder(SpawnedMonster monster)
+    {
+        int strongest = 0, sum = 0;
+        if (monster.Effects[Stat.IsHindered] == 0) return (0, 0);
+        foreach (var stats in monster.TemporaryStats.Values)
+        {
+            if (!Hinders(stats)) continue;
+            int slow = -stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+            strongest = Math.Max(strongest, slow);
+            sum += slow;
+        }
+        if (strongest > 0)
+            strongest = CannotBeHindered(monster) ? 0
+                : Math.Clamp((int)Math.Round(strongest * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+        return (strongest, sum);
+    }
 
     /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
     public static double GraspingVinesWalkFactor(GameArea area, uint id, SpawnedMonster monster, double now) =>
@@ -716,7 +859,7 @@ public static partial class Game
 
     internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
         || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
-        || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
+        || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0 || m.Effects[Stat.IsHindered] != 0;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>
     public static int CoveredInAshFireTaken(SpawnedMonster m, double now) =>

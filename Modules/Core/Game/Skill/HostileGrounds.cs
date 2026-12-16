@@ -360,7 +360,7 @@ public static partial class Game
         FrostBombDebuffs.TryGetValue(m, out var frostBomb);
         if (frostBomb is not null && frostBomb.Until <= from) frostBomb = null;
         double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
-        HinderRegeneration.TryGetValue(m, out var hinder);
+        var hinder = HinderRegenerationOf(m);
         EnemyRegenWindows.TryGetValue(m, out var windows);
         double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last,
             static (a, b) => Math.Max(0, b - a));

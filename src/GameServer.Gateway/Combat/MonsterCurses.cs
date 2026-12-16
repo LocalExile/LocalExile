@@ -39,6 +39,9 @@ public sealed class MonsterCurses(Action? changed = null)
         public int CursedDamageTaken { get; init; }
         /// <summary>The movement speed this curse reduces while it lasts (a hinder); 0: none.</summary>
         public int HinderPct { get; init; }
+        /// <summary>What this curse's hinder adds while it lasts: the life regeneration it takes away and the chaos damage taken, in percent.</summary>
+        public int HinderRegenerationReduction { get; init; }
+        public int HinderChaosTaken { get; init; }
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
@@ -56,6 +59,8 @@ public sealed class MonsterCurses(Action? changed = null)
         /// <summary>A hinder that starts late in the curse (The Felbog Fang: 25% of its duration expired) and when.</summary>
         public int LateHinderPct { get; init; }
         public double LateHinderAt { get; init; } = double.PositiveInfinity;
+        /// <summary>When this curse starts to hinder this recipient (infinity: never). A late hinder of a transferred curse can be older than the curse.</summary>
+        public double HindersFrom => HinderPct > 0 ? Applied : LateHinderPct > 0 ? Math.Max(Applied, LateHinderAt) : double.PositiveInfinity;
         /// <summary>Damage taken added late in the curse (The Felbog Fang: 75% of its duration expired) and when.</summary>
         public int LateDamageTaken { get; init; }
         public double LateDamageTakenAt { get; init; } = double.PositiveInfinity;
@@ -92,12 +97,13 @@ public sealed class MonsterCurses(Action? changed = null)
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
     Dictionary<uint, int> stats = [];
     double allAppliedAt = double.NegativeInfinity, firstExpiry = double.PositiveInfinity;
-    bool hasRegenerationReduction;
+    bool hasRegenerationReduction, hasHinderRegeneration, hasHinderChaosTaken;
     double nextSoulAt = double.PositiveInfinity;
     bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
     List<uint>? soulRecipients;
     List<(double From, double Until, int Percent)>? endedRegeneration;
+    List<(double From, double Until, int Percent)>? endedHinders;
     List<(double From, double Until)>? endedRechargeBlocks;
     List<(uint Caster, double From, double Until)>? endedMarks;
 
@@ -247,6 +253,28 @@ public sealed class MonsterCurses(Action? changed = null)
         return (until, pct);
     }
 
+    /// <summary>The strongest chaos damage taken the running hinders of the curses add.</summary>
+    public int HinderChaosDamageTaken(double now)
+    {
+        if (!hasHinderChaosTaken) return 0;
+        int pct = 0;
+        foreach (var curse in Applications)
+            if (curse.HindersFrom <= now && curse.Until > now) pct = Math.Max(pct, curse.HinderChaosTaken);
+        return pct;
+    }
+
+    public bool HinderReducesRegeneration => hasHinderRegeneration || endedHinders is { Count: > 0 };
+
+    /// <summary>When the curses' hinders, running or ended, took life regeneration away, and how much.</summary>
+    public IEnumerable<(double From, double Until, int Percent)> HinderRegenerationPeriods()
+    {
+        if (endedHinders is not null)
+            foreach (var period in endedHinders) yield return period;
+        foreach (var curse in Applications)
+            if (curse.HinderRegenerationReduction > 0 && curse.HindersFrom < curse.Until)
+                yield return (curse.HindersFrom, curse.Until, curse.HinderRegenerationReduction);
+    }
+
     /// <summary>The latest end among running curses that Unnerve the recipient (<see cref="double.NegativeInfinity"/> when none).</summary>
     public double UnnerveUntil(double now)
     {
@@ -306,6 +334,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public void ForgetRegenerationThrough(double now)
     {
         endedRegeneration?.RemoveAll(period => period.Until <= now);
+        endedHinders?.RemoveAll(period => period.Until <= now);
         endedRechargeBlocks?.RemoveAll(period => period.Until <= now);
     }
 
@@ -325,6 +354,8 @@ public sealed class MonsterCurses(Action? changed = null)
         double until = Math.Min(curse.Until, now);
         if ((curse.PreventsLifeRegeneration || curse.LifeRegenerationPct < 0) && until > curse.Applied)
             (endedRegeneration ??= []).Add((curse.Applied, until, curse.PreventsLifeRegeneration ? int.MinValue : curse.LifeRegenerationPct));
+        if (curse.HinderRegenerationReduction > 0 && until > curse.HindersFrom)
+            (endedHinders ??= []).Add((curse.HindersFrom, until, curse.HinderRegenerationReduction));
     }
 
     void EndRechargeBlock(Curse curse, double now)
@@ -553,6 +584,7 @@ public sealed class MonsterCurses(Action? changed = null)
         endedTriggers = null;
         soulRecipients = null;
         endedRegeneration = null;
+        endedHinders = null;
         endedRechargeBlocks = null;
         endedMarks = null;
         HexTransferResolved = false;
@@ -659,7 +691,7 @@ public sealed class MonsterCurses(Action? changed = null)
         allAppliedAt = double.NegativeInfinity;
         firstExpiry = double.PositiveInfinity;
         hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasDelayedBuff = hasMalediction = false;
-        hasRegenerationReduction = false;
+        hasRegenerationReduction = hasHinderRegeneration = hasHinderChaosTaken = false;
         nextSoulAt = double.PositiveInfinity;
         foreach (var curse in Applications)
         {
@@ -668,6 +700,9 @@ public sealed class MonsterCurses(Action? changed = null)
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
             hasRegenerationReduction |= curse.PreventsLifeRegeneration || curse.LifeRegenerationPct != 0;
             hasHinder |= curse.HinderPct > 0 || curse.LateHinderPct > 0;
+            bool finiteHinder = double.IsFinite(curse.HindersFrom);
+            hasHinderRegeneration |= curse.HinderRegenerationReduction > 0 && finiteHinder;
+            hasHinderChaosTaken |= curse.HinderChaosTaken > 0 && finiteHinder;
             hasUnnerve |= curse.Unnerves;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.LateDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;

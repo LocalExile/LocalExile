@@ -38,7 +38,8 @@ public static partial class Game
         public (int X, int Y)? Landing;
     }
 
-    sealed class StormbindRune(ProjectileSession owner, StormbindSource source, (int X, int Y) cell, double expires, double more, Action remove, Action<uint> animate)
+    sealed class StormbindRune(ProjectileSession owner, StormbindSource source, (int X, int Y) cell, double expires, double more,
+        HinderModifiers modifiers, Action remove, Action<uint> animate)
     {
         public readonly StormbindSource Source = source;
         public readonly ProjectileSession Owner = owner;
@@ -47,6 +48,7 @@ public static partial class Game
         public readonly Action RemoveArt = remove;
         public readonly Action<uint> Animate = animate;
         public readonly int Hinder = -source.Gem.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+        public readonly HinderModifiers Modifiers = modifiers;
         public readonly int UpgradeCost = source.Gem.Stats.GetValueOrDefault(Stat.RunePaintManaSpendPerRuneUpgrade);
         public readonly int MaxLevel = source.Gem.Stats.GetValueOrDefault(Stat.RunePaintMaxRuneLevel);
         public int Level;
@@ -141,6 +143,16 @@ public static partial class Game
         return strongest;
     }
 
+    static HinderModifiers StormbindHinderModifiers(GameArea area, SpawnedMonster monster, double at)
+    {
+        HinderModifiers strongest = default;
+        if (!StormbindFields.TryGetValue(area, out var grid) || grid.Count == 0 || !monster.Hostile
+            || !grid.TryGetValue(StormbindCell(monster.Walk.Position(at)), out var runes)) return strongest;
+        foreach (var rune in runes)
+            if (rune.Hinder > 0 && at < rune.Expires && rune.Owner.Active) strongest = strongest.Strongest(rune.Modifiers);
+        return strongest;
+    }
+
     public sealed partial class ProjectileSession
     {
         Dictionary<(int X, int Y), StormbindRune>? stormbindRunes;
@@ -183,8 +195,9 @@ public static partial class Game
             }
 
             var stats = source.Gem.Stats;
+            var caster = CharacterPlayerStats(Player);
             double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                CharacterPlayerStats(Player).GetValueOrDefault, stats.GetValueOrDefault);
+                caster.GetValueOrDefault, stats.GetValueOrDefault);
             if (duration <= 0) return;
             var at = StormbindPoint(cell);
             Action? remove = null;
@@ -194,7 +207,7 @@ public static partial class Game
             long artLifetime = Math.Max(0, expiresAt - Runtime.Now);
             Effect(at.X, at.Y, StormbindArt + "rune/rig.ao", artLifetime, endClip: (0, ProjectileRuntime.Time(.8)),
                 captureRemoval: action => remove = action, captureAnimation: action => animate = action);
-            var rune = new StormbindRune(this, source, cell, now + duration, more, remove!, animate!);
+            var rune = new StormbindRune(this, source, cell, now + duration, more, HinderModifiers.Of(caster, stats), remove!, animate!);
             runes.Add(cell, rune);
             var area = stormbindArea ??= Player.Area;
             var field = StormbindFields.GetOrCreateValue(area);
