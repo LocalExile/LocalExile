@@ -170,7 +170,7 @@ public static partial class Game
         if (comp.Monster.Life <= player.PlayerLife) return 0;
         int share = (int)((long)damage * pct / 100);
         if (share <= 0) return 0;
-        if (comp.ApplyDamageLocked is { } apply)
+        if (comp.DivertDamageToLifeLocked is { } apply)
             return Math.Clamp(apply(player, share, now), 0, share);
         // Fallback when no module damage handler is attached (e.g. unit tests): directly subtract from companion Life.
         int loss = (int)Math.Min(share, (long)comp.Monster.Life);

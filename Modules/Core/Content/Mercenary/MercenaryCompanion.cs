@@ -467,6 +467,8 @@ public sealed partial class MercenaryModule
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
+            DivertDamageToLifeLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now,
+                enqueueDeathPackets: true, out _, out _, diverted: true),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyHitTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
@@ -5929,7 +5931,7 @@ public sealed partial class MercenaryModule
         => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, out _, bypassEnergyShield);
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false)
+        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false, bool diverted = false)
     {
         cleanupIds = null;
         allyRefresh = null;
@@ -5950,7 +5952,7 @@ public sealed partial class MercenaryModule
 
         // Guard skill absorption (Molten Shell / Steelskin) before ES & Life
         int remaining = damage;
-        if (comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
+        if (!diverted && comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
         {
             int absorb = Math.Min(comp.GuardPoolRemaining, remaining * comp.GuardAbsorbPct / 100);
             comp.GuardPoolRemaining -= absorb;
@@ -5958,10 +5960,7 @@ public sealed partial class MercenaryModule
             if (remaining <= 0) return 0;
         }
 
-        // Loyal Bodyguard recoup: if permanent mercenary's current Life < player's current Life, recoup 40% (HM 30%) over 4s
-        CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, remaining, comp.Recoup, now);
-
-        if (comp.ShieldPool.Current > 0 && !bypassEnergyShield)
+        if (!diverted && comp.ShieldPool.Current > 0 && !bypassEnergyShield)
         {
             remaining = comp.ShieldPool.Damage(remaining, bypassEnergyShield, now);
             comp.LastSentEs = comp.ShieldPool.Current;
