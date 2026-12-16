@@ -13,20 +13,22 @@ public static partial class Game
         public GolemState.Ability? AgainstBlinded { get; init; }
         public TargetStateContext TargetContext { get; init; }
         public bool CheckTarget { get; init; }
+        public bool CheckContact { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
-        public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, TargetStateEffects, DamagePacket>? HitWithAddedDamage { get; init; }
+        public Func<DamageRange, DamageRange, DamageRange, TargetStateEffects, AllyContact, DamagePacket>? HitWithAddedDamage { get; init; }
     }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default, int hitIncrease = 0,
-        DamageRange addedLightning = default, TargetStateEffects against = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default,
+        DamageRange addedLightning = default, TargetStateEffects against = default, AllyContact contact = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
-        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && addedLightning.IsZero && hitIncrease == 0
-            && !against.HasDamageModifiers) return ability.Attack.Damage;
-        var hit = resolve(added, addedFire, addedChaos, hitIncrease, addedLightning, against);
+        if (added.IsZero && addedFire.IsZero && addedLightning.IsZero && !against.HasDamageModifiers
+            && contact.HitIncrease == 0 && contact.Flat is null && contact.Physical == 0 && contact.Fire == 0
+            && contact.ColdHit == 0 && contact.LightningHit == 0) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire, addedLightning, against, contact);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }

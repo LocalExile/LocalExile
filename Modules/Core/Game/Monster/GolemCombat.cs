@@ -1499,9 +1499,23 @@ public static partial class Game
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance + against.DoubleDamageChance);
         var addedFire = ImmolateAddedFire(player, supported.Stats, target, now).Add(projectileAddedFire);
-        int hinderedDamage = effects[Stat.DamagePlusPctVsHinderedEnemies] is int bonus and not 0
-            && IsMonsterHindered(player.Area, target, now) ? bonus : 0;
         var weaponLocal = !a.Attack.Spell && !a.Attack.Secondary ? g.Weapon?.LocalSources : null;
+        AllyContact contact = default;
+        if (profile is { CheckContact: true })
+        {
+            var context = profile.TargetContext;
+            int Get(uint key) => key switch
+            {
+                Stat.MainHandWeaponType => WeaponTypeStats.Of(g.Weapon?.ItemClass),
+                Stat.CurrentFrenzyCharges => g.CombatCharges?.Held(ChargeType.Frenzy) ?? 0,
+                _ => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)),
+            };
+            bool claw = context.Attack && WeaponIdentity.CountsAs(g.Weapon?.ItemClass, weaponLocal, "Claw");
+            contact = AllyContactDamage(player, g.Monster, target, now, effects.Stats, weaponLocal, Get,
+                context.Attack, context.Melee, claw, context.EffectId);
+            factor *= contact.HitMore;
+            if (contact.ColdAsFire != 0) against = against with { ColdAsExtraFirePct = contact.ColdAsFire };
+        }
         DamageRange addedLightning = default;
         if (!a.Attack.Spell && !a.Attack.Secondary && g.RecentShockedKills is { } kills)
         {
@@ -1510,7 +1524,9 @@ public static partial class Game
                 effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently]).Scale(kills.Count);
         }
         var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target),
-            default, hinderedDamage, addedLightning, against);
+            addedLightning, against, contact);
+        if (contact.ChaosMore != 0)
+            hitPacket = hitPacket.Select((type, range) => type == DamageType.Chaos ? range.Scale(DamageFactor(contact.ChaosMore)) : range);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);

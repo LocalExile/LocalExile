@@ -942,7 +942,7 @@ public static partial class Game
             var areaTypes = coneConversion is not null ? new HashSet<int>(types) { 7 }
                 : SpectreExplosiveArrow(effect) ? new HashSet<int>(types.Where(t => t is not (0 or 19))) { 7 } : null;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited,
-                bool areaHit = false, bool secondary = false, TargetStateEffects against = default)
+                bool areaHit = false, bool secondary = false, TargetStateEffects against = default, AllyContact contactMods = default)
             {
                 var modified = DamagePacket.Empty;
                 var versusIgnited = DamagePacket.Empty;
@@ -957,7 +957,11 @@ public static partial class Game
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
                         + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
-                    increase += against.HitIncreased;
+                    increase += against.HitIncreased + contactMods.HitIncrease;
+                    if ((path.History & DamageTypeHistory.Physical) != 0) increase += contactMods.Physical;
+                    if ((path.History & DamageTypeHistory.Fire) != 0) increase += contactMods.Fire;
+                    if ((path.History & DamageTypeHistory.Cold) != 0) increase += contactMods.ColdHit;
+                    if ((path.History & DamageTypeHistory.Lightning) != 0) increase += contactMods.LightningHit;
                     if ((path.History & DamageTypeHistory.Physical) != 0) increase += against.PhysicalIncreased;
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += against.ElementalIncreased;
                     if (lowLifeClaw && !secondary)
@@ -1102,6 +1106,11 @@ public static partial class Game
                 || Raw(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies) != 0
                 || Raw(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies) != 0
                 || mods[Stat.ReduceEnemyFireResistancePctVsBlindedEnemies] != 0;
+            int ContactStat(uint key) => mods[key] | Raw(key);
+            bool checkContact = HasLowLifeDamage(ContactStat) || HasContactDamage(ContactStat)
+                || HasTypedTargetDamage(ContactStat) || HasLocalTargetDamage(weaponLocal)
+                || ContactStat(Stat.MeleeDamagePlusPctAtCloseRange) != 0 || ContactStat(Stat.CloseCombatDamageToCloseRangePlusPct) != 0
+                || ContactStat(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             int pierceIncrease = !spell && projectile is not null && golem.Weapon is { Bow: true }
                 ? ActorScale.Saturate((long)mods[Stat.ArrowDamagePlusPctVsPiercedTargets]
@@ -1194,21 +1203,21 @@ public static partial class Game
                 {
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
                     CheckTarget = checkTarget,
+                    CheckContact = checkContact,
                     HitWithAddedDamage = canAddDamage && contactDamage is null ? WithAddedDamage : null,
                 };
 
-                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease, DamageRange lightning,
-                    TargetStateEffects against)
+                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange lightning,
+                    TargetStateEffects against, AllyContact contactMods)
                 {
                     var additional = against.AddBaseTo(rawDamage, addedDamageEffectiveness);
                     additional = against.AddHitOnlyTo(additional, addedDamageEffectiveness);
                     if (!lightning.IsZero) additional = additional.Add(DamageType.Lightning, lightning.Scale(addedDamageEffectiveness));
-                    if (!chaos.IsZero) additional = additional.Add(DamageType.Chaos, chaos.Scale(addedDamageEffectiveness));
+                    if (contactMods.Flat is { } flat) additional = additional.Add(flat.Scale(addedDamageEffectiveness));
                     if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
                     if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));
-                    int increase = ActorScale.Saturate((long)extraDamage + hitIncrease);
-                    var (hit, conditionalHit) = ResolveDamage(additional, increase, iceCone, against: against);
-                    if (increase != 0) hit = conditionalHit;
+                    var (hit, conditionalHit) = ResolveDamage(additional, extraDamage, iceCone, against: against, contactMods: contactMods);
+                    if (extraDamage != 0) hit = conditionalHit;
                     return spell ? hit : Volatility.Apply(hit, name => mods[name] + Raw(name));
                 }
             }
