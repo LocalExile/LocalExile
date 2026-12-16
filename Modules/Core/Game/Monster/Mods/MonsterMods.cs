@@ -541,7 +541,7 @@ public static partial class Game
         DamageType.Fire => (double)effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
         DamageType.Cold => (double)effects[Stat.ColdDamageTakenPlusPct]
             + (m.CoveredInFrostUntil > now ? CoveredInFrostColdTakenPct : 0),
-        DamageType.Lightning => effects[Stat.LightningDamageTakenPlusPct],
+        DamageType.Lightning => (double)effects[Stat.LightningDamageTakenPlusPct] + ChillingAreaLightningTaken(m, now),
         _ => 0,
     };
 
@@ -858,7 +858,7 @@ public static partial class Game
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
-            DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Lightning => ElementalHitTakenPercent(m.Effects, m, DamageType.Lightning, now),
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
