@@ -150,6 +150,9 @@ public sealed class SanctumModule : IModule
             return _encounter.OnOutgoingHit(player, target, rolled);
         });
 
+        // Unique Relics: "The Herald of the Scourge deals % more / takes % less Damage".
+        module.Lifetime.Own(MonsterModEffects.HandOverMore([], [Stat.MapLycia2DamagePlusPctFinal], [Stat.MapLycia2DamageTakenPlusPctFinal]));
+
         module.Lifetime.Own(new Cleanup(() =>
         {
             _encounter.Clear();
