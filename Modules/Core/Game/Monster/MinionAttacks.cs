@@ -473,6 +473,7 @@ public static partial class Game
             ? t.Curses.StatsAt(now) : null;
         bool canRecover = beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife;
         double beastLeech = canRecover && !Enervated(m, now)
+            && effects[Stat.KeystoneGhostReaver] == 0 && effects[Stat.LeechEnergyShieldInsteadOfLife] == 0
             && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
             && (effects[Stat.CannotLeechWhenOnLowLife] == 0 || !MonsterOnLowLife(m))
             ? MinionHitLeech(profile?.Recovery, t, now, mitigated, damage, critical,
@@ -499,7 +500,22 @@ public static partial class Game
             {
                 if (gain > 0) RecoverBeastLifeLocked(player, recipient, gain);
                 // BeastSupportedAttack rebuilds its combat inputs on every hit. Keep recovery on the persistent body.
-                if (beastLeech > 0 && m.Life < m.MaxLife) GrantMonsterLifeLeech(m, now, beastLeech);
+                if (beastLeech > 0 && m.Life < m.MaxLife)
+                {
+                    double common = effects[Stat.LeechIsInstant] != 0 ? 100 : effects[Stat.LeechPctIsInstant];
+                    double power = (double)(profile?.Recovery?.InstantLeechPerEnemyPower ?? 0) * WarcryPower(t.Rarity);
+                    double pct = InstantMinionLifeLeech(effects, profile?.Recovery, critical, melee, false, false, common, power);
+                    double instant = GrantMonsterLifeLeech(m, now, beastLeech, pct);
+                    if (instant > 0 && effects[Stat.KeystoneStrengthOfBlood] == 0
+                        && m.Life < MonsterRecoveryCeiling(m, m.Life, m.MaxLife))
+                    {
+                        double total = RecoveryPool.SnapWholePoint(m.Regen + instant);
+                        long whole = (long)total;
+                        m.Regen = total - whole;
+                        if (whole > 0) RecoverBeastLifeLocked(player, recipient, whole);
+                        if (m.Life >= MonsterRecoveryCeiling(m, m.Life, m.MaxLife)) m.Regen = 0;
+                    }
+                }
             }
         }
         if (leeches)
