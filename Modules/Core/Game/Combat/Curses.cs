@@ -1308,6 +1308,7 @@ public static partial class Game
                 RetimeBlight(m, now, oldRate, rate);
                 RetimeScorchingRay(m, now, oldRate, rate);
                 RetimeVoidGaze(m, now, oldRate, rate);
+                RetimeMistyReflection(player, id, m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
                 TrackAttachedBrandExpiryRate(m, now, rate);
                 RetimeWintertideEnd(player.Area, id, m, now, oldRate, rate);
