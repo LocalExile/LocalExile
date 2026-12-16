@@ -354,6 +354,7 @@ public static partial class Game
                 || UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
             uint meleeExcludedId = 0;
             ProjectileStrikeContact? wildStrikeContact = null;
+            bool directContact = false;
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -514,9 +515,18 @@ public static partial class Game
                 }
             }
 
-            if (hasProjectiles && session.Active)
+            if (directContact && IsStaticStrike(gem.Effect) && !IsGatheringLightning(gem.Effect))
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin);
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                    factor, factor, "static strike beam") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                StartProxyStaticStrike(player, session, gem, attack, origin, () => true);
+            }
+
+            if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
+                && (wildStrikeFollowup is null || wildStrikeContact is not null))
+            {
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin,
+                    capturedSkill: wildStrikeFollowup);
                 var shot = (ProjectileOffense)use.Payload!;
                 ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
                     ? session.ActorKey(meleeExcludedId, exM) : null;
