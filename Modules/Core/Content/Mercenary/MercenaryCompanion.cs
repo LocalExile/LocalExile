@@ -2942,6 +2942,11 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }
+            if (pending.TravelLanding is { } consecratedAt && effect == 9627
+                && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } path)
+                PlaceCompanionConsecratedGroundLocked(player, consecratedAt,
+                    path.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, now, 15);
+
             if (pending.TravelLanding is { } leapAt && IsLeapSlam(player, effect)
                 && comp.BaseKit.FirstOrDefault(k => k.Effect == 8910) is { } fireSlam)
             {
@@ -4378,6 +4383,14 @@ public sealed partial class MercenaryModule
                 CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false, pending.Sequence);
             }
         }
+    }
+
+    static void PlaceCompanionConsecratedGroundLocked(Player player, (int X, int Y) at, double seconds, double now, int radius)
+    {
+        if (seconds <= 0) return;
+        const FlaskGrounds.Kind kind = FlaskGrounds.Kind.ConsecratedGround;
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius)));
+        PresentNearby(player);
     }
 
     static void ChargeCompanionImmolationLocked(Player player, CompanionRuntime comp, MonsterAttack attack, double now)
