@@ -475,6 +475,12 @@ public static partial class Game
             long gain = LifeRecovery.NonLeechBlocked(key => effects[key]) ? 0
                 : MinionLifeOnHit(player, beast, profile?.Recovery, targetId, t, now,
                     curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+            if (hit.Life == 0 && t.Hostile && !LifeRecovery.NonLeechBlocked(key => effects[key]))
+            {
+                var curse = t.CurseStatsAtDeath ?? t.ExistingCurses?.StatsAt(now);
+                gain += Math.Max(0, curse?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
+                gain += MinionLifeOnKill(player, beast, t, now);
+            }
             if ((gain > 0 || beastLeech > 0) && player.Beasts.Active is { } recipient && recipient.Id == id
                 && ReferenceEquals(recipient.Monster, m) && HasSourceValidBeastMinion(player))
             {

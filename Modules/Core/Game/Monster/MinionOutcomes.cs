@@ -128,6 +128,30 @@ public static partial class Game
         QueueGuardianWeaponOnKillLocked(player, fighter, at, now);
     }
 
+    static long MinionLifeOnKill(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
+    {
+        var body = fighter.Monster;
+        var effects = body.Effects;
+        long flat = effects[Stat.BaseLifeGainedOnEnemyDeath] + (long)effects[Stat.LifeGainedOnEnemyDeathPerLevel] * body.Level;
+        long pct = effects[Stat.RecoverPctMaximumLifeOnKill];
+        if (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
+            flat += effects[Stat.LifeGainedOnKillingIgnitedEnemies];
+        if (victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            pct += effects[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy];
+        if (victim.CursedAtDeath) pct += effects[Stat.RecoverPctMaximumLifeOnKillingCursedEnemy];
+        pct += (long)victim.WitherStacksAtDeath * effects[Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct];
+        long poisoned = (long)GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
+            + effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
+        int perPoison = effects[Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill];
+        int stacks = poisoned != 0 || perPoison != 0 ? victim.Poisons.StacksAtDeath(now) : 0;
+        if (stacks > 0) pct += poisoned;
+        if (effects[Stat.RecoverMaximumLifeOnEnemyKilledChancePct] is > 0 and var chance
+            && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
+            pct = Math.Max(100, pct);
+        double amount = flat + body.MaxLife * (pct * 100d + stacks * (double)perPoison) / 10000;
+        return amount > 0 ? (long)Math.Min(body.MaxLife, amount) : 0;
+    }
+
     static void RecoverMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
     {
         var body = fighter.Monster;
@@ -135,24 +159,7 @@ public static partial class Game
         var effects = body.Effects;
         if (body.Life < body.MaxLife && effects[Stat.CannotRecoverLife] == 0 && effects[Stat.KeystoneVaalPact] == 0)
         {
-            long flat = effects[Stat.BaseLifeGainedOnEnemyDeath] + (long)effects[Stat.LifeGainedOnEnemyDeathPerLevel] * body.Level;
-            long pct = effects[Stat.RecoverPctMaximumLifeOnKill];
-            if (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
-                flat += effects[Stat.LifeGainedOnKillingIgnitedEnemies];
-            if (victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-                pct += effects[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy];
-            if (victim.CursedAtDeath) pct += effects[Stat.RecoverPctMaximumLifeOnKillingCursedEnemy];
-            pct += (long)victim.WitherStacksAtDeath * effects[Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct];
-            long poisoned = (long)GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
-                + effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
-            int perPoison = effects[Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill];
-            int stacks = poisoned != 0 || perPoison != 0 ? victim.Poisons.StacksAtDeath(now) : 0;
-            if (stacks > 0) pct += poisoned;
-            if (effects[Stat.RecoverMaximumLifeOnEnemyKilledChancePct] is > 0 and var chance
-                && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
-                pct = Math.Max(100, pct);
-            double amount = flat + body.MaxLife * (pct * 100d + stacks * (double)perPoison) / 10000;
-            if (amount > 0) RecoverMinionLifeLocked(player, fighter, (long)Math.Min(body.MaxLife, amount));
+            RecoverMinionLifeLocked(player, fighter, MinionLifeOnKill(player, fighter, victim, now));
         }
 
         if (fighter.ShieldPool.Full || fighter.MaximumShield == 0
