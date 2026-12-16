@@ -362,6 +362,25 @@ public sealed class BreachBosses
             states: [("visible", state.Phase == 4 ? 1 : 0), ("enabled", state.Phase == 4 ? 1 : 0)]);
     }
 
+    static readonly IReadOnlyDictionary<uint, int> TulHinderStats = new Dictionary<uint, int>
+    {
+        [Stat.BaseMovementVelocityPlusPct] = -50,
+    };
+
+    static async Task ApplyTulUltimateHinder(IReadOnlyList<Player> members, uint tulId, SpawnedMonster tul, double now)
+    {
+        const ushort hinderBuff = 505;
+        // shortcut: use the ExecuteGEAL targeting distance until the retail selector is measured.
+        const double radius = 30;
+        var (x, y) = tul.Walk.Position(now);
+        foreach (var member in members)
+        {
+            var (px, py) = member.Walk.Position(now);
+            if (double.Hypot(px - x, py - y) <= radius)
+                await AddPlayerDebuff(member, hinderBuff, tulId, TulHinderStats, 2);
+        }
+    }
+
     public async Task Step(Player runner, double seconds)
     {
         if (runner.Layout.Id != BossAreaId || runner.Instance is not { } instance || PinnacleOf(instance) is not { } state
@@ -408,6 +427,8 @@ public sealed class BreachBosses
                 uint survivorId = state.TulDead ? state.EshId : state.TulId;
                 string survivorName = state.TulDead ? "It That Was Esh" : "It That Was Tul";
                 await SetMonsterStates(runner, survivorId, ("finalphasedialogue", 1), ("epk", 1), ("ultimate", 1));
+                if (tulAlive && tul is not null && survivorId == state.TulId)
+                    await ApplyTulUltimateHinder(members, state.TulId, tul, now);
                 if (runner.Area.Monsters.TryGetValue(survivorId, out var surv) && !surv.Dead)
                 {
                     uint heal = surv.MaxLife / 7;
@@ -426,14 +447,22 @@ public sealed class BreachBosses
             if (state.Phase < 2 && avgPct <= 0.70)
             {
                 state.Phase = 2;
-                if (tulAlive) await SetMonsterStates(runner, state.TulId, ("epk", 1), ("ultimate", 1));
+                if (tulAlive && tul is not null)
+                {
+                    await SetMonsterStates(runner, state.TulId, ("epk", 1), ("ultimate", 1));
+                    await ApplyTulUltimateHinder(members, state.TulId, tul, now);
+                }
                 if (eshAlive) await SetMonsterStates(runner, state.EshId, ("epk", 1), ("music_EnergyEruption", 1));
                 dirty = true;
             }
             else if (state.Phase < 3 && avgPct <= 0.35)
             {
                 state.Phase = 3;
-                if (tulAlive) await SetMonsterStates(runner, state.TulId, ("finalphasedialogue", 1), ("ultimate", 1));
+                if (tulAlive && tul is not null)
+                {
+                    await SetMonsterStates(runner, state.TulId, ("finalphasedialogue", 1), ("ultimate", 1));
+                    await ApplyTulUltimateHinder(members, state.TulId, tul, now);
+                }
                 if (eshAlive) await SetMonsterStates(runner, state.EshId, ("finalphasedialogue", 1), ("ultimate", 1));
                 dirty = true;
             }
