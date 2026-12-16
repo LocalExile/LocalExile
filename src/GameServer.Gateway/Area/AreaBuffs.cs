@@ -250,6 +250,16 @@ public sealed class AreaBuffs(GameArea area)
             if (ReferenceEquals(Current(key)?.Owner, buff)) Stage(key, null);
     }
 
+    /// <summary>Replace only if <paramref name="expected"/> still owns the key, keeping the same slot.</summary>
+    public bool TryReplaceIfCurrent(uint entity, Buff expected, Buff replacement)
+    {
+        var key = KeyOf(entity, expected);
+        if (key != KeyOf(entity, replacement)) return false;
+        if (Prepare(replacement) is not { } entry) return false;
+        lock (gate)
+            return ReferenceEquals(Current(key)?.Owner, expected) && Stage(key, entry);
+    }
+
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
     public bool Has(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0) =>
         Get(entity, row, source, auraSource, tag) is not null;

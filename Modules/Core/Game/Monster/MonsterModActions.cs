@@ -362,21 +362,29 @@ public static partial class Game
                 if (old is null && (map.Count >= MaxModStatSources || monster.TemporaryStats.ContainsKey(sourceKey))) return false;
                 if (visualBuffRow is ushort row and > 0 && global::BuffRows.Of(row) is not null)
                 {
-                    ushort tag = 0;
-                    if (old?.Visual is { } prior && prior.Row == row && old.Owns(targetArea, monsterId)
-                        && ReferenceEquals(targetArea.Buffs.Get(monsterId, row, monsterId, tag: prior.Tag), prior)) tag = prior.Tag;
-                    else
+                    bool staged = false;
+                    if (old?.Visual is { } prior && prior.Row == row && old.Owns(targetArea, monsterId))
+                    {
+                        var replacement = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, prior.Tag);
+                        if (targetArea.Buffs.TryReplaceIfCurrent(monsterId, prior, replacement))
+                        {
+                            entry.Visual = replacement;
+                            staged = true;
+                        }
+                    }
+                    if (!staged)
                     {
                         // A countdown can disappear before its owner's expiry callback runs.
+                        ushort tag = 0;
                         while (targetArea.Buffs.Has(monsterId, row, monsterId, tag: tag)
                             || map.Values.Any(e => e.Owns(targetArea, monsterId) && e.Visual is { } v && v.Row == row && v.Tag == tag))
                         {
                             if (tag == ushort.MaxValue) return false;
                             tag++;
                         }
+                        entry.Visual = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, tag);
+                        if (!targetArea.Buffs.TrySet(monsterId, entry.Visual)) return false;
                     }
-                    entry.Visual = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, tag);
-                    if (!targetArea.Buffs.TrySet(monsterId, entry.Visual)) return false;
                 }
                 // Direct writers use the stat graph lock independently of the mod source map.
                 if (monster.SetTemporaryStatsVersioned(sourceKey, snapshot, old?.StatsVersion ?? 0) is not long version)
