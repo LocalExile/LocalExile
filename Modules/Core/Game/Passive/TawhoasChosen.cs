@@ -335,14 +335,25 @@ public static partial class Game
 
             var admittedGem = SupportedSkill(player, skillId);
             if (admittedGem.Effect != gem.Effect) return;
+            SupportedGem? wildStrikeFollowup = null;
+            DamageType? wildStrikeElement = null;
+            if (IsWildStrike(gem.Effect))
+            {
+                wildStrikeElement = SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
+                if (wildStrikeElement is not { } element) return;
+                wildStrikeFollowup = WildStrikeDamageSource(admittedGem, element, followup: true);
+                admittedGem = WildStrikeDamageSource(admittedGem, element, followup: false);
+            }
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
 
-            bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
+            bool hasProjectiles = wildStrikeFollowup is not null
+                || UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
             uint meleeExcludedId = 0;
+            ProjectileStrikeContact? wildStrikeContact = null;
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -358,8 +369,8 @@ public static partial class Game
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon);
                 var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
-                bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
-                    || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
+                bool isArea = wildStrikeFollowup is null && (Supports.Of(gem.Effect)?.Types.Contains(7) == true
+                    || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true);
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2, 8);
@@ -494,6 +505,11 @@ public static partial class Game
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    directContact |= !m.Invulnerable && !splashMore.ContainsKey(id);
+                    if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
+                        wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                    if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
+                        frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun));
                 }
             }
@@ -522,6 +538,12 @@ public static partial class Game
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
                 session.ReleaseNow(use with { Payload = mirageShot });
+                    volley = FrostBladesVolley(player, volley, skillStats, now, origin, aim, contact, more: 1);
+                if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
+                    && wildStrikeContact is { Excluded: { } wildPrimary } strike)
+                    ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
+                else
+                    session.ReleaseNow(volley);
             }
         }
 
