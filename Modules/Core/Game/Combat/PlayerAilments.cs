@@ -470,16 +470,9 @@ public static partial class Game
             !chaosDotCanDamage, letheFactor, from, chaosShifted ? immunities : null));
         if (blood is not null)
         {
-            bool cbImmune = immunities.Contains(DamageType.Physical);
-            double cbFactor = letheFactor;
-            if (physShifted)
-            {
-                cbImmune = physProfile.Factor <= 0;
-                double basePhys = BaseOverTimeFactor(DamageType.Physical, Get, inCausticCloud: false);
-                cbFactor = !cbImmune && basePhys > 0 ? letheFactor * (physProfile.Factor / basePhys) : 0;
-            }
+            bool cbImmune = physShifted ? physProfile.Factor <= 0 : immunities.Contains(DamageType.Physical);
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
-                cbImmune, cbFactor, physProfile.Weights));
+                cbImmune, letheFactor, physShifted ? immunities : null));
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + SacrificialZealPhysicalDotLocked(player, from, until, stats, immunities));
         lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
@@ -1064,7 +1057,9 @@ public static partial class Game
             if (range.Min <= 0 || immunities.Contains(type)) continue;
             double guardRatio = interval > 0 ? GuardDamageOverTime(player, type).Seconds(from, until) / interval : 1;
             double part = range.Min * guardRatio;
-            if (type != DamageType.Physical)
+            if (type == DamageType.Physical)
+                part *= MonsterPrideTakenFactorLocked(player, until);
+            else
             {
                 int res = DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
@@ -1073,7 +1068,8 @@ public static partial class Game
             part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
             ref double carry = ref (typedCarry is null ? ref player.NonChaosDotTakenCarry : ref typedCarry[(int)type]);
             int whole = PlayerTakenOverTime(player, part, Get, ref carry, less,
-                typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
+                typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud)
+                    + (type == DamageType.Physical && player.Walk.Moving(until) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
                 reductionPct: type switch
                 {
                     DamageType.Physical => reduction.Physical,

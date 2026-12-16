@@ -9,6 +9,7 @@ public static partial class Game
         public readonly List<double> Stacks = new(10);
         public double Started, Until, Settled, Accrued, Carry, ProtectedUntil, BuffUntil, ExpiryRate = 1;
         public ushort? Buff;
+        public double[]? ShiftedCarry;
 
         public void Settle(double now, DamageTakenWindow damageTime)
         {
@@ -148,7 +149,7 @@ public static partial class Game
     }
 
     static int AdvanceCorruptedBlood(Player player, BloodState state, double now, IReadOnlyDictionary<uint, int> stats,
-        bool physicalImmune, double letheFactor, double[]? observationWeights)
+        bool physicalImmune, double letheFactor, HashSet<DamageType>? shiftedImmunities)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
@@ -173,15 +174,25 @@ public static partial class Game
         bool unaffected = Get(Stat.UnaffectedByCorruptedBlood) != 0
             || Get(Stat.UnaffectedByCorruptedBloodWhileLeeching) != 0 && Get(Stat.IsLeeching) != 0;
         if (immune || unaffected || physicalImmune || player.Immune || InGracePeriod(player) || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
             damage = state.Carry = 0;
+            state.ShiftedCarry = null;
+        }
         else if (damage > 0)
-            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor * MonsterPrideTakenFactorLocked(player, now);
+            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
+        if (state.Stacks.Count == 0 && now >= state.ProtectedUntil) Blood.Remove(player);
+        if (shiftedImmunities is not null)
+        {
+            // Settle already integrated the guard window. Only mitigation and resource routing remain.
+            return damage <= 0 ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Physical, damage,
+                now, now, stats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
+        }
+        if (damage > 0) damage *= MonsterPrideTakenFactorLocked(player, now);
         int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct)
                 + (player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
             reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        if (state.Stacks.Count == 0 && now >= state.ProtectedUntil) Blood.Remove(player);
-        return DamagePlayerNonChaosOverTime(player, DamageType.Physical, whole, now, Get, ref player.NonChaosDotBypassCarry, observationWeights);
+        return DamagePlayerNonChaosOverTime(player, DamageType.Physical, whole, now, Get);
     }
 }
