@@ -186,7 +186,8 @@ public sealed partial class MercenaryModule
         public readonly bool ExpiresToTrigger = expiresToTrigger;
     }
     sealed class CompanionGround(MonsterAttack attack, int effect, (int X, int Y) at, double radius,
-        double expiresAt, double nextTickAt)
+        double expiresAt, double nextTickAt, double interval = .5, double damageScale = .35,
+        bool useOffHand = false, uint markerId = 0)
     {
         public readonly MonsterAttack Attack = attack;
         public readonly int Effect = effect;
@@ -194,6 +195,10 @@ public sealed partial class MercenaryModule
         public readonly double Radius = radius;
         public readonly double ExpiresAt = expiresAt;
         public double NextTickAt = nextTickAt;
+        public readonly double Interval = interval;
+        public readonly double DamageScale = damageScale;
+        public readonly bool UseOffHand = useOffHand;
+        public readonly uint MarkerId = markerId;
     }
     sealed class CompanionSummon(int sourceEffect, MonsterAttack bodyAttack, (int X, int Y) at,
         double expiresAt, double nextActAt)
@@ -656,6 +661,8 @@ public sealed partial class MercenaryModule
         comp.ActiveStrikes.Clear();
         comp.ActiveTraps.Clear();
         comp.RetiringTrapVisuals.Clear();
+        foreach (var ground in comp.ActiveGrounds)
+            if (ground.MarkerId != 0) ids.Add(ground.MarkerId);
         comp.ActiveGrounds.Clear();
         comp.ActiveSummons.Clear();
         comp.PendingAttack = null;
@@ -1405,6 +1412,7 @@ public sealed partial class MercenaryModule
                 }
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
+                if (attackHit && baseAttack.AlwaysBleedsOnHit) bleed = bleed with { Chance = 100 };
                 if (effect is 1087 or 10845 && attackHit)
                 {
                     poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
@@ -2338,15 +2346,16 @@ public sealed partial class MercenaryModule
             var g = comp.ActiveGrounds[i];
             if (now >= g.ExpiresAt)
             {
+                if (g.MarkerId != 0) (removals ??= []).Add(g.MarkerId);
                 comp.ActiveGrounds.RemoveAt(i);
                 continue;
             }
             if (now < g.NextTickAt) continue;
-            g.NextTickAt = now + 0.5;
+            g.NextTickAt += g.Interval;
             if (!g.Attack.Damage.IsZero)
             {
                 ApplyCompanionAreaDamageLocked(player, comp, g.Effect, g.Attack, g.At, g.Radius, now,
-                    useOffHand: false, useOverrideBase: true, damageScale: 0.35);
+                    g.UseOffHand, useOverrideBase: true, damageScale: g.DamageScale);
             }
         }
 
@@ -3041,6 +3050,16 @@ public sealed partial class MercenaryModule
         if (SkillsFor(player).EffectId(effect) == "PerforateMercenary")
         {
             ReleaseCompanionPerforateLocked(player, comp, pending, now);
+            return false;
+        }
+
+        if (SkillsFor(player).EffectId(effect) == "BladestormMercenary")
+        {
+            var origin = m.Walk.Position(now);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, attack, origin,
+                attack.AreaRadius > 0 ? attack.AreaRadius : 20, now, pending.UseOffHand,
+                sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+            PlaceCompanionBladestormLocked(player, comp, pending, origin, now, ref spawns, ref removals);
             return false;
         }
 
@@ -4317,13 +4336,45 @@ public sealed partial class MercenaryModule
         }
     }
 
+    static void PlaceCompanionBladestormLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        (int X, int Y) origin, double now, ref List<(uint Id, byte[] Create, byte[] Wake)>? spawns, ref List<uint>? removals)
+    {
+        int effect = pending.Skill.Effect;
+        var stats = NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level);
+        int Own(uint key) => stats?.GetValueOrDefault(key) ?? 0;
+        int limit = Own(Stat.BladestormMaximumNumberOfStormsAllowed);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => comp.Monster.Effects[key], Own, SkillDurationModifiers.Kinds.None);
+        double scale = Math.Max(0, 1 + Own(Stat.BladestormStormDamagePlusPctFinal) / 100d);
+        if (limit <= 0 || seconds <= 0 || scale <= 0) return;
+        while (comp.ActiveGrounds.Count(g => g.Effect == effect) >= limit)
+        {
+            int oldest = comp.ActiveGrounds.FindIndex(g => g.Effect == effect);
+            var replaced = comp.ActiveGrounds[oldest];
+            comp.ActiveGrounds.RemoveAt(oldest);
+            if (replaced.MarkerId != 0) (removals ??= []).Add(replaced.MarkerId);
+        }
+
+        double radius = SkillArea.Radius(20, key => comp.Monster.Effects[key] + Own(key), spell: false);
+        double interval = Math.Max(.05, pending.ScaledAttack.Seconds);
+        uint id = player.TakeObjectId();
+        var visual = new EffectObject(origin.X, origin.Y, "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao")
+            { Flags0 = EffectObject.FixedRotation, Scale = (float)(radius / 20) };
+        (spawns ??= []).Add((id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+            visual.Blob()), InstanceProtocol.EnterWakeZone(id)));
+        var attack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Ground = null, AlwaysBleedsOnHit = true };
+        comp.ActiveGrounds.Add(new CompanionGround(attack, effect, origin, radius, now + seconds, now + interval,
+            interval, scale, pending.UseOffHand, id));
+    }
+
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
         => comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack ?? fallback;
 
     static void AddCompanionGroundLocked(CompanionRuntime comp, int effect, MonsterAttack unscaledAttack,
         (int X, int Y) center, double radius, double seconds, double now)
     {
-        if (comp.ActiveGrounds.Count >= 6) comp.ActiveGrounds.RemoveAt(0);
+        if (comp.ActiveGrounds.Count(g => g.MarkerId == 0) >= 6)
+            comp.ActiveGrounds.RemoveAt(comp.ActiveGrounds.FindIndex(g => g.MarkerId == 0));
         comp.ActiveGrounds.Add(new CompanionGround(unscaledAttack with { Ground = null }, effect, center,
             Math.Max(8, radius), now + Math.Clamp(seconds, 1.0, 12.0), now + 0.5));
     }
