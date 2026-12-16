@@ -567,6 +567,20 @@ public sealed class MonsterIgnites
         return value;
     }
 
+    // Count overlapping ignites once, clipping partial ticks before Advance removes expired effects.
+    public double IgnitedSeconds(double from, double until)
+    {
+        if (from >= until || active.Count == 0) return 0;
+        double seconds = 0;
+        foreach (var ignite in active.OrderBy(i => i.From))
+        {
+            seconds += Math.Max(0, Math.Min(until, ignite.Until) - Math.Max(from, ignite.From));
+            from = Math.Max(from, ignite.Until);
+            if (from >= until) break;
+        }
+        return seconds;
+    }
+
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {

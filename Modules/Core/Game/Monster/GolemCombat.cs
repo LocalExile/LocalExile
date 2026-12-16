@@ -138,11 +138,23 @@ public static partial class Game
             perMinute += PerChargeRegenPerMinute(g.Gear);
             regen += perMinute / 6000d;
         }
+        // Both masks scale from maximum shield, including while it is depleted.
+        long shieldRegen = 0;
+        if (g.MaximumShield >= 500)
+        {
+            regen += (long)(g.MaximumShield / 500) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield) / 6000d;
+            shieldRegen = RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield);
+            if (g.MaximumShield >= 1000) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield);
+            if (g.MaximumShield >= 1500) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield);
+        }
         double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
+            + shieldRegen / 60d
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
             + (MonsterOnLowLife(m) ? RecoveryStat(Stat.LifeRegenerationRatePerMinuteWhileOnLowLife) / 60d : 0)
             + (m.Walk.Moving(now) ? RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) / 60d : 0)
             + (m.Life < m.MaxLife ? RejuvenationMinionRegeneration(player, m, now) : 0));
+        if (m.Ignites.Burning && RecoveryStat(Stat.LifeRegenerationPerMinuteWhileIgnited) is int ignitedRegen and not 0)
+            flatRegen += m.Ignites.IgnitedSeconds(oldLastStep, now) * ignitedRegen / 60d;
         double proportionalRegen = elapsed * (regen
             + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0))
             + Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * g.RecallRate / 6000d;
