@@ -145,7 +145,7 @@ public static partial class Game
         bool fire = Get(reap ? Stat.ReapDebuffDealsFireDamageInsteadOfPhysicalDamage
             : Stat.ExsanguinateDebuffDealsFireDamageInsteadOfPhysicalDamage) != 0;
         DamageType type = fire ? DamageType.Fire : DamageType.Physical;
-        if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(type, Get)) return null;
+        if (baseDps <= 0 || duration <= 0 || DamageStats.ProhibitedOverTime(type, Get)) return null;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (fire)
         {

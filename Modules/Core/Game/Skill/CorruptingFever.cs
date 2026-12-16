@@ -204,7 +204,7 @@ public static partial class Game
         int Own(uint key) => own.GetValueOrDefault(key);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Get(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
-        if (damagePerMinute <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return 0;
+        if (damagePerMinute <= 0 || DamageStats.ProhibitedOverTime(DamageType.Physical, Get)) return 0;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
