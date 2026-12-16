@@ -30,8 +30,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly Charges.Limits[] limits = [Default, Default, Default];
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
-    Dictionary<uint, int> observed = [];
-    Dictionary<uint, int>? spare;
+    readonly System.Threading.Lock observedGate = new();
+    volatile Dictionary<uint, int> observed = [];
     bool observedOnce;
     double lastStep = double.NaN;
     // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
@@ -104,47 +104,48 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
         SettleDegeneration(now);
-        // A projectile hit can observe all charge stats before the very next hit. Readers
-        // still need the last complete set during the scan, including a nested observation.
-        var seen = spare ?? new Dictionary<uint, int>(observed.Count);
-        spare = null;
-        seen.Clear();
-        int Record(uint name) => seen[name] = get(name);
         bool preservedAny = false;
-        foreach (var type in Charges.Types)
+        lock (observedGate)
         {
-            int i = (int)type;
-            var previous = limits[i];
-            bool wasConverted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
-            bool nowConverted = Record(Charges.ConversionFlag(type)) != 0;
-            var next = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
-            if (observedOnce && Owner is not { PlayerLife: 0 } && wasConverted == nowConverted && next.Minimum < previous.Minimum)
+            // Publish a fresh immutable-after-publish dictionary so concurrent lock-free readers
+            // and nested observations never see a cleared or mutating table.
+            var previousObserved = observed;
+            var seen = new Dictionary<uint, int>(previousObserved.Count);
+            int Record(uint name) => seen[name] = get(name);
+            foreach (var type in Charges.Types)
             {
-                int liveHeld = State.Held(type) > 0 && now < State.ExpiresAt(type) ? State.Held(type) : 0;
-                int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
-                if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
+                int i = (int)type;
+                var previous = limits[i];
+                bool wasConverted = previousObserved.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
+                bool nowConverted = Record(Charges.ConversionFlag(type)) != 0;
+                var next = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
+                if (observedOnce && Owner is not { PlayerLife: 0 } && wasConverted == nowConverted && next.Minimum < previous.Minimum)
                 {
-                    if (type == ChargeType.Frenzy && droppedMinimum > State.Held(type))
-                        next = ChargeMaxima.LimitsOf(type, Record, droppedMinimum);
-                    if (State.PreserveDroppedMinimum(type, previous, next, now))
+                    int liveHeld = State.Held(type) > 0 && now < State.ExpiresAt(type) ? State.Held(type) : 0;
+                    int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
+                    if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
                     {
-                        expected[i] = State.Held(type);
-                        preservedAny = true;
+                        if (type == ChargeType.Frenzy && droppedMinimum > State.Held(type))
+                            next = ChargeMaxima.LimitsOf(type, Record, droppedMinimum);
+                        if (State.PreserveDroppedMinimum(type, previous, next, now))
+                        {
+                            expected[i] = State.Held(type);
+                            preservedAny = true;
+                        }
                     }
                 }
+                limits[i] = next;
+                Record(ChargeGains.ToMaximumStat(type));
+                Record(Charges.MinimumConversionFlag(type));
             }
-            limits[i] = next;
-            Record(ChargeGains.ToMaximumStat(type));
-            Record(Charges.MinimumConversionFlag(type));
+            observedOnce = true;
+            foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
+            foreach (uint name in ChargeTriggers.Observed) Record(name);
+            Record(Stat.KeystoneQuietMight);
+            Record(Stat.KeystoneConduit);
+            Record(Stat.EnduranceOnlyConduit);
+            observed = seen;
         }
-        observedOnce = true;
-        foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
-        foreach (uint name in ChargeTriggers.Observed) Record(name);
-        Record(Stat.KeystoneQuietMight);
-        Record(Stat.KeystoneConduit);
-        Record(Stat.EnduranceOnlyConduit);
-        spare = observed;
-        observed = seen;
         if (preservedAny) Woken?.Invoke();
     }
 
@@ -331,11 +332,22 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         ItemEffectRules.ActorActiveRules? activeRules = null)
     {
         SettleDegeneration(now);
-        observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
-        foreach (var type in Charges.Types)
-            observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
-        observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
-        observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        lock (observedGate)
+        {
+            var current = observed;
+            Dictionary<uint, int>? updated = null;
+            void Update(uint key, int value)
+            {
+                if (current.TryGetValue(key, out int existing) && existing == value) return;
+                (updated ??= new Dictionary<uint, int>(current))[key] = value;
+            }
+            Update(Stat.KeystoneQuietMight, stats(Stat.KeystoneQuietMight));
+            foreach (var type in Charges.Types)
+                Update(ChargeGains.ToMaximumStat(type), stats(ChargeGains.ToMaximumStat(type)));
+            Update(Stat.KeystoneConduit, stats(Stat.KeystoneConduit));
+            Update(Stat.EnduranceOnlyConduit, stats(Stat.EnduranceOnlyConduit));
+            if (updated is not null) observed = updated;
+        }
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)

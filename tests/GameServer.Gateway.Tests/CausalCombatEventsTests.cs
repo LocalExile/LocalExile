@@ -26,7 +26,7 @@ public sealed class CausalCombatEventsTests
     }
 
     [Fact]
-    public void Published_constructors_and_idle_dispatch_remain_usable()
+    public async Task Published_constructors_and_idle_dispatch_remain_usable()
     {
         var player = new Player(new(1, "Test", 1000, 1000, 100, 100, null, []), 1, 1)
         {
@@ -93,6 +93,33 @@ public sealed class CausalCombatEventsTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++) Idle();
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // Concurrent ChargeSession.Observe + lock-free reads (e.g. Firestorm RunOutput racing AdvanceTo).
+        var charges = new ChargeSession();
+        var barrier = new Barrier(2);
+        var workers = new[]
+        {
+            Task.Run(() =>
+            {
+                barrier.SignalAndWait();
+                for (int i = 0; i < 500; i++)
+                {
+                    int v = i & 3;
+                    charges.Observe(stat => (int)(stat & 1) + v);
+                }
+            }),
+            Task.Run(() =>
+            {
+                barrier.SignalAndWait();
+                for (int i = 0; i < 500; i++)
+                {
+                    int v = (i + 1) & 3;
+                    charges.Observe(stat => (int)(stat & 1) + v);
+                    _ = charges.ObservedStat(Stat.KeystoneConduit);
+                }
+            }),
+        };
+        await Task.WhenAll(workers);
     }
 
     [Fact]
@@ -118,6 +145,7 @@ public sealed class CausalCombatEventsTests
             {
                 GameEventOwners.Release(Owner, GameEventOwners.ModuleRank);
                 session.Invalidate();
+                await session.OutputCompleted.WaitAsync(TimeSpan.FromSeconds(5));
                 PlayerInventories.Forget(player.Character.Name);
                 Game.GemSkillIdsOf.TryRemove(player.Character.Name, out _);
             }
@@ -169,6 +197,7 @@ public sealed class CausalCombatEventsTests
         finally
         {
             session.Invalidate();
+            await session.OutputCompleted.WaitAsync(TimeSpan.FromSeconds(5));
             PlayerInventories.Forget(player.Character.Name);
             Game.GemSkillIdsOf.TryRemove(player.Character.Name, out _);
         }
@@ -200,6 +229,7 @@ public sealed class CausalCombatEventsTests
         finally
         {
             session.Invalidate();
+            await session.OutputCompleted.WaitAsync(TimeSpan.FromSeconds(5));
             PlayerInventories.Forget(player.Character.Name!);
             Game.GemSkillIdsOf.TryRemove(player.Character.Name!, out _);
         }
