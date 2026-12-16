@@ -85,6 +85,11 @@ public static class RitualFavours
         return changed;
     });
 
+    static DeferredEntry? MissDeferredOffer(DeferredEntry entry)
+    {
+        if (entry.BuyCost >= entry.OriginalCost) return null;
+        int price = Math.Min(entry.OriginalCost, entry.BuyCost + RitualTables.DeferDiscount(entry.OriginalCost));
+        return entry with { BuyCost = price, MissedCount = entry.MissedCount + 1, CooldownMaps = 1, OfferedIn = null };
     }
 
     static void MarkDeferredOffersSeen(RitualEncounter.State state)
@@ -141,6 +146,7 @@ public static class RitualFavours
                 {
                     var rebuilt = CharacterSaves.FromSaved(entry.Item, catalog);
                     byte flag = entry.MissedCount >= 2 ? RitualWire.FlagDeferredExpiring
+                    byte flag = entry.BuyCost >= entry.OriginalCost ? RitualWire.FlagDeferredExpiring
                         : entry.MissedCount == 1 ? RitualWire.FlagDeferredWarning
                         : RitualWire.FlagDeferred;
                     candidates.Add((rebuilt, Math.Clamp(entry.BuyCost, 1, 65000), Math.Clamp(entry.OriginalCost, 1, 65000), flag, entry.Key, 2));
