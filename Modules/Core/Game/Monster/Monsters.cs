@@ -5107,7 +5107,8 @@ public static partial class Game
         }
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
-        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
+        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now)
+            * Math.Max(0, 1 - MistyReflectionDamageTaken(m, now) / 100d));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, m, rolled, now);
         baseHit = ApplyPlaguebringerEnemyDamageLocked(player, m, baseHit, now);
         var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
