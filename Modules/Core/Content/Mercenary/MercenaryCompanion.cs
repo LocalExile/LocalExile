@@ -3477,6 +3477,21 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
             }
+            if (effect == 10655 && pending.TravelLanding is { } frostAt && frostAt != pending.From
+                && m.Walk.Position(now) == frostAt && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } frost)
+            {
+                comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+                var own = support is null ? frost : MergeSkillStats(frost, support);
+                var caster = m.Effects.Stats;
+                var localGround = MergeSkillStats(caster, own);
+                int localRadius = SkillArea.Radius(16, localGround.GetValueOrDefault, spell: true);
+                double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    caster.GetValueOrDefault, key => key == SkillDurationModifiers.IncreasedDuration
+                        ? ActorScale.Saturate((long)own.GetValueOrDefault(key) + localGround.GetValueOrDefault(Stat.IceDashDurationPlusPct))
+                        : own.GetValueOrDefault(key));
+                PlaceSkillChillingGroundLocked(player, pending.From, localRadius, duration, localGround);
+                PlaceSkillChillingGroundLocked(player, frostAt, localRadius, duration, localGround);
+            }
             return false;
         }
 
