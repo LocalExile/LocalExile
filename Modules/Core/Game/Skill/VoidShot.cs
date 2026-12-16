@@ -228,6 +228,11 @@ public static partial class Game
         int baseCritMult = snapshot?.BaseCritMult ??
             SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
         var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
+        string poisonHand = hand == AttackHand.Off ? "off_hand" : "main_hand";
+        var ailmentRows = AilmentPanelStats.Compute(
+            new(poisonHand, Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
+        var poison = PoisonSettingsFrom(ailmentRows, poisonHand, inputs.Get, local,
+            projectileAttack: SkillsFor(player).HasType(gem.Effect, "Projectile"), player: player);
         int hits = 0;
 
         foreach (var centre in centres)
