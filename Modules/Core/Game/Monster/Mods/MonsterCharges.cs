@@ -14,7 +14,6 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int MonsterMaxCharges = 3;
-    const double MonsterChargeDurationSeconds = 10.0;
     const double MonsterDaemonChargeIntervalSeconds = 3.0;
     const double MonsterDaemonChargeRadiusCells = 45.0;
     const ushort EnduranceChargeBuffRow = 28;
@@ -135,7 +134,7 @@ public static partial class Game
     }
 
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
-    /// and lasting 10 s, and immediately syncs its temporary stats and client charge buff (refreshing duration even
+    /// and using its modified duration. Immediately syncs its temporary stats and client charge buff (refreshing duration even
     /// when already at max stacks).</summary>
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
         GrantMonsterChargeLocked(area, id, m, type, now, count, allowFriendly: false);
@@ -146,25 +145,48 @@ public static partial class Game
         if (m.Hostile && NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now)) return;
         var state = GetOrCreateChargeState(m);
         ReconcileMonsterCharges(m, state, now);
-        double until = now + MonsterChargeDurationSeconds;
+        int granted = AddMonsterCharges(m, state, type, count, now);
+        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: granted > 0 ? type : null);
+        if (granted > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, granted, now);
+    }
+
+    // Hit, skill and periodic grants use the same restrictions and expiry. Per-frenzy duration uses
+    // the post-gain count, including a refresh at the cap. A rejected grant cannot refresh or share.
+    static int AddMonsterCharges(SpawnedMonster m, MonsterChargeState state, ChargeType type, int count, double now)
+    {
+        var effects = m.Effects;
+        int Get(uint key) => effects[key];
+        if (ChargeTriggers.CannotGain(type, Get) || (type == ChargeType.Endurance
+            && Get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && Get(Stat.CurrentlyHasOnslaught) != 0))
+            return 0;
         int maximum = MonsterChargeMaximum(m, type);
+        if (maximum <= 0) return 0;
+        int held = type switch
+        {
+            ChargeType.Endurance => state.Endurance,
+            ChargeType.Frenzy => state.Frenzy,
+            _ => state.Power,
+        };
+        int next = (int)Math.Min(maximum, (long)held + count);
+        int duration = Charges.LimitsOf(type, Get, next, maximum).DurationMs;
+        if (duration <= 0) return 0;
+        double until = now + duration / 1000d;
         switch (type)
         {
             case ChargeType.Endurance:
-                state.Endurance = (int)Math.Min(maximum, (long)state.Endurance + count);
+                state.Endurance = next;
                 state.EnduranceUntil = until;
                 break;
             case ChargeType.Frenzy:
-                state.Frenzy = (int)Math.Min(maximum, (long)state.Frenzy + count);
+                state.Frenzy = next;
                 state.FrenzyUntil = until;
                 break;
             case ChargeType.Power:
-                state.Power = (int)Math.Min(maximum, (long)state.Power + count);
+                state.Power = next;
                 state.PowerUntil = until;
                 break;
         }
-        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: type);
-        if (maximum > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, Math.Min(count, maximum), now);
+        return Math.Min(count, maximum);
     }
 
     /// <summary>Removes <paramref name="count"/> (or all when <paramref name="count"/> is at most 0) charges of
@@ -438,9 +460,8 @@ public static partial class Game
             {
                 state.LastEnduranceTickAt = now;
                 int gain = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently];
-                state.Endurance = (int)Math.Min(MonsterChargeMaximum(m, ChargeType.Endurance), (long)state.Endurance + gain);
-                state.EnduranceUntil = now + MonsterChargeDurationSeconds;
-                refreshed = ChargeType.Endurance;
+                if (AddMonsterCharges(m, state, ChargeType.Endurance, gain, now) > 0)
+                    refreshed = ChargeType.Endurance;
             }
 
             // Charged / Enraging: periodically pulse charges to self and nearby living hostile allies.
