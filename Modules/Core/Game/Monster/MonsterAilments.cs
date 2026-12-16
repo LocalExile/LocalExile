@@ -616,17 +616,23 @@ public static partial class Game
         SkillArea.Modifier(name => (name == SkillArea.BaseIncreased ? 0 : player(name)) + skill(name), spell);
 
     /// <summary>Proliferation, once per AI tick before the buffs are sent: every living hostile monster within a
-    /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of the monster it is on, a corpse
+    /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of its holder, a monster corpse
     /// included, has the strongest of each kind that reaches it until that ends (MonsterElementalAilments.Proliferated).
     /// In the area's frame.</summary>
     static void ProliferateLocked(Player player, double now)
     {
         if (!MonsterElementalAilments.AnySpreadAdded && !player.Area.HasProliferatedAilments) return;
-        List<(SpawnedMonster M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
+        List<(SpawnedMonster? M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
         foreach (var m in player.Area.Monsters.Values)
             if (!m.Ailments.Idle && !(m.Dead && (m.CorpseConsumed || m.Ailments.Shattered)))
                 foreach (var ailment in m.Ailments.Spreading(now))
                     (sources ??= []).Add((m, m.Walk.Position(now), ailment));
+        foreach (var peer in AreaPlayers(player))
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, player.Area)) continue;
+            foreach (var shock in peer.ElementalAilments.SpreadingShocks(now, peer.Id))
+                (sources ??= []).Add((null, peer.Walk.Position(now), shock));
+        }
         if (sources is null && !player.Area.HasProliferatedAilments) return;
         player.Area.HasProliferatedAilments = sources is not null;
         foreach (var m in player.Area.Monsters.Values)
@@ -645,7 +651,7 @@ public static partial class Game
                         if (ailment.ColdTaken && (coldTaken is null
                             || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
                             coldTaken = ailment;
-                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
+                m.Ailments.Proliferated(kind, chosen.Ailment, name => m.Effects[name],
                     coldTaken);
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until);
             }
@@ -1510,7 +1516,9 @@ public static partial class Game
         {
             foreach (var e in added)
                 ailments.Inflict(Enum.Parse<PlayerElementalAilments.Kind>(e.Kind.ToString()), e.Magnitude,
-                    e.Until - e.From, now, defences, random);
+                    e.Until - e.From, now, defences, random, reflected: true,
+                    chillColdTaken: e.ColdTaken, chillLessDealt: e.LessDealt, chillOnShock: e.ChillOnShock,
+                    shockSpread: e.Kind == Kind.Shock ? e.Spread : 0);
         }, playerStats, reflect: false);
     }
 

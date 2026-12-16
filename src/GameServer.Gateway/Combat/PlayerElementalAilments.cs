@@ -326,6 +326,14 @@ public sealed class PlayerElementalAilments
         Changed?.Invoke();
     }
 
+    public IReadOnlyList<MonsterElementalAilments.Effect> SpreadingShocks(double now, uint owner)
+    {
+        lock (effects)
+            return [.. effects.Where(e => e.Kind == Kind.Shock && e.ShockSpread > 0 && e.From <= now && now < e.Until)
+                .Select(e => new MonsterElementalAilments.Effect(MonsterElementalAilments.Kind.Shock, e.From, e.Until, e.Magnitude)
+                    { Spread = e.ShockSpread, Source = owner })];
+    }
+
     // Unaffected suppresses its action hold, but the retained freeze still produces "been Frozen" history.
     public double FreezeStatusUntil(double now)
     {
@@ -662,7 +670,8 @@ public sealed class PlayerElementalAilments
 
     bool AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null,
-        Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0)
+        Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0,
+        bool reflected = false, bool chillColdTaken = false, bool chillLessDealt = false, int shockSpread = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
@@ -743,6 +752,12 @@ public sealed class PlayerElementalAilments
 
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         Func<Kind, bool>? canInflict, uint? source)
+        => Inflict(kind, magnitude, seconds, now, get, random, reflected: false, canInflict: canInflict, source: source);
+
+    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+        bool reflected, Func<Kind, bool>? canInflict = null, uint? source = null,
+        bool chillColdTaken = false, bool chillLessDealt = false,
+        MonsterElementalAilments.ShockChill? chillOnShock = null, int shockSpread = 0)
     {
         lock (effects)
         {
