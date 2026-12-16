@@ -448,12 +448,25 @@ public sealed class PlayerElementalAilments
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             bool wasChilled = Magnitude(Kind.Chill, now) > 0;
             long durationPct = (long)Source(Stat.BaseAllAilmentDurationPlusPct) + Source(Stat.BaseElementalStatusAilmentDurationPlusPct);
-            double Duration(uint stat, int modifier) =>
-                Math.Max(0, 1 + (durationPct + (settings.SourceStats?.Invoke(stat) ?? 0) + modifier) / 100d);
+            double Duration(uint stat, int modifier)
+            {
+                // The typed field already includes monster modifiers. Other duration stats
+                // are read directly from both sources, as in the virtual duration rows.
+                long elemental = stat switch
+                {
+                    Stat.IgniteDurationPlusPct => (long)Source(Stat.FireAilmentDurationPlusPct)
+                        + Source(Stat.SkillEffectAndDamagingAilmentDurationPlusPct),
+                    Stat.ShockDurationPlusPct => Source(Stat.LightningAilmentDurationPlusPct),
+                    _ => (long)Source(Stat.ColdAilmentDurationPlusPct) + Source(Stat.ChillAndFreezeDurationPlusPct),
+                };
+                return Math.Max(0, 1 + (durationPct + elemental + (settings.SourceStats?.Invoke(stat) ?? 0) + modifier) / 100d);
+            }
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
                 kind == Kind.Ignite ? redirectIgnite : null, seconds);
-            double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
+            double SourceFactor(uint stat) => Math.Max(0, 1 + Source(stat) / 100d);
+            // These fields already carry the skill portion. Only add the monster portion here.
+            int WithMonster(int value, uint stat) => ActorScale.Saturate((long)value + (settings.SourceEffects?[stat] ?? 0));
             // Elemental Mastery: critical strikes against you no longer inherently ignite, freeze or shock;
             // the ordinary chance roll still applies.
             bool hasOverrides = Quantities.HasOverrides;
@@ -478,11 +491,12 @@ public sealed class PlayerElementalAilments
                 if (critical)
                     multiplier += (long)Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(Stat.CriticalIgniteDotMultiplierPlus);
                 double dot = Math.Max(0, (critical ? MonsterCriticalAilmentMultiplier : 1) + multiplier / 100d);
+                int igniteDamageFinalPct = WithMonster(settings.IgniteDamageFinalPct, Stat.ActiveSkillIgniteDamagePlusPctFinal);
                 double igniteDps = fire * .9 * dot
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
+                    * Math.Max(0, 1 + igniteDamageFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
                 if (hasOverrides)
                     igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
-                        [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
+                        [fire, critical ? 1 : 0, igniteDamageFinalPct, burnPct]);
                 double speed = MonsterIgnites.Faster(Source, settings.Attack);
                 igniteDps *= speed * Math.Max(0, 1 + monsterIgniteFinal / 100.0)
                     * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDamagePlusPctFinal) / 100d);
@@ -519,14 +533,16 @@ public sealed class PlayerElementalAilments
             double AsThough(MonsterElementalAilments.Kind kind) => MonsterElementalAilments.AsThough(kind, Source);
             long commonEffect = (long)Source(Stat.NonDamagingAilmentEffectPlusPct)
                 + (critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0);
-            long chillSelfPct = commonEffect + EffectOnSelfPct(Kind.Chill, get)
+            double effectFinal = SourceFactor(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal);
+            long chillSelfPct = commonEffect + EffectOnSelfPct(Kind.Chill, get) + Source(Stat.ColdAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ChillEffectPlusPct) ?? 0)
                 + settings.ChillEffectPlusPct;
-            double chillMod = Math.Max(0, 1 + chillSelfPct / 100.0)
-                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
+            int chillEffectFinalPct = WithMonster(settings.ChillEffectFinalPct, Stat.ActiveSkillChillEffectPlusPctFinal);
+            double chillMod = effectFinal * Math.Max(0, 1 + chillSelfPct / 100.0)
+                * Math.Max(0, 1 + chillEffectFinalPct / 100.0);
             if (hasOverrides)
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
-                    [chillSelfPct, settings.ChillEffectFinalPct]);
+                    [chillSelfPct, chillEffectFinalPct]);
             double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod, 30, settings.MinimumChill);
             if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
                 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal)
@@ -539,11 +555,11 @@ public sealed class PlayerElementalAilments
                 || RandomRolls.Chance(freezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Duration(Stat.FreezeDurationPlusPct, settings.FreezeDurationPlusPct));
-            long shockSelfPct = commonEffect + EffectOnSelfPct(Kind.Shock, get)
+            long shockSelfPct = commonEffect + EffectOnSelfPct(Kind.Shock, get) + Source(Stat.LightningAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
                 + settings.ShockEffectPlusPct;
-            int shockSkillFinalPct = settings.SourceStats?.Invoke(Stat.ActiveSkillShockEffectPlusPctFinal) ?? 0;
-            double shockMod = Math.Max(0, 1 + shockSelfPct / 100.0) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
+            int shockSkillFinalPct = Source(Stat.ActiveSkillShockEffectPlusPctFinal);
+            double shockMod = effectFinal * Math.Max(0, 1 + shockSelfPct / 100.0) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
             if (hasOverrides)
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
@@ -552,7 +568,7 @@ public sealed class PlayerElementalAilments
                 : settings.ShockChance;
             if (!settings.NeverShock && shock >= 5 && (forcedNonDamaging || RandomRolls.Chance(shockChance, 100, random)))
                 Add(Kind.Shock, shock, MonsterElementalAilments.ShockBaseSeconds
-                    * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0)
+                    * Math.Max(0, 1 + WithMonster(settings.ShockDurationFinalPct, Stat.ActiveSkillShockDurationPlusPctFinal) / 100.0)
                     * Duration(Stat.ShockDurationPlusPct, settings.ShockDurationPlusPct));
         }
     }
@@ -560,8 +576,9 @@ public sealed class PlayerElementalAilments
     // The increased effect of a chill or shock on the player: its own stat plus the non-damaging ailments' one
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
-        get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-        + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+        ActorScale.Saturate((long)get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
+            + get(kind == Kind.Chill ? Stat.ColdAilmentEffectOnSelfPlusPct : Stat.LightningAilmentEffectOnSelfPlusPct)
+            + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf));
 
     /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
     /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>
