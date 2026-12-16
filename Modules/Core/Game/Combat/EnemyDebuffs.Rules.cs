@@ -57,7 +57,10 @@ public static partial class Game
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
             || target.Effects[Stat.CannotBeTaunted] != 0) return false;
         if (target.TauntingPlayerId is uint previous && previous != player.Id)
+        {
+            if (target.TauntedUntil > now && TauntingPlayer(player, previous) is not null) return false;
             ClearPlayerTauntLocked(player.Area, target.ObjectId, target, previous);
+        }
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;

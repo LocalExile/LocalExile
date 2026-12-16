@@ -210,14 +210,12 @@ public static partial class Game
             long chance = forSpell
                 ? (long)GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + block.Spell
                     + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
-                    + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
-                        ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
+                + NearbyBastionBlock(player, golem.Monster.Walk.Position(now), now, spell: true, includeOwner: true)
                 : (long)GolemStat(golem.Player, Stat.MinionBlockPct) + block.Attack
                     + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0)
                     + (attacker?.Curses.HasActive(now) == true ? effects[Stat.BlockChancePctVsCursedEnemies] : 0)
                     + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
-                    + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                        ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
+                + NearbyBastionBlock(player, golem.Monster.Walk.Position(now), now, spell: false, includeOwner: true);
             if (GolemBlocks.TryGetValue(golem, out var history)
                 && MinionBlockRecent(forSpell ? history.Attack : history.Spell, now))
                 chance += effects[forSpell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
@@ -504,8 +502,8 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
-                * SigilEnemyDamageFactor(player, source, now)
-                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+                * SigilEnemyDamageFactor(player, source, now));
+        if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);
@@ -840,6 +838,14 @@ public static partial class Game
                     _ => effects[stat],
                 };
                 var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
+                if (ailments.Count > 0 && WatchesItemEvent(g, GearCondition.BeenFrozen | GearCondition.BeenShocked))
+                    foreach (var ailment in ailments)
+                    {
+                        if (ailment.Kind == MonsterElementalAilments.Kind.Freeze)
+                            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.BeenFrozen, now);
+                        if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
+                            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.BeenShocked, now);
+                    }
                 int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
                 if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
                 {
@@ -1021,6 +1027,11 @@ public static partial class Game
     static bool HasMinionItemStats(GolemState.Golem fighter) =>
         fighter.Gear.Count > 0 || GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
 
+    // Dominating Blow retains the slain monster's affixes. A sentinel with no gear
+    // can still have on-hit charges and the recent-hit endurance generator.
+    static bool HasMinionChargeSources(GolemState.Golem fighter) =>
+        HasMinionItemStats(fighter) || fighter.InheritedMods.Mods.Count != 0;
+
     static void ApplyMinionItemCharges(Player player, GolemState.Golem fighter, ChargeEvent trigger,
         WeaponProfile weapon, double now, Random random)
     {
@@ -1046,7 +1057,8 @@ public static partial class Game
         var (before, remaining) = charges.Lose(gain.Type, loss, limits);
         if (remaining != before)
         {
-            PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
+            PublishMinionChargeLocked(player, fighter, gain.Type, remaining,
+                remaining <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(gain.Type), now);
             MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
         }
     }
@@ -1054,7 +1066,7 @@ public static partial class Game
     static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now,
         Random random, bool suppressed = false)
     {
-        if (!HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
             MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
         // Daresso's Defiance reads the effective charges before the hit takes them away.

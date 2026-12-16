@@ -43,7 +43,7 @@ public static partial class Game
             if (spectrePct > 0)
             {
                 var spectres = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre"
-                    && g.Monster.SummonerId is null && Eligible(g)).OrderBy(g => g.Id).ToArray();
+                    && g.Monster.SummonerId is null && LivingSummonAt(player, g, now) && Eligible(g)).OrderBy(g => g.Id).ToArray();
                 int share = (int)((long)damage * spectrePct / 100);
                 for (int i = 0; i < spectres.Length; i++)
                     diverted += TakeMinionLifeLocked(player, spectres[i], share / spectres.Length
@@ -53,7 +53,8 @@ public static partial class Game
             int voidSpawnPct = GolemStat(stats, Stat.DamageRemovedFromVoidSpawnsBeforeLifeOrEsPerVoidSpawnsPct);
             if (voidSpawnPct > 0)
             {
-                var spawns = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == VoidSpawnFamily && Eligible(g))
+                var spawns = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == VoidSpawnFamily
+                    && LivingSummonAt(player, g, now) && Eligible(g))
                     .OrderBy(g => g.Id).ToArray();
                 if (spawns.Length > 0)
                 {
