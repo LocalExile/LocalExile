@@ -2219,8 +2219,8 @@ public static partial class Game
     {
         var stats = BrandAreaStats(player, brand, playerStats);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
-        int radius = SkillArea.Radius(SkillArea.BaseRadius(brand.EffectId, Get), Get, spell: true);
-        return Math.Max(4, radius + extraBaseRadius);
+        int radius = SkillArea.Radius(SkillArea.BaseRadius(brand.EffectId, Get) + extraBaseRadius, Get, spell: true);
+        return Math.Max(4, radius);
     }
 
     static Dictionary<uint, int> BrandAreaStats(Player player, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats)
