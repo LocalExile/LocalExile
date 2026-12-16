@@ -142,8 +142,7 @@ public sealed class AnarchyModule : IModule
         List<(int X, int Y)> bosses = [];
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values)
-            if (m.Hostile && !m.Dead && m.Rarity == MonsterRarity.Unique && m.Variety is { BossHealthBar: true }
-                && !RogueExiles.Current.IsExile(m.Variety.Id))
+            if (m.Hostile && !m.Dead && AtlasKeystoneMechanics.IsMapBoss(player, m))
                 bosses.Add(m.Walk.Position(now));
         foreach (var boss in bosses)
         {
