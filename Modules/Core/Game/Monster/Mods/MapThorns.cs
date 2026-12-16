@@ -126,7 +126,8 @@ public static partial class Game
             + effects[physical ? Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct
                 : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct]
             + effects[Stat.DamageTakenPlusPctFromHits] + effects[PlayerDamageTaken.TypedIncreased(type)]
-            + body.Ailments.ChillDamageTakenPct(now) + body.Ailments.FrozenDamageTakenPct(now);
+            + body.Ailments.ChillDamageTakenPct(now) + body.Ailments.FrozenDamageTakenPct(now)
+            + AllyHitDebuffIncrease(body, type, now);
         if (effects[Stat.UnaffectedByShock] == 0 && !(minion is not null
             && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now)))
             increased += body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);

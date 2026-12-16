@@ -398,6 +398,10 @@ public static partial class Game
         ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random,
             targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
         ExposureOnHitLocked(m, Source, mitigated, now, random, null, recordPlayerEvent: false);
+        // Both Wither checks normally see post-hit life. Use the same pre-hit snapshot as Crush.
+        if (targetWasFullLife || Source(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) == 0)
+            WitherOnHitLocked(m, key => key == Stat.CanOnlyInflictWitherAgainstFullLifeEnemies ? 0 : Source(key),
+                now, random, source.ObjectId);
         if (blocksAilments || m.EntranceGrace || Source(Stat.NeverAnyAilment) != 0) return;
         int Defender(uint key) => key == Stat.AvoidAllElementalStatusPct
             ? ActorScale.Saturate((long)effects[key] + MinionShockAvoidance(effects)
@@ -406,6 +410,16 @@ public static partial class Game
         AlternateAilmentsOnHit(m.RuleAilments, mitigated, critical, AilmentThresholdOf(m), now,
             stat => PanelStats.Of(stat, Source), Defender, random, attack: !spellHit);
     }
+
+    static double AllyHitDebuffIncrease(SpawnedMonster m, DamageType type, double now) => type switch
+    {
+        DamageType.Physical => MaimedPhysicalTaken(m, now) + (double)FortifyPhysicalTakenPct(m),
+        DamageType.Fire => CoveredInAshFireTaken(m, now),
+        DamageType.Cold => (m.CoveredInFrostUntil > now ? CoveredInFrostColdTakenPct : 0)
+            + m.Ailments.ColdDamageTakenFromChillPct(now),
+        DamageType.Lightning => ChillingAreaLightningTaken(m, now),
+        _ => WitheredTaken(m, now) + Math.Max(VaalBlightChaosTaken(m, now), HinderChaosDamageTakenPct(m, now)),
+    };
 
     static int AllySuppressionEffect(MonsterModEffects effects, bool recent) =>
         (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed]
@@ -825,7 +839,7 @@ public static partial class Game
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
             if (physicalAttack)
                 value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);
-            double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)];
+            double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)] + AllyHitDebuffIncrease(m, type, now);
             bool elemental = DamageTypes.IsElemental(type);
             if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct]
                 + effects[Stat.BaseElementalDamageTakenWhenHitPlusPct] + (moving ? 0 : stationaryElemental);

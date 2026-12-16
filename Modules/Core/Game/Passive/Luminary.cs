@@ -836,7 +836,8 @@ public static partial class Game
             if (spellHit) flat += (long)Get(Stat.SpellDamageTakenPlusPerBarkskinStack) * Math.Max(0, Get(Stat.CurrentBarkskinStacks));
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
             if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attackHit && !melee, Get);
-            double taken = Math.Max(0, 1 + (increased + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
+            double taken = Math.Max(0, 1 + (increased + AllyHitDebuffIncrease(m, type, now)
+                + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
             value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * taken
                 * suppressionFactor * fortificationFactor * finalFactor * AllyFinalHitFactor(m, type, now)
                 * (blocked ? PlayerDamageTaken.BlockedPct(type, Get) / 100d : 1)), 0, int.MaxValue);
