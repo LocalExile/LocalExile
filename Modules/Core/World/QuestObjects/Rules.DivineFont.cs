@@ -105,7 +105,8 @@ static partial class QuestobjectsRules
         var xpPool = all.Where(o => o.Script == "add_experience_to_gem" && o.MinDifficulty == tier).ToList();
         if (xpPool.Count == 0) xpPool = all.Where(o => o.Script == "add_experience_to_gem").ToList();
         if (xpPool.Count > 0) picked.Add(xpPool[rng.Next(xpPool.Count)]);
-        var sacrificePool = all.Where(o => o.Script == "sacrifice_gem_for_experience" && o.MinDifficulty == tier).ToList();
+        var sacrificePool = all.Where(o => o.Script is ("sacrifice_gem_for_experience" or "sacrifice_gem_for_currency")
+            && o.MinDifficulty == tier).ToList();
         if (sacrificePool.Count > 0) picked.Add(sacrificePool[rng.Next(sacrificePool.Count)]);
         // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
         if (DivineFontOffersCorrupted(player))
@@ -245,6 +246,21 @@ static partial class QuestobjectsRules
             if (!int.TryParse(option.Argument, out int percent) || percent is < 1 or > 100 || slotItem.Item.GemExperience <= 0) return;
             uint gain = (uint)((long)slotItem.Item.GemExperience * percent / 100);
             if (gain > 0) await SacrificeDivineFontGem(player, session, slotItem, gain);
+            return;
+        }
+
+        if (option.Script == "sacrifice_gem_for_currency")
+        {
+            const string experience = "experience ";
+            if (!option.Argument.StartsWith(experience, StringComparison.Ordinal)
+                || !int.TryParse(option.Argument.AsSpan(experience.Length), out int percent) || percent is < 1 or > 100
+                || catalog.Find(CurrencyEffects.FacetorsLens) is not { Supported: true } lens) return;
+            long total = slotItem.Item.GemExperience == -1 && gemType.Thresholds.Count > 0
+                ? gemType.Thresholds[^1] : slotItem.Item.GemExperience;
+            int stored = (int)(total * percent / 100);
+            if (stored > 0)
+                await CommitDivineFontGem(player, session, slotItem,
+                    ItemCatalog.Create(lens) with { StackSize = 1, GemExperience = stored }, $"Divine Font Lens ({stored} XP)");
             return;
         }
 
