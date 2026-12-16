@@ -259,6 +259,15 @@ public static partial class Game
             && RandomRolls.Chance(chanceToIntimidate, 100, random))
             ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
                 effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+        if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
+            && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
+        {
+            double dps = blood.PhysicalPerMinute / 60d
+                + rolled.AverageTotal * blood.AverageHitPercentPerMinute / 6000d;
+            if (dps > 0)
+                ApplyMonsterCorruptedBloodLocked(player, targetId, target, attack.SkillId, blood.Stacks,
+                    dps, blood.Seconds, now, default, sourceId);
+        }
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
         if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
