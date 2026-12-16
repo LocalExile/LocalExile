@@ -71,14 +71,16 @@ public static partial class Game
         MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0,
         bool attackHit = false)
     {
+        // Snapshot the target before this hit can bleed it.
+        var poison = profile.Poison;
+        if (poison.TargetConditions is not null)
+            poison = poison.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         if (factor != 1)
         {
             MonsterIgnites.Settings Scale(MonsterIgnites.Settings s) => s with
             { Min = s.Min * factor, Max = s.Max * factor, CriticalMin = s.CriticalMin * factor, CriticalMax = s.CriticalMax * factor };
-            var poison = profile.Poison;
-            profile = profile with { Ignite = Scale(profile.Ignite), Bleed = Scale(profile.Bleed),
-                Poison = poison with { Min = poison.Min * factor, Max = poison.Max * factor,
-                    CriticalMin = poison.CriticalMin * factor, CriticalMax = poison.CriticalMax * factor } };
+            profile = profile with { Ignite = Scale(profile.Ignite), Bleed = Scale(profile.Bleed) };
+            poison = poison.ScaleDamage(factor);
         }
         var packets = new List<byte[]>();
         var loot = KillLootSupport.Read(own);
@@ -89,14 +91,14 @@ public static partial class Game
         {
             Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+            CriticalNeedsIgniteChance = profile.Ignite.CriticalNeedsIgniteChance
+                || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
         if (target.Ignites.TryApply(ignite, critical, now,
-            ActorScale.Saturate((long)target.Effects[Stat.AvoidIgnitePct] + target.Effects[Stat.BaseAvoidIgnitePct]
-                + target.Effects[Stat.AvoidAllElementalStatusPct]),
-            CannotBeIgnited(target.Effects), AreaRng(player)))
+            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
         {
             if (controlledBlaze)
             {
@@ -115,17 +117,36 @@ public static partial class Game
         if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now,
             reflect: false, playerOwned: false, attackHit: attackHit)
             is { } bleeding) packets.AddRange(bleeding);
-        int poisonChance = profile.PoisonChance;
+        var source = minion.Monster.Effects;
+        bool poisonCrit = critical && !poison.NeverFromCrit;
+        long poisonChance = profile.PoisonChance;
+        if (attackHit && poisonCrit) poisonChance += poison.WeaponCriticalChance;
         if (target.HasCurses && target.Curses.HasActive(now))
-            poisonChance = ActorScale.Saturate((long)poisonChance + minion.Monster.Effects[Stat.ChanceToPoisonPctVsCursedEnemies]);
-        if (profile.Poison.Seconds > 0 && poisonChance > 0 && RandomRolls.Chance(poisonChance, 100, AreaRng(player))
-            && !CannotBePoisoned(target.Effects) && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, AreaRng(player)))
+            poisonChance += source[Stat.ChanceToPoisonPctVsCursedEnemies];
+        if (source[Stat.GlobalPoisonOnHit] != 0 || attackHit && source[Stat.BaseAttacksPoison] != 0)
+            poisonChance = Math.Max(100, poisonChance);
+        int limit = source[Stat.CannotPoisonEnemiesWithXPoisons];
+        if (poison.Seconds > 0 && (!poison.OnlyFromCrit || poisonCrit)
+            && (source[Stat.CannotPoisonPoisonedEnemies] == 0 || target.Poisons.Stacks(now) == 0)
+            && (limit <= 0 || target.Poisons.Stacks(now) < limit)
+            && poisonChance > 0 && RandomRolls.Chance(ActorScale.Saturate(poisonChance), 100, AreaRng(player))
+            && !CannotBePoisoned(target.Effects) && !RandomRolls.Chance(AvoidPoisonPct(target.Effects, poisonCrit), 100, AreaRng(player)))
         {
-            var p = profile.Poison;
-            double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
-            double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
-            if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons, out _, loot: loot, owner: player))
+            double min = poisonCrit ? poison.CriticalMin : poison.Min, max = poisonCrit ? poison.CriticalMax : poison.Max;
+            var random = AreaRng(player);
+            double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
+            bool additional = source[Stat.CannotInflictAdditionalPoisons] == 0;
+            int extra = additional && attackHit ? poison.AdditionalWithWeapon : 0;
+            if (additional && RandomRolls.Chance(source[Stat.AdditionalPoisonChancePctWhenInflictingPoison], 100, random))
+                extra = ActorScale.Saturate((long)extra + 1);
+            var skill = new SkillPoisonStats(false, attackHit ? poison.WeaponDoubleDamageChance : 0)
+            {
+                StackLimit = limit,
+                QuadrupleChance = attackHit ? poison.WeaponQuadrupleDamageChance : 0,
+            };
+            if (ApplyHitPoisonsLocked(target.Poisons, now, dps, poison.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
+                additional ? profile.AdditionalPoisons : 0, out _, out _, random: random, additionalAlways: extra,
+                poisonSkill: skill, loot: loot, owner: player, preventsLifeRegeneration: source[Stat.EnemiesPoisonedByYouCannotRegenLife] != 0))
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));

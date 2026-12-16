@@ -1274,7 +1274,7 @@ public static partial class Game
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
         if (playerAilmentOwned && m.Hostile && !m.Invulnerable
             && Player(Stat.GraspingVinesOnHitWhileLifeFlaskActiveUpToX) is > 0 and var vineLimit
-            && player.FlaskEffects.AnyLife)
+            && player.FlaskEffects.CategoriesAt(now).Life)
             AddMonsterVineLocked(MonsterVines, m, now, vineLimit);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
         if (projectileDamage)
@@ -1455,7 +1455,9 @@ public static partial class Game
         }
         else
         {
-            if (!FilterReflectedElementalAilments(added, playerStats, ownHit ?? playerHit)) return froze;
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, Player, random, individualOnly: true);
+            if (!FilterReflectedElementalAilments(added, playerStats, owned)) return froze;
         }
         if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);

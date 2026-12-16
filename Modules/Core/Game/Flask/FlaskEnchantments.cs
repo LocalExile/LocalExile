@@ -83,7 +83,7 @@ public static partial class Game
                     && signal.Item != flask.Id) continue;
                 if (!EndSignalCurrent(player, flask, signal)) continue;
                 if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type || ItemsFor(player).UtilityFlaskOf(type) is not { } utility) continue;
-                bool active = player.UtilityFlaskEffects.Of(flask.Id) is { } effect && effect.Ends > AreaTime(player);
+                bool active = player.UtilityFlaskEffects.ActiveAt(flask.Id, AreaTime(player));
                 var local = FlaskLocalStats(player, flask.Item);
                 if (!FlaskEnchantments.Matches(local, signal.Trigger, flask.X, signal.Slot, active)) continue;
                 // Current charges are authoritative; an event cannot conjure charges or bypass Mageblood/death checks.

@@ -449,7 +449,10 @@ public static partial class Game
             if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
             int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
             if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            {
+                if (item.Item.Charges >= charges.MaxCharges) player.FlaskChargeCarry.ClearPartial(item.Id);
                 changed.Add(item);
+            }
         }
         session.FlaskBarChanged(changed);
     }
@@ -458,21 +461,8 @@ public static partial class Game
     {
         var player = session.Player;
         if (!player.FlaskChargeCarry.CritReady(at)) return;
-        var catalog = ItemsFor(player);
-        var flasks = ItemsOf(player).Items(PlayerInventories.Flask);
-        var bar = new List<(uint Id, int Chance, int Sure, bool Full)>(flasks.Count);
-        bool anyNotFull = false;
-        foreach (var f in flasks)
-        {
-            var local = FlaskLocalStats(player, f.Item);
-            bool full = catalog.ByHash(f.Item.TypeHash) is not { } type
-                || catalog.FlaskChargesOf(type) is not { } basis
-                || f.Item.Charges >= FlaskCharges.Of(basis, local).MaxCharges;
-            if (!full) anyNotFull = true;
-            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
-                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), full));
-        }
-        if (!anyNotFull) return;
+        var bar = CritFlaskBar(player);
+        if (bar.All(f => f.Full)) return;
         var stats = PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);

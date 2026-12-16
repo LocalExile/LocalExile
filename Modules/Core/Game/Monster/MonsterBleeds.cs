@@ -233,7 +233,7 @@ public static partial class Game
         var e = target.Effects;
         double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
         if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
-                ActorScale.Saturate((long)e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
+                ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
                 player.IgniteRandom, out double perSecond)) return null;
         target.Bleeds.Stacks = settings.Stacks;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))

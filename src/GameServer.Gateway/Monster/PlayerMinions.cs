@@ -32,6 +32,8 @@ public sealed class PlayerMinions
         public bool Fights { get; init; }
         /// <summary>It belongs to SpiritChieftains, whose cleanup must not retire unrelated fighting minions.</summary>
         public bool SpiritChieftain { get; init; }
+        /// <summary>Spawned by an effect rule <c>summon</c> action; retired automatically on expiry or death.</summary>
+        public bool RuleSummoned { get; init; }
     }
 
     /// <summary>An aura a minion casts on its owner: the skill, its BuffDefinitions row, its radius (cells) and its stats.

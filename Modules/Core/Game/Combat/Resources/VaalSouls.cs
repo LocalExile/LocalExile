@@ -261,6 +261,15 @@ public static partial class Game
         QueueVaalSoulPresentationLocked(player, "Vaal souls from a supported attack");
     }
 
+    static readonly string[] VaalSoulsPerSecInputs = ["per_minute"];
+
+    internal static double VaalSoulsPerSecond(double perMinute, LeagueRuntime? league = null)
+    {
+        double code = Math.Max(0, perMinute) / 60.0;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave13_vaal_souls_per_sec", code, VaalSoulsPerSecInputs, [perMinute], league));
+    }
+
     static double? AdvancePassiveVaalSoulsLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double? carry)
     {
@@ -272,7 +281,7 @@ public static partial class Game
             return null;
         if (carry is null) return 0;
         double fromEligible = Math.Max(from, player.VaalPreventionUntil);
-        double accrued = carry.Value + Math.Max(0, now - fromEligible) * perMinute / 60;
+        double accrued = carry.Value + Math.Max(0, now - fromEligible) * VaalSoulsPerSecond(perMinute, LeagueFor(player));
         double whole = Math.Floor(accrued + 1e-9);
         bool gained = false;
         for (double i = 0; i < whole && player.VaalSouls.Gain(); i++) gained = true;

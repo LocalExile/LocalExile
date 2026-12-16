@@ -217,7 +217,8 @@ public static partial class Game
         int selfChaos = local.GetValueOrDefault(Stat.LocalUniqueFlaskChaosDamagePctOfMaximumLifeToDealPerMinuteWhileHealing);
         int flatSelfChaos = local.GetValueOrDefault(Stat.LocalChaosDamageTakenPerMinuteDuringFlaskEffect);
         double effectPower = FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
-            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
+            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct),
+            flask.Rarity == ItemRarity.Magic ? flaskCharacter(Stat.MagicUtilityFlaskEffectPlusPct) : 0, finalMultiplier);
         int selfChaosRate = selfChaos > 0 ? UtilityFlasks.Scale(selfChaos, effectPower) : 0;
         int flatSelfChaosRate = flatSelfChaos > 0 ? UtilityFlasks.Scale(flatSelfChaos, effectPower) : 0;
         return new(stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate);
@@ -305,13 +306,26 @@ public static partial class Game
     /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
     /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
     /// and strongboxes all use this.</summary>
-    public static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance)
+    public static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance) =>
+        AreaQuantityRarityPct(null, mods, instance);
+
+    /// <summary>Player-aware overload folding active <c>area</c>-targeted rule grants (<see cref="AreaRuleStats"/>)
+    /// into effective area quantity and rarity with zero allocations when no area rule layers are active.</summary>
+    public static (int Iiq, int Iir) AreaQuantityRarityPct(Player? player, MapMods? mods, InstanceState? instance)
     {
         var instanceLoot = LootStateIfAny(instance);
         int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
         int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
         int modsIiq = mods?.Quantity ?? 0, modsIir = mods?.Rarity ?? 0;
+        if (player is not null && (HasActiveAreaRuleGrants || (mods is not null && EffectRules.HasAreaTargetGrantsFor(player))))
+        {
+            var areaStats = AreaRuleStats(player);
+            if (areaStats.TryGetValue(Stat.MapItemDropQuantityPlusPct, out int extraIiq))
+                modsIiq = ActorScale.Saturate((long)modsIiq + extraIiq);
+            if (areaStats.TryGetValue(Stat.MapItemDropRarityPlusPct, out int extraIir))
+                modsIir = ActorScale.Saturate((long)modsIir + extraIir);
+        }
         int areaIiq = modsIiq + (appraiser ? 0 : altarIiq);
         int areaIir = modsIir + altarIir + (appraiser ? 3 * altarIiq : 0);
         int zanaFinalIiq = mods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
@@ -359,7 +373,7 @@ public static partial class Game
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
         var mapMods = MapModsOf(player);
-        var (areaIiq, areaIir) = AreaQuantityRarityPct(mapMods, player.Instance);
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(player, mapMods, player.Instance);
         int mapDroppedMapsRarity = mapMods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
 
         double monsterIiq = 1.0;
