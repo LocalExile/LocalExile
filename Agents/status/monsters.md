@@ -224,7 +224,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed stats (checked offline).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Queued work expires when the monster changes area bindings (checked offline).
-  Hook replacements validate release fractions, summon counts and groups, trap payloads, storm intervals and leap landings, and reserve space for stage and campaign boss skills. Possession and Pilfering preserve triggered skill bindings during active combos. Rejected remaps still allow Martyr's Touch grants when space permits and Pilfering damage increases for parent and combo hits without resetting cooldowns (checked offline).
+  Each hook gets a private copy of summon alternatives. Replacements validate strike and ground lifetimes, radii, projectile and pulse counts, release fractions, summon groups, trap payloads, storm intervals and leap landings, and reserve space for stage and campaign boss skills. Possession and Pilfering preserve triggered skill bindings during active combos. Rejected remaps still allow Martyr's Touch grants when space permits and Pilfering damage increases for parent and combo hits without resetting cooldowns (checked offline).
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.

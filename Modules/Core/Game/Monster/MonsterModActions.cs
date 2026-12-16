@@ -188,7 +188,7 @@ public static partial class Game
             double now = AreaTime(viewer);
             double sendNow = LockstepOrderStart(viewer, now);
             double factor = MonsterActionFactor(monster, sendNow);
-            if (factor <= 0 || !TryGetMonsterSkillId(monster, effect, out ushort skillId))
+            if (!double.IsFinite(factor) || factor <= 0 || !TryGetMonsterSkillId(monster, effect, out ushort skillId))
                 return null;
             double scaledDuration = Math.Clamp(duration / factor, 0.1, 60.0);
             ReleaseInterruptedAction(monster, sendNow);
@@ -278,6 +278,7 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(monster);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceKey);
         ArgumentNullException.ThrowIfNull(stats);
+        if (stats.Count > 1024) throw new ArgumentException("Too many temporary monster stats.", nameof(stats));
         if (buffDurationSeconds is double d && (!double.IsFinite(d) || d <= 0 || d > 86400))
             throw new ArgumentOutOfRangeException(nameof(buffDurationSeconds), "Buff duration must be finite and in (0, 86400] seconds (or null for indefinite).");
         if (visualBuffRow is ushort rowCheck and > 0 && global::BuffRows.Of(rowCheck) is null)

@@ -363,7 +363,8 @@ public static class MonsterKitHooks
                 {
                     try
                     {
-                        if (hook(overrideCtx, current[i]) is not { } next || ReferenceEquals(next, current[i])) continue;
+                        var input = HookInput(current[i]);
+                        if (hook(overrideCtx, input) is not { } next || ReferenceEquals(next, input)) continue;
                         var candidate = current.ToArray();
                         candidate[i] = next;
                         current = Normalize(candidate);
@@ -379,14 +380,9 @@ public static class MonsterKitHooks
         for (int i = 0; i < customizers.Length; i++)
         {
             var hook = customizers[i];
-            var view = current switch
-            {
-                MonsterKitSkill[] raw => Array.AsReadOnly(raw),
-                List<MonsterKitSkill> list => list.AsReadOnly(),
-                _ => current,
-            };
             try
             {
+                var view = Array.AsReadOnly(current.Select(HookInput).ToArray());
                 if (hook(context, view) is { } next && !ReferenceEquals(next, view))
                 {
                     if (next.Count == 0 && current.Count > 0)
@@ -463,16 +459,36 @@ public static class MonsterKitHooks
     public static IReadOnlyList<MonsterKitSkill> NormalizeKitSkillIds(IReadOnlyList<MonsterKitSkill> kit)
     {
         ArgumentNullException.ThrowIfNull(kit);
-        if (kit.Count == 0) return Array.Empty<MonsterKitSkill>();
+        int count = kit.Count;
+        if (count == 0) return Array.Empty<MonsterKitSkill>();
         const int maxSlots = byte.MaxValue;
-        if (kit.Count > maxSlots)
+        if (count > maxSlots)
             throw new ArgumentException($"Monster kit exceeds maximum of {maxSlots} actor skill slots.", nameof(kit));
 
         // A read-only view may still wrap a mutable list owned by the caller.
-        var normalized = new MonsterKitSkill[kit.Count];
+        var normalized = new MonsterKitSkill[count];
         for (int i = 0; i < normalized.Length; i++)
             normalized[i] = SnapshotSkill(kit[i], i);
         return Array.AsReadOnly(normalized);
+    }
+
+    // Even an accepted kit contains writable summon alternatives. Never lend them to a callback.
+    static MonsterKitSkill HookInput(MonsterKitSkill skill) =>
+        skill with { Attack = SnapshotAttack(skill.Attack, skill.Attack.SkillId) };
+
+    static bool ValidMagnitude(double value) => value is >= 0 and <= 10000;
+    static bool ValidDuration(double value) => value is >= 0 and <= 86400;
+    static bool ValidPoint(ContactPoint? point) => point is not { } p
+        || ValidMagnitude(Math.Abs(p.X)) && ValidMagnitude(Math.Abs(p.Y)) && ValidMagnitude(Math.Abs(p.Z));
+
+    static void ValidateStrike(MonsterDelayedStrike? strike)
+    {
+        if (strike is null) return;
+        if (!ValidDuration(strike.Seconds) || !ValidDuration(strike.ImpactSeconds)
+            || strike.ImpactArt is not null && strike.ImpactSeconds == 0
+            || !ValidDuration(strike.PulseSeconds) || strike.PulseSeconds is > 0 and < .001
+            || !ValidMagnitude(strike.PulseRadius) || !ValidMagnitude(strike.TargetRadius))
+            throw new ArgumentException("Invalid monster strike timing or radius.", nameof(strike));
     }
 
     static MonsterKitSkill SnapshotSkill(MonsterKitSkill skill, int slot)
@@ -480,8 +496,10 @@ public static class MonsterKitHooks
         string prefix = $"Kit entry at slot {slot}";
         if (skill?.Attack is not { } attack)
             throw new ArgumentException($"{prefix} requires a non-null skill and attack.", nameof(skill));
+        if (!ValidMagnitude(skill.MinRange))
+            throw new ArgumentOutOfRangeException(nameof(skill), "Invalid minimum skill range.");
         double cooldownSeconds = skill.CooldownSeconds;
-        if (!double.IsFinite(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400)
+        if (!ValidDuration(cooldownSeconds))
             throw new ArgumentOutOfRangeException(nameof(cooldownSeconds), $"{prefix} CooldownSeconds must be finite and in [0, 86400].");
 
         return skill with { Attack = SnapshotAttack(attack, (ushort)(0x4000 + slot)) };
@@ -490,42 +508,92 @@ public static class MonsterKitHooks
     static MonsterAttack SnapshotAttack(MonsterAttack attack, ushort? parentId)
     {
         ArgumentNullException.ThrowIfNull(attack);
-        if (attack.Damage is null)
-            throw new ArgumentException("Attack.Damage is required.", nameof(attack));
         if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
             throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Seconds must be finite and in [0.001, 3600].");
-        if (!double.IsFinite(attack.Range) || attack.Range < 0 || attack.Range > 10000)
+        if (!ValidMagnitude(attack.Range))
             throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Range must be finite and in [0, 10000].");
-        if (!double.IsFinite(attack.AreaRadius) || attack.AreaRadius < 0 || attack.AreaRadius > 10000)
+        if (!ValidMagnitude(attack.AreaRadius))
             throw new ArgumentOutOfRangeException(nameof(attack), "Attack.AreaRadius must be finite and in [0, 10000].");
 
         static bool ValidFraction(double value) => value is >= 0 and <= 1;
 
-        if (attack.Release is { } release && !ValidFraction(release.Fraction))
-            throw new ArgumentException("Invalid monster release fraction.", nameof(attack));
-        if (attack.Storm is { CascadeCount: <= 0, DelayMs: <= 0 })
-            throw new ArgumentException("Storm intervals must be positive.", nameof(attack));
+        static bool ValidDamage(GameServer.Core.World.DamagePacket? damage) =>
+            damage is { MinTotal: >= 0 and <= int.MaxValue, MaxTotal: >= 0 and <= int.MaxValue };
+
+        static bool ValidPercent(int value) => value is >= -10000 and <= 10000;
+
+        var ailments = attack.Ailments;
+        if (ailments.ColdThreshold is not (>= 0 and <= uint.MaxValue)
+            || !ValidPercent(ailments.IgniteDurationPlusPct) || !ValidPercent(ailments.FreezeDurationPlusPct)
+            || !ValidPercent(ailments.ChillDurationPlusPct) || !ValidPercent(ailments.ShockDurationPlusPct)
+            || !ValidPercent(ailments.ShockDurationFinalPct))
+            throw new ArgumentException("Invalid monster ailment threshold or duration.", nameof(attack));
+        if (!ValidPercent(attack.FrenzyAttackSpeedPerCharge) || !ValidPercent(attack.FrenzyPhysicalDamagePerCharge)
+            || !ValidPercent(attack.DamageMoreAtAreaCentre) || !ValidPercent(attack.DamageMoreVsBurning)
+            || !ValidPercent(attack.ProjectileFormCriticalIncreasePct))
+            throw new ArgumentException("Invalid monster speed or damage modifier.", nameof(attack));
+        if (!ValidDamage(attack.Damage) || !ValidDuration(attack.CooldownSeconds) || !ValidDuration(attack.PoisonSeconds)
+            || !ValidMagnitude(Math.Abs(attack.StunDurationIncrease)) || !ValidMagnitude(attack.AftershockDamageFactor)
+            || attack.Hits is < 1 or > 255 || attack.LaunchFrames is < 0 or > 2_592_000
+            || attack.ArcMinionChainRange is < 0 or > 10000
+            || attack.KnockbackDirection is { } dir && (!ValidMagnitude(Math.Abs(dir.X)) || !ValidMagnitude(Math.Abs(dir.Y)))
+            || attack.CorruptedBlood is { } blood && (!ValidDuration(blood.Seconds) || blood.Stacks is < 1 or > 255))
+            throw new ArgumentException("Invalid monster hit payload.", nameof(attack));
+        if (attack.Release is { } release && (!ValidFraction(release.Fraction) || !ValidPoint(release.Point)))
+            throw new ArgumentException("Invalid monster release.", nameof(attack));
+        ValidateStrike(attack.Strike);
+        ValidateStrike(attack.Aftershock);
+        if (attack.Ground is { } patch && (!ValidMagnitude(patch.Radius) || patch.Radius == 0
+            || !ValidDuration(patch.Seconds) || patch.Seconds == 0))
+            throw new ArgumentException("Invalid monster ground radius or lifetime.", nameof(attack));
+        if (attack.Use is { } action && (!ValidDuration(action.Seconds) || !ValidDuration(action.PulseSeconds)
+            || !ValidMagnitude(action.MinRange) || !ValidMagnitude(action.Radius) || !ValidMagnitude(action.Reach)
+            || action.Corpses is < 0 or > 255 || action.Pulses is < 0 or > 255
+            || action.RallyCount is < 0 or > 255 || action.SelfEnduranceCharges is < 0 or > 255))
+            throw new ArgumentException("Invalid monster skill use.", nameof(attack));
+        if (attack.Projectile is { } shot && (shot.Speed is <= 0 or > 10000 || shot.Count is < 1 or > 255
+            || !ValidMagnitude(shot.CollisionRadius) || !ValidMagnitude(shot.AreaRadius) || shot.MinimumRange is < 0 or > 10000
+            || shot.SpreadRadius is < 0 or > 10000 || shot.SpreadRadians is not (>= 0 and <= Math.Tau)
+            || shot.SpiralTimeMs is < 0 or > 86_400_000 || shot.SpiralAngle is < -36000 or > 36000
+            || shot.SpiralStartAngle is < -36000 or > 36000))
+            throw new ArgumentException("Invalid monster projectile.", nameof(attack));
+        if (attack.Storm is { } storm && (storm.CascadeCount is < 0 or > SkillCatalog.StormInfo.MaxFalls
+            || storm.DelayMs is < 0 or > 86_400_000 || storm.DurationMs is < 0 or > 86_400_000
+            || storm.CascadeCount == 0 && (storm.DelayMs == 0 || storm.DurationMs == 0)
+            || !ValidMagnitude(storm.Radius) || !ValidMagnitude(storm.ImpactRadius) || !ValidDamage(storm.Damage)
+            || !ValidMagnitude(storm.FirstDamageFactor) || !ValidMagnitude(storm.FirstAreaFactor) || !ValidMagnitude(storm.FirstPlacementFactor)))
+            throw new ArgumentException("Invalid monster storm.", nameof(attack));
+        if (attack.ComboSteps is { Count: > 1024 } || attack.ComboControls is { Count: > 1024 })
+            throw new ArgumentException("Monster combo timeline is too long.", nameof(attack));
         if (parentId is null && attack.Trap is not null)
             throw new ArgumentException("Nested monster traps are not supported.", nameof(attack));
 
         // The timeline dispatches children directly, never another combo.
         if (parentId is null && attack.ComboSteps is { Count: > 0 })
             throw new ArgumentException("Nested monster combos are not supported.", nameof(attack));
-        if (attack.Use is { Stats: null } || attack.Ground is { Stats: null })
-            throw new ArgumentException("Monster skill uses and grounds require stats.", nameof(attack));
+
+        static IReadOnlyDictionary<uint, int> SnapshotStats(IReadOnlyDictionary<uint, int> stats)
+        {
+            ArgumentNullException.ThrowIfNull(stats);
+            if (stats.Count > 1024) throw new ArgumentException("Too many monster skill stats.", nameof(stats));
+            return SpawnedMonster.SnapshotTemporaryStats(stats);
+        }
 
         static IReadOnlyList<MonsterDebuffSpec> Snapshot(IReadOnlyList<MonsterDebuffSpec> specs)
         {
             ArgumentNullException.ThrowIfNull(specs);
-            if (specs.Count == 0) return [];
-            var copy = ImmutableArray.CreateBuilder<MonsterDebuffSpec>(specs.Count);
-            foreach (var spec in specs)
+            int count = specs.Count;
+            if (count > 255) throw new ArgumentException("Too many monster debuffs.", nameof(specs));
+            if (count == 0) return [];
+            var copy = ImmutableArray.CreateBuilder<MonsterDebuffSpec>(count);
+            for (int i = 0; i < count; i++)
             {
+                var spec = specs[i];
                 if (spec?.Stats is null)
                     throw new ArgumentException("Debuffs require a non-null entry and stats.", nameof(specs));
-                if (!double.IsFinite(spec.Seconds) || spec.Seconds <= 0 || spec.Seconds > 86400)
+                if (!ValidDuration(spec.Seconds) || spec.Seconds == 0)
                     throw new ArgumentOutOfRangeException(nameof(specs), "Debuff duration must be finite and in (0, 86400] seconds.");
-                copy.Add(spec with { Stats = SpawnedMonster.SnapshotTemporaryStats(spec.Stats) });
+                copy.Add(spec with { Stats = SnapshotStats(spec.Stats) });
             }
             return copy.MoveToImmutable();
         }
@@ -537,17 +605,18 @@ public static class MonsterKitHooks
             Trap = attack.Trap is { } trap ? SnapshotAttack(trap, null) : null,
             Debuffs = Snapshot(attack.Debuffs),
             HitDebuffs = Snapshot(attack.HitDebuffs),
-            Use = attack.Use is { } use ? use with { Stats = SpawnedMonster.SnapshotTemporaryStats(use.Stats) } : null,
-            Ground = attack.Ground is { } ground ? ground with { Stats = SpawnedMonster.SnapshotTemporaryStats(ground.Stats) } : null,
+            Use = attack.Use is { } use ? use with { Stats = SnapshotStats(use.Stats) } : null,
+            Ground = attack.Ground is { } ground ? ground with { Stats = SnapshotStats(ground.Stats) } : null,
             ComboSteps = parentId is null ? null : attack.ComboSteps?.Select(static step =>
             {
-                if (step is null || !ValidFraction(step.Fraction))
+                if (step is null || step.Ms is < 0 or > 86_400_000 || !ValidFraction(step.Fraction) || !ValidPoint(step.Point))
                     throw new ArgumentException("Invalid monster combo step.");
                 return step with { ChildAttack = SnapshotAttack(step.ChildAttack, null) };
             }).ToImmutableArray(),
             ComboControls = attack.ComboControls?.Select(static control =>
             {
-                if (control is null || !ValidFraction(control.Fraction)
+                if (control is null || control.Ms is < 0 or > 86_400_000 || control.EndMs is < 0 or > 86_400_000
+                    || !ValidFraction(control.Fraction) || !ValidPoint(control.Point)
                     || control.EndFraction is { } end && !ValidFraction(end))
                     throw new ArgumentException("Invalid monster combo control.");
                 return control;
@@ -559,13 +628,19 @@ public static class MonsterKitHooks
     {
         if (summon.Count is < 1 or > Game.MaxMonsterSummonsPerCast)
             throw new ArgumentOutOfRangeException(nameof(summon), "Invalid monster summon count.");
+        // Permanent minions use the catalog's positive-infinity lifetime.
+        if (!ValidMagnitude(Math.Abs(summon.Offset)) || !ValidDuration(summon.CastSeconds) || !ValidDuration(summon.CooldownSeconds)
+            || !double.IsPositiveInfinity(summon.Lifetime) && !ValidDuration(summon.Lifetime)
+            || summon.Limit is < 0 or > 10000 || summon.PlacementRadiusPercent is < -100 or > 10000
+            || summon.ParentActivationRange is < 0 or > 10000)
+            throw new ArgumentException("Invalid monster summon timing, placement or limit.", nameof(summon));
         if (summon.Groups is not { } groups) return summon;
 
         int remaining = summon.Count;
         var copy = ImmutableArray.CreateBuilder<SkillCatalog.SummonGroup>();
         foreach (var group in groups)
         {
-            if (group is not { Count: > 0, Varieties.Length: > 0 } || group.Count > remaining)
+            if (group is not { Count: > 0, Varieties.Length: > 0 and <= 1024 } || group.Count > remaining)
                 throw new ArgumentException("Invalid monster summon group.", nameof(summon));
             remaining -= group.Count;
             copy.Add(group with { Varieties = [.. group.Varieties] });
