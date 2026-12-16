@@ -2445,6 +2445,16 @@ public sealed partial class MercenaryModule
             if (now >= s.ExpiresAt || s.FiringTotem is { } retired && !CompanionFiringTotemAlive(player, retired))
             {
                 comp.ActiveSummons.RemoveAt(i);
+                if (s.FiringTotem is { } expired) comp.WeaponFighters.Remove(expired.ObjectId);
+                if (s.SourceEffect == 11830 && s.FiringTotem is { } orb)
+                {
+                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb)) (removals ??= []).Add(orb.ObjectId);
+                }
+                continue;
+            }
+            if (s.SourceEffect == 11830 && s.FiringTotem is { } seeking)
+            {
+                launchedProjectile |= StepCompanionSeekingVoid(player, comp, s, seeking, now);
                 continue;
             }
             if (now < s.NextActAt || s.OwnerActivationRange > 0
@@ -3995,6 +4005,14 @@ public sealed partial class MercenaryModule
             };
         }
 
+        if (effect == 11830)
+        {
+            const int bolt = 6530;
+            if (Monsters.Find(summon.Variety.ToString()) is { Supported: true } orb
+                && BossKits.BodyAttack(player, orb, comp.Monster.Level, bolt, 0x4000) is { Projectile: not null } shot)
+                QueueCompanionFiringTotemLocked(player, comp, effect, summon, shot, placeAt);
+            return;
+        }
         if (effect is 12003 or 10882 or 5504)
         {
             QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt);
@@ -5402,6 +5420,33 @@ public sealed partial class MercenaryModule
         companions.Remove(player);
         return cleanupIds;
     }
+    bool StepCompanionSeekingVoid(Player player, CompanionRuntime comp, CompanionSummon summon,
+        SpawnedMonster orb, double now)
+    {
+        var here = orb.Walk.Position(now);
+        int notice = MonsterNoticeRange(orb);
+        if (NearestCompanionTargetLocked(player, here, player.Walk.Position(now), now, notice, CompanionOwnerMaxRange)
+            is not { } target) return false;
+
+        double distance = Dist(here, target.At);
+        if (distance > 6 + LivingCollision.Size(target.Monster)
+            && (orb.LastTarget is not { } last || Dist(last, target.At) >= 3 || now >= orb.Walk.ArrivesAt)
+            && GolemMoveAtGate(player, orb.ObjectId, orb, target.At) is { } order)
+            player.Minions.OutputQueue.Add(new(order, null, orb.ObjectId, orb, WorldId: orb.ObjectId));
+        if (now < summon.NextActAt || summon.BodyAttack.Projectile is not { } bolt || !MeleeArcSight(player, here, target.At))
+            return false;
+
+        var attack = summon.BodyAttack;
+        summon.NextActAt = now + Math.Max(.05, attack.Seconds);
+        ushort sequence = orb.NextSequence();
+        if (!LaunchCompanionProjectileLocked(player, comp, summon.SourceEffect, attack, bolt, here, target.At, now,
+            useOffHand: false, useOverrideBase: true, sequence: sequence, emitter: orb)) return false;
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(orb.ObjectId, here.X, here.Y,
+            target.At.X, target.At.Y, attack.SkillId, sequence, player.MonsterOrderFlags),
+            null, orb.ObjectId, orb, WorldId: orb.ObjectId));
+        return true;
+    }
+
     static void GrantCompanionSoulrendLeech(Player player, CompanionRuntime comp, SpawnedMonster target, long damage, double now)
     {
         var shield = comp.ShieldPool;
