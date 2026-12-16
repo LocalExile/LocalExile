@@ -229,6 +229,8 @@ public static partial class Game
         MinionLifeLeeches.Remove(fighter);
         if (!removedActive || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
         var effects = fighter.Monster.Effects;
+        if (effects[Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently] != 0)
+            MinionRegeneration.GetOrCreateValue(fighter).LeechFilledAt = now;
         var random = AreaRng(player);
         if (effects[Stat.HasAdrenaline] == 0 && !FreshMeatActive(fighter, now)
             && RandomRolls.Chance(effects[Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))

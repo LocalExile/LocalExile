@@ -376,7 +376,7 @@ public static partial class Game
             g.BlockedAt = now;
             if (!partialBlock && !reflectedPhysical)
                 RecordMinionItemDefence(g, now, spellHit, true, false, false, 0);
-            if (UsesMinionItemCharges(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)
+            if (HasMinionItemStats(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)
                 ApplyMinionItemCharges(player, g, new ChargeEvent.Block(spellHit), default, now, random);
             if (effects[Stat.PermanentlyIntimidateEnemyOnBlock] != 0
                 && source is { Hostile: true, Dead: false, Life: > 0 }
@@ -556,6 +556,7 @@ public static partial class Game
         int interceptedPct = 0;
         double soulDamageTaken = 1;
         long interceptedCarry = 0;
+        var retainedHit = DamagePacket.Empty;
         if (link is { EffectId: "SoulLink" })
         {
             long linkEffect = LinkBuffPercent(player, g, link, currentPlayer, now);
@@ -563,6 +564,8 @@ public static partial class Game
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 linkEffect), 0, 100);
         }
+        bool frostShield = source.Hostile && HasFrostShieldZones(player);
+        bool checkRecoup = HasMinionItemStats(g);
         double physicalPreventedByArmour = 0;
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
@@ -645,6 +648,8 @@ public static partial class Game
                     {
                         int retained = TakePoolDamage(value, type == DamageType.Chaos);
                         if (trackFire && type == DamageType.Fire) fireTaken += retained;
+                        if (retained > 0 && checkRecoup && (interceptedPct > 0 || frostShield))
+                            retainedHit = retainedHit.Add(type, new(retained, retained));
                     }
                     else if (type == DamageType.Chaos) chaos = value;
                     else nonChaos += value;
@@ -682,7 +687,13 @@ public static partial class Game
                 overflow -= chunk;
             }
             keptNonChaos += TakePoolDamage(kept.NonChaos, false);
-            TakePoolDamage(kept.Chaos, true);
+            int keptChaos = TakePoolDamage(kept.Chaos, true);
+            if (damageAfterInterception < mitigated.MinTotal && checkRecoup)
+            {
+                double share = nonChaos > 0 ? keptNonChaos / (double)nonChaos : 0;
+                foreach (var (type, range) in mitigated.Components)
+                    retainedHit = retainedHit.Add(type, type == DamageType.Chaos ? new(keptChaos, keptChaos) : range.Scale(share));
+            }
             // The redirection path combines non-chaos types, so use fire's share of the retained hit.
             if (trackFire && nonChaos > 0)
                 fireTaken = (long)(mitigated[DamageType.Fire].Min * (keptNonChaos / (double)nonChaos));
@@ -699,7 +710,7 @@ public static partial class Game
                 interceptedCarry = share % 100;
                 value -= intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
             }
-            if (source.Hostile && value > 0 && HasFrostShieldZones(player))
+            if (frostShield && value > 0)
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
             damageAfterInterception += value;
             bool bypass = bypassByBlock ? !blocked : isChaos && !chaosNoBypass;
@@ -709,6 +720,9 @@ public static partial class Game
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
+        if (damageAfterInterception > 0 && checkRecoup)
+            RecoupMinionHit(g, damageAfterInterception < mitigated.MinTotal ? retainedHit : mitigated,
+                now, suppressed, critical, actorSource && source.Hostile && !reflectedPhysical);
         uint lifeBeforeItemHit = m.Life;
         m.Life = (uint)Math.Max(0, (long)m.Life - damage);
         if (damage > 0) MinionHeldAtOneLife(player, g, now);
@@ -885,7 +899,42 @@ public static partial class Game
                 AilmentArea(Own, _ => 0, spell: false)));
     }
 
-    static bool UsesMinionItemCharges(GolemState.Golem fighter) =>
+    static void RecoupMinionHit(GolemState.Golem fighter, DamagePacket taken, double now, bool suppressed, bool critical, bool enemyHit)
+    {
+        var body = fighter.Monster;
+        int Get(uint key) => body.Effects[key];
+        long additional = critical ? Get(Stat.DamageTakenFromCriticalsRecoupedAsLifePct) : 0;
+        if (Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct) is int frozen and not 0
+            && body.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) additional += frozen;
+        if (Get(Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently) is int filled and not 0
+            && MinionRegeneration.TryGetValue(fighter, out var recent)
+            && now - recent.LeechFilledAt is >= 0 and <= RecentEvents.WindowSeconds) additional += filled;
+        double life = UnscaledLifeRecoup(Get, taken, additional);
+        double shield = UnscaledShieldRecoup(Get, taken, suppressed);
+        int physical = enemyHit && taken[DamageType.Physical].Min > 0
+            ? Get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits) : 0;
+        if (life <= 0 && shield <= 0 && physical <= 0) return;
+        var windows = MinionRegeneration.GetOrCreateValue(fighter);
+        void AddShield(double amount, double seconds)
+        {
+            if (amount > 0 && fighter.MaximumShield > 0 && !ShieldRecoupBlocked(Get))
+                (windows.ShieldRecoup ??= new()).Add(now, amount * RecoupRate(Get, shield: true), seconds);
+        }
+        if (life > 0 && Get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0)
+            AddShield(life, LifeRecoupSeconds(Get));
+        else if (life > 0)
+        {
+            if (!LifeRecovery.NonLeechBlocked(Get))
+                (windows.LifeRecoup ??= new()).Add(now, life * RecoupRate(Get, shield: false), LifeRecoupSeconds(Get));
+            // The triple-pool portion already contributes once to native shield recoup.
+            if (Get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
+                shield += Math.Max(0, life - taken.MinTotal * Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d);
+        }
+        AddShield(shield, ShieldRecoupSeconds(Get));
+        if (physical > 0) AddShield(fighter.MaximumShield * (physical / 100d), 1);
+    }
+
+    static bool HasMinionItemStats(GolemState.Golem fighter) =>
         fighter.Gear.Count > 0 || GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
 
     static void ApplyMinionItemCharges(Player player, GolemState.Golem fighter, ChargeEvent trigger,
@@ -920,7 +969,7 @@ public static partial class Game
 
     static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now, Random random)
     {
-        if (!UsesMinionItemCharges(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
             MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
         // Daresso's Defiance reads the charges held before the hit takes them away.

@@ -111,6 +111,8 @@ public static partial class Game
     sealed class MinionRegenerationWindows
     {
         public TimedLifeRecovery? Hit, Critical, Struck, Savage, Block, Armour;
+        public RecoupRecovery? LifeRecoup, ShieldRecoup;
+        public double LeechFilledAt = double.NegativeInfinity;
     }
     static readonly RuleTable<GolemState.Golem, MinionRegenerationWindows> MinionRegeneration = new();
 

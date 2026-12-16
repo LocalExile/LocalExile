@@ -21,7 +21,7 @@ public static partial class Game
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
-            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && UsesMinionItemCharges(fighter))
+            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && HasMinionItemStats(fighter))
                 stun = WithMinionItemStun(player, fighter, contact, now);
             if (hit.Life == 0)
             {
@@ -89,7 +89,7 @@ public static partial class Game
         CurseCharges(player, victim, death: true, now, fighter);
         // Handle equipment here so damage over time and secondary kills also use the
         // victim's death snapshot. Skill grants stay on the skill's own hit path.
-        if (UsesMinionItemCharges(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
+        if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
         {
             var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
                 victim.Poisons.StacksAtDeath(now));

@@ -120,6 +120,8 @@ public static partial class Game
                 paused.Savage?.Take(now);
                 paused.Block?.Take(now);
                 paused.Armour?.Take(now);
+                paused.LifeRecoup?.Take(now);
+                paused.ShieldRecoup?.Take(now);
             }
             g.LastStep = Math.Max(g.LastStep, now);
             return;
@@ -239,7 +241,11 @@ public static partial class Game
                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
-        g.Regeneration = RecoveryPool.SnapWholePoint(g.Regeneration + recovery * recoveryRate);
+        // Recoup already includes the recovery rate at the time of the hit. It is not
+        // regeneration and cannot be redirected by Zealot's Oath.
+        double recoup = windows?.LifeRecoup?.Take(now) ?? 0;
+        if (recoup > 0 && LifeRecovery.NonLeechBlocked(RecoveryStat)) recoup = 0;
+        g.Regeneration = RecoveryPool.SnapWholePoint(g.Regeneration + recovery * recoveryRate + recoup);
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
         int leechedLife = TakeMinionLifeLeech(player, g, now, recoveryRate);
         if (RecoveryStat(Stat.CannotRecoverLife) != 0) leechedLife = 0;
@@ -268,6 +274,7 @@ public static partial class Game
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
             if (now >= flaskShield.Until) MinionFlaskShieldRegeneration.Remove(g);
         }
+        convertedRegen += windows?.ShieldRecoup?.Take(now) ?? 0;
         if (convertedRegen > 0 && RecoveryStat(Stat.CannotRecoverEnergyShield) == 0
             && RecoveryStat(Stat.NoEnergyShieldRecovery) == 0)
             g.ShieldPool.Gain(convertedRegen, shieldCeiling);
@@ -2008,7 +2015,7 @@ public static partial class Game
     static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
         GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
     {
-        if (!target.Hostile || !UsesMinionItemCharges(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!target.Hostile || !HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         var body = fighter.Monster;
         var effects = body.Effects;
         MinionChargeUses.TryGetValue(accepted, out var use);
