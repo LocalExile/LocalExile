@@ -874,7 +874,7 @@ public sealed partial class MercenaryModule
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // These skills are driven by dedicated companion handlers even when they have no generic hit or self-buff.
-        foreach (int effect in combatEffects.Where(e => e is 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
+        foreach (int effect in combatEffects.Where(e => e is 9485 or 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
         {
             if (baseKit.Any(k => k.Effect == effect)) continue;
             var native = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count));
@@ -3030,7 +3030,7 @@ public sealed partial class MercenaryModule
 
     // ---- Skill Execution: Start & Contact -------------------------------------------------------------------------------------
 
-    static void StartCompanionSkillLocked(Player player, CompanionRuntime comp, MonsterKitSkill skill,
+    void StartCompanionSkillLocked(Player player, CompanionRuntime comp, MonsterKitSkill skill,
         (int X, int Y) here, uint targetId, SpawnedMonster target, (int X, int Y) targetAt,
         (int X, int Y)? travelLanding, double now, double actionRate)
     {
@@ -3147,6 +3147,9 @@ public sealed partial class MercenaryModule
             travelLanding, sequence, guardRecipient, intimidating);
         if (skill.Effect == 5852)
             StartCompanionBlightLocked(player, comp, admitted, now, duration);
+        else if (skill.Effect == 9485)
+            StartCompanionChargedDashLocked(player, comp, admitted, now, duration);
+        else comp.PendingAttack = admitted;
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -5085,6 +5088,11 @@ public sealed partial class MercenaryModule
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
             CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert);
+            if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert))
+            {
+                landed = true;
+                onHit?.Invoke(enemyId);
+            }
         }
         return landed;
     }
@@ -5726,6 +5734,61 @@ public sealed partial class MercenaryModule
             centre.X, centre.Y, attack.SkillId, body.NextSequence(), player.MonsterOrderFlags),
             null, body.ObjectId, body, WorldId: body.ObjectId));
         ApplyWitherPulseLocked(player, body.ObjectId, centre, radius, wither, hinder, slow, Get, now);
+    }
+
+    void StartCompanionChargedDashLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        double now, double duration)
+    {
+        const int effect = 9485;
+        var m = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        var own = support is null ? native : MergeSkillStats(native, support);
+        int Get(uint stat) => ActorScale.Add(stat, m.Effects[stat], own.GetValueOrDefault(stat));
+        var path = new ChargedDashPath(pending.From, Get(Stat.SkillTravelDistancePlusPct));
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        double limit = Dist(pending.From, pending.Aim);
+        double speed = m.Walk.Speed * Math.Max(0, 1 + Get(Stat.ChargedDashMovementSpeedPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.ChargedDashSkillInherentMovementSpeedPlusPctFinal) / 100d);
+        int scale = 100 + SkillArea.RadiusPercent(Get, pending.ScaledAttack.Spell);
+        int finalRadius = Get(Stat.ChargedDashAreaOfEffectRadiusPlusOfFinalExplosion);
+        double interval = Math.Max(.06, duration / 4);
+        double previous = now;
+        int stages = 0;
+        bool Current() => session.Active && !comp.Closed && !m.Dead && !player.Closed && !player.LeavingArea
+            && m.ActionGeneration == pending.Generation && ReferenceEquals(player.Area, area) && player.PlayerLife > 0;
+
+        for (double at = now + interval; at < now + duration - .01; at += interval) QueueWave(at, release: false);
+        QueueWave(now + duration, release: true);
+        m.BusyUntil = now + duration + ChargedDashWaveStep * 12;
+
+        void QueueWave(double due, bool release) => session.ScheduleContact(ProjectileRuntime.Time(due), Current, () =>
+        {
+            double before = path.Distance;
+            path.Advance(pending.Aim, Math.Min(Math.Max(0, limit - before), (due - previous) * speed), player.Layout, player.Barrier);
+            previous = due;
+            if (path.Distance > before + .01) stages++;
+            bool stopped = path.Stopped || path.Distance >= limit - .01;
+            var points = path.WavePoints();
+            if (stopped && points[^1] != path.End) points = [.. points, path.End];
+            var (hitMore, stageMore) = ChargedDashDamage(own, release, stopped, stages);
+            var hit = new HashSet<uint>();
+            for (int i = 0; i < points.Length; i++)
+            {
+                var at = points[i];
+                int radius = ChargedDashRadius(path.Progress, scale, i == points.Length - 1 ? finalRadius + (release ? 5 : 0) : 0);
+                long impact = ProjectileRuntime.Time(due + i * ChargedDashWaveStep);
+                session.ScheduleContact(impact, Current, () =>
+                {
+                    if (ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, at, radius,
+                        ProjectileWorldTime(player), pending.UseOffHand, damageScale: hitMore * stageMore,
+                        sequence: pending.Sequence, lineOfSight: true,
+                        contactFilter: (id, _) => !hit.Contains(id), onHit: id => hit.Add(id)))
+                        session.Enqueue(() => PublishMinionOutcomes(player));
+                });
+            }
+        });
     }
 
     static void ReleaseCompanionBaneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
