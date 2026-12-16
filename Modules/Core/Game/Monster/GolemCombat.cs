@@ -319,7 +319,8 @@ public static partial class Game
                 && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
                     && CanHitFromHere(a, clearShot)))
             .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
-            .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
+            .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
+                || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
         {
@@ -367,6 +368,8 @@ public static partial class Game
     static bool GolemDashPath(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) to) =>
         ClientPathfinder.LineBelow(from, to, (x, y) =>
             player.Layout.WalkableFor(x, y, LivingCollision.Size(m)) && !player.Barrier.Contains((x, y)) ? 0 : 1, 1);
+
+    const int NeedleHorrorRainOfSpines = 1354;
 
     // Standard skeletons carry 10844 (MonsterQuickDodgeRunUnarmed); Statue/Mannequin skins carry 10857 (MonsterQuickDodgeRun).
     static bool IsSkeletonDashEffect(int effect) => effect is 10844 or 10857;
@@ -901,6 +904,13 @@ public static partial class Game
             System.Diagnostics.Debug.Assert(fall.Radius > 0 && storm.DelayMs > 0);
             foreach (var (when, cell) in StormFalls(scaled, now, action.Aim, g.Id, (ushort)action.Generation))
                 g.Pulses.Add(new(fall, cell, when, 1, Once: true) { Next = when });
+            return;
+        }
+        if (a.Effect == NeedleHorrorRainOfSpines)
+        {
+            // spinerain.ao: impact particles play 197 ms into the falling effect.
+            double landAt = now + .197;
+            g.Pulses.Add(new(a, action.Aim, landAt, 1, Once: true) { Next = landAt });
             return;
         }
         if (a.Effect == 9511)
