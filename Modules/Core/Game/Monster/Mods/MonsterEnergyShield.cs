@@ -182,11 +182,11 @@ public static partial class Game
         while (from < until)
         {
             double next = until, blockedUntil = from;
-            foreach (var curse in monster.Curses.Applications)
+            foreach (var (applied, ends) in monster.Curses.RechargeBlockedPeriods())
             {
-                if (!curse.PreventsEnergyShieldRecharge || curse.Until <= from) continue;
-                if (curse.Applied <= from) blockedUntil = Math.Max(blockedUntil, curse.Until);
-                else next = Math.Min(next, curse.Applied);
+                if (ends <= from) continue;
+                if (applied <= from) blockedUntil = Math.Max(blockedUntil, ends);
+                else next = Math.Min(next, applied);
             }
             if (blockedUntil > from) from = blockedUntil;
             else
@@ -203,6 +203,8 @@ public static partial class Game
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
+        double from = now - seconds;
+        m.ExistingCurses?.ForgetRechargeBlocksThrough(from);
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
         uint ceiling = MonsterRecoveryCeiling(m, state.Current, state.Max);
         if (state.Current >= ceiling)
@@ -212,7 +214,6 @@ public static partial class Game
         }
         var effects = m.Effects;
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
-        double from = now - seconds;
         // Monster.ot has a four-second base delay, but shares the 2000% per minute recharge rate.
         int Get(uint key) => key is Stat.MapPlayersNoRegenerationIncludingEs or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal
             or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];

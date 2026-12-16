@@ -72,7 +72,8 @@ public static partial class Game
             redirected = true;
             if (monster.Effects[Stat.CannotRecoverLife] != 0) continue;
             var carry = VampiricLeechCarries.GetOrCreateValue(monster);
-            uint life = RecoveryPool.Advance(monster.Life, monster.MaxLife,
+            uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+            uint life = RecoveryPool.Advance(monster.Life, ceiling,
                 overTime ? recovery * MinionLifeRecoveryMultiplier(monster) : recovery, ref carry.Life);
             if (life == monster.Life) continue;
             monster.Life = life;
@@ -114,6 +115,11 @@ public static partial class Game
     static bool MinionShieldLeeching(GolemState.Golem minion, double now)
     {
         if (!MinionShieldLeeches.TryGetValue(minion, out var leech)) return false;
+        if (MonsterLeechFor(minion.Monster, minion.MaximumShield).Shield.CannotLeech)
+        {
+            MinionShieldLeeches.Remove(minion);
+            return false;
+        }
         if (minion.ShieldPool.Full) TrimFullMinionShieldLeech(minion, leech, now);
         return leech.Active(now);
     }
@@ -152,7 +158,8 @@ public static partial class Game
         leech.Configure(now, new(rules.ShieldSpeed, rules.Shield.MaximumPerSecond, 1));
         double recovery = leech.TakeRecovery(now);
         if (!shield.Full && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
-            shield.Gain(recovery * Math.Max(0, 1 + effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d));
+            shield.Gain(recovery * Math.Max(0, 1 + effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d),
+                MonsterRecoveryCeiling(minion.Monster, shield.Current, shield.Maximum));
         if (shield.Full) TrimFullMinionShieldLeech(minion, leech, now);
         if (shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
     }
@@ -165,7 +172,11 @@ public static partial class Game
 
     static void TrimFullMinionShieldLeech(GolemState.Golem minion, LeechRecoveryState leech, double now)
     {
-        if (KeepsMinionShieldLeech(minion)) return;
+        if (KeepsMinionShieldLeech(minion))
+        {
+            leech.TakeRecovery(now);
+            return;
+        }
         if (KeepsMinionAttackShieldLeech(minion)) leech.ClearNonAttack(now);
         else leech.Clear(now);
     }

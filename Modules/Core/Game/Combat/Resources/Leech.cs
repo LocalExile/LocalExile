@@ -220,7 +220,7 @@ public static partial class Game
                 if (session.ConvertsLifeToEnergyShield) amounts.Life = 0;
             }
         }
-        if (sources.LifeOnLeechingHit > 0 && (session.Life.Active(now) || session.Mana.Active(now) || session.EnergyShield.Active(now)))
+        if (sources.LifeOnLeechingHit > 0 && session.Active(now) is var active && (active.Life || active.Mana || active.EnergyShield))
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnLeechingHit);
         if (sources.ManaOnCursedSpellHit > 0 && target.HasCurses && target.Curses.HasActive(now))
             gain.Mana = ActorScale.Saturate((long)gain.Mana + sources.ManaOnCursedSpellHit);

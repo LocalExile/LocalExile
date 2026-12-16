@@ -54,6 +54,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     {
         if (redirected == lifeRecoveryRedirected) return;
         SettleRedirectedLife(now);
+        if (!immortalAmbition && fullLife && redirected) Life.TakeRecovery(now);
         lifeRecoveryRedirected = redirected;
         DisplayChanged?.Invoke();
     }
@@ -105,7 +106,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         bool redirect = replacement(Stat.VirtualLifeLeechAppliesToEnergyShieldOnFullLife) is int route
             ? route != 0 : get(Stat.KeystoneSoulTether) != 0 || get(Stat.LifeLeechAppliesToEnergyShieldOnFullLife) != 0
                 || get(Stat.VirtualLifeLeechAppliesToEnergyShieldOnFullLife) != 0;
-        if (redirect && !immortalAmbition) routedAt = now;
+        if (redirect && !immortalAmbition)
+        {
+            if (fullLife && !lifeRecoveryRedirected) Life.TakeRecovery(now);
+            routedAt = now;
+        }
         // Active(now) settled the old route. Previously earned ES still belongs to the next payout.
         immortalAmbition = redirect;
         keepLife = immortalAmbition || (replacement(Stat.VirtualLifeLeechDoesNotStopAtFullLife) is int lifeOverleech

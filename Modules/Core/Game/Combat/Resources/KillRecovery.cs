@@ -134,7 +134,7 @@ public static partial class Game
         // The corpse keeps its killing hit's ailments (wiki Ailment: they count as killing an affected enemy); a
         // shattered one kept only that it was frozen.
         double now = ProjectileWorldTime(player);
-        var k = session.OnKill.For(m.Ignites.Burning || m.Ignites.DiedBurning,
+        var k = session.OnKill.For(m.Ignites.IgnitedAt(now) || m.Ignites.DiedBurning,
             m.ChilledAtDeath ?? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             m.ShockedAtDeath ?? m.Ailments.ShockedAtDeath(now), m.FrozenAtDeath ?? m.Ailments.FrozenAtDeath(now));
         var conditions = session.OnKill.When;
@@ -151,7 +151,7 @@ public static partial class Game
         if (conditions.LifePctPerWither != 0 && m.WitherStacksAtDeath > 0)
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + (long)m.WitherStacksAtDeath * conditions.LifePctPerWither) };
         // The curse can transfer before the kill event finishes.
-        var curses = m.CurseStatsAtDeath ?? m.ExistingCurses?.Stats;
+        var curses = m.CurseStatsAtDeath ?? m.ExistingCurses?.StatsAt(now);
         k = k with
         {
             Life = session.RecoversLife && !session.LifeGainOnHitBlocked
@@ -192,7 +192,7 @@ public static partial class Game
                 ref session.ManaInstantCarry);
         double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
-        if (life < player.PlayerLife || mana < player.PlayerMana || shieldGain > 0) TrimLeechLocked(player);
+        if (life != player.PlayerLife || mana != player.PlayerMana || shieldGain > 0 || k.EnergyShieldLossPct > 0) TrimLeechLocked(player);
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;
     }

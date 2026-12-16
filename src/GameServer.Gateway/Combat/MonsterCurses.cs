@@ -98,6 +98,7 @@ public sealed class MonsterCurses(Action? changed = null)
     List<Curse>? endedTriggers;
     List<uint>? soulRecipients;
     List<(double From, double Until, int Percent)>? endedRegeneration;
+    List<(double From, double Until)>? endedRechargeBlocks;
     List<(uint Caster, double From, double Until)>? endedMarks;
 
     public IEnumerable<Curse> Applications => parallelHexes is { Count: > 0 } concurrent
@@ -302,13 +303,35 @@ public sealed class MonsterCurses(Action? changed = null)
         return result;
     }
 
-    public void ForgetRegenerationThrough(double now) => endedRegeneration?.RemoveAll(period => period.Until <= now);
+    public void ForgetRegenerationThrough(double now)
+    {
+        endedRegeneration?.RemoveAll(period => period.Until <= now);
+        endedRechargeBlocks?.RemoveAll(period => period.Until <= now);
+    }
+
+    public void ForgetRechargeBlocksThrough(double now) => endedRechargeBlocks?.RemoveAll(period => period.Until <= now);
+
+    public IEnumerable<(double From, double Until)> RechargeBlockedPeriods()
+    {
+        if (endedRechargeBlocks is not null)
+            foreach (var period in endedRechargeBlocks) yield return period;
+        foreach (var curse in Applications)
+            if (curse.PreventsEnergyShieldRecharge && curse.Until > curse.Applied)
+                yield return (curse.Applied, curse.Until);
+    }
 
     void EndRegeneration(Curse curse, double now)
     {
         double until = Math.Min(curse.Until, now);
         if ((curse.PreventsLifeRegeneration || curse.LifeRegenerationPct < 0) && until > curse.Applied)
             (endedRegeneration ??= []).Add((curse.Applied, until, curse.PreventsLifeRegeneration ? int.MinValue : curse.LifeRegenerationPct));
+    }
+
+    void EndRechargeBlock(Curse curse, double now)
+    {
+        double until = Math.Min(curse.Until, now);
+        if (curse.PreventsEnergyShieldRecharge && until > curse.Applied)
+            (endedRechargeBlocks ??= []).Add((curse.Applied, until));
     }
 
     void EndMark(Curse curse, double now)
@@ -345,6 +368,7 @@ public sealed class MonsterCurses(Action? changed = null)
         if (previous is not null)
         {
             EndRegeneration(previous, curse.Applied);
+            EndRechargeBlock(previous, curse.Applied);
             EndMark(previous, curse.Applied);
             if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
                 (endedTriggers ??= []).Add(previous);
@@ -509,6 +533,7 @@ public sealed class MonsterCurses(Action? changed = null)
             if (now is double at)
             {
                 EndRegeneration(curse, at);
+                EndRechargeBlock(curse, at);
                 EndMark(curse, at);
             }
             if (curse.TriggerOnEnd is not null) (endedTriggers ??= []).Add(curse);
@@ -528,6 +553,7 @@ public sealed class MonsterCurses(Action? changed = null)
         endedTriggers = null;
         soulRecipients = null;
         endedRegeneration = null;
+        endedRechargeBlocks = null;
         endedMarks = null;
         HexTransferResolved = false;
         if (All.Count > 0) { All.Clear(); parallelHexes?.Clear(); Rebuild(); }

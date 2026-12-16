@@ -23,7 +23,7 @@ public static partial class Game
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
             if (hit.Life == 0)
             {
-                RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.Stats)
+                RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
                     ?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
                 minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
@@ -124,7 +124,9 @@ public static partial class Game
         var body = fighter.Monster;
         if (life <= 0 || body.Dead || body.Life == 0 || body.Life >= body.MaxLife || !GolemCurrent(player, fighter)
             || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
-        body.Life = (uint)Math.Min(MonsterRecoveryCeiling(body, body.Life, body.MaxLife), body.Life + life);
+        uint ceiling = MonsterRecoveryCeiling(body, body.Life, body.MaxLife);
+        if (body.Life >= ceiling) return;
+        body.Life = (uint)Math.Min(ceiling, body.Life + life);
         if (body.Life == body.MaxLife) ClearMinionLifeLeechOnFullLocked(player, fighter, AreaTime(player));
         player.Minions.OutputQueue.Add(new([], null, fighter.Id, body, PlayerMinions.OutputKind.Life));
     }

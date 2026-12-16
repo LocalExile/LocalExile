@@ -118,15 +118,20 @@ public static partial class Game
         else if (RecoveryStat(Stat.NoLifeRegeneration) == 0)
             recovery += flatRegen + m.MaxLife * proportionalRegen;
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
+        if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
         g.Regeneration += recovery * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
-        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(player, g, now, recoveryRate));
-        if (heal > 0 && m.Life < m.MaxLife)
+        int leechedLife = TakeMinionLifeLeech(player, g, now, recoveryRate);
+        if (RecoveryStat(Stat.CannotRecoverLife) != 0) leechedLife = 0;
+        heal = ActorScale.Saturate((long)heal + leechedLife);
+        uint lifeCeiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+        if (heal > 0 && m.Life < lifeCeiling)
         {
-            m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
+            m.Life = (uint)Math.Min(lifeCeiling, (long)m.Life + heal);
             if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
         }
+        if (m.Life >= lifeCeiling) g.Regeneration = 0;
         if (g.RecoveryFlasks is not null && m.Life == m.MaxLife)
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
@@ -134,13 +139,16 @@ public static partial class Game
         if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
             PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
-        g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
+        uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
+        g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
         if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
         {
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
             if (now >= flaskShield.Until) MinionFlaskShieldRegeneration.Remove(g);
         }
-        if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);
+        if (convertedRegen > 0 && RecoveryStat(Stat.CannotRecoverEnergyShield) == 0
+            && RecoveryStat(Stat.NoEnergyShieldRecovery) == 0)
+            g.ShieldPool.Gain(convertedRegen, shieldCeiling);
         RecoverMinionShieldLeech(g, now);
         PublishEnergyShieldLocked(player, g);
         if (!MinionPowered(player, g, now))

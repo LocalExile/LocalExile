@@ -1150,9 +1150,9 @@ public static partial class Game
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
         if (m.Life >= ceiling) { m.Regen = 0; return; }
-        // Leech already applies its recovery multiplier when settling each time segment.
+        // Spread poison regeneration and leech already apply LifeRecoveryRatePlusPct when settling.
         double rateMultiplier = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
-        double total = m.Regen + (recovery + periodicRecovery + spreadRecovery) * rateMultiplier + leechRecovery;
+        double total = m.Regen + (recovery + periodicRecovery) * rateMultiplier + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Min(ceiling - m.Life, Math.Floor(total + 1e-9));
         m.Regen = Math.Max(0, total - whole);
         if (whole == 0) return;
