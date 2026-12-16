@@ -13,6 +13,10 @@ public static partial class Game
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
         m.NoRewards || BossMods.NoRewards(m.Variety);
 
+    // shortcut: the invitation rate is unpublished, replace this estimate when a measured rate is available.
+    internal static bool RollFearedBossUnique(Random rng) => rng.Next(10) == 0;
+
+
     static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
@@ -295,7 +299,10 @@ public static partial class Game
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
-                if (!hasDedicatedDrops)
+                bool fearedSirus = player.Layout.Id == "MavenHub"
+                    && MapBossFights.Current.InvitationOf(MapRunOf(player)?.ItemRow ?? 0)?.Id == "Void5"
+                    && boss.Id == MapBossFights.WalkingSirus;
+                if (!hasDedicatedDrops && (!fearedSirus || RollFearedBossUnique(rng)))
                 {
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).

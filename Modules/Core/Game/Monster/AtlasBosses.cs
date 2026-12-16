@@ -961,6 +961,9 @@ static class AtlasBosses
     {
         var current = DropDataProvider.Default.Current;
         bool dread = drop.Monster.VarietyId is DreadBoss or DreadBossGauntlet or DreadBossUber or DreadBossUberGauntlet;
+        if (dread && drop.Player.Layout.Id == "MavenHub"
+            && MapBossFights.Current.InvitationOf(MapRunOf(drop.Player)?.ItemRow ?? 0)?.Id == "Void5"
+            && !RollFearedBossUnique(AreaRng(drop.Player))) return;
         var table = drop.Monster.VarietyId switch
         {
             FearBoss or FearBossGauntlet => IncarnationDrops(current, FearBoss, ref _fearDrops),
