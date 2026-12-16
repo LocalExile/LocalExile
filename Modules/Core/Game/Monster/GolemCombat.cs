@@ -22,6 +22,7 @@ public static partial class Game
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
+    const int SpectreHydraBarrage = 6040;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
@@ -1854,8 +1855,7 @@ public static partial class Game
             }
             return;
         }
-        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
-            () => new(profile, owner, owner, 1, from, to)
+        ProjectileUse Shot(ProjectileProfile flight) => new(flight, owner, owner, 1, from, to)
             {
                 Payload = offense, ReturnAnchor = canReturn ? owner : null, ProjectileTargets = landings,
                 TargetPierce = !a.Attack.Spell && mods[Stat.AlwaysPierceBurningEnemies] != 0
@@ -1866,7 +1866,22 @@ public static partial class Game
                 TargetSplit = (target, at) => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
                     ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
                         at / (double)ProjectileRuntime.QuantaPerSecond) : 0
-            });
+            };
+        if (a.Effect == SpectreHydraBarrage)
+        {
+            int generation = g.Monster.ActionGeneration;
+            int count = Math.Clamp(profile.Count, 1, 256);
+            double interval = Math.Max(0, g.Monster.BusyUntil - now) / count;
+            var arrow = profile with { Count = 1, SpreadRadians = 0, HitRule = new(ProjectileHitScope.Projectile) };
+            System.Diagnostics.Debug.Assert(interval == 0 || now + (count - 1) * interval < g.Monster.BusyUntil);
+            for (int i = 0; i < count; i++)
+                session.Schedule(ProjectileRuntime.Time(now + i * interval),
+                    () => GolemCurrent(player, g) && !g.Monster.Dead && g.Monster.ActionGeneration == generation,
+                    () => Shot(arrow));
+            return;
+        }
+        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
+            () => Shot(profile));
     }
 
     static void GolemMeteorLocked(Player player, GolemState.Golem g, double now)
