@@ -167,7 +167,7 @@ public static partial class Game
                     Level = gem.Level,
                     SkillStats = gem.Stats,
                     CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
-                    Penetration = Penetration.Of(playerStats, Stats, true, gem.Stats),
+                    Penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats),
                     ResistanceMods = HitResistMods(playerStats, gem.Stats),
                     ReturnMultiplier = ProjectileReturn.DamageMore(Get),
                 },

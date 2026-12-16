@@ -25,6 +25,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check guardian hits and life recovery as charges reach their cap and expire in a party.
   Compare a hired mercenary with the same charge bonuses before and after changing equipment.
 
+- Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
+  temporary leech and recent hit bonuses without losing permanent equipment effects.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
 - Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
@@ -138,7 +141,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
     projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
   - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
-  - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
+  - Attributes: check signed equipment cycles, conversions and mercenary gates after swapping attribute gear.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,

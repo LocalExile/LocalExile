@@ -27,6 +27,7 @@ public sealed class GolemState
         public double UnholyMightUntil;
         public double Regeneration;
         public double RagingSpiritSelfDamageCarry;
+        public double PoisonChaosCarry, PoisonNonChaosCarry;
         public double DeathsOathFrom, DeathsOathUntil, DeathsOathDps, DeathsOathCarry;
         public Flasks.Effects? RecoveryFlasks;
         public UtilityFlasks.Effects? UtilityFlasks;
@@ -51,6 +52,7 @@ public sealed class GolemState
         public double ItemShockedGroundReadyAt;
         public double LastShockedEnemyAt = double.NegativeInfinity;
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
+        public double SuppressedAt = double.NegativeInfinity;
         public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];
         public bool AnimatedLingeringBlade;
@@ -107,6 +109,7 @@ public sealed class GolemState
     public sealed record Pulse(Ability Ability, (int X, int Y) At, double Until, double Interval, bool Follows = false, bool Once = false)
     {
         public double Next;
+        public double DamageMultiplier { get; init; } = 1;
         public readonly HashSet<uint> Hit = [];
     }
 

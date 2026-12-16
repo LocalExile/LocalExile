@@ -126,6 +126,21 @@ public static partial class MapEssences
         return total;
     }
 
+    public static GroundContact EssenceGroundContactAt(Player player, (int X, int Y) at, double now)
+    {
+        if (player.Instance is not { } instance || !GroundZones.TryGetValue(instance, out var zones)) return GroundContact.None;
+        var contact = GroundContact.None;
+        lock (zones)
+            foreach (var zone in zones)
+            {
+                if (now >= zone.Until || Dist(at, zone.At) > zone.Radius) continue;
+                if (zone.Burning) contact |= GroundContact.Burning;
+                if (zone.Ailment == PlayerElementalAilments.Kind.Chill) contact |= GroundContact.Chilled;
+                if (zone.Ailment == PlayerElementalAilments.Kind.Shock) contact |= GroundContact.Shocked;
+            }
+        return contact;
+    }
+
     static async Task TickGroundZones(Player conn)
     {
         if (conn.Closed || conn.LeavingArea) return;

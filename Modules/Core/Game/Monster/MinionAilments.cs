@@ -10,6 +10,7 @@ public static partial class Game
     {
         public WeaponProfile Hand { get; init; }
         public GolemState.Ability? ContactArea { get; init; }
+        public IReadOnlyDictionary<DamageType, (GolemState.Ability Strike, GolemState.Ability FollowUp)>? WildStrike { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
         public TargetStateContext TargetContext { get; init; }
