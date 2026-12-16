@@ -124,6 +124,15 @@ public static partial class Game
             return;
         if (!RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
+        if (SupportedHitInputsFor(player, source.Id, area: true, capturedGem: gem) is not { } inputs) return;
+        var weapon = WeaponFor(player);
+        var snapshot = new WeaponAreaTriggerSnapshot(playerStats, inputs,
+            CaptureSkillCriticalRoll(player, source.Id),
+            SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
+                extraBaseCrit: 0, caster: playerStats),
+            SupportedCriticalMultiplier(player, gem, weapon, playerStats, AttackHand.Main),
+            weapon.LocalSources);
+
         // Consume one Void Arrow and restart accrual timer if we were capped.
         var state = VoidArrowStates.GetOrCreateValue(player);
         bool wasFull = state.Held >= state.Maximum;
@@ -147,13 +156,6 @@ public static partial class Game
             CannotReturn = true,
         };
         var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
-        if (SupportedHitInputsFor(player, source.Id, area: true, capturedGem: gem) is not { } inputs) return;
-        var snapshot = new WeaponAreaTriggerSnapshot(playerStats, inputs,
-            CaptureSkillCriticalRoll(player, source.Id),
-            SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
-                extraBaseCrit: 0, caster: playerStats),
-            SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats, AttackHand.Main),
-            WeaponFor(player).LocalSources);
         int epoch = player.ProjectileEpoch;
         session.ReleaseNow(new(profile, actor, actor, 1, origin, destination)
         {
@@ -214,16 +216,17 @@ public static partial class Game
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
         var rng = AreaRng(player);
+        var resolvedWeapon = snapshot is null ? weapon ?? WeaponFor(player) : null;
+        var local = snapshot is null ? resolvedWeapon!.LocalSources : snapshot.WeaponLocal;
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-            elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
-        var local = snapshot is null ? (weapon ?? WeaponFor(player)).LocalSources : snapshot.WeaponLocal;
+            elementalSkill: IsElementalSkill(player, gem.Effect), area: true).ForWeapon(local);
         var mods = HitResistMods(playerStats, gem.Stats, local);
         var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
         var criticalRoll = snapshot is null ? CaptureSkillCriticalRoll(player, skillId) : snapshot.CriticalRoll;
         int critChance = snapshot?.CritChance ?? SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = snapshot?.BaseCritMult ??
-            SupportedCriticalMultiplier(player, gem, weapon ?? WeaponFor(player), playerStats, hand);
+            SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
         int hits = 0;
 
         foreach (var centre in centres)

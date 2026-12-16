@@ -194,6 +194,7 @@ public static partial class Game
             var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
             double multiplier = placement?.DamageMore ?? more;
             var context = new SkillDamageContext(SkillHitKind.Secondary, caster);
+            if (context.Suppressed) return;
             DamagePacket ResolveHit(DamagePacket damage) => context.Hit(PlayerHitDamage.Resolve(damage, Get, conversion,
                 spell: false, area: true, projectile: false,
                 supportModifiers: modifiers, skillTypes: types, secondary: true)).Scale(multiplier);

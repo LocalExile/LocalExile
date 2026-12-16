@@ -278,15 +278,16 @@ public static partial class Game
         int radius = SkillRadius(player, 24, gem.Stats, spell: !isAttack, gem.Effect, playerStats);
 
         var rng = AreaRng(player);
+        var weapon = isAttack ? WeaponFor(player) : null;
+        var local = weapon?.LocalSources;
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: !isAttack,
-            elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
-        var local = isAttack ? WeaponFor(player).LocalSources : null;
+            elementalSkill: IsElementalSkill(player, gem.Effect), area: true).ForWeapon(local);
         var mods = HitResistMods(playerStats, gem.Stats, local);
         var penetration = Penetration.Of(playerStats, Stats, isAttack, gem.Stats, local);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
-        int baseCritMult = SupportedCriticalMultiplier(player, gem, isAttack ? WeaponFor(player) : null, playerStats);
+        int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {

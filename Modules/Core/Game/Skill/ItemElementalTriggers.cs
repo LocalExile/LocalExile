@@ -566,15 +566,16 @@ public static partial class Game
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
+                var weapon = WeaponFor(player);
+                var local = weapon.LocalSources;
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
-                var local = WeaponFor(player).LocalSources;
+                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 var mods = HitResistMods(playerStats, gem.Stats, local);
                 var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
-                int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
+                int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
