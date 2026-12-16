@@ -58,6 +58,8 @@ public sealed partial class MercenaryModule
         public (PendingCompanionAttack Attack, double Interval, double NextPulse, int Stages)? DivineIre;
         public (MonsterAttack FirstHit, int Charges, double Expires)? Immolation;
         public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
+        public readonly Dictionary<uint, SpawnedMonster> Spectres = [];
+        public bool SpectreSpawning;
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly List<CompanionSummon> ActiveSummons = [];
         public int GuardPoolRemaining;
@@ -632,6 +634,9 @@ public sealed partial class MercenaryModule
         foreach (var (id, sentinel) in comp.DominatedSentinels)
             if (RetireCompanionSentinelLocked(player, id, sentinel)) ids.Add(id);
         comp.DominatedSentinels.Clear();
+        foreach (var (id, spectre) in comp.Spectres)
+            if (RetireCompanionSentinelLocked(player, id, spectre)) ids.Add(id);
+        comp.Spectres.Clear();
         foreach (var (id, fighter) in comp.WeaponFighters)
             if (RetireCompanionSentinelLocked(player, id, fighter)) ids.Add(id);
         comp.WeaponFighters.Clear();
@@ -766,6 +771,12 @@ public sealed partial class MercenaryModule
             var spin = BossKits.AttackFor(player, variety, merc.Level, 2529, (ushort)(0x4000 + baseKit.Count));
             baseKit.Add(new(2529, spin with { Effect = 2529, AreaAtSelf = true, AreaRadius = 16,
                 Range = Math.Max(32, spin.Range), Use = null }, 0));
+        }
+
+        if (combatEffects.Contains(982) && !baseKit.Any(skill => skill.Effect == 982))
+        {
+            var raise = BossKits.AttackFor(player, variety, merc.Level, 982, (ushort)(0x4000 + baseKit.Count));
+            baseKit.Add(new(982, raise with { Effect = 982 }, 0));
         }
 
         if (combatEffects.Contains(11475) && !baseKit.Any(skill => skill.Effect == 11475))
@@ -1885,6 +1896,8 @@ public sealed partial class MercenaryModule
                 goto FlushAsync;
             }
 
+            if (TryStartCompanionSpectreLocked(player, comp, here, now, actionRate)) goto FlushAsync;
+
             // 7. Find nearest hostile target within aggro/owner leash range
             var target = FindCompanionTargetLocked(player, comp, here, ownerAt, now);
             if (target is not { } tgt)
@@ -2998,6 +3011,12 @@ public sealed partial class MercenaryModule
             if (session.Active)
                 session.ReleaseFlameWall(comp.EntityId, effect, own, m.Effects.Stats, m.Walk.Position(now), pending.Aim,
                     more: 1, limitSource: comp.EntityId);
+            return false;
+        }
+
+        if (effect == 982)
+        {
+            QueueCompanionSpectreLocked(player, comp, pending, now);
             return false;
         }
 
@@ -5140,6 +5159,69 @@ public sealed partial class MercenaryModule
             .OrderBy(at => Dist(totem.At, at)).Select(at => ((int X, int Y)?)at).FirstOrDefault();
         if (target is { } aim)
             PulseTotemScorchingRayLocked(player, totem.RaySourceId, totem.At, own, caster, aim, now);
+    }
+
+    static bool TryStartCompanionSpectreLocked(Player player, CompanionRuntime comp, (int X, int Y) here, double now, double actionRate)
+    {
+        if (comp.SpectreSpawning || now < comp.Cooldowns.GetValueOrDefault(982)
+            || comp.Kit.FirstOrDefault(skill => skill.Effect == 982) is not { } raise
+            || NativeMonsterSkillStats(SkillsFor(player), 982, comp.Monster.Level) is not { } stats)
+            return false;
+        foreach (var (id, spectre) in comp.Spectres.ToArray())
+            if (spectre.Dead || now >= spectre.ExpiresAt || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), spectre))
+                comp.Spectres.Remove(id);
+        int cap = Math.Max(1, stats.GetValueOrDefault(Stat.BaseNumberOfSpectresAllowed)
+            + comp.Monster.Effects[Stat.BaseNumberOfSpectresAllowed]);
+        if (comp.Spectres.Count >= cap || SummonCorpse(player, here, 0, Math.Max(15, raise.Attack.Range),
+                cannotUseSpectreCorpses: stats.GetValueOrDefault(Stat.CannotUseSpectreCorpses) != 0, raisingSpectre: true) is not { } corpse)
+            return false;
+        var at = corpse.Walk.Position(now);
+        if (!MeleeArcSight(player, here, at)) return false;
+        StartCompanionSkillLocked(player, comp, raise, here, corpse.ObjectId, corpse, at, null, now, actionRate);
+        return true;
+    }
+
+    static void QueueCompanionSpectreLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var corpse = pending.Target;
+        var actor = comp.Monster;
+        if (corpse.Variety is not { } body || RaisedSpectreVariety(body) is not { Supported: true } variety
+            || NativeMonsterSkillStats(SkillsFor(player), 982, actor.Level) is not { } stats) return;
+        double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.SpectresHaveBaseDurationMs),
+            actor.Effects.Stats.GetValueOrDefault, stats.GetValueOrDefault);
+        if (duration <= 0 || comp.SpectreSpawning) return;
+        var at = corpse.Walk.Position(now);
+        var spot = player.Layout.Near(at);
+        var area = player.Area;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !comp.Closed
+            && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId && !actor.Dead
+            && SummonCorpse(player, at, pending.TargetId,
+                cannotUseSpectreCorpses: stats.GetValueOrDefault(Stat.CannotUseSpectreCorpses) != 0, raisingSpectre: true) == corpse;
+
+        comp.SpectreSpawning = true;
+        ProjectilesFor(player).Enqueue(async () =>
+        {
+            try
+            {
+                if (!Current()) return;
+                byte level = (byte)Math.Clamp(stats.GetValueOrDefault(Stat.RaisedSpectreLevel, actor.Level), 1, 100);
+                uint spawned = await SpawnMonster(player, variety, level, MonsterRarity.Normal, spot.X, spot.Y,
+                    friendly: true, instanceOwned: true, unrisen: false, ownedCurrent: Current,
+                    ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                    owned: (id, spectre) =>
+                    {
+                        spectre.SummonerId = comp.EntityId;
+                        spectre.Aggro = spectre.AlliedFighter = spectre.NoRewards = true;
+                        spectre.ExpiresAt = AreaTime(player) + duration;
+                        comp.Spectres[id] = spectre;
+                        corpse.CorpseConsumed = true;
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(corpse.ObjectId), "Mercenary raises spectre",
+                            WorldId: corpse.ObjectId, RemovesObject: true));
+                    });
+                if (spawned != 0) await PublishMinionOutcomes(player);
+            }
+            finally { comp.SpectreSpawning = false; }
+        });
     }
 
 }
