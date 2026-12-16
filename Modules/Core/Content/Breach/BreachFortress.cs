@@ -154,6 +154,9 @@ public sealed class BreachFortress
         public int Kills { get; set; }
         public int IndirectKills { get; set; }
         public bool Enraged { get; set; }
+        public int? EnrageStartingWave { get; set; }
+        public HashSet<uint> EnragedMonsterIds { get; set; } = [];
+        internal bool EnrageActive => Enraged || EnrageStartingWave <= Wave;
         public double ShieldUntil { get; set; }
         /// <summary>Ailith's Decoy (the Hiveborn go for it instead of her) and Enhanced Flame, as in a Hive.</summary>
         public double DecoyUntil { get; set; }
@@ -958,7 +961,7 @@ public sealed class BreachFortress
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
-            await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.Enraged));
+            await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.EnrageActive));
             int gifts = atlas.RollWombgiftQuantity(2, rng);
             for (int g = 0; g < gifts; g++)
             {
@@ -1152,7 +1155,8 @@ public sealed class BreachFortress
         var pack = FortPacks[rng.Next(FortPacks.Count)];
         var rarity = state.Wave >= state.TotalWaves - 1 && rng.Next(3) == 0 ? MonsterRarity.Rare : atlas.RollPackRarity(rng);
         byte level = AreaLevel(runner);
-        var extra = atlas.BuildMonsterMods(level, isBoss: false, enraged: state.Enraged);
+        bool enraged = state.EnrageActive;
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, enraged: enraged);
         bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
             && (reach is null || reach[y * layout.GridW + x]);
         var spawns = AreaPopulation.AtPacks([(pack, anchor.X, anchor.Y, rarity)], Open,
@@ -1174,6 +1178,7 @@ public sealed class BreachFortress
                     if (escape) state.EscapeMonsterIds.TryAdd(id, 0);
                     else state.AllMonsterIds.TryAdd(id, 0);
                     state.WaveSpawned++; made++;
+                    if (enraged) state.EnragedMonsterIds.Add(id);
                     if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.Aggro = true;
                 }
             }
@@ -1242,7 +1247,7 @@ public sealed class BreachFortress
                 }
                 break;
             case 9: // Enrage Hiveborn
-                state.Enraged = true;
+                state.EnrageStartingWave ??= state.Wave + 1;
                 break;
             case 0: // Bombard the Hiveborn: a meteor shower (Step drops the meteors)
                 state.BombardUntil = now + BreachHive.BombardSeconds;
@@ -1629,7 +1634,8 @@ public sealed class BreachFortress
             if (state.Phase == PhaseDefense) state.WaveKills++;
             var atlas = AtlasOf(actor, state);
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
-            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: state.Enraged);
+            bool enraged = state.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
+            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: enraged);
             Save(instance, state);
         }
         finally { state.Gate.Release(); }
