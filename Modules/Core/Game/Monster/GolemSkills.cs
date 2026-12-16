@@ -947,6 +947,7 @@ public static partial class Game
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == EldritchEyeChannel) range = EldritchEyeBeamLength;
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
+            if (SpectreIncaLaser(effect)) range = 105;
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
             if (dominanceSunder) range = DominanceSunderLength;
@@ -954,7 +955,7 @@ public static partial class Game
                 zombieSlam ? Own(Stat.ZombieSlamAreaOfEffectPlusPct) : 0);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
-            double? contactFraction = dominanceSunder
+            double? contactFraction = SpectreIncaLaser(effect) ? VaalOversoul.LaserContactFraction : dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
@@ -1179,6 +1180,7 @@ public static partial class Game
             var row = GolemData.Skill(SkillsFor(player), ability.Effect, level);
             var stats = new Dictionary<uint, int>(ability.Stats);
             foreach (var (key, value) in ability.Attack.InPlaceSkillStats()) stats[key] = value;
+            if (SpectreIncaLaser(ability.Effect)) stats[Stat.SkillRepeatCount] = 0;
             foreach (var (type, range) in ability.Attack.Damage.Components)
             {
                 string kind = ability.Attack.Spell ? "spell" : "attack", slug = type.ToString().ToLowerInvariant();

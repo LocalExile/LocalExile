@@ -25,6 +25,7 @@ public static partial class Game
     const int SpectreHydraBarrage = 6040;
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
+    static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
@@ -915,6 +916,19 @@ public static partial class Game
             System.Diagnostics.Debug.Assert(fall.Radius > 0 && storm.DelayMs > 0);
             foreach (var (when, cell) in StormFalls(scaled, now, action.Aim, g.Id, (ushort)action.Generation))
                 g.Pulses.Add(new(fall, cell, when, 1, Once: true) { Next = when });
+            return;
+        }
+        if (SpectreIncaLaser(a.Effect))
+        {
+            var origin = ProjectileSession.Vector(at);
+            var direction = (ProjectileSession.Vector(action.Aim) - origin).Unit;
+            foreach (var (id, target) in player.Area.MonstersNear(at, a.Attack.Range + 8).ToArray())
+            {
+                var offset = ProjectileSession.Vector(target.Walk.Position(now)) - origin;
+                var closest = direction * Math.Clamp(offset.Dot(direction), 0, a.Attack.Range);
+                if ((offset - closest).Length <= 3 + LivingCollision.Size(target))
+                    GolemHitLocked(player, g, a, id, target, now);
+            }
             return;
         }
         if (a.Effect == NeedleHorrorRainOfSpines)
