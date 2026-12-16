@@ -356,6 +356,7 @@ public static partial class Game
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
+                rolled = GameEvents.WithOutgoingDamage(player, playerStats, m, rolled);
                 rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
                     Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
