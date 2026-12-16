@@ -1459,7 +1459,9 @@ public static partial class Game
                 + IcicleMineCriticalChance(target, now),
             additionalChance: BrittleCriticalChance(target, now),
             additionalBaseChance: HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
-        if (critical && !target.Effects.NoExtraCriticalDamage)
+        if (critical && !target.Effects.NoExtraCriticalDamage
+            && !CriticalHitsDealNoExtraDamage(effects.Stats, a.Stats,
+                a.Attack.Spell || a.Attack.Secondary ? null : g.Weapon?.LocalSources))
         {
             double criticalBonus;
             if (effects[Stat.CriticalStrikeMultiplierIs300] != 0)
