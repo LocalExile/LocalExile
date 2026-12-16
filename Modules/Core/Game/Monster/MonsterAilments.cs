@@ -754,6 +754,7 @@ public static partial class Game
         if (StrongMaims.TryGetValue(m, out var maims)) maimPct = Math.Min(maimPct, -maims.Strongest(now));
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
+        if (m.AbyssalHinderedUntil > now) timedHinder = Math.Max(timedHinder, m.AbyssalHinderPct);
         int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
             Math.Max(granted.Strongest, Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow)));
         int lifeMovement = MonsterLifeMovementPct(m);

@@ -1152,7 +1152,8 @@ public static partial class Game
             m.UnnervedUntil = double.NegativeInfinity;
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
-        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
+        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil),
+            Math.Max(m.AbyssalHinderedUntil, BlightHinder(m, now).Until));
         hinderUntil = Math.Max(hinderUntil, CurseHinder(m, now).Until);
         if (m.WitherHinders is { } witherHinders)
         {
@@ -1356,7 +1357,7 @@ public static partial class Game
         // Its next timed change: a debuff or curse ending.
         void Next(double until) { if (until > now && until < wake) wake = until; }
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
-        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil);
+        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil); Next(m.AbyssalHinderedUntil);
         Next(BlightHinder(m, now).Until);
         if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);

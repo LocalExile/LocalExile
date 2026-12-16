@@ -3566,7 +3566,9 @@ public sealed partial class MercenaryModule
         double duration = use.Seconds > 0 ? use.Seconds : 2.0;
         ushort tag = player.NextBuff++;
 
-        if (use.Stats.Count > 0 || use.BuffRow > 0)
+        // Abyssal Cry carries its enemy movement penalty on the skill, not on the caster.
+        if ((use.Stats.Count > 0 || use.BuffRow > 0)
+            && !use.Stats.ContainsKey(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies))
         {
             for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
             {
@@ -3652,6 +3654,16 @@ public sealed partial class MercenaryModule
                         ApplyIntimidateLocked(enemy, now, now + FlaskGrounds.TauntSeconds / enemy.RecipientDebuffRate,
                             m.Effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => m.Effects[key]);
                 }
+            }
+            if (native is not null && native.ContainsKey(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies))
+            {
+                int radius = SkillArea.Radius(38, native.GetValueOrDefault, spell: false);
+                var targets = player.Area.MonstersNear(here, radius).Where(pair =>
+                    MinionMayTarget(pair.Value) && Dist(here, pair.Value.Walk.Position(now)) <= radius).ToArray();
+                int slow = -native.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
+                    - native.GetValueOrDefault(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies) * targets.Length / 100;
+                foreach (var (_, enemy) in targets)
+                    ApplyAbyssalHinderLocked(enemy, now, duration, slow);
             }
             if (catalog.EffectId(effect) == "IntimidatingCryMercenary")
                 comp.IntimidatingExerts = Math.Max(0, native?.GetValueOrDefault(Stat.SkillEmpowersNextXMeleeAttacks) ?? 0);
