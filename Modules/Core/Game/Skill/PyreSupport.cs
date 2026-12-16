@@ -21,8 +21,9 @@ public static partial class Game
         if (!session.Active || player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea) return;
         int key = CooldownKey(player, source.Effect, source.Id);
         var state = CooldownStateLocked(player, key, cooldown, now);
-        if (!state.Ready || !RandomRolls.Chance(parent.Stats.GetValueOrDefault(PyreTriggerChance), 100, AreaRng(player))
-            || !state.TryUse(now, cooldown)) return;
+        if (!state.Ready || !RandomRolls.Chance(parent.Stats.GetValueOrDefault(PyreTriggerChance), 100, AreaRng(player))) return;
+        bool preventsCooldown = CooldownResetTriggered(player, source.Effect, source.Id, AreaRng(player));
+        if (!preventsCooldown && !state.TryUse(now, cooldown)) return;
 
         const string label = "Call the Pyre";
         var gem = SupportedSkill(player, source.Id);
@@ -37,7 +38,8 @@ public static partial class Game
         if (!lockstep) sequence &= 0x7fff;
         player.CooldownSources[source.Effect] = source.Id;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;
-        state.ConfirmNativeUse(state.UseVersion, source.Id, synchronizeProgress: !lockstep);
+        if (preventsCooldown) state.SynchronizeNativeReset(source.Id, cooldown.BaseMilliseconds);
+        else state.ConfirmNativeUse(state.UseVersion, source.Id, synchronizeProgress: !lockstep);
         bool Current() => session.Active && CurrentGameWork && player.PlayerLife > 0 && !player.Paused
             && GemSourceLifetimeCurrentLocked(player, source.Id, source.Effect, lifetime);
 
@@ -48,7 +50,7 @@ public static partial class Game
             session.World(player.Id, InstanceProtocol.InstantAction(player.Id, source.Id, target.X, target.Y,
                 sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                 $"0x01ce {label} at {target}");
-            if (!lockstep) session.Enqueue(() => SendNativeCooldownRefresh(player));
+            if (preventsCooldown || !lockstep) session.Enqueue(() => SendNativeCooldownRefresh(player));
             if (ServerTrace.Skills)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} pyre trigger at={session.Runtime.Now} pillars={centres.Count}");
         });
