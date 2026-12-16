@@ -8,6 +8,23 @@ public static partial class Game
 {
     static readonly string[] StunAdrenalineInputs = ["stun_seconds", "ms_per_100"];
 
+    static void AddPactBossRewards(Player player, string bossId, int level, List<ItemDrops.Drop> drops, Random rng)
+    {
+        string? pact = bossId switch
+        {
+            "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBoss" => "Ktash",
+            "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshBoss" => "Ghorr",
+            "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleBoss" => "Beidat",
+            "Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss" when level >= 80 => "Lycia",
+            _ => null,
+        };
+        if (pact is null) return;
+
+        if (rng.NextDouble() < 0.002
+            && ModDrop(player, "Unholy Accomplice", level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique)) is { } belt)
+            drops.Add(belt);
+    }
+
     /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
@@ -290,6 +307,7 @@ public static partial class Game
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current,
                         uberForbidden: boss.Id is AtlasBosses.EaterOfWorlds or AtlasBosses.SearingExarch
                             && IsUberBossDrop(boss.Id, map, DropDataProvider.Default.Current, player.Layout.Id, areaLevel)));
+                    AddPactBossRewards(player, boss.Id, m.Level, drops, rng);
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
                 // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
