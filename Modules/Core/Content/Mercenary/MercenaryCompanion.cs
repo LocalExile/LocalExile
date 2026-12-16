@@ -764,6 +764,22 @@ public sealed partial class MercenaryModule
                 Range = Math.Max(32, spin.Range), Use = null }, 0));
         }
 
+        if (combatEffects.Contains(11475) && !baseKit.Any(skill => skill.Effect == 11475))
+        {
+            var steel = BossKits.AttackFor(player, variety, merc.Level, 11475, (ushort)(0x4000 + baseKit.Count));
+            baseKit.Add(new(11475, steel with { Effect = 11475 }, 0));
+        }
+        int steelIndex = baseKit.FindIndex(skill => skill.Effect == 11475);
+        if (steelIndex >= 0)
+        {
+            var skill = baseKit[steelIndex];
+            baseKit[steelIndex] = skill with { Attack = skill.Attack with
+            {
+                AreaAtSelf = true,
+                Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()),
+            } };
+        }
+
         if (combatEffects.Contains(8910) && !baseKit.Any(k => k.Effect == 8910))
         {
             var triggered = BossKits.AttackFor(player, variety, merc.Level, 8910, (ushort)(0x4000 + baseKit.Count));
@@ -2646,6 +2662,7 @@ public sealed partial class MercenaryModule
                 return (skill, null);
             }
             if (HasActiveSelfBuff(comp, skill.Effect, now)) continue;
+            if (skill.Effect == 11475 && !CompanionCanCallSteel(player, comp.Monster, here, now)) continue;
             if (distance > Math.Max(45, skill.Attack.Range)) continue;
             return (skill, null);
         }
@@ -3449,6 +3466,14 @@ public sealed partial class MercenaryModule
     {
         var m = comp.Monster;
         var catalog = SkillsFor(player);
+        if (effect == 11475)
+        {
+            var session = ProjectilesFor(player);
+            if (session.Active && NativeMonsterSkillStats(catalog, effect, m.Level) is { } steel)
+                DetonateCalledImpales(session, m.Walk.Position(now), m.Effects.Stats,
+                    key => ActorScale.Add(key, steel.GetValueOrDefault(key), m.Effects[key]), playerKill: false);
+            return;
+        }
         if (MercenaryTables.AllyBuffOf(catalog.EffectId(effect)) is { } allySpec)
         {
             ExecuteCompanionAllyBuffLocked(player, comp, effect, allySpec, use, now, ref allyStatRefresh);
