@@ -1614,6 +1614,7 @@ public sealed partial class MercenaryModule
             {
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
                         && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)
                     auraRefreshKey = comp.Mercenary.Key;

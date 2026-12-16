@@ -73,6 +73,7 @@ public static class MercenaryEquipment
     {
         internal Presence Watched { get; init; }
         internal Presence Applied { get; init; }
+        internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
@@ -678,7 +679,14 @@ public static class MercenaryEquipment
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
-        bool esRecharging, Presence nearby)
+        bool esRecharging, Presence nearby) =>
+        ComputeActive(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, default);
+
+    internal static ComputedStats ComputeActive(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
+        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -828,6 +836,22 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
+        bool watchCharges = ChargeEffects.HasAny(stats, ChargeScaling.RuleStats);
+        if (watchCharges)
+        {
+            int Held(ChargeType type) => type switch
+            {
+                ChargeType.Endurance => charges.Endurance,
+                ChargeType.Frenzy => charges.Frenzy,
+                ChargeType.Power => charges.Power,
+                _ => 0,
+            };
+            // EvaluateCompanionOffence checks the no-frenzy damage bonus at attack time.
+            int Source(uint key) => key == Stat.DamageWhileNoFrenzyChargesPlusPct ? 0 : stats.GetValueOrDefault(key);
+            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
+                ChargeScaling.Rules, includePhysicalReduction: false))
+                stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + bonus);
+        }
         ApplyEquippedAttributes(stats, mercLevel, conditions);
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
@@ -1096,6 +1120,7 @@ public static class MercenaryEquipment
         {
             Watched = watched,
             Applied = nearby & watched,
+            ChargeSnapshot = watchCharges ? charges : null,
             Weapons = weapons,
             MaxWard = maxWard,
             MaxMana = maxMana,
