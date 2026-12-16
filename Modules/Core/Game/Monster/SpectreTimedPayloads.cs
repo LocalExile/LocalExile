@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -180,6 +181,72 @@ public static partial class Game
     {
         markers.Active.Remove(marker);
         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(marker.Id), null, WorldId: marker.Id, RemovesObject: true));
+    }
+
+    public sealed partial class ProjectileSession
+    {
+        internal void ReleaseSpectreTidalWave(GolemState.Golem spectre, GolemState.Ability impact,
+            (int X, int Y) aim, double now)
+        {
+            // MoveDaemon[93] speed and travel. The wave rig repeats its geometry event every 150 ms, 325 units ahead.
+            const double speed = 30, distance = 150, interval = .15, unitsPerCell = 250d / 23;
+            const double depth = 60 / unitsPerCell, width = 140 / unitsPerCell;
+            var at = spectre.Monster.Walk.Position(now);
+            var origin = Vector(at);
+            var direction = (Vector(aim) - origin).Unit;
+            var perpendicular = new ProjectileVector(-direction.Y, direction.X);
+            double reach = distance * (TraceTerrain(origin, origin + direction * distance)?.Fraction ?? 1);
+            if (reach <= 0) return;
+            var end = origin + direction * reach;
+            double lifetime = reach / speed;
+            long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
+            Runtime.Schedule(start, () =>
+            {
+                if (!Current()) return;
+                // MoveDaemon uses an actor with its own animation events and movement.
+                var area = Player.Area;
+                StagedAttack? wave = null;
+                Enqueue(async () =>
+                {
+                    if (!Current() || Monsters.Find("10273") is not { Supported: true } kind) return;
+                    uint daemon = await SpawnMonster(Player, kind, spectre.Monster.Level, MonsterRarity.Normal,
+                        at.X, at.Y, friendly: true, scripted: true, nonBlocking: true, instanceOwned: true,
+                        extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)],
+                        ownedAdmission: Current);
+                    if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
+                    wave = StagedAttack.Body(Player, daemon, body);
+                    wave.ExpireAfter(Player, lifetime);
+                    var from = body.Walk.Position(AreaTime(Player));
+                    int x = (int)Math.Round(end.X), y = (int)Math.Round(end.Y);
+                    body.Walk.Slide(x, y, lifetime, AreaTime(Player));
+                    await SendWorldRecord(Player, daemon, InstanceProtocol.ActionStarted(daemon, from.X, from.Y,
+                        x, y, AtlasBosses.MoveSkill, Player.NextActionSequence(), Player.MonsterOrderFlags), null);
+                });
+                for (int i = 1; i * interval <= lifetime; i++)
+                {
+                    double elapsed = i * interval;
+                    var centre = origin + direction * (speed * elapsed + 325 / unitsPerCell);
+                    Runtime.Schedule(start + ProjectileRuntime.Time(elapsed), () =>
+                    {
+                        if (!Current()) { wave?.Dispose(); return; }
+                        double hitAt = ProjectileWorldTime(Player);
+                        bool hit = false;
+                        foreach (var (id, target) in Player.Area.MonstersNear((centre.X, centre.Y), width + 8).ToArray())
+                        {
+                            var offset = Vector(target.Walk.Position(hitAt)) - centre;
+                            int size = LivingCollision.Size(target);
+                            if (Math.Abs(offset.Dot(direction)) > depth * .5 + size
+                                || Math.Abs(offset.Dot(perpendicular)) > width * .5 + size
+                                || TraceTerrain(origin, Vector(target.Walk.Position(hitAt))) is not null) continue;
+                            hit |= GolemHitLocked(Player, spectre, impact, id, target, hitAt);
+                        }
+                        if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+                    });
+                }
+            });
+
+            bool Current() => Active && GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
+        }
     }
 
     static void ClearSpectreTimedPayloadsLocked(Player player, GolemState.Golem spectre)

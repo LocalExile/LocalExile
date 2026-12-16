@@ -548,8 +548,10 @@ public sealed class MonsterElementalAilments
             if (combined <= chilling) return null; // The normal hit already evaluated the same cold share.
             chilling = combined;
         }
-        return Apply(new(Kind.Chill, now, now + ChillBaseSeconds, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
-            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
+        double seconds = ChillBaseSeconds * Math.Max(0, 1 + attacker(Stat.ActiveSkillChillDurationPlusPctFinal) / 100d);
+        int minimum = Math.Max(attacker(Stat.ChillMinimumSlowPct), attacker(Stat.ChillMinimumSlowPctFromSkill));
+        return Apply(new(Kind.Chill, now, now + seconds, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
+            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), minimum))
         {
             MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
             ColdTaken = coldTakenFromChill,

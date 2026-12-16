@@ -505,6 +505,9 @@ public static partial class Game
             }
         }
         if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
+        // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
+        // actor carries the presentation at contact, after the normal cast and cooldown.
+        if (a.Effect == NavalTidalWave) return [];
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
         // Contact publishes the authoritative landing position after checking the path again.
         if (IsSkeletonDashEffect(a.Effect))

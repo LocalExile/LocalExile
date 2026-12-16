@@ -14,6 +14,7 @@ public static partial class Game
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
     const int NavalGeyserCast = 11591, NavalGeyserSpawn = 11601, NavalGeyserImpact = 11605;
     const int NavalCannonFire = 10349, NavalCannonImpact = 7603, SlashingHorrorEnrage = 3361;
+    const int NavalTidalWave = 11593, NavalTidalImpact = 11595;
     const int SecretPoliceDaggersCast = 8003,
         SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
     const int EyrieArcherTrickshot = 8124, EyrieArcherScatter = 1858,
@@ -31,7 +32,7 @@ public static partial class Game
 
     static bool SpectreShoulderMortar(int effect) => effect is 9992 or 9994;
 
-    static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
+    static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalTidalWave or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or EldritchEyeChannel or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
@@ -65,7 +66,7 @@ public static partial class Game
                 && distance >= GolemStat(ability.Stats, Stat.ProjectileMinimumRange) : ability.Effect == SerpentSword;
         if (SpectreVarietyStartsWith(fighter, "Metadata/Monsters/LeagueBetrayal/BetrayalSecretPolice2"))
             return ability.Effect == SecretPoliceDaggersCast;
-        if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalGeyserSpawn or NavalGeyserImpact
+        if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalTidalImpact or NavalGeyserSpawn or NavalGeyserImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
             or DemonHarpyScreechImpact or RhexScreechImpact or EldritchEyeBeam
             or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
@@ -216,6 +217,12 @@ public static partial class Game
                         && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
                         GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
             }
+            return true;
+        }
+        if (action.Ability.Effect == NavalTidalWave)
+        {
+            if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalTidalImpact) is { } wave)
+                ProjectilesFor(player).ReleaseSpectreTidalWave(fighter, wave, action.Aim, now);
             return true;
         }
         if (action.Ability.Effect != NavalCannonFire) return false;

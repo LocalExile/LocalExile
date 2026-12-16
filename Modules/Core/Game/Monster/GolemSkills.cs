@@ -694,7 +694,10 @@ public static partial class Game
         int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
         int ignitedIncrease = GolemStat(playerStats, Stat.MinionDamageAgainstIgnitedEnemiesPlusPct)
             + Own(Stat.MinionDamageAgainstIgnitedEnemiesPlusPct);
-        foreach (var (effect, index) in (variety.GrantedEffects ?? []).Select((e, i) => (e, i)))
+        IEnumerable<int> granted = variety.GrantedEffects ?? [];
+        if (golem.Definition.Kind == "Spectre" && granted.Contains(NavalTidalWave))
+            granted = granted.Append(NavalTidalImpact);
+        foreach (var (effect, index) in granted.Select((e, i) => (e, i)))
         {
             var (skillLevel, raw, multiplier, crit) = GolemData.Skill(catalog, effect, level);
             if (effect == ElementalHitCloneShot)
