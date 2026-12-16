@@ -536,46 +536,8 @@ public static partial class Game
         return effects.Evasion(basis, ActorScale.Saturate(increased));
     }
 
-    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now)
-    {
-        var resistance = MonsterHitResistance(m, type, default, now);
-        if (type == DamageType.Physical) return resistance;
-        bool elemental = DamageTypes.IsElemental(type);
-        bool zeroed = (elemental && (m.Effects[Stat.ZeroElementalResistance] != 0
-                || m.ZeroElementalResistanceUntil is { } zero && zero[(int)type] > now))
-            || (type switch
-            {
-                DamageType.Fire => m.Effects[Stat.ZeroFireResistance],
-                DamageType.Cold => m.Effects[Stat.ZeroColdResistance],
-                DamageType.Lightning => m.Effects[Stat.ZeroLightningResistance],
-                DamageType.Chaos => m.Effects[Stat.ZeroChaosResistance],
-                _ => 0,
-            }) != 0;
-        int maxResWithoutEndurance = m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] is not 0 and var noEnduranceMaxRes
-            && MonsterEffectiveCharges(m, ChargeType.Endurance) == 0
-            ? noEnduranceMaxRes : 0;
-        int typedMaxRes = type switch
-        {
-            DamageType.Fire => m.Effects[Stat.BaseMaximumFireDamageResistancePct],
-            DamageType.Cold => m.Effects[Stat.BaseMaximumColdDamageResistancePct],
-            DamageType.Lightning => m.Effects[Stat.BaseMaximumLightningDamageResistancePct],
-            DamageType.Chaos => m.Effects[Stat.BaseMaximumChaosDamageResistancePct],
-            _ => 0,
-        };
-        long rawMax = MonsterModEffects.MaxResistance
-            + (long)m.Effects[Stat.AdditionalMaximumAllResistancesPct]
-            + (elemental ? m.Effects[Stat.AdditionalMaximumAllElementalResistancesPct] : 0)
-            + typedMaxRes + maxResWithoutEndurance
-            - (elemental && m.Effects[Stat.KeystonePrismaticBulwark] != 0 ? 15 : 0);
-        int conditional = zeroed ? 0
-            : type == DamageType.Fire && MonsterOnLowLife(m) ? m.Effects[Stat.FireDamageResistancePctWhenOnLowLife]
-            : type == DamageType.Chaos && !m.Walk.Moving(now) ? m.Effects[Stat.ChaosDamageResistancePctWhenStationary] : 0;
-        return resistance with
-        {
-            Value = ActorScale.Saturate((long)resistance.Value + conditional),
-            Maximum = (int)Math.Clamp(rawMax, 0, DamageModel.MaxResistCap),
-        };
-    }
+    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now) =>
+        MonsterHitResistance(m, type, default, now);
 
     static int CompanionElementalReduction(SpawnedMonster m, double now)
     {

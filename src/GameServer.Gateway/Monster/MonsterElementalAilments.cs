@@ -834,14 +834,14 @@ public sealed class MonsterElementalAilments
 
     // Shaper of Winter can override the 30% chill cap. Shock's 50% cap has additive bonuses.
     // Voltaxic Rift's +40% is carried by the legacy override stat, whose stored value is 100.
-    static int ChillCap(Func<uint, int> attacker)
+    internal static int ChillCap(Func<uint, int> attacker)
     {
         int overrideCap = attacker(Stat.ElementalistChillMaximumMagnitudeOverride);
         int code = overrideCap > 0 ? overrideCap : 30;
         return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("ailment_chill_cap", code, ChillCapInputs, [overrideCap]), 0, int.MaxValue);
     }
 
-    static int ShockCap(Func<uint, int> attacker)
+    internal static int ShockCap(Func<uint, int> attacker)
     {
         int voltaxic = attacker(Stat.UniqueVoltaxicRiftShockMaximumMagnitudeOverride) != 0 ? 1 : 0;
         int bonus = attacker(Stat.ShockMaximumMagnitudePlus);

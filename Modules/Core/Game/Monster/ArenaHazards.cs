@@ -129,30 +129,8 @@ public static class ArenaHazards
             var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) != 0 ? DamagePacket.Empty
                 : PlayerDamageTaken.ShiftOverTime(rawAt(p.Walk.Position(now), false), Get);
             var immune = PlayerImmunities(p); uint before = p.PlayerLife; uint reservedBefore = p.PlayerReservedLife; double shield = p.EnergyShield.Current;
-            // Half a step longer than the step: the next one is never a frame too late to go on with it.
-            if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
-                p.TakingHazardFireUntil = Math.Max(p.TakingHazardFireUntil, now + seconds * 1.5);
             uint manaBefore = p.PlayerMana;
-            int loss = 0;
-            foreach (var type in DamageTypes.ConversionOrder)
-            {
-                int slot = (int)type;
-                double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
-                    : Math.Min(Resistance(p, type) + (type == DamageType.Chaos ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
-                int conditional = type == DamageType.Physical && p.Walk.Moving(now) ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
-                    : type == DamageType.Chaos && p.InCausticCloud ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
-                double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                    + Get(global::Stat.DegenEffectPlusPct) + conditional
-                    + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                    * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.CategoriesAt(now).Life);
-                double takenSeconds = type == DamageType.Fire
-                    ? default(DamageTakenWindow).Without(p.LastStoppedTakingFireAt, p.NoBurningDamageUntil).Seconds(now - seconds, now) : seconds;
-                double amount = (immune.Contains(type) ? 0 : raw[type].Min * Math.Max(0, 1 - resistance / 100d) * takenSeconds * factor) + e.Carry[slot];
-                int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); e.Carry[slot] = amount - damage;
-                loss += type == DamageType.Chaos
-                    ? DamagePlayerChaosOverTime(p, damage, now, stats)
-                    : DamagePlayerNonChaosOverTime(p, type, damage, now, Get);
-            }
+            int loss = ApplyPlayerHazard(p, raw, stats, immune, now, seconds, e.Carry);
             loss = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, loss, now, stats);
             uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - loss), now);
             RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);
