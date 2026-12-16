@@ -836,15 +836,15 @@ public static partial class Game
             ApplyDebilitateLocked(player, monster.ObjectId, monster, now, milliseconds / 1000d);
     }
 
-    static void ApplyDebilitateLocked(Player player, uint id, SpawnedMonster monster, double now, double seconds)
+    static void ApplyDebilitateLocked(Player player, uint id, SpawnedMonster monster, double now, double seconds, uint? caster = null)
     {
         double until = now + seconds / monster.RecipientDebuffRate;
         if (until <= monster.DebilitatedUntil) return;
         if (monster.DebilitateSource != 0)
             player.Area.Buffs.Clear(id, DebilitateBuffRow, monster.DebilitateSource);
-        monster.DebilitateSource = player.Id;
+        monster.DebilitateSource = caster ?? player.Id;
         monster.DebilitatedUntil = until;
-        player.Area.Buffs.Set(id, BuffRows.Spec(DebilitateBuffRow, player.Id, DebilitateStats, until - now));
+        player.Area.Buffs.Set(id, BuffRows.Spec(DebilitateBuffRow, monster.DebilitateSource, DebilitateStats, until - now));
         monster.PresentationChanged?.Invoke();
     }
 

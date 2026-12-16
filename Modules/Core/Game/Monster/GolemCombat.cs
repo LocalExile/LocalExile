@@ -1569,6 +1569,8 @@ public static partial class Game
         PhantasmsOnHitLocked(player, target, g.Source, now, AreaRng(player), g);
         HitLandedLocked(player, target, critical, a.Attack.Spell, a.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: id, enemyWasFullLife: targetWasFullLife);
+            if (GolemStat(a.Stats, Stat.DebilitateOnHitMs) is > 0 and var debilitateMs)
+                ApplyDebilitateLocked(player, id, target, now, debilitateMs / 1000d, caster: g.Id);
         if (melee && damage > 0) MinionFortifyOnHitLocked(player, g, target, rolled, a.Stats, now, random);
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
