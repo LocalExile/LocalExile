@@ -170,7 +170,7 @@ public static partial class Game
                 if (BladefallEffect(effect))
                 {
                     var from = origin ?? Player.Walk.Position(now);
-                    var pattern = CaptureBladefall(gem.Effect, source.Stats);
+                    var pattern = CaptureBladefall(gem.Effect, WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat));
                     if (suspendExtraAreas is not null && !sacrifice.Triggered)
                         SuspendBladefall(gem, source, from, aim, suspendExtraAreas, pattern, more, beidatMore);
                     ReleaseBladefall(gem.Id, pattern, from, aim, Current, volley =>
