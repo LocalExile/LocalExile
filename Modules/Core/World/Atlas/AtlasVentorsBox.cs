@@ -160,9 +160,9 @@ public static partial class AtlasAnomalies
         }
     }
 
-    static async Task DropBoxReward(Player player, EncounterState state, List<Item> rewards)
+    // corrupted is read with the payment: an orb used while this reward is still on its way counts for the next one.
+    static async Task DropBoxReward(Player player, EncounterState state, List<Item> rewards, bool corrupted)
     {
-        bool corrupted = player.Instance.HasState(BoxCorrupted);
         for (int i = 0; i < rewards.Count; i++)
         {
             if (corrupted && ItemsFor(player).ByHash(rewards[i].TypeHash) is { } type)
@@ -196,6 +196,9 @@ public static partial class AtlasAnomalies
         if (state.Cleared || player.PlayerLife == 0)
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (await LiveAnomalyOwner(player, state) is not { } owner) return true;
+        // The box of an earlier discovery cannot be opened any more, so it takes no orb.
+        if (!CurrentBox(player, LoadBox(PersonalStashOf(owner))))
+            return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.ObjX, state.ObjY), 20))
             return await use.Refuse(player, "You are too far from the strongbox.");
         if (use.Find(player) is not { } stack)
@@ -253,10 +256,11 @@ public static partial class AtlasAnomalies
         int opens = box.Opens + 1;
         var next = opens < BoxMaxOpens ? box with { Opens = opens, NextCost = NextBoxCost(cost, rng) } : null;
         if (!CommitBoxOpen(player, owner, state, box, stash, next)) return;
+        bool corrupted = player.Instance.HasState(BoxCorrupted);
         if (next is null) await FinishVentorsBox(player, state, dropping: true);
         else await UpdateVentorAppearance(player, state, next);
         await Send(player, InstanceEntities.Gold(stash.Gold), "0x026e Ventor's Strongbox gold balance");
-        await DropBoxReward(player, state, reward);
+        await DropBoxReward(player, state, reward, corrupted);
         await tell.Tell(next is null ? "The box is spent."
             : $"The box gives up a reward ({opens} of {BoxMaxOpens} opens). The next open costs {next.Cost:N0} Gold.");
     }
@@ -288,8 +292,9 @@ public static partial class AtlasAnomalies
         var reward = success ? RollBoxReward(player, Random.Shared) : null;
         if (success && reward is null) return true;
         if (!CommitBoxOpen(player, owner, state, box, payment: null, next: null)) return true;
+        bool corrupted = player.Instance.HasState(BoxCorrupted);
         await FinishVentorsBox(player, state, success);
-        if (reward is not null) await DropBoxReward(player, state, reward);
+        if (reward is not null) await DropBoxReward(player, state, reward, corrupted);
         await PlayerOf(player).Tell(success ? "You pick the lock. The box is spent." : "The lock breaks. The box is spent.");
         return true;
     }
