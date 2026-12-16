@@ -131,8 +131,12 @@ public static class Charges
     }
 
     /// <summary>One type's charges as an area change hands them on: how many were held and how much of their duration was
-    /// left (seconds).</summary>
-    public readonly record struct Carried(ChargeType Type, int Held, double Remaining);
+    /// left (seconds). <paramref name="Brine"/>: the Brine Charges, held beside the Endurance ones.</summary>
+    public readonly record struct Carried(ChargeType Type, int Held, double Remaining, bool Brine = false)
+    {
+        public Carried(ChargeType type, int held, double remaining) : this(type, held, remaining, false) { }
+        public string Label => Brine ? "brine" : Name(Type);
+    }
 
     /// <summary>A charge buff's count, original deadline, native instance and converted type.</summary>
     public readonly record struct Shown(int Count, double ExpiresAt, ushort Buff, bool Converted = false);
@@ -145,6 +149,7 @@ public static class Charges
     public sealed class State
     {
         public readonly Shown[] Presented = new Shown[3];
+        public readonly BrineCharges Brine = new();
         private readonly int[] held = new int[3];
         private readonly double[] expiresAt = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
         double expiryRate = 1;
@@ -155,6 +160,7 @@ public static class Charges
             rate = Math.Max(.25, rate);
             for (int i = 0; i < expiresAt.Length; i++)
                 expiresAt[i] = RecipientEffectTime.RetimedDeadline(expiresAt[i], now, expiryRate, rate);
+            Brine.Retime(now, expiryRate, rate);
             expiryRate = rate;
         }
 
@@ -267,10 +273,16 @@ public static class Charges
             return true;
         }
 
+        public void ForgetPresented()
+        {
+            Array.Clear(Presented);
+            Brine.ForgetPresented();
+        }
+
         /// <summary>Every gained charge goes (death). Returns whether any was held.</summary>
         public bool Clear()
         {
-            bool any = held.Any(h => h > 0);
+            bool any = held.Any(h => h > 0) | Brine.Clear();
             Array.Clear(held);
             Array.Fill(expiresAt, double.NegativeInfinity);
             return any;
@@ -280,12 +292,21 @@ public static class Charges
         public List<Carried> Carry(double now) =>
             [.. Charges.Types.Where(t => held[(int)t] > 0 && expiresAt[(int)t] > now).Select(t => new Carried(t, held[(int)t], (expiresAt[(int)t] - now) * expiryRate))];
 
+        /// <summary>The Brine Charges an area change carries on; null without any.</summary>
+        public Carried? CarryBrine(double now) => Brine.Held > 0 && Brine.ExpiresAt > now
+            ? new(ChargeType.Endurance, Brine.Held, (Brine.ExpiresAt - now) * expiryRate, Brine: true) : null;
+
         /// <summary>The charges carried from the last area, from <paramref name="now"/> on the new area's clock.</summary>
         public void Restore(IEnumerable<Carried> carried, double now)
         {
             foreach (var c in carried)
                 if (c.Held > 0 && c.Remaining > 0)
                 {
+                    if (c.Brine)
+                    {
+                        Brine.Restore(c.Held, now + c.Remaining / expiryRate);
+                        continue;
+                    }
                     held[(int)c.Type] = c.Held;
                     expiresAt[(int)c.Type] = now + c.Remaining / expiryRate;
                 }

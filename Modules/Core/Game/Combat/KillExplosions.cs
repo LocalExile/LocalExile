@@ -245,12 +245,13 @@ public static partial class Game
             playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats);
     }
 
+    // Call it before the hit is applied.
     internal static StunHit SecondaryExplosionStun(Player player, int sourceEffect, SpawnedMonster target,
         int damage, DamagePacket mitigated, bool critical, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, uint lifeBefore, bool playerOwned)
+        IReadOnlyDictionary<uint, int>? skillStats, bool playerOwned)
     {
         var stun = OwnerStun(player, sourceEffect, target, damage, mitigated, melee: false, spell: false, critical,
-            playerStats, skillStats, lifeBefore, localStunReduction: 0, weaponClass: "");
+            playerStats, skillStats, localStunReduction: 0, weaponClass: "");
         return playerOwned ? stun : stun with { Owner = null };
     }
 
@@ -350,6 +351,10 @@ public static partial class Game
             var targetCull = cull
                 ?? Cull.Of(hitOwned ? ownerStats : null, source?.Skill, critical, spell: false, weaponHit: false)
                     with { OnlyKillsFrozen = ownerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
+            // Before the hit is applied: its stun can give it Culling Strike.
+            var stun = SecondaryExplosionStun(player, source?.Effect ?? -1, enemy, damage, resisted, critical,
+                ownerStats, source?.Skill, hitOwned);
+            if (hitOwned) targetCull = StunCullsLocked(ref stun, targetCull, enemy, ownerStats, source?.Skill, now, rng);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
                 allyAt: at, cull: targetCull, critical: critical, onAccepted: leech is null ? null : LeechFromHit,
                 playerStats: hitOwned ? ownerStats : null, breakdown: resisted) is not { } hit)
@@ -386,10 +391,8 @@ public static partial class Game
                     ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
                         ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
                         playerHit: hitOwned, playerAilmentOwned: hitOwned);
-                    var stun = SecondaryExplosionStun(player, source?.Effect ?? -1, enemy, damage, resisted, critical,
-                        ownerStats, source?.Skill, lifeBefore, hitOwned);
-                    stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 }
+                stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
                 {
                     var targetAt = enemy.Walk.Position(now);
@@ -982,7 +985,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         double factor = MinionAreaDamageFactor(fighter.Monster, type, fighter.Own)
             * MinionNecromancerCorpseDamage(fighter.Monster.Effects)
-            * (1 + 0.04 * (fighter.CombatCharges?.Held(ChargeType.Frenzy) ?? 0));
+            * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, fighter.Monster.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;
         double raw = corpse.MaxLife * (percent / 100d) * factor;
         var packet = DamagePacket.Of(type, raw, raw);

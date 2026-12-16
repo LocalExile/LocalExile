@@ -97,7 +97,8 @@ public static partial class Game
     }
 
     // A hint only: no buff ids or shown records change until a sender owns the real cipher gate.
-    static bool ChargePresentationPending(ChargeSession session, double? now = null) => Charges.Types.Any(type =>
+    static bool ChargePresentationPending(ChargeSession session, double? now = null) =>
+        session.State.Brine.PresentationPending || Charges.Types.Any(type =>
     {
         if (now is double at && session.PresentationHeld(type, at)) return false;
         int count = session.Effective(type); var old = session.State.Presented[(int)type];
@@ -116,6 +117,8 @@ public static partial class Game
         if (step.CountsChanged) { ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
         foreach (var change in session.Presentation(now, () => 1))
             Console.WriteLine($"[gateway] {remote} => charge buff {ChargeBuffs.Apply(change, player, type => ChargeArtVisual(player, type))}");
+        if (session.State.Brine.PresentationPending)
+            Console.WriteLine($"[gateway] {remote} => charge buff {ChargeBuffs.ApplyBrine(player, now)}");
         return (null, step.CountsChanged);
     }
 

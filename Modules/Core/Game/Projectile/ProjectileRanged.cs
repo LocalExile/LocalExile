@@ -268,7 +268,8 @@ public static partial class Game
     }
 
     static int TakeDefaultBowArrows(Player player) =>
-        WeaponProfileFor(player, activeSet: true).Bow ? ChargesOf(player).TakeBowArrows() : 0;
+        WeaponProfileFor(player, activeSet: true).Bow
+            ? ChargesOf(player).TakeBowArrows() + TakeMinionArrows(player, MinionArrows(player, CharacterPlayerStats(player))) : 0;
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.
     static ProjectileProfile OrdinaryRangedProfile(Player player, string projectileId, bool bow, Func<uint, int> get)
@@ -300,7 +301,7 @@ public static partial class Game
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
-        int bowArrows = weapon.Bow ? PendingBowArrows(player) : 0;
+        int bowArrows = weapon.Bow ? NextBowArrows(player, character) : 0;
         int Get(uint key) => ActorScale.Saturate((long)character.GetValueOrDefault(key)
             + (key == Stat.NumberOfAdditionalArrows ? bowArrows : 0));
         // A single default attack record cannot express alternating wand counts. Send the actual

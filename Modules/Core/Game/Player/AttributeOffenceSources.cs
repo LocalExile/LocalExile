@@ -67,16 +67,23 @@ public static class AttributeOffenceSources
         Apply(sources, stats, strength, dexterity, intelligence, GameData.CurrentLeague());
 
     internal static void Apply(Dictionary<uint, int> sources, StatCatalog stats,
-        int strength, int dexterity, int intelligence, LeagueRuntime? league)
+        int strength, int dexterity, int intelligence, LeagueRuntime? league) =>
+        ApplyFrom(sources, sources, strength, dexterity, intelligence, league, fortified: true);
+
+    // Player gear has already passed its item conditions. A guardian keeps the same equipment
+    // through changes to Fortification, so its coefficient is qualified when the actor is rebuilt.
+    internal static void ApplyFrom(Dictionary<uint, int> sources, IReadOnlyDictionary<uint, int> coefficients,
+        int strength, int dexterity, int intelligence, LeagueRuntime? league, bool fortified)
     {
         int[] attributes = [Math.Max(0, strength), Math.Max(0, dexterity), Math.Max(0, intelligence)];
         Dictionary<uint, long> added = [];
         foreach (var (input, output, attribute, group) in Rules)
-            if (input is var coefficient && sources.TryGetValue(coefficient, out int value)
+            if (input is var coefficient && coefficients.TryGetValue(coefficient, out int value)
                 && value != 0 && output is var target)
                 added[target] = added.GetValueOrDefault(target) + (long)value * (attributes[attribute] / group);
         foreach (var (input, output, attribute, group, scale) in FromTable(league))
-            if (sources.TryGetValue(input, out int value) && value != 0)
+            if (coefficients.TryGetValue(input, out int value) && value != 0
+                && (fortified || input != Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified))
             {
                 int groups = attributes[attribute] / group;
                 if (groups == 0) continue;

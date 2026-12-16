@@ -706,6 +706,7 @@ public static partial class Game
                     continue;
                 }
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
+                cull = StunCullsLocked(ref stun, cull, m, playerStats, own, hitAt, AreaRng(player));
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
                     cull: cull, critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
