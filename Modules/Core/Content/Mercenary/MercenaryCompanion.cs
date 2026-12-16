@@ -4117,6 +4117,12 @@ public sealed partial class MercenaryModule
             // Apply support/skill on-hit debuffs (Withered, Covered in Ash, Crushed, skill Debuffs)
             if (!target.Dead)
             {
+                // MercenaryLightningDelayedBlast stat set 2744 grants Unnerve on every successful hit.
+                if (offence.Attack.Effect == 2735)
+                {
+                    target.UnnervedUntil = Math.Max(target.UnnervedUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);
+                    target.PresentationChanged?.Invoke();
+                }
                 if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
                     ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
                 if (offence.CoverInAshChancePct > 0 && rng.Next(100) < offence.CoverInAshChancePct)
