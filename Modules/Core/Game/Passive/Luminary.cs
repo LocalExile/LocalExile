@@ -793,6 +793,8 @@ public static partial class Game
             value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * taken
                 * suppressionFactor * fortificationFactor * finalFactor * PlayerDamageTaken.TypedFinalFactor(type, Get)
                 * (blocked ? PlayerDamageTaken.BlockedPct(type, Get) / 100d : 1)), 0, int.MaxValue);
+            if (type == DamageType.Physical && comp.PhysicalAegis.Exists)
+                value = comp.PhysicalAegis.Absorb(value, now);
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {
                 uint lifeCeiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);

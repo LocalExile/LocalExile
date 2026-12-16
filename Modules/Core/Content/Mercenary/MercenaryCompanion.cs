@@ -427,6 +427,21 @@ public sealed partial class MercenaryModule
         };
 
         activeHandle.Ward.SetMaximum(computed.MaxWard);
+        var aegisSkills = SkillsFor(player);
+        foreach (var rolled in merc.Skills)
+        {
+            if (MercenaryTables.SkillOf(rolled.SkillRow) is not { GrantedEffect: var effect }
+                || aegisSkills.EffectId(effect) != "PhysicalAegisMercenary"
+                || NativeMonsterSkillStats(aegisSkills, effect, merc.Level) is not { } native) continue;
+            int maximum = native.GetValueOrDefault(Stat.AegisUniqueShieldMaxValue);
+            int delay = native.GetValueOrDefault(Stat.AegisRechargeDelayMs);
+            if (maximum <= 0 || delay <= 0) continue;
+            var aegis = activeHandle.PhysicalAegis;
+            aegis.Install(maximum, delay / 1000d, native.GetValueOrDefault(Stat.ActiveSkillDisplayAegisVariation));
+            aegis.Changed = () => PresentCompanionAegis(player, activeHandle, AreaTime(player));
+            PresentCompanionAegis(player, activeHandle, AreaTime(player));
+            break;
+        }
         if (resume is not null)
         {
             // Publish any remapped/added/removed skills, equipment or stat deltas against the retained origin before resuming AI.
@@ -655,6 +670,12 @@ public sealed partial class MercenaryModule
         {
             player.Area.Buffs.Clear(comp.EntityId, SoulEaterBuffRow, comp.EntityId);
             comp.Souls.SentStacks = 0;
+        }
+        if (player.Companion is { } aegisOwner && aegisOwner.EntityId == comp.EntityId && aegisOwner.PhysicalAegis.Exists)
+        {
+            aegisOwner.PhysicalAegis.Changed = null;
+            aegisOwner.PhysicalAegis.Retire();
+            PresentCompanionAegis(player, aegisOwner, comp.LastTick);
         }
         comp.ActiveSelfBuffs.Clear();
         foreach (var (row, source, _) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
@@ -1795,6 +1816,8 @@ public sealed partial class MercenaryModule
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             ApplyCompanionWitheringStepLocked(player, comp, now);
             SyncCompanionSoulsLocked(player, comp, now);
+            if (player.Companion is { } aegisHandle && aegisHandle.EntityId == comp.EntityId && aegisHandle.PhysicalAegis.Advance(now))
+                PresentCompanionAegis(player, aegisHandle, now);
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
@@ -4000,6 +4023,29 @@ public sealed partial class MercenaryModule
             player.Area.Buffs.Set(comp.EntityId, new(SoulEaterBuffRow, comp.EntityId, Stacks: (ushort)count));
         else
             player.Area.Buffs.Clear(comp.EntityId, SoulEaterBuffRow, comp.EntityId);
+    }
+
+    static void PresentCompanionAegis(Player player, ActiveCompanion handle, double now)
+    {
+        var aegis = handle.PhysicalAegis;
+        var buffs = player.Area.Buffs;
+        uint id = handle.EntityId;
+        if (aegis.Active)
+        {
+            buffs.Clear(id, PhysicalAegisDepletedBuffRow, id);
+            buffs.Set(id, new(PhysicalAegisBuffRow, id, Values: [(uint)Math.Max(0, aegis.Variation) + 1],
+                Stacks: (ushort)Math.Clamp(aegis.Current, 0, ushort.MaxValue)));
+        }
+        else
+        {
+            buffs.Clear(id, PhysicalAegisBuffRow, id);
+            if (aegis.Depleted)
+                buffs.Set(id, new(PhysicalAegisDepletedBuffRow, id, U68: Buff.Seconds(aegis.RestoresAt - now)));
+            else
+                buffs.Clear(id, PhysicalAegisDepletedBuffRow, id);
+        }
+        if (aegis.Exists) buffs.Keep(id, new(PhysicalAegisPersistBuffRow, id));
+        else buffs.Clear(id, PhysicalAegisPersistBuffRow, id);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)

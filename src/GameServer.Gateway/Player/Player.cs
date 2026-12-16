@@ -1225,6 +1225,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <see cref="ApplyTypedDamageLocked"/> when unset.</summary>
     public Func<Player, int, bool, double, int>? ApplyHitTypedDamageLocked { get; init; }
     public WardState Ward { get; } = new();
+    public PhysicalAegisState PhysicalAegis { get; } = new();
     public Func<uint>? CurrentEnergyShield { get; init; }
     public Func<bool>? EnergyShieldFull { get; init; }
 
