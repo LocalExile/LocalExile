@@ -176,6 +176,29 @@ public static partial class Game
         MonsterModHitAgainstTarget(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
             cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(m, now));
 
+    static DamagePacket RollHitAgainstAlly(SpawnedMonster source, MonsterAttack attack, SpawnedMonster target,
+        Random random, double now)
+    {
+        var effects = target.Effects;
+        long extra = effects[Stat.BaseEnemyExtraDamageRolls];
+        if (effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] is int full and not 0 && MonsterOnFullLife(target))
+            extra += full;
+        if (effects[Stat.EnemyExtraDamageRollsWhenOnLowLife] is int low and not 0 && MonsterOnLowLife(target))
+            extra += low;
+        if (effects[Stat.CursedByVulnerability] != 0 || effects[Stat.YouAreCursedWithVulnerability] != 0)
+            extra += effects[Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability];
+        long lightning = effects[Stat.EnemiesExtraDamageRollsWithLightningDamage];
+        if (effects[Stat.EnemiesExtraDamageRollsWithLightningDamageWhileYouAreShocked] is int shocked and not 0
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
+            lightning += shocked;
+        var rolls = new HitRollModifiers(EnemyDamageExtraRolls: ActorScale.Saturate(extra))
+        {
+            EnemyPhysicalExtraRolls = effects[Stat.EnemiesExtraDamageRollsWithPhysicalDamage],
+        };
+        return RollModifiedMonsterHit(MonsterTemporaryHit(source, attack, random), random, rolls,
+            ActorScale.Saturate(lightning), BoneFeederHitUnlucky(source, now));
+    }
+
     static DamagePacket MonsterHitAgainstAlly(Player player, SpawnedMonster source, MonsterAttack attack,
         SpawnedMonster target, DamagePacket rolled, Random random, double now, Func<int> criticalReduction, out bool critical)
     {

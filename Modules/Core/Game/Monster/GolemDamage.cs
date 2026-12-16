@@ -497,11 +497,9 @@ public static partial class Game
                 - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
-        int extraRolls = MonsterOnFullLife(m) ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
-        if (BoneFeederHitUnlucky(source, now)) extraRolls = Math.Min(extraRolls, -1);
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m,
-                MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls), random, now, CriticalReduction, out critical)
+                RollHitAgainstAlly(source, attack, m, random, now), random, now, CriticalReduction, out critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)

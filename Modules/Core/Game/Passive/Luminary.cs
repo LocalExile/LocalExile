@@ -755,9 +755,7 @@ public static partial class Game
                 return false;
             }
         }
-        var rolled = MonsterHitAgainstAlly(player, source, attack, m, MonsterTemporaryHit(source, attack, random).Roll(random,
-                extraRolls: 0, extraRollType: DamageType.Lightning,
-                typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
+        var rolled = MonsterHitAgainstAlly(player, source, attack, m, RollHitAgainstAlly(source, attack, m, random, now),
             random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
                 : m.Effects[stat]), out bool critical)
