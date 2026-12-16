@@ -58,6 +58,8 @@ public static class MercenaryEquipment
         public WornGrantedSkills.Grant? Consecrate { get; init; }
         public WornGrantedSkills.Grant? LesserShrine { get; init; }
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
+        public int TyrantResistance { get; init; }
+        public int EyeResistance { get; init; }
         public uint[] AvatarHosts { get; init; } = [];
     }
 
@@ -1011,10 +1013,16 @@ public static class MercenaryEquipment
         var orderedClientStats = clientStats.OrderBy(static p => p.Key).Select(static p => (p.Key, p.Value)).ToArray();
 
         var granted = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray());
+        var localGear = ItemModStats.Sum(equipped, Program.Items.Mods, local: true);
+        // The local stat sum filters display values on modifiers that grant enemy auras.
+        var helmet = equipment.FirstOrDefault(slot => slot.Item1 == PlayerInventories.Helmet).i?.Item;
+        int HelmetAura(uint stat) => helmet is null ? 0 : ItemModStats.ModifierStatValue(helmet, Program.Items.Mods, stat);
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
-            EquipmentAuras = [.. ItemDamageAuras(ItemModStats.Sum(equipped, Program.Items.Mods, local: true))],
+            EquipmentAuras = [.. ItemDamageAuras(localGear)],
+            TyrantResistance = HelmetAura(Stat.LocalDisplayNearbyEnemiesAllResistancesPct),
+            EyeResistance = HelmetAura(Stat.LocalDisplayFireAndColdResistDebuff),
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
                 ? [.. items.Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],

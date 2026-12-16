@@ -435,6 +435,7 @@ public sealed partial class MercenaryModule
 
         companions.AddOrUpdate(player, runtime);
         player.Companion = activeHandle;
+        SyncCompanionResistanceAuras(player, id, computed.TyrantResistance, computed.EyeResistance);
         if (activeHandle.ActionSpeedFloorAura) NotifyActionSpeedFloorChanged(player);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
@@ -783,6 +784,7 @@ public sealed partial class MercenaryModule
                 comp.BlasphemyRecipients.Remove(oldName);
             }
         }
+        SyncCompanionResistanceAuras(player, comp.EntityId, comp.Computed.TyrantResistance, comp.Computed.EyeResistance);
         comp.BlasphemyAuras = built.BlasphemyAuras;
 
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)

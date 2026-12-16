@@ -311,6 +311,12 @@ public static partial class Game
             DamageType.Chaos => m.Effects[Stat.AllDamageResistancePlusPct],
             _ => 0,
         };
+        if (type is DamageType.Fire or DamageType.Cold && m.HasSourceValues)
+        {
+            int eye = 0;
+            foreach (var (_, percent) in m.SourceValues(EyeOfMaliceResistance)) eye = Math.Max(eye, percent);
+            resistancePct = ActorScale.Saturate((long)resistancePct + eye);
+        }
         if (resistancePct != 0)
             total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
         return resistance with { Value = total,

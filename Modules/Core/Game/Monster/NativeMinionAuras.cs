@@ -185,6 +185,34 @@ public static partial class Game
                 [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false };
     }
 
+    const string EyeOfMaliceResistance = "eye_of_malice_resistance";
+
+    public static void SyncCompanionResistanceAuras(Player player, uint entity, int tyrant, int eye)
+    {
+        Sync(ZoneKind.CompanionTyrantCrown, 1202, UniqueHelmetAuraRadius, TyrantCrownResistance, tyrant);
+        Sync(ZoneKind.CompanionEyeOfMalice, 1459, 30, EyeOfMaliceResistance, eye);
+
+        void Sync(ZoneKind kind, ushort buff, int radius, string stat, int value)
+        {
+            void Refresh(EntityId id)
+            {
+                if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+                int applied = InZone(player, entity, kind, buff, id.Value) ? value : 0;
+                target.SetSourceValue(entity, stat, applied);
+                if (applied == 0) player.Area.Buffs.Clear(id.Value, buff, entity);
+                else
+                {
+                    uint wire = unchecked((uint)applied);
+                    player.Area.Buffs.Set(id.Value, new(buff, entity,
+                        Values: kind == ZoneKind.CompanionEyeOfMalice ? [wire, wire] : [wire]));
+                }
+            }
+            var rules = new ZoneRules(ReachesHostileMonsters(player, body: false), new(entity), Refresh);
+            SyncZones(player, entity, kind, [], rules);
+            if (value != 0) SyncZones(player, entity, kind, [(buff, radius, default)], rules);
+        }
+    }
+
     static void SyncGuardianTyrantResistance(Player player, GolemState.Golem guardian, int resistance, double now)
     {
         const ushort buff = 1202;
