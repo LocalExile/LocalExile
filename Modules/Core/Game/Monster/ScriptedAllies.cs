@@ -110,6 +110,9 @@ public static partial class Game
             if (hit.Life == 0 && RandomRolls.Chance(source.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
                 GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
                     new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
+            if (hit.Life == 0 && RandomRolls.Chance(source.Effects[Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillChancePct], 100, random))
+                ResolveOwnedKillExplosionLocked(player, targetId, target, source, now, DamageType.Chaos, 25,
+                    ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         }
         if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
