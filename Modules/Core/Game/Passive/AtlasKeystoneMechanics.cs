@@ -635,7 +635,7 @@ public static class AtlasKeystoneMechanics
         }
 
         // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
-        if (guardianTier && mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+        if (guardianTier && (50 + mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad)) is int synthPermyriad and > 0
             && RollFraction(PermyriadChance(synthPermyriad, league), rng) is int synthCount && synthCount > 0)
         {
             for (int i = 0; i < synthCount; i++)
