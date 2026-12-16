@@ -127,6 +127,28 @@ public static class BlightWaves
         ],
     };
 
+    // The Blighted Afarud of BlightEncounterTypes 28/29 (waves 189-193): the five spawner waves mix the slow and fast variants;
+    // the boss wave (193) is the Commander.
+    static readonly string[] FaridunVarieties =
+    [
+        "Metadata/Monsters/FaridunLeague/FaridunHumanDaggersBlight",
+        "Metadata/Monsters/FaridunLeague/FaridunHumanShieldBlight_",
+        "Metadata/Monsters/FaridunLeague/FaridunSwarm/FaridunSwarmBlightSlow_",
+        "Metadata/Monsters/FaridunLeague/FaridunBeetle/FaridunBeetleBlightSlow",
+        "Metadata/Monsters/FaridunLeague/FaridunZombie/FaridunZombieBlightSlow",
+        "Metadata/Monsters/FaridunLeague/FaridunSwarm/FaridunSwarmBlight",
+        "Metadata/Monsters/FaridunLeague/FaridunBeetle/FaridunBeetleBlight",
+        "Metadata/Monsters/FaridunLeague/FaridunZombie/FaridunZombieBlight",
+        "Metadata/Monsters/FaridunLeague/FaridunFleshHulk/FaridunFleshHulkBlight",
+    ];
+
+    const string FaridunBoss = "Metadata/Monsters/FaridunLeague/FaridunWildBoss/FaridunWildBossBlight";
+
+    /// <summary>Whether a BlightEncounterTypes row is the Mirage's Afarud lane (<c>Faridun</c> or <c>FaridunBossOnly</c>).</summary>
+    public static bool IsFaridun(int encounterTypeRow) =>
+        encounterTypeRow >= 0 && encounterTypeRow < BlightTables.EncounterTypes.Count
+        && BlightTables.EncounterTypes[encounterTypeRow].Id.StartsWith("Faridun", StringComparison.Ordinal);
+
     /// <summary>The tower family that a BlightEncounterTypes row resists (-99% tower damage / control immunity), or None for generic lanes.</summary>
     public static TowerFamily ImmuneFamilyOf(int encounterTypeRow)
     {
@@ -138,6 +160,18 @@ public static class BlightWaves
         if (id.StartsWith("Minion", StringComparison.Ordinal) || id == "BossOnlyMinion") return TowerFamily.Minion;
         if (id.StartsWith("Fire", StringComparison.Ordinal) || id == "BossOnlyFire") return TowerFamily.Fire;
         return TowerFamily.None;
+    }
+
+    /// <summary>map_blight_faridun_additional_special_lane (Mirage): makes one seeded lane of <paramref name="candidates"/> the
+    /// Afarud lane (FaridunBossOnly if it is a boss-only lane). Returns the lane, or -1 when there is none.</summary>
+    public static int AddFaridunLane(Dictionary<int, int> laneTypes, IReadOnlySet<int> bossOnlyLanes, IReadOnlyList<int> candidates, Random rng)
+    {
+        var types = BlightTables.EncounterTypes;
+        int faridun = types.FirstOrDefault(e => e.Id == "Faridun")?.Row ?? -1;
+        if (candidates.Count == 0 || faridun < 0) return -1;
+        int lane = candidates[rng.Next(candidates.Count)];
+        laneTypes[lane] = bossOnlyLanes.Contains(lane) && types[faridun].BossTypeRow is >= 0 and int bossRow ? bossRow : faridun;
+        return lane;
     }
 
     /// <summary>Rolls an encounter type row per lane from weighted BlightEncounterTypes (converting Blightspawn boss-only lanes via __col4).</summary>
@@ -215,6 +249,12 @@ public static class BlightWaves
     /// <summary>Returns a supported MonsterVarieties entry for the lane's theme and rarity (boss varieties for Unique).</summary>
     public static MonsterCatalog.Variety? VarietyFor(int encounterTypeRow, int lane, int index, MonsterRarity rarity)
     {
+        if (IsFaridun(encounterTypeRow))
+        {
+            if (rarity == MonsterRarity.Unique && Monsters.Find(FaridunBoss) is { Supported: true } commander) return commander;
+            for (int k = 0; k < FaridunVarieties.Length; k++)
+                if (Monsters.Find(FaridunVarieties[(lane * 5 + index + k) % FaridunVarieties.Length]) is { Supported: true } afarud) return afarud;
+        }
         var family = ImmuneFamilyOf(encounterTypeRow);
         if (rarity == MonsterRarity.Unique)
         {
