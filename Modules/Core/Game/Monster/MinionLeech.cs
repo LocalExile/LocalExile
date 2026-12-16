@@ -255,7 +255,7 @@ public static partial class Game
         }
         if (rules.Life.CannotLeech) { MinionLifeLeeches.Remove(minion); return 0; }
         ConfigureMinionLifeLeech(player, minion, leech.Timed, rules, now);
-        double total = leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate;
+        double total = RecoveryPool.SnapWholePoint(leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate);
         int heal = (int)Math.Min(int.MaxValue, total);
         leech.Carry = total - heal;
         return heal;
