@@ -120,9 +120,11 @@ public static class ItemCrafter
                     var template = uniques.Create(resolved, new Random(0));
                     if (template is null || items.ByHash(template.TypeHash) is not { } type) continue;
                     var roll = uniques.RollsOf(template);
+                    var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolved.Name, items.Mods).ToDictionary(s => s.Index);
                     var uniqueMods = new JsonArray();
-                    foreach (var m in template.Mods)
+                    for (int modIndex = 0; modIndex < template.Mods.Count; modIndex++)
                     {
+                        var m = template.Mods[modIndex];
                         if (items.Mods.ByHash(m.Hash) is not { } mod) continue;
                         mods.TryAdd(mod.Id, mod);
                         var ranges = new JsonArray();
@@ -132,13 +134,38 @@ public static class ItemCrafter
                             if (min > max) (min, max) = (max, min);
                             ranges.Add((JsonNode)new JsonArray(min, max));
                         }
-                        uniqueMods.Add(new JsonObject
+                        var entry = new JsonObject
                         {
                             ["id"] = mod.Id,
                             ["section"] = m.Section.ToString().ToLowerInvariant(),
                             ["values"] = new JsonArray([.. m.Values.Select(v => JsonValue.Create(v))]),
                             ["ranges"] = ranges,
-                        });
+                        };
+                        if (foulbornBySlot.TryGetValue(modIndex, out var slot))
+                        {
+                            var options = new JsonArray();
+                            foreach (var option in slot.Options.DistinctBy(o => o.Id))
+                            {
+                                mods.TryAdd(option.Id, option);
+                                var optionRanges = new JsonArray();
+                                var optionValues = new JsonArray();
+                                for (int i = 0; i < option.Stats.Count; i++)
+                                {
+                                    var (min, max) = option.RangeAt(i);
+                                    if (min > max) (min, max) = (max, min);
+                                    optionRanges.Add((JsonNode)new JsonArray(min, max));
+                                    optionValues.Add(JsonValue.Create(max));
+                                }
+                                options.Add(new JsonObject
+                                {
+                                    ["id"] = option.Id,
+                                    ["values"] = optionValues,
+                                    ["ranges"] = optionRanges,
+                                });
+                            }
+                            if (options.Count > 0) entry["foulborn"] = options;
+                        }
+                        uniqueMods.Add(entry);
                     }
                     var states = new JsonArray();
                     if (template.Corrupted) states.Add(JsonValue.Create("corrupted"));
@@ -257,7 +284,7 @@ public static class ItemCrafter
     /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md).</summary>
     public sealed record Spec(string Base, string? Rarity = null, int? ItemLevel = null, int? Quality = null, bool Identified = true,
         IReadOnlyList<string>? States = null, int Fractured = 0, IReadOnlyList<uint>? Name = null, string? Sockets = null,
-        IReadOnlyList<SpecMod>? Mods = null, string? Unique = null);
+        IReadOnlyList<SpecMod>? Mods = null, string? Unique = null, bool? Foulborn = null);
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -281,6 +308,7 @@ public static class ItemCrafter
         try { spec = JsonSerializer.Deserialize<Spec>(json, SpecJson); }
         catch (JsonException e) { error = $"not an item: {e.Message}"; return null; }
         if (spec is null || (string.IsNullOrWhiteSpace(spec.Base) && string.IsNullOrWhiteSpace(spec.Unique))) { error = "which base?"; return null; }
+        if (spec.Foulborn == true && string.IsNullOrWhiteSpace(spec.Unique)) { error = "foulborn needs a unique"; return null; }
         ItemCatalog.BaseType type;
         Item item;
         List<ItemMod> mods;
@@ -306,6 +334,7 @@ public static class ItemCrafter
                 FracturedCount = spec.Fractured > 0
                     ? (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit))
                     : item.FracturedCount,
+                Foulborn = item.Foulborn || spec.Foulborn == true,
             };
         }
         else

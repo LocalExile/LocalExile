@@ -18,7 +18,7 @@ exits; nothing starts. Lines that do not start with `{` are not part of it. Abou
 | `pool` | `id`, `mods` (Mods.dat Ids) |
 | `mod` | `id`, `name` (the affix name: "Virile"), `generation` (Mods.dat GenerationType: 1 prefix, 2 suffix, 3 implicit, 5 corruption, 28/29 Eldritch …), `domain`, `level` (the item level it needs), `families`, `tags`, `unscalable` (Mods.dat IsUnscalable: Volatile Vaal Orb does not scale it), `stats` (`id`, `min`, `max`: the roll range; `scalable`: Stats.dat IsScalable) |
 | `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `implicits` (mod Ids), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch` |
-| `unique` | `name` (what `UniqueCatalog.Find` accepts, including `Name (Variant)` and Forbidden jewel class/Uber variants), `base`, `class`, `itemLevel`, `states` (inherent `corrupted`, `mirrored` and influence names), `fractured`, `volatile` (whether a Volatile Vaal Orb accepts the item), `mods`: `id`, `section`, `values` (a representative roll) and `ranges` (`[min, max]` per stat, the unique's own override or the mod's range) |
+| `unique` | `name` (what `UniqueCatalog.Find` accepts, including `Name (Variant)` and Forbidden jewel class/Uber variants), `base`, `class`, `itemLevel`, `states` (inherent `corrupted`, `mirrored` and influence names), `fractured`, `volatile` (whether a Volatile Vaal Orb accepts the item), `mods`: `id`, `section`, `values` (a representative roll), `ranges` (`[min, max]` per stat, the unique's own override or the mod's range), and on an explicit mod with Foulborn counterparts `foulborn`: Foulborn replacement options `id`, `values`, `ranges` |
 | `desc` | `stats`, `variants`: `when` (one condition per stat), `text`, `handlers` (`[name, stat]`, stat 1-based) |
 | `word` | `list` (1 prefix, 2 suffix), `key` (Words.dat HASH32, what `/item_give` takes), `text` |
 
@@ -77,6 +77,7 @@ launcher sends it through the [client control](client-control.md) bridge). It go
 
 - `base`: a BaseItemTypes Id or name (as `/item`). Required for normal, magic and rare items; optional when `unique` is given.
 - `unique`: a unique name as `UniqueCatalog.Find` accepts it (for example `Mageblood` or `Forbidden Flame (Witch)`). When present, `ItemCrafter.Build` creates the authentic unique (name word, artwork, hidden mods and special creation data), then applies the item level, quality, states, sockets and `mods` given here. Without `mods`, the created unique's mods stay; out-of-range values remain accepted, so Volatile Vaal Orb results can be sent directly. Existing specs without `unique` behave as before.
+- `foulborn`: `true` marks a unique item Foulborn; without `unique` it is refused. Omitted or false behaves as before.
 - `rarity`: normal (default), magic, rare, unique. `itemLevel` defaults to the character's level.
 - `states`: the names `/item_state` takes, each switched on: corrupted, mirrored, split, synthesised, shaper, elder,
   crusader, redeemer, hunter, warlord.
