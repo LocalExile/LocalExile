@@ -3569,6 +3569,8 @@ public sealed partial class MercenaryModule
         var emittedProjectile = attack.Projectile;
         if (emittedProjectile is null && effect is 2262 or 12349)
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
+        if (emittedProjectile is null && effect == 12083)
+            emittedProjectile = new("Metadata/Projectiles/FrozenSphere", 300, false, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4978,6 +4980,8 @@ public sealed partial class MercenaryModule
             profile = GatewayProjectileSkillProfiles.ScaleAreas(profile, nativeProjectile, Get, spell: attack.Spell)
                 with { SkipDeniedContacts = true };
         }
+        if (effect == 12083)
+            profile = EyeOfWinterProfile("EyeOfWinter", Get, speed) with { SkipDeniedContacts = true };
         if (nativeProjectile == "BallLightningAltX")
             profile = profile with
             {
