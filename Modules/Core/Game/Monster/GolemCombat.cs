@@ -142,6 +142,8 @@ public static partial class Game
         UpdateMinionFlaskDespairLocked(player, g, now);
         double oldLastStep = g.LastStep;
         double elapsed = Math.Max(0, now - oldLastStep);
+        if (StepMinionChargeClocks(player, g, oldLastStep, now))
+            RefreshGolemLocked(player, g, currentPlayer, now);
         double recoveryRate = MinionLifeRecoveryMultiplier(m);
         double recovery = HolyRelicRecoveryBetween(g, oldLastStep, now)
             + AdvanceMinionRecoveryFlasksLocked(player, g, oldLastStep, now);

@@ -249,6 +249,11 @@ public static partial class Game
             MinionRegeneration.Remove(oldGolem);
             MinionRegeneration.AddOrUpdate(replacement, windows);
         }
+        if (MinionChargeClocks.TryGetValue(oldGolem, out var chargeClocks))
+        {
+            MinionChargeClocks.Remove(oldGolem);
+            MinionChargeClocks.AddOrUpdate(replacement, chargeClocks);
+        }
         replacement.BlockedAt = oldGolem.BlockedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
         replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;

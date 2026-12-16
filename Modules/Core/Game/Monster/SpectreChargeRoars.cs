@@ -206,6 +206,8 @@ public static partial class Game
     static void MinionChargeLossLocked(Player player, GolemState.Golem fighter, ChargeType type, int count, double now)
     {
         if (count <= 0 || fighter.ChargesFollowOwner || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        if (type == ChargeType.Power && fighter.Monster.Effects[Stat.GainPowerChargePerSecondIfHaveNotLostPowerChargeRecently] != 0)
+            MinionChargeClocks.GetOrCreateValue(fighter).PowerLostAt = now;
         foreach (var trigger in ChargeTriggers.OnLoss(type, count, key => fighter.Monster.Effects[key]))
         {
             if (trigger.Life > 0) RecoverMinionLifeLocked(player, fighter, trigger.Life);

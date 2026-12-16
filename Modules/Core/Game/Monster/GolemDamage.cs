@@ -893,29 +893,35 @@ public static partial class Game
         if (fighter.ChargesFollowOwner || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
         var effects = fighter.Monster.Effects;
         foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], weapon, random))
+            ApplyMinionChargeGain(player, fighter, gain, now);
+    }
+
+    static void ApplyMinionChargeGain(Player player, GolemState.Golem fighter, ChargeGains.Gain gain, double now)
+    {
+        var effects = fighter.Monster.Effects;
+        if (gain.Count > 0)
         {
-            if (gain.Count > 0)
-            {
-                GrantMinionChargeLocked(player, fighter, gain.Type, gain.Count, now, gain.ToMaximum);
-                continue;
-            }
-            ExpireMinionChargesLocked(player, fighter, now);
-            if (fighter.CombatCharges is not { } charges || charges.Held(gain.Type) is not (> 0 and var held)) continue;
-            var limits = Charges.LimitsOf(gain.Type, key => effects[key], held,
-                MinionChargeMaximum(fighter, fighter.Player, effects.Stats, gain.Type));
-            int loss = gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
-            var (before, remaining) = charges.Lose(gain.Type, loss, limits);
-            if (remaining != before)
-            {
-                PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
-                MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
-            }
+            GrantMinionChargeLocked(player, fighter, gain.Type, gain.Count, now, gain.ToMaximum);
+            return;
+        }
+        ExpireMinionChargesLocked(player, fighter, now);
+        if (fighter.CombatCharges is not { } charges || charges.Held(gain.Type) is not (> 0 and var held)) return;
+        var limits = Charges.LimitsOf(gain.Type, key => effects[key], held,
+            MinionChargeMaximum(fighter, fighter.Player, effects.Stats, gain.Type));
+        int loss = gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
+        var (before, remaining) = charges.Lose(gain.Type, loss, limits);
+        if (remaining != before)
+        {
+            PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
+            MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
         }
     }
 
     static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now, Random random)
     {
         if (!UsesMinionItemCharges(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
+            MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
         // Daresso's Defiance reads the charges held before the hit takes them away.
         if (fighter.Monster.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMsPerEnduranceCharge] is > 0 and var perCharge)
         {
@@ -1024,6 +1030,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(g);
         GolemSaneRegeneration.Remove(g);
         MinionRegeneration.Remove(g);
+        MinionChargeClocks.Remove(g);
         GolemBlocks.Remove(g);
         GolemFireHits.Remove(g);
         ClearAllyArcaneSurgeLocked(player, g.Monster, g.Id);
