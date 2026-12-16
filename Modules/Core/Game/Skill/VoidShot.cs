@@ -255,6 +255,8 @@ public static partial class Game
                     accepted = accepted with { StageStarts = false };
                 }
                 CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats);
+                ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
+                    playerStats, gem.Stats, takenRules);
                 hits++;
             }
         }
