@@ -117,6 +117,7 @@ public static partial class Game
         "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
         "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
         "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
+        "chance_to_gain_power_charge_on_hit_%" => Stat.AddPowerChargeOnHitPct,
         "maim_on_hit_%" => Stat.MinionMaimOnHitPct,
         "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
         "actor_scale_+%" => Stat.BaseActorScalePlusPct,
@@ -682,7 +683,23 @@ public static partial class Game
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMaximumAddedPhysicalDamage);
-            values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct);
+            // Beast companions use the native monster planner, which adds the combined speed itself.
+            bool beast = IsBeastCompanionKind(golem.Definition.Kind);
+            if (!beast) AddStat(Stat.AttackSpeedPlusPct, values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct));
+            else
+            {
+                // Normal minions read these from their owner in GolemDamage and GolemCombat.
+                // Beast companions instead use the monster's block, armour and regeneration inputs.
+                long Source(uint key) => (long)Get(key) + GolemStat(golem.Own, key);
+                AddStat(Stat.MonsterBaseBlockPct, ActorScale.Saturate(Source(Stat.MinionBlockPct)));
+                AddStat(Stat.BaseSpellBlockPct, ActorScale.Saturate(Source(Stat.MinionAdditionalSpellBlockPct)));
+                AddStat(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(Source(Stat.MinionPhysicalDamageReductionRating)));
+                AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate(60 * Source(Stat.MinionLifeRegenerationRatePerSecond)));
+                AddStat(Stat.BaseDamageTakenPlusPct, ActorScale.Saturate(Source(Stat.MinionDamageTakenPlusPct)));
+                int defences = ActorScale.Saturate(MinionArmourAndEvasionIncrease(values.GetValueOrDefault));
+                AddStat(Stat.PhysicalDamageReductionRatingPlusPct, defences);
+                AddStat(Stat.EvasionRatingPlusPct, defences);
+            }
             values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
             if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
             {
@@ -708,7 +725,8 @@ public static partial class Game
             }
             MinionAndThresholdMechanics.ApplyMinionExtraStatsInto(Get, golem.Definition.Kind, isGolem: false,
                 k => values.GetValueOrDefault(k), (k, v) => values[k] = v);
-            values.Remove(Stat.LifeRegenerationRatePerMinutePct);
+            // Only the golem tick supplies its own proportional regeneration.
+            if (!beast) values.Remove(Stat.LifeRegenerationRatePerMinutePct);
             return golem.InheritedMods with { Effects = new(values) };
         }
         string family = golem.Definition.Kind == "Carrion" ? "bone" : golem.Definition.Kind.ToLowerInvariant();
@@ -791,13 +809,13 @@ public static partial class Game
         return (int)Math.Min(int.MaxValue, (long)localShield * percent / 100);
     }
 
-    static int GuardianAnimatedWeaponDamage(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> playerStats)
+    static int GuardianAnimatedWeaponDamage(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> playerStats, double now)
     {
         if (guardian.Definition.Kind != "AnimatedGuardian") return 0;
         int perWeapon = playerStats.GetValueOrDefault(Stat.AnimateGuardianDamagePlusPctPerAnimatedWeapon);
         if (perWeapon == 0) return 0;
         int weapons = player.Summons.Fighters.Values.Count(minion =>
-            (minion.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon") && !minion.Monster.Dead && minion.Monster.Life > 0);
+            (minion.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon") && LivingSummonAt(player, minion, now));
         return ActorScale.Saturate((long)perWeapon * weapons);
     }
 
@@ -821,7 +839,7 @@ public static partial class Game
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances, spawnLevel: level).Effects;
         bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
-        int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
+        int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats, now);
         int devourDamage = now - golem.LastDevouredCorpseAt < 4
             ? GolemStat(golem.Own, Stat.DamagePlusPctIfYouHaveConsumedACorpseRecently) : 0;
         bool avatarOfFire = golem.Definition.Kind switch
@@ -905,10 +923,11 @@ public static partial class Game
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
-            // AttackAndCastSpeed is already folded into AttackSpeed in GolemModifiers.
+            // Only beasts keep attack and combined speed separate in GolemModifiers.
             long increasedSpeed = spell
                 ? (long)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] + Raw(Stat.BaseCastSpeedPlusPct)
                 : (long)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)
+                        + (IsBeastCompanionKind(golem.Definition.Kind) ? mods[Stat.AttackAndCastSpeedPlusPct] : 0)
                         + (long)Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) * MinionEffectiveCharges(golem, playerStats, mods.Stats, ChargeType.Frenzy);
             if (!spell && catalog.IsAttack(effect))
                 increasedSpeed += MinionAttackSpeed(minionHand, key => mods[key], melee);
@@ -1045,8 +1064,6 @@ public static partial class Game
                     result.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
                     if (randomAddedElement is { } element) result = result.WithRandomElement(element);
                 }
-                if (golem.Definition.Kind == "HolyArmament")
-                    result.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
                 if (wild is { } chosen) result.AddSkill(DamageType.Physical, chosen, Raw(Stat.ElementalStrikePhysicalDamagePctToConvert));
                 return result;
             }
@@ -1259,8 +1276,13 @@ public static partial class Game
                 CorruptedBlood = CorruptedBloodFor(Raw),
                 Release = contact,
             };
-            int cooldownRecovery = GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
+            long cooldownRecovery = (long)GolemStat(playerStats, Stat.MinionCooldownRecoveryPlusPct)
                 + Own(Stat.MinionCooldownRecoveryPlusPct);
+            if (spell || catalog.IsAttack(effect))
+            {
+                uint typed = spell ? Stat.MinionSpellCooldownRecoveryPlusPct : Stat.MinionAttackCooldownRecoveryPlusPct;
+                cooldownRecovery += (long)GolemStat(playerStats, typed) + Own(typed);
+            }
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
             if (golem.Definition.Kind == "Purity" || SentinelNativeType(golem.Definition.Kind) != 0)
                 cooldownRecovery += GolemStat(playerStats, Stat.SentinelMinionCooldownSpeedPlusPct);
@@ -1704,11 +1726,11 @@ public static partial class Game
         hash.Add(golem.SkeletonWeapon is { } weapon ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(weapon) : 0);
         hash.Add(NecromanticShield(player, playerStats));
         if (GearConditions(NecromanticShieldStats(player, playerStats)) is { Effects.Length: > 0 } shared)
-            hash.Add(shared.Read(player, golem, now));
+            shared.AddToHash(ref hash, player, golem, now);
         hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
-        hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
+        hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats, now));
         if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
         if (golem.AnimatedLingeringBlade)
             hash.Add(GolemStat(playerStats, Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
@@ -1740,15 +1762,16 @@ public static partial class Game
         }
         // The active-minion counts are published numbers, not inputs of a minion's abilities: counting them would rebuild
         // every minion's abilities each time a minion appears or dies.
-        foreach (var p in playerStats.Where(p => p.Key is not (Stat.NumberOfActiveMinions or Stat.NumberOfActivePermanentMinions or Stat.NumberOfActiveZombies)
-            && ((Stats.Name(p.Key) ?? "").Contains("minion", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("golem", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
+        foreach (var p in playerStats.Where(p => Stats.Name(p.Key) is { } name
+            && !name.StartsWith("number_of_active_", StringComparison.Ordinal)
+            && (name.Contains("minion", StringComparison.Ordinal)
+                || name.Contains("golem", StringComparison.Ordinal)
+                || name.Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
-            hash.Add(conditions.Read(player, golem, now));
+            conditions.AddToHash(ref hash, player, golem, now);
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;

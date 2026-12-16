@@ -1546,10 +1546,6 @@ public sealed partial class MercenaryModule
                 }
                 if (hand.LocalStats is { } localSources)
                 {
-                    if (target?.Poisons.Stacks(now) >= 5)
-                        added = added.Add(DamageType.Chaos, new(
-                            localSources.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff,
-                            localSources.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff));
                     void AddWeaponLocalPer10(DamageType type, uint minStat, uint maxStat, uint attrStat)
                     {
                         int lo = localSources.GetValueOrDefault(minStat), hi = localSources.GetValueOrDefault(maxStat);
@@ -2837,6 +2833,9 @@ public sealed partial class MercenaryModule
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
+        if (player.Companion is { } chargeOwner && chargeOwner.EntityId == comp.EntityId && ReferenceEquals(chargeOwner.Monster, m))
+            comp.Charges.Step(player, chargeOwner, now - elapsed, now,
+                comp.Cyclone is not null || comp.DivineIre is not null, comp.DivineIre is not null);
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
         int ceiling = global::Game.CompanionRecoveryCeilingPct(m);
@@ -3392,6 +3391,10 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
+        comp.Charges.SkillStarted(player, comp.EntityId, m, skill.Effect, attack,
+            m.Effects[Stat.GainPowerChargeOnCurseCastPct] != 0
+                && MercenaryTables.CanonicalCurseName(SkillsFor(player).EffectId(skill.Effect)) is not null,
+            offence.SkillStats, now);
         if (skill.Effect == CompanionDivineRetribution) comp.DivineRetributionUntil = 0;
         if (comp.ShieldPool.Current < comp.ShieldPool.Maximum
             && RandomRolls.Chance(m.Effects[Stat.EnergyShieldRechargesOnSkillUseChancePct], 100, AreaRng(player)))

@@ -14,12 +14,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int MonsterMaxCharges = 3;
-    const double MonsterChargeDurationSeconds = 10.0;
     const double MonsterDaemonChargeIntervalSeconds = 3.0;
     const double MonsterDaemonChargeRadiusCells = 45.0;
-    const ushort EnduranceChargeBuffRow = 28;
-    const ushort FrenzyChargeBuffRow = 27;
-    const ushort PowerChargeBuffRow = 29;
     const string MonsterChargeStatsKey = "monster_charges";
 
     sealed class MonsterChargeState
@@ -33,7 +29,9 @@ public static partial class Game
         public double LastMapChargeTickAt = double.NegativeInfinity;
         public bool HasChargedMod, HasEnragingMod;
         public IReadOnlyList<ItemMod>? CheckedMods;
-        public int AppliedEndurance, AppliedFrenzy, AppliedPower, AppliedCountedMaxMask;
+        public int AppliedEndurance, AppliedFrenzy, AppliedPower;
+        public (int Endurance, int Frenzy, int Power) AppliedPermanent;
+        public (bool Endurance, bool Frenzy, bool Power) AppliedConversion;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
     }
 
@@ -72,7 +70,7 @@ public static partial class Game
     public static double MonsterFrenzyDamageFactor(SpawnedMonster m)
     {
         int frenzy = MonsterCharges.TryGetValue(m, out var s) ? s.Frenzy : 0;
-        if (!m.Hostile && (frenzy > 0
+        if (!m.Hostile && (frenzy > 0 || MinionHasChargeMinimum(m.Effects.Stats)
             || m.Effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0
             || m.Effects[ChargeScaling.AllCountAsMaximum] != 0))
             frenzy = MonsterEffectiveCharges(m, ChargeType.Frenzy);
@@ -116,14 +114,30 @@ public static partial class Game
     /// <summary>Effective charge count for a monster or companion, clamping held charges to its maximum and
     /// respecting <see cref="ChargeScaling.CountsAsMaximum"/> (e.g. Ralakesh's Impatience).</summary>
     public static int MonsterEffectiveCharges(SpawnedMonster m, ChargeType type) =>
-        MonsterEffectiveCharges(m.Effects.Stats, MonsterChargesOf(m), type);
+        EffectiveChargeCount(m.Effects.Stats, MonsterChargesOf(m), type, minimum: !m.Hostile);
 
     public static int MonsterEffectiveCharges(IReadOnlyDictionary<uint, int> stats,
-        (int Endurance, int Frenzy, int Power) held, ChargeType type)
+        (int Endurance, int Frenzy, int Power) held, ChargeType type) =>
+        EffectiveChargeCount(stats, held, type, minimum: true);
+
+    static int EffectiveChargeCount(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type, bool minimum)
     {
         int maximum = MonsterChargeLimit(stats, type);
         if (ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key)))
             return maximum;
+        if (minimum && stats.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return 0;
+        return HeldChargeCount(stats, held, type, maximum, minimum);
+    }
+
+    // Special charges use the actual stack and floor even when standard effects count as maximum.
+    public static int CompanionHeldCharges(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type) =>
+        HeldChargeCount(stats, held, type, MonsterChargeLimit(stats, type), minimum: true);
+
+    static int HeldChargeCount(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type, int maximum, bool minimum)
+    {
         int count = type switch
         {
             ChargeType.Endurance => held.Endurance,
@@ -131,40 +145,147 @@ public static partial class Game
             ChargeType.Power => held.Power,
             _ => 0,
         };
-        return Math.Min(maximum, count);
+        int floor = minimum ? CompanionMinimum(stats, type, maximum) : 0;
+        return Math.Clamp(count, floor, maximum);
     }
 
+    static int CompanionMinimum(IReadOnlyDictionary<uint, int> stats, ChargeType type, int maximum) =>
+        MinionHasChargeMinimum(stats)
+            ? Charges.LimitsOf(type, key => stats.GetValueOrDefault(key), maximum: maximum).Minimum : 0;
+
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
-    /// and lasting 10 s, and immediately syncs its temporary stats and client charge buff (refreshing duration even
+    /// and using its modified duration. Immediately syncs its temporary stats and client charge buff (refreshing duration even
     /// when already at max stacks).</summary>
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
         GrantMonsterChargeLocked(area, id, m, type, now, count, allowFriendly: false);
 
-    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly)
+    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly) =>
+        GrantMonsterChargeCore(area, id, m, type, now, Random.Shared, count, allowFriendly);
+
+    static void GrantMonsterChargeCore(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now,
+        Random random, int count = 1, bool allowFriendly = false)
     {
         if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
         if (m.Hostile && NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now)) return;
         var state = GetOrCreateChargeState(m);
-        ReconcileMonsterCharges(m, state, now);
-        double until = now + MonsterChargeDurationSeconds;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(area, id, m, state, now, ref refreshMask);
+        int granted = AddMonsterCharges(area, id, m, state, type, count, now, ref refreshMask, random);
+        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshMask);
+        if (granted > 0 && (m.Hostile || !Charges.Converted(type, key => m.Effects[key])))
+            ShareNearbyActorCharge(area, m.Walk.Position(now), type, granted, now);
+    }
+
+    static bool ActorCannotGainCharge(ChargeType type, Func<uint, int> get) =>
+        ChargeTriggers.CannotGain(type, get) || type == ChargeType.Endurance
+        && get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && get(Stat.CurrentlyHasOnslaught) != 0;
+
+    // Hit, skill and periodic grants use the same restrictions and expiry. Per-frenzy duration uses
+    // the post-gain count, including a refresh at the cap. A rejected grant cannot refresh or share.
+    static int AddMonsterCharges(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, ChargeType type,
+        int count, double now, ref int refreshMask, Random? random = null)
+    {
+        var effects = m.Effects;
+        int Get(uint key) => effects[key];
+        if (ActorCannotGainCharge(type, Get))
+            return 0;
         int maximum = MonsterChargeMaximum(m, type);
+        if (maximum <= 0) return 0;
+        int held = type switch
+        {
+            ChargeType.Endurance => state.Endurance,
+            ChargeType.Frenzy => state.Frenzy,
+            _ => state.Power,
+        };
+        if (!m.Hostile) held = Math.Max(held, CompanionMinimum(effects.Stats, type, maximum));
+        // Resolve the roll once for direct grants, pulses and companion triggers, before
+        // calculating frenzy duration or testing the transition to maximum.
+        if ((long)held + count < maximum && Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance
+            && ChargeGains.Rolls(chance, random ?? Random.Shared))
+            count = maximum - held;
+        int next = (int)Math.Min(maximum, (long)held + count);
+        int duration = Charges.LimitsOf(type, Get, next, maximum).DurationMs;
+        if (duration <= 0) return 0;
+        double until = now + duration / 1000d;
         switch (type)
         {
             case ChargeType.Endurance:
-                state.Endurance = (int)Math.Min(maximum, (long)state.Endurance + count);
+                state.Endurance = next;
                 state.EnduranceUntil = until;
                 break;
             case ChargeType.Frenzy:
-                state.Frenzy = (int)Math.Min(maximum, (long)state.Frenzy + count);
+                state.Frenzy = next;
                 state.FrenzyUntil = until;
                 break;
             case ChargeType.Power:
-                state.Power = (int)Math.Min(maximum, (long)state.Power + count);
+                state.Power = next;
                 state.PowerUntil = until;
                 break;
         }
-        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: type);
-        if (maximum > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, Math.Min(count, maximum), now);
+        refreshMask |= 1 << (int)type;
+        bool converted = !m.Hostile && Charges.Converted(type, Get);
+        if (!m.Hostile && type is ChargeType.Power or ChargeType.Frenzy
+            && CompanionEvents.TryGetValue(m, out var events) && !converted)
+            events.Record(type == ChargeType.Power ? StatConditions.GainedPowerCharge : StatConditions.GainedFrenzyCharge, now);
+
+        // Trigger once on the transition to maximum, never on a duration refresh at the cap or on converted charges.
+        if (held < maximum && next == maximum && !converted)
+        {
+            if (type == ChargeType.Power)
+            {
+                if (Get(Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges) != 0)
+                {
+                    state.Power = 0;
+                    MonsterChargeLoss(area, id, m, state, type, next, 0, now, ref refreshMask);
+                }
+                if (Get(Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges) != 0)
+                    m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
+                if (Get(Stat.GainFrenzyChargeOnReachingMaximumPowerCharges) != 0)
+                    AddMonsterCharges(area, id, m, state, ChargeType.Frenzy, 1, now, ref refreshMask, random);
+            }
+            else if (type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0)
+            {
+                state.Endurance = 0;
+                MonsterChargeLoss(area, id, m, state, type, next, 0, now, ref refreshMask);
+            }
+        }
+        return Math.Min(count, maximum);
+    }
+
+    static void MonsterChargeLoss(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, ChargeType type,
+        int before, int after, double now, ref int refreshMask)
+    {
+        if (before <= after || m.Dead || m.Life == 0 || type == ChargeType.Frenzy) return;
+        var e = m.Effects;
+        int floor = m.Hostile ? 0 : CompanionMinimum(e.Stats, type, MonsterChargeMaximum(m, type));
+        int lost = before - Math.Max(floor, after);
+        if (lost <= 0) return;
+        if (type == ChargeType.Power && !m.Hostile && e[Stat.GainPowerChargePerSecondIfHaveNotLostPowerChargeRecently] != 0)
+            CompanionCharges.LostPower(m, now);
+        // Brutal/Affliction/Absorption charges are not standard charges, so standard on-loss triggers do not fire.
+        if (!m.Hostile && Charges.Converted(type, key => e[key])) return;
+        if (type == ChargeType.Power && e[Stat.GainEnduranceChargeOnPowerChargeExpiry] != 0)
+            AddMonsterCharges(area, id, m, state, ChargeType.Endurance, lost, now, ref refreshMask);
+        if (type == ChargeType.Endurance && e[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed] is int life and > 0
+            && !LifeRecovery.NonLeechBlocked(key => e[key]))
+        {
+            uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+            if (m.Life < ceiling)
+            {
+                uint previousLife = m.Life;
+                m.Life = (uint)Math.Min(ceiling, m.Life + (long)life * lost);
+                if (m.Life != previousLife)
+                {
+                    if (m.Life >= m.MaxLife)
+                    {
+                        if (!KeepsMinionLifeLeech(m)) MonsterLifeLeeches.Remove(m);
+                        CompanionPoolsChanged(m, now);
+                    }
+                    uint lifeId = id != 0 ? id : m.ObjectId;
+                    if (area is not null && lifeId != 0) area.Life.Set(lifeId, AreaLife.LifePool, m.Life);
+                }
+            }
+        }
     }
 
     /// <summary>Removes <paramref name="count"/> (or all when <paramref name="count"/> is at most 0) charges of
@@ -172,21 +293,32 @@ public static partial class Game
     public static void LoseMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
     {
         if (!MonsterCharges.TryGetValue(m, out var state)) return;
-        ReconcileMonsterCharges(m, state, now);
-        int next;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(area, id, m, state, now, ref refreshMask);
+        int floor = m.Hostile ? 0 : CompanionMinimum(m.Effects.Stats, type, MonsterChargeMaximum(m, type));
+        int before = type switch
+        {
+            ChargeType.Endurance => state.Endurance,
+            ChargeType.Frenzy => state.Frenzy,
+            _ => state.Power,
+        };
+        int next = count <= 0 ? 0 : Math.Max(0, before - count);
+        if (next <= floor) next = 0;
         switch (type)
         {
             case ChargeType.Endurance:
-                next = state.Endurance = count <= 0 ? 0 : Math.Max(0, state.Endurance - count);
+                state.Endurance = next;
                 break;
             case ChargeType.Frenzy:
-                next = state.Frenzy = count <= 0 ? 0 : Math.Max(0, state.Frenzy - count);
+                state.Frenzy = next;
                 break;
             default:
-                next = state.Power = count <= 0 ? 0 : Math.Max(0, state.Power - count);
+                state.Power = next;
                 break;
         }
-        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: next > 0 ? type : null);
+        MonsterChargeLoss(area, id, m, state, type, before, next, now, ref refreshMask);
+        if (next > 0) refreshMask |= 1 << (int)type;
+        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshMask);
     }
 
     /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
@@ -205,7 +337,7 @@ public static partial class Game
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
-            GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now, spellPower);
+            GrantMonsterChargeCore(player.Area, id, m, ChargeType.Power, now, random, spellPower);
 
         if (!blocked && !protectedCharges && e[Stat.RemoveChargesOnHitPct] is int removePct and > 0
             && RandomRolls.Chance(removePct, 100, random))
@@ -237,26 +369,26 @@ public static partial class Game
         if (spell && monster.Effects[Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems] > 0)
             GrantEnemyBuff(area, id, monster, ArcaneSurgeBuffRow, ArcaneSurgeDurationMs / 1000d);
         if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
-            GrantEnduranceOnSkillHitLocked(area, id, monster, now);
+            GrantEnduranceOnSkillHitLocked(area, id, monster, now, random);
 
         if (ItemEffectRules.Enabled)
         {
             foreach (var (stat, type) in ItemEffectRules.For(area.League).MonsterHitCharges)
                 if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
-                    GrantMonsterChargeLocked(area, id, monster, type, now);
+                    GrantMonsterChargeCore(area, id, monster, type, now, random);
             return;
         }
         if (monster.Effects[Stat.AddFrenzyChargeOnSkillHitPct] is > 0 and var frenzy
             && RandomRolls.Chance(frenzy, 100, random))
-            GrantMonsterChargeLocked(area, id, monster, ChargeType.Frenzy, now);
+            GrantMonsterChargeCore(area, id, monster, ChargeType.Frenzy, now, random);
         if (monster.Effects[Stat.AddPowerChargeOnSkillHitPct] is > 0 and var power
             && RandomRolls.Chance(power, 100, random))
-            GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
+            GrantMonsterChargeCore(area, id, monster, ChargeType.Power, now, random);
     }
 
-    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
+    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now, Random random)
     {
-        GrantMonsterChargeLocked(area, id, source, ChargeType.Endurance, now);
+        GrantMonsterChargeCore(area, id, source, ChargeType.Endurance, now, random);
         if (source.Effects[Stat.MonsterShareChargesWithPack] == 0) return;
 
         // The arena trio is placed as distinct boss objects outside ordinary monster packs.
@@ -268,7 +400,7 @@ public static partial class Game
             bool samePack = gladiator
                 ? ally.Variety is { } member && DaressoKaomEncounters.GladiatorTrio.Contains(member.Id)
                 : ally.PackId == source.PackId;
-            if (samePack) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Endurance, now);
+            if (samePack) GrantMonsterChargeCore(area, allyId, ally, ChargeType.Endurance, now, random);
         }
     }
 
@@ -278,12 +410,12 @@ public static partial class Game
         {
             foreach (var (stat, type) in ItemEffectRules.For(player).MonsterWhenHitCharges)
                 if (RandomRolls.Chance(monster.Effects[stat], 100, AreaRng(player)))
-                    GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, type, now);
+                    GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, type, now, AreaRng(player));
             return;
         }
         if (monster.Effects[Stat.ChanceToGainEnduranceChargeWhenHitPct] is > 0 and var chance
             && RandomRolls.Chance(chance, 100, AreaRng(player)))
-            GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
+            GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now, AreaRng(player));
     }
 
     static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
@@ -321,46 +453,55 @@ public static partial class Game
             double at = Math.Max(now, ResourceEffectsTime(player));
             foreach (var type in Charges.Types)
                 if (!charges.Converted(type) && charges.Spend(type, 1, at) > 0)
-                    GrantMonsterChargeLocked(player.Area, attacker, monster, type, now);
+                    GrantMonsterChargeCore(player.Area, attacker, monster, type, now, random);
             return;
         }
-        if (victim.ChargesFollowOwner) return;
+        if (victim.ChargesFollowOwner || victim.Monster.Effects[Stat.YourChargesCannotBeStolen] > 0) return;
         ExpireMinionChargesLocked(player, victim, now);
         if (victim.CombatCharges is not { } local) return;
         int Get(uint key) => victim.Monster.Effects[key];
         foreach (var type in Charges.Types)
         {
+            if (Charges.Converted(type, Get)) continue;
             int? maximum = GolemStat(victim.Player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
                 ? ChargeMaxima.Of(type, key => GolemStat(victim.Player, key)) : null;
             var limits = Charges.LimitsOf(type, Get, local.Held(type), maximum);
             var (before, count) = local.Lose(type, 1, limits);
             if (count == before) continue;
-            PublishMinionChargeLocked(player, victim, type, count, local.ExpiresAt(type), now);
-            GrantMonsterChargeLocked(player.Area, attacker, monster, type, now);
+            PublishMinionChargeLocked(player, victim, type, count, count <= limits.Minimum
+                ? double.PositiveInfinity : local.ExpiresAt(type), now);
+            MinionChargeLossLocked(player, victim, type, before - count, now);
+            GrantMonsterChargeCore(player.Area, attacker, monster, type, now, random);
         }
     }
+
+    static bool CanTakeMonsterCharge(SpawnedMonster monster, ChargeType type) =>
+        monster.Effects[Stat.YourChargesCannotBeStolen] <= 0 && monster.Effects[Charges.ConversionFlag(type)] == 0;
 
     static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random,
         GolemState.Golem? minion = null, SpawnedMonster? ally = null)
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
-        ReconcileMonsterCharges(monster, source, now);
-        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
-        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
-        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
-        bool power = source.Power > 0 && source.PowerUntil > now;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(player.Area, monster.ObjectId, monster, source, now, ref refreshMask);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now, refreshMask);
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now && CanTakeMonsterCharge(monster, ChargeType.Endurance);
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now && CanTakeMonsterCharge(monster, ChargeType.Frenzy);
+        bool power = source.Power > 0 && source.PowerUntil > now && CanTakeMonsterCharge(monster, ChargeType.Power);
         if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
         if (minion is { ChargesFollowOwner: true }) return;
+        refreshMask = 0;
         if (endurance) Steal(ChargeType.Endurance, ref source.Endurance);
         if (frenzy) Steal(ChargeType.Frenzy, ref source.Frenzy);
         if (power) Steal(ChargeType.Power, ref source.Power);
-        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now, refreshMask);
 
         void Steal(ChargeType type, ref int held)
         {
             held--;
-            if (ally is not null) GrantMonsterChargeLocked(player.Area, ally.ObjectId, ally, type, now, count: 1, allowFriendly: true);
+            MonsterChargeLoss(player.Area, monster.ObjectId, monster, source, type, held + 1, held, now, ref refreshMask);
+            if (ally is not null) GrantMonsterChargeCore(player.Area, ally.ObjectId, ally, type, now, random, count: 1, allowFriendly: true);
             else if (minion is null) ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "stolen from a monster"));
             else GrantMinionChargeLocked(player, minion, type, 1, now);
         }
@@ -372,16 +513,20 @@ public static partial class Game
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
-        ReconcileMonsterCharges(monster, source, now);
-        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
-        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
-        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
-        bool power = source.Power > 0 && source.PowerUntil > now;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(player.Area, monster.ObjectId, monster, source, now, ref refreshMask);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now, refreshMask);
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now && CanTakeMonsterCharge(monster, ChargeType.Endurance);
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now && CanTakeMonsterCharge(monster, ChargeType.Frenzy);
+        bool power = source.Power > 0 && source.PowerUntil > now && CanTakeMonsterCharge(monster, ChargeType.Power);
         if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
+        refreshMask = 0;
         if (endurance) source.Endurance--;
         if (frenzy) source.Frenzy--;
         if (power) source.Power--;
-        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+        if (endurance) MonsterChargeLoss(player.Area, monster.ObjectId, monster, source, ChargeType.Endurance, source.Endurance + 1, source.Endurance, now, ref refreshMask);
+        if (power) MonsterChargeLoss(player.Area, monster.ObjectId, monster, source, ChargeType.Power, source.Power + 1, source.Power, now, ref refreshMask);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now, refreshMask);
     }
 
     public static bool SpendMonsterEnduranceChargeLocked(GameArea area, SpawnedMonster monster, double now)
@@ -405,8 +550,9 @@ public static partial class Game
             {
                 if (MonsterCharges.TryGetValue(m, out var allied))
                 {
-                    ReconcileMonsterCharges(m, allied, now);
-                    SyncMonsterChargeStatsLocked(area, id, m, allied, now);
+                    int alliedRefresh = 0;
+                    ReconcileMonsterCharges(area, id, m, allied, now, ref alliedRefresh);
+                    SyncMonsterChargeStatsLocked(area, id, m, allied, now, alliedRefresh);
                 }
                 continue;
             }
@@ -438,18 +584,16 @@ public static partial class Game
             if (state is null) continue;
             EnsureChargeModFlags(m, state);
 
-            ReconcileMonsterCharges(m, state, now);
+            int refreshMask = 0;
+            ReconcileMonsterCharges(area, id, m, state, now, ref refreshMask);
 
-            ChargeType? refreshed = null;
             // of Endurance: +1 Endurance charge every 1 s while hit within the last 4 s.
             if (hasEnduranceGen && now - m.PlayerHitAt <= RecentlySeconds && now - state.LastEnduranceTickAt >= 1.0
                 && !NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now))
             {
                 state.LastEnduranceTickAt = now;
                 int gain = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently];
-                state.Endurance = (int)Math.Min(MonsterChargeMaximum(m, ChargeType.Endurance), (long)state.Endurance + gain);
-                state.EnduranceUntil = now + MonsterChargeDurationSeconds;
-                refreshed = ChargeType.Endurance;
+                AddMonsterCharges(area, id, m, state, ChargeType.Endurance, gain, now, ref refreshMask, rng);
             }
 
             // Charged / Enraging: periodically pulse charges to self and nearby living hostile allies.
@@ -468,7 +612,7 @@ public static partial class Game
                     var at = ally.Walk.Position(now);
                     double dx = at.X - origin.X, dy = at.Y - origin.Y;
                     if (dx * dx + dy * dy <= r2)
-                        GrantMonsterChargeLocked(area, allyId, ally, pulseType, now);
+                        GrantMonsterChargeCore(area, allyId, ally, pulseType, now, rng);
                 }
             }
 
@@ -483,13 +627,13 @@ public static partial class Game
                     int frenzyGain = m.Effects[Stat.MapMonstersGainXFrenzyChargesEvery20Seconds];
                     int enduranceGain = m.Effects[Stat.MapMonstersGainXEnduranceChargesEvery20Seconds];
                     int powerGain = m.Effects[Stat.MapMonstersGainXPowerChargesEvery20Seconds];
-                    if (frenzyGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Frenzy, now, frenzyGain);
-                    if (enduranceGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Endurance, now, enduranceGain);
-                    if (powerGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Power, now, powerGain);
+                    if (frenzyGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Frenzy, now, rng, frenzyGain);
+                    if (enduranceGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Endurance, now, rng, enduranceGain);
+                    if (powerGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Power, now, rng, powerGain);
                 }
             }
 
-            SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: refreshed);
+            SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshMask);
         }
     }
 
@@ -501,74 +645,105 @@ public static partial class Game
     public static void RefreshMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, double now)
     {
         if (!MonsterCharges.TryGetValue(m, out var state)) return;
-        ReconcileMonsterCharges(m, state, now);
-        SyncMonsterChargeStatsLocked(area, id, m, state, now);
+        int refreshMask = 0;
+        ReconcileMonsterCharges(area, id, m, state, now, ref refreshMask);
+        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshMask);
     }
 
-    static void ReconcileMonsterCharges(SpawnedMonster monster, MonsterChargeState state, double now)
+    static void ReconcileMonsterCharges(GameArea? area, uint id, SpawnedMonster monster, MonsterChargeState state, double now,
+        ref int refreshMask)
     {
+        int endurance = state.Endurance, power = state.Power;
         if (now >= state.EnduranceUntil) state.Endurance = 0;
         else if (state.Endurance > 0) state.Endurance = Math.Min(state.Endurance, MonsterChargeMaximum(monster, ChargeType.Endurance));
         if (now >= state.FrenzyUntil) state.Frenzy = 0;
         else if (state.Frenzy > 0) state.Frenzy = Math.Min(state.Frenzy, MonsterChargeMaximum(monster, ChargeType.Frenzy));
         if (now >= state.PowerUntil) state.Power = 0;
         else if (state.Power > 0) state.Power = Math.Min(state.Power, MonsterChargeMaximum(monster, ChargeType.Power));
+        // Reconcile all three clocks before a power loss can grant a fresh endurance charge.
+        if (endurance > 0 && now >= state.EnduranceUntil)
+            MonsterChargeLoss(area, id, monster, state, ChargeType.Endurance, endurance, 0, now, ref refreshMask);
+        if (power > 0 && now >= state.PowerUntil)
+            MonsterChargeLoss(area, id, monster, state, ChargeType.Power, power, 0, now, ref refreshMask);
     }
 
-    /// <summary>Clears monster charges, temporary stats, and charge buff icons (rows 27/28/29) on death.</summary>
+    /// <summary>Clears monster charges, temporary stats, and charge buff icons (rows 27/28/29 and converted rows) on death.</summary>
     public static void ClearMonsterChargesLocked(GameArea area, uint id, SpawnedMonster m)
     {
         if (!MonsterCharges.TryGetValue(m, out var state)) return;
         bool hadEndurance = state.AppliedEndurance > 0 || state.Endurance > 0;
         bool hadFrenzy = state.AppliedFrenzy > 0 || state.Frenzy > 0;
         bool hadPower = state.AppliedPower > 0 || state.Power > 0;
+        var prevConversion = state.AppliedConversion;
         state.Endurance = state.Frenzy = state.Power = 0;
         state.AppliedEndurance = state.AppliedFrenzy = state.AppliedPower = 0;
-        state.AppliedCountedMaxMask = 0;
+        state.AppliedPermanent = default;
+        state.AppliedConversion = default;
         if (hadEndurance || hadFrenzy || hadPower)
             m.RemoveTemporaryStats(MonsterChargeStatsKey);
         if (id == 0) return;
-        if (hadEndurance) area.Buffs.Clear(id, EnduranceChargeBuffRow, id);
-        if (hadFrenzy) area.Buffs.Clear(id, FrenzyChargeBuffRow, id);
-        if (hadPower) area.Buffs.Clear(id, PowerChargeBuffRow, id);
+        if (hadEndurance)
+        {
+            area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Endurance, false), id);
+            if (prevConversion.Endurance) area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Endurance, true), id);
+        }
+        if (hadFrenzy)
+        {
+            area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Frenzy, false), id);
+            if (prevConversion.Frenzy) area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Frenzy, true), id);
+        }
+        if (hadPower)
+        {
+            area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Power, false), id);
+            if (prevConversion.Power) area.Buffs.Clear(id, ChargeBuffs.Row(ChargeType.Power, true), id);
+        }
     }
 
-    static int MonsterCountedMaxMask(SpawnedMonster m)
+    // The companion's equipment already supplies minimum and counted-maximum bonuses. Keep only
+    // the excess from expiring charges in the temporary stats, including after equipment changes.
+    static (int Endurance, int Frenzy, int Power) PermanentChargeBonuses(SpawnedMonster m)
     {
-        if (m.Hostile) return 0;
-        var effects = m.Effects;
-        if (effects[ChargeScaling.AllCountAsMaximum] != 0) return 0b111;
-        int mask = 0;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)] != 0) mask |= 1 << (int)ChargeType.Endurance;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0) mask |= 1 << (int)ChargeType.Frenzy;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Power)] != 0) mask |= 1 << (int)ChargeType.Power;
-        return mask;
+        if (m.Hostile) return default;
+        var stats = m.Effects.Stats;
+        if (!MinionHasChargeMinimum(stats) && stats.GetValueOrDefault(ChargeScaling.AllCountAsMaximum) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Power)) == 0)
+            return default;
+        return (MonsterEffectiveCharges(stats, default, ChargeType.Endurance),
+            MonsterEffectiveCharges(stats, default, ChargeType.Frenzy),
+            MonsterEffectiveCharges(stats, default, ChargeType.Power));
     }
 
-    static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
+    static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, int refreshMask = 0)
     {
-        int countedMaxMask = MonsterCountedMaxMask(m);
+        var permanent = PermanentChargeBonuses(m);
+        bool Converted(ChargeType type) => !m.Hostile && m.Effects[Charges.ConversionFlag(type)] != 0;
+        var conversion = (Endurance: Converted(ChargeType.Endurance), Frenzy: Converted(ChargeType.Frenzy),
+            Power: Converted(ChargeType.Power));
         bool countsChanged = state.Endurance != state.AppliedEndurance
             || state.Frenzy != state.AppliedFrenzy
             || state.Power != state.AppliedPower
-            || countedMaxMask != state.AppliedCountedMaxMask;
-        if (!countsChanged && refreshType is null)
+            || permanent != state.AppliedPermanent || conversion != state.AppliedConversion;
+        if (!countsChanged && refreshMask == 0)
             return;
 
         bool hadEndurance = state.AppliedEndurance > 0;
         bool hadFrenzy = state.AppliedFrenzy > 0;
         bool hadPower = state.AppliedPower > 0;
+        var prevConversion = state.AppliedConversion;
 
         if (countsChanged)
         {
             state.AppliedEndurance = state.Endurance;
             state.AppliedFrenzy = state.Frenzy;
             state.AppliedPower = state.Power;
-            state.AppliedCountedMaxMask = countedMaxMask;
+            state.AppliedPermanent = permanent;
+            state.AppliedConversion = conversion;
 
-            int tempEndurance = (countedMaxMask & (1 << (int)ChargeType.Endurance)) != 0 ? 0 : state.Endurance;
-            int tempFrenzy = (countedMaxMask & (1 << (int)ChargeType.Frenzy)) != 0 ? 0 : state.Frenzy;
-            int tempPower = (countedMaxMask & (1 << (int)ChargeType.Power)) != 0 ? 0 : state.Power;
+            int tempEndurance = conversion.Endurance ? 0 : Math.Max(0, state.Endurance - permanent.Endurance);
+            int tempFrenzy = conversion.Frenzy ? 0 : Math.Max(0, state.Frenzy - permanent.Frenzy);
+            int tempPower = conversion.Power ? 0 : Math.Max(0, state.Power - permanent.Power);
 
             if (tempEndurance == 0 && tempFrenzy == 0 && tempPower == 0)
             {
@@ -598,16 +773,23 @@ public static partial class Game
         }
 
         if (area is null || id == 0) return;
-        if (countsChanged || refreshType == ChargeType.Endurance)
-            SyncChargeBuff(area, id, EnduranceChargeBuffRow, state.Endurance, hadEndurance, state.EnduranceUntil - now);
-        if (countsChanged || refreshType == ChargeType.Frenzy)
-            SyncChargeBuff(area, id, FrenzyChargeBuffRow, state.Frenzy, hadFrenzy, state.FrenzyUntil - now);
-        if (countsChanged || refreshType == ChargeType.Power)
-            SyncChargeBuff(area, id, PowerChargeBuffRow, state.Power, hadPower, state.PowerUntil - now);
+        if (countsChanged || (refreshMask & (1 << (int)ChargeType.Endurance)) != 0)
+            SyncChargeBuff(area, id, ChargeType.Endurance, conversion.Endurance, prevConversion.Endurance,
+                state.Endurance, hadEndurance, state.EnduranceUntil - now);
+        if (countsChanged || (refreshMask & (1 << (int)ChargeType.Frenzy)) != 0)
+            SyncChargeBuff(area, id, ChargeType.Frenzy, conversion.Frenzy, prevConversion.Frenzy,
+                state.Frenzy, hadFrenzy, state.FrenzyUntil - now);
+        if (countsChanged || (refreshMask & (1 << (int)ChargeType.Power)) != 0)
+            SyncChargeBuff(area, id, ChargeType.Power, conversion.Power, prevConversion.Power,
+                state.Power, hadPower, state.PowerUntil - now);
     }
 
-    static void SyncChargeBuff(GameArea area, uint id, ushort row, int count, bool had, double remaining)
+    static void SyncChargeBuff(GameArea area, uint id, ChargeType type, bool converted, bool wasConverted,
+        int count, bool had, double remaining)
     {
+        ushort row = ChargeBuffs.Row(type, converted);
+        if (had && converted != wasConverted)
+            area.Buffs.Clear(id, ChargeBuffs.Row(type, wasConverted), id);
         if (count > 0)
         {
             area.Buffs.Set(id, new(row, id, Stacks: (ushort)count,
