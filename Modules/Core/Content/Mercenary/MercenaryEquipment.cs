@@ -787,6 +787,7 @@ public static class MercenaryEquipment
         var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
         var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
             static _ => false, Program.Items, activeSet: true, static () => false);
+        SetWeaponConditionFlags(conditions, profile);
         if (recent is not null)
         {
             conditions[RecentlyDamagedByHitItemFlag] = recent.Contains(StatConditions.TakenDamage);

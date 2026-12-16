@@ -85,9 +85,12 @@ public static partial class Game
         var equipment = fighter.Equipment.Select(pair =>
             (Row: pair.Key, Item: new InventoryItem(pair.Key, 0, 0, pair.Value))).ToArray();
         var counts = EquipmentConditionValues(equipment, catalog);
-        var flags = QualifiedEquipmentItemFlags(presence ?? new(), equipment, catalog);
         var profile = WeaponProfileFrom(row => fighter.Equipment.TryGetValue(row, out var item)
             ? [new InventoryItem(row, 0, 0, item)] : [], static _ => false, catalog, activeSet: true, static () => false);
+        var conditions = presence ?? new Dictionary<string, bool>();
+        conditions["_while_no_life_is_reserved"] = true;
+        SetWeaponConditionFlags(conditions, profile);
+        var flags = QualifiedEquipmentItemFlags(conditions, equipment, catalog);
         // Socketed abyss jewels contribute rolls. Only their hosts count as worn pieces.
         var sources = AbyssJewels.Sources(fighter.Equipment.Values, catalog).ToArray();
         var stats = ItemModStats.Sum(sources, catalog.Mods,
