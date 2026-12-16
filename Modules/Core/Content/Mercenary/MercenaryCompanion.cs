@@ -3603,6 +3603,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
         if (emittedProjectile is null && effect == 12083)
             emittedProjectile = new("Metadata/Projectiles/FrozenSphere", 300, false, 1);
+        if (emittedProjectile is null && effect == 5)
+            emittedProjectile = new("Metadata/Projectiles/Fireball", 1040, false, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4996,6 +4998,7 @@ public sealed partial class MercenaryModule
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         string? nativeProjectile = effect switch
         {
+            5 => "FireballAltX",
             938 => "Spark",
             11456 => "SplittingSteel",
             10038 => "ShatteringSteel",
@@ -5020,6 +5023,12 @@ public sealed partial class MercenaryModule
                 Lobbed = false, Pierce = -1, ContactArea = null, EndArea = null, CannotReturn = true,
             };
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
+        if (effect == 5 && profile.EndArea is { } explosion)
+        {
+            int perExtra = Get(Stat.ActiveSkillHasSkillAreaOfEffectPlusPctFinalPerAdditionalProjectile);
+            double scale = SkillArea.RadiusMultiplier((count - 1) * perExtra);
+            profile = profile with { EndArea = explosion with { Radius = Math.Floor(explosion.Radius * scale) } };
+        }
         double spread = off.ProjectilesNova ? Math.Tau
             : count > 1 && profile.SpreadRadians <= 0 ? 0.45 : profile.SpreadRadians;
         ProjectileNativeVolley? nativeVolley = off.ProjectilesNova
