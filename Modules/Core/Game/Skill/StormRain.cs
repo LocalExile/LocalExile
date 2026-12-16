@@ -37,7 +37,9 @@ public static partial class Game
         int limit = Math.Clamp(Get(Stat.NumberOfAllowedStormArrows), 1, 100);
         int pulses = Math.Clamp(Get(Stat.StormRainPulseCount), 1, 100);
         long period = ProjectileRuntime.Time(StormRainBeamInterval(Get) / 1000d);
-        var area = SkillAreaStats(player, own, effectRow, playerStats);
+        var area = companion
+            ? NonPlayerSkillAreaStats(player, own, effectRow, playerStats)
+            : SkillAreaStats(player, own, effectRow, playerStats);
         int Radius(int basis) => SkillArea.Radius(basis, area.GetValueOrDefault, spell: false);
         int radius = Radius(10);
         int halfWidth = Radius(6);
@@ -88,6 +90,11 @@ public static partial class Game
             var queued = session.PrepareLanding(use, landing, radius, step, due);
             session.Runtime.Schedule(due, () =>
             {
+                if (!session.Active || player.PlayerLife == 0 || use.CanEmit?.Invoke() == false)
+                {
+                    queued?.Dispose();
+                    return;
+                }
                 session.Land(use, landing, new("Storm Rain landing", radius), queued);
                 if (!session.Active || player.PlayerLife == 0 || use.CanEmit?.Invoke() == false) return;
                 if (companion || shot is { Mirage: true } or { FromTrapOrMine: true } or { FromTotem: true })

@@ -168,11 +168,18 @@ public static partial class Game
 
     // Each arrow's impact radius and how far from the aim the arrows land: Blast Rain's land within its own impact radius.
     public static (int Radius, double Spread) RainArea(Player player, string id, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, bool playerCaster = true)
     {
         bool toxic = IsToxicRain(id), blast = IsBlastRain(id);
-        int radius = SkillRadius(player, toxic ? 18 : blast ? 20 : 10, own, false, effect, playerStats);
-        return (radius, blast ? radius * .85 : SkillRadius(player, 24, own, false, effect, playerStats));
+        int baseRadius = toxic ? 18 : blast ? 20 : 10;
+        int radius = playerCaster
+            ? SkillRadius(player, baseRadius, own, false, effect, playerStats)
+            : NonPlayerSkillRadius(player, baseRadius, own, false, effect, playerStats);
+        double spread = blast ? radius * .85
+            : playerCaster
+                ? SkillRadius(player, 24, own, false, effect, playerStats)
+                : NonPlayerSkillRadius(player, 24, own, false, effect, playerStats);
+        return (radius, spread);
     }
 
     internal static void ReleaseArrowRain(ProjectileSession session, ushort skill,

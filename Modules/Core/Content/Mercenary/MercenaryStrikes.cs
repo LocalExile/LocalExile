@@ -208,7 +208,8 @@ public sealed partial class MercenaryModule
             };
             if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;
             ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
-                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
+                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence,
+                intimidatingExert: pending.IntimidatingExert);
             PresentAreaImpact(player, ElementalHitArt[element], from, at, radius);
         }
     }

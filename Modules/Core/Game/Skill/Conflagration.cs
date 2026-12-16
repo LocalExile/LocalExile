@@ -50,23 +50,27 @@ public static partial class Game
         var caster = shot?.ActualCaster ?? playerStats;
         int Own(uint id) => own.GetValueOrDefault(id);
         int Get(uint id) => Own(id) + caster.GetValueOrDefault(id);
-        var area = SkillAreaStats(player, own, effect, caster);
+        var area = companionBlast is not null
+            ? NonPlayerSkillAreaStats(player, own, effect, caster)
+            : SkillAreaStats(player, own, effect, caster);
         int Radius(uint stat) => SkillArea.Radius(Own(stat), area.GetValueOrDefault, spell: false);
         var kinds = DurationKinds(player, effect);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own, kinds);
-        double burnDuration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
-            caster.GetValueOrDefault, Own, kinds | SkillDurationModifiers.Kinds.Secondary);
-        var burn = BowRainBurnDamage(shot, own, caster, burnDuration, trap, mine,
-            mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
-        double explosionMore = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
         object? explosion = companionBlast;
         if (shot is not null)
+        {
+            double burnDuration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+                caster.GetValueOrDefault, Own, kinds | SkillDurationModifiers.Kinds.Secondary);
+            var burn = BowRainBurnDamage(shot, own, caster, burnDuration, trap, mine,
+                mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
+            double explosionMore = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
             explosion = shot.ScaleHitAndAilmentDamage(explosionMore) with
             {
                 ConflagrationBurn = burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0 ? burn : null,
                 MirageSource = null,
                 ActionSequence = null,
             };
+        }
         int radius = Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
         int explosionRadius = Radius(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius);
         int spread = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);

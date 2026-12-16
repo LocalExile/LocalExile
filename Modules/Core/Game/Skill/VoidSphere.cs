@@ -97,8 +97,10 @@ public static partial class Game
                 stats.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect));
             int milliseconds = own.GetValueOrDefault(Stat.BaseBlackholeTickRateMs);
             int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
-            int radius = caster is null && baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
-                : SkillRadius(Player, baseRadius > 0 ? baseRadius : 38, own, spell: true, effect, caster);
+            int radius = caster is null
+                ? (baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
+                    : SkillRadius(Player, 38, own, spell: true, effect))
+                : NonPlayerSkillRadius(Player, baseRadius > 0 ? baseRadius : 38, own, spell: true, effect, caster);
             if (duration <= 0 || milliseconds <= 0 || radius <= 0) return null;
             double rate = 1 + ((double)stats.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;
@@ -191,6 +193,14 @@ public static partial class Game
                         damageMore, hitAndAilmentMore * suspension.More));
                 return Task.FromResult(end);
             });
+        }
+
+        public void RemoveVoidSphereForCaster(uint caster)
+        {
+            if (VoidSpheres.TryGetValue(Player.Area, out var spheres)
+                && spheres.TryGetValue(caster, out var sphere)
+                && sphere.Source == this)
+                RemoveVoidSphere(spheres, sphere, retire: false);
         }
 
         void RemoveVoidSphere(Dictionary<uint, VoidSphere> spheres, VoidSphere sphere, bool retire)

@@ -52,11 +52,13 @@ public static partial class Game
         || caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
 
     public static int VoltaxicBurstRadius(Player player, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> caster)
+        IReadOnlyDictionary<uint, int> caster, bool playerCaster = true)
     {
         int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
-        return SkillRadius(player, baseRadius > 0 ? baseRadius : VoltaxicBurstBaseRadius, own,
-            spell: true, effect, caster);
+        int basis = baseRadius > 0 ? baseRadius : VoltaxicBurstBaseRadius;
+        return playerCaster
+            ? SkillRadius(player, basis, own, spell: true, effect, caster)
+            : NonPlayerSkillRadius(player, basis, own, spell: true, effect, caster);
     }
 
     public static double VoltaxicBurstStackMore(int waitingStacks, IReadOnlyDictionary<uint, int> own)
@@ -133,6 +135,22 @@ public static partial class Game
             ActiveSkill = active,
             Stacks = (ushort)Math.Min(count, ushort.MaxValue),
         });
+    }
+
+    /// <summary>Clears waiting Voltaxic Burst casts and buff state for one actor (e.g. a mercenary companion).</summary>
+    public static void ClearVoltaxicBurstActor(Player player, uint actorId)
+    {
+        if (!VoltaxicBursts.TryGetValue(player, out var state)) return;
+        bool removed = false;
+        lock (state.Gate)
+        {
+            if (ReferenceEquals(state.Area, player.Area))
+                removed = state.Actors.Remove(actorId);
+        }
+        if (!removed) return;
+        player.Area.Stats.Set(actorId, Stat.VoltaxicBurstStackCount, 0);
+        ushort row = BuffRows.Find("voidburst_delayed_explosion");
+        if (row != 0) player.Area.Buffs.Clear(actorId, row, actorId);
     }
 
     /// <summary>Clears waiting Voltaxic Burst casts and buff state when leaving an area.</summary>

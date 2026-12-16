@@ -46,6 +46,16 @@ public static partial class Game
         area.Buffs.Set(id, new(MonsterCastShieldAura, id, U68: double.IsPositiveInfinity(seconds) ? null : Buff.Seconds(seconds)));
     }
 
+    public static void ClearMonsterCastProximityShieldLocked(GameArea area, uint id, SpawnedMonster source)
+    {
+        if (!MonsterCastShields.TryGetValue(area, out var shields)
+            || !shields.TryGetValue(id, out var current)
+            || !ReferenceEquals(current.Source, source))
+            return;
+        ClearCastShield(area, id, current);
+        shields.Remove(id);
+    }
+
     static bool CastShieldBlocksLocked(GameArea area, (int X, int Y) from, (int X, int Y) target, double now, bool friendly)
     {
         if (!MonsterCastShields.TryGetValue(area, out var shields)) return false;

@@ -108,6 +108,9 @@ public static partial class Game
     public const ushort BastionPrismplateBuffRow = 2609;
     public const ushort BastionInvulnerabilityBuffRow = 848;
 
+    static bool IsBastionProtectionRow(ushort row) =>
+        row is BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow;
+
     public static void GrantBastionProtectionLocked(Player recipient, ActiveCompanion? companion, uint caster,
         bool invulnerable, double seconds, double now)
     {
@@ -121,6 +124,7 @@ public static partial class Game
         else
         {
             ReceiveWarcry(recipient.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
             UpdateWarcryStats(recipient);
         }
     }
@@ -185,8 +189,11 @@ public static partial class Game
                     strongest = competing < strength || competing == strength && i < j;
                 }
                 if (strongest && value != 0)
-                    stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key),
-                        ScaleReceivedBuff(value, receivedEffect));
+                {
+                    int applied = key is Stat.BaseCannotBeDamaged or Stat.CannotDie
+                        ? value : ScaleReceivedBuff(value, receivedEffect);
+                    stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), applied);
+                }
             }
         }
     }
@@ -194,9 +201,10 @@ public static partial class Game
     static void ReceiveWarcry(GameArea area, uint entity, List<WarcryGrant> grants, WarcryGrant gift, double now)
     {
         double since = now;
-        foreach (var grant in grants)
-            if (grant.Area == area && grant.Until > now)
-                since = Math.Min(since, grant.ContinuousSince);
+        if (!IsBastionProtectionRow(gift.Row))
+            foreach (var grant in grants)
+                if (grant.Area == area && grant.Until > now && !IsBastionProtectionRow(grant.Row))
+                    since = Math.Min(since, grant.ContinuousSince);
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
         grants.Add(gift with { ContinuousSince = since });
         double seconds = gift.Until - now;
@@ -360,7 +368,7 @@ public static partial class Game
         double since = now, until = now;
         foreach (var grant in grants)
         {
-            if (grant.Area != area || grant.Until <= now) continue;
+            if (grant.Area != area || grant.Until <= now || IsBastionProtectionRow(grant.Row)) continue;
             since = Math.Min(since, grant.ContinuousSince);
             until = Math.Max(until, grant.Until);
         }
