@@ -1349,7 +1349,7 @@ public static partial class Game
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
             stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
                 + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
-                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemLimit(player, skillId)
+                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
                 - BallistaSpeedPenalty(player, stats, AreaTime(player));
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
