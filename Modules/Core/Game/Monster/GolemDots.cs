@@ -526,7 +526,8 @@ public static partial class Game
             {
                 Stat.BaseChanceToIgnitePct => ActorScale.Saturate((long)ailments.IgniteChance + cursedChance + victim[Stat.ChanceToBeFrozenShockedIgnitedPct]),
                 Stat.DotMultiplierPlus => ActorScale.Saturate(multiplier),
-                Stat.IgniteDurationPlusPct => ActorScale.Saturate((long)ailments.IgniteDurationPlusPct + Get(Stat.BaseAllAilmentDurationPlusPct)),
+                Stat.IgniteDurationPlusPct => PanelStats.Of(Stat.VirtualIgniteDurationPlusPct,
+                    key => key == Stat.IgniteDurationPlusPct ? ailments.IgniteDurationPlusPct : ailments.SourceStat(key)),
                 Stat.FasterBurnPct when attack => ActorScale.Saturate((long)Get(n) + Get(Stat.FasterBurnFromAttacksPct)),
                 Stat.IgniteDamagePlusPct => ActorScale.Saturate((long)increased + Get(Stat.FireDamageOverTimePlusPct)
                     + ailments.IgniteDamageIncreasedPct),

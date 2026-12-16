@@ -779,8 +779,31 @@ public static partial class Game
                 long extra = effects[Stat.ChanceToBeFrozenShockedIgnitedPct];
                 if (m.HasCurses && m.Curses.HasActive(now))
                     extra += sourceEffects[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies];
+                // Snapshot the conditions before Inflict can chill the target with this same hit.
+                bool cursed = m.HasCurses && m.Curses.HasActive(now);
+                bool chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+                bool shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
+                int criticalEffect = critical && settings.SourceStat(Stat.KeystoneElementalOverload) == 0
+                    ? settings.SourceStat(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
+                int Raw(uint stat) => stat switch
+                {
+                    Stat.FreezeDurationPlusPct => settings.FreezeDurationPlusPct,
+                    Stat.ChillDurationPlusPct => settings.ChillDurationPlusPct,
+                    Stat.ShockDurationPlusPct => settings.ShockDurationPlusPct,
+                    Stat.ChillEffectPlusPct => settings.ChillEffectPlusPct,
+                    Stat.ShockEffectPlusPct => settings.ShockEffectPlusPct,
+                    _ => settings.SourceStat(stat),
+                };
                 int Attacker(uint stat) => stat switch
                 {
+                    Stat.VirtualChillDurationPlusPct or Stat.VirtualShockDurationPlusPct => PanelStats.Of(stat, Raw),
+                    Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw)
+                        + (cursed ? Raw(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0)),
+                    Stat.VirtualChillEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
+                        + (shocked ? Raw(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) : 0)),
+                    Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
+                        + (chilled ? Raw(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) : 0)
+                        + (cursed ? Raw(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0)),
                     Stat.NeverChill when settings.NeverChill => 1,
                     Stat.NeverFreeze when settings.NeverFreeze => 1,
                     Stat.NeverShock when settings.NeverShock => 1,
