@@ -2,6 +2,35 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int SpectreDischarge = 762;
+
+    static int RemovableSpectreCharge(GolemState.Golem spectre, ChargeType type, double now)
+    {
+        if (spectre.ChargesFollowOwner || spectre.CombatCharges is not { } charges || charges.ExpiresAt(type) <= now) return 0;
+        int held = charges.Held(type);
+        return Math.Max(0, held - Charges.LimitsOf(type, key => spectre.Monster.Effects[key], held).Minimum);
+    }
+
+    static void ReleaseSpectreDischargeLocked(Player player, GolemState.Golem spectre, double now)
+    {
+        ExpireMinionChargesLocked(player, spectre, now);
+        RefreshGolemLocked(player, spectre, spectre.Player, now);
+        if (spectre.Abilities.FirstOrDefault(a => a.Effect == SpectreDischarge) is not { } cast
+            || spectre.CombatCharges is not { } charges || !Charges.Types.Any(type => RemovableSpectreCharge(spectre, type, now) > 0)) return;
+        foreach (var type in Charges.Types)
+        {
+            int count = RemovableSpectreCharge(spectre, type, now);
+            if (count == 0) continue;
+            var limits = Charges.LimitsOf(type, key => spectre.Monster.Effects[key], charges.Held(type));
+            var (_, after) = charges.Lose(type, count, limits);
+            PublishMinionChargeLocked(player, spectre, type, after, charges.ExpiresAt(type), now);
+        }
+        var at = spectre.Monster.Walk.Position(now);
+        foreach (var (id, target) in player.Area.MonstersNear(at, cast.Radius + 8).ToArray())
+            if (Dist(target.Walk.Position(now), at) <= cast.Radius + LivingCollision.Size(target))
+                ResolveGolemHitLocked(player, spectre, cast, id, target, now, 1, false, false, out _, committedCast: true);
+    }
+
     static ChargeType? SpectreChargeRoar(GolemState.Golem minion, int effect) =>
         minion.Definition.Kind != "Spectre" ? null : effect switch
         {

@@ -283,6 +283,7 @@ public sealed class SanctumRun
         DuplicateDeferredRewardChancePct = Scale(AltarBonuses.DuplicateDeferredRewardChancePct),
         IncreasedRelicQuantityPct = Scale(AltarBonuses.IncreasedRelicQuantityPct),
         ResolveMitigationBonusPct = Scale(AltarBonuses.ResolveMitigationBonusPct),
+        ProjectileResolveAvoidancePct = Scale(AltarBonuses.ProjectileResolveAvoidancePct),
         EquippedRelicCount = AltarBonuses.EquippedRelicCount,
     };
 
@@ -693,6 +694,7 @@ public sealed class SanctumRun
         public int DuplicateDeferredRewardChancePct { get; set; }
         public int IncreasedRelicQuantityPct { get; set; }
         public int ResolveMitigationBonusPct { get; set; }
+        public int ProjectileResolveAvoidancePct { get; set; }
         public int EquippedRelicCount { get; set; }
     }
 }

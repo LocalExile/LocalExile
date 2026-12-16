@@ -1983,6 +1983,7 @@ public static partial class Game
                     }
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
+                    else player.StationarySince = Math.Max(player.StationarySince, player.Walk.LastDisplacementAt);
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
                         || MapChaosDegenPerSecond(player) > 0
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0

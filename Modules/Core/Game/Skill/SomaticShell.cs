@@ -27,9 +27,10 @@ public static partial class Game
         }
     };
 
-    internal sealed class SomaticShellApplications(int remaining)
+    internal sealed class SomaticShellApplications(int remaining, bool transfer = false)
     {
         public int Remaining = remaining;
+        public bool Transfer { get; } = transfer;
     }
 
     internal sealed class SomaticShellState(ProjectileSession session, GameArea area, SpawnedMonster target,
@@ -90,10 +91,12 @@ public static partial class Game
         }
 
         void ApplySomaticShell(ProjectileDamage contact, SpawnedMonster target, ProjectileOffense shot,
-            IReadOnlyDictionary<uint, int> playerStats)
+            IReadOnlyDictionary<uint, int> playerStats, bool targetSurvived)
         {
-            if (!Active || contact.IsArea || !target.Hostile || shot.SomaticApplications is not { Remaining: > 0 } applications
-                || target.Effects[Stat.BaseCannotBeKineticShelled] != 0) return;
+            if (!Active || contact.IsArea || !target.Hostile || shot.SomaticApplications is not { Remaining: > 0 } applications)
+                return;
+            if (applications.Transfer) applications.Remaining--;
+            if (!targetSurvived || target.Effects[Stat.BaseCannotBeKineticShelled] != 0) return;
             double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
             if (SomaticImmunities.TryGetValue(target, out var immunity) && immunity.Until > now) return;
             int Own(uint key) => shot.SkillStats.GetValueOrDefault(key);
@@ -104,7 +107,7 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                 key => playerStats.GetValueOrDefault(key), Own);
             if (capacity <= 0 || limit <= 0 || percent <= 0 || radius <= 0 || duration <= 0) return;
-            applications.Remaining--;
+            if (!applications.Transfer) applications.Remaining--;
             if (SomaticShells.TryGetValue(target, out var previous)) previous.Session.RemoveSomaticShell(previous);
             var own = somaticShells ??= [];
             for (int i = own.Count - 1; i >= 0; i--)
@@ -155,7 +158,15 @@ public static partial class Game
             Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now)), () =>
             {
                 if (!Active || Player.PlayerLife == 0) return;
-                Runtime.Impact(use with { Origin = origin, Payload = shot with { SomaticApplications = null } }, origin, shell.AreaHit);
+                var blast = shot with
+                {
+                    SomaticApplications = null, ProjectileAttack = false, DirectAttackContact = false,
+                    FarShot = false, PointBlank = false, DistanceDamage = default,
+                    RemainingChainDamagePercent = 0, CompletedChainDamagePercent = 0,
+                    DamageIncreasePerChain = 0, DamageIncreasePerRemainingChain = 0,
+                    DamageIncreasePerPreviousHit = 0, DamageIncreasePerPierce = 0, DamageMoreAfterPierce = 0,
+                };
+                Runtime.Impact(use with { Origin = origin, Payload = blast }, origin, shell.AreaHit);
                 var next = SomaticTarget(use, origin, origin, excluded);
                 if (next is null) return;
                 int transfers = shot.SkillStats.GetValueOrDefault(Stat.KineticShellTransferToXTargetsOnProjectileHit);
@@ -165,7 +176,7 @@ public static partial class Game
                     Payload = shot with
                     {
                         ExcludedTarget = excluded, ClientPredicted = false, MirageSource = null,
-                        SomaticApplications = new(Math.Max(0, transfers))
+                        SomaticApplications = new(Math.Max(0, transfers), transfer: true)
                     }
                 });
             });

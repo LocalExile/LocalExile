@@ -950,14 +950,23 @@ public sealed partial class MercenaryModule
             var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
             Dictionary<uint, int>? received = null;
             bool esRecharging = false;
+            var nearby = MercenaryEquipment.Presence.None;
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
                     received = ReceivedStats(reached);
                     esRecharging = reached.ShieldPool.Recharging;
+                    var watched = equipmentChanged
+                        ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
+                        : reached.Computed.Watched;
+                    if (watched != MercenaryEquipment.Presence.None)
+                    {
+                        double now = AreaTime(player);
+                        nearby = PresenceAtLocked(player, reached.Monster.Walk.Position(now), now, watched);
+                    }
                 }
-            var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging);
+            var computed = MercenaryEquipment.ComputeEquipped(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
+                merc.Skills, received, esRecharging, nearby);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;

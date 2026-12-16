@@ -480,6 +480,12 @@ public static partial class Game
     {
         var wornEquipment = equipment is StatEquipment ? null : equipment;
         equipment = EquipmentForStats(player, equipment);
+        uint? lockedRing3 = (equipment as StatEquipment)?.LockedRing3;
+        HashSet<uint> WithLockedRing(HashSet<uint> inactive)
+        {
+            if (lockedRing3 is not uint id) return inactive;
+            return new HashSet<uint>(inactive) { id };
+        }
         // A level change can trim the list while /set_stat builds pools outside the combat lock.
         // Mastery dictionaries are replaced as a whole, so retaining their current reference is safe.
         long probe = ConnectionPerformance.ProbeStart();   // Game_TRACE=lag: [latency-lookup]
@@ -552,8 +558,8 @@ public static partial class Game
         var worn = WornWithJewels();
         var before = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
-        if (exemptions.Count > 0)
-            before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
+        if (exemptions.Count > 0 || lockedRing3 is not null)
+            before = new HashSet<uint>((before ?? []).Where(id => id != lockedRing3 && !exemptions.Contains(id)));
         // Conditional item stats (issue #504) depend on state the connection keeps: the auras running now, the events of
         // the last four seconds, the maximum pools a resource condition compares, and current named amounts such
         // as the player's active non-Vaal minion count. Capture one snapshot for both the cache key and the resolver.
@@ -615,7 +621,7 @@ public static partial class Game
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
-            return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
+            return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
@@ -1662,35 +1668,7 @@ public static partial class Game
                     Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand);
             }
         }
-        // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
-        // reached the sources) and the others local (they never did): replace both with the valid slot's values.
-        bool globalRingSlotStats = false;
-        foreach (var (_, scoped, _) in ItemStatAliases.RingSlotStats) globalRingSlotStats |= sources.Remove(scoped);
-        foreach (var (row, equipped) in equipment)
-        {
-            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)
-                || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
-            var source = equipped.Item;
-            if (ReflectsOtherRing(source, catalog.Mods))
-            {
-                // Kalandra's Touch: this slot's stats of the ring it reflects, as HitDebuffs.PolaricRingDebuffSeconds.
-                byte otherRow = row == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
-                if (equipment.FirstOrDefault(e => e.Row == otherRow).Item is not { } other || inactive.Contains(other.Id)
-                    || !active.Contains(other.Item) || ReflectsOtherRing(other.Item, catalog.Mods)) continue;
-                source = other.Item;
-            }
-            Dictionary<uint, long>? global = null;
-            if (globalRingSlotStats)
-            {
-                global = [];
-                foreach (var (id, value) in ItemModStats.Values(source, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
-                    global[id] = global.GetValueOrDefault(id) + value;
-            }
-            foreach (var (slot, scoped, output) in ItemStatAliases.RingSlotStats)
-                if (slot == row && ItemModStats.LocalValue(source, catalog.Mods, scoped)
-                        + (global?.GetValueOrDefault(scoped) ?? 0) is var value and not 0)
-                    sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
-        }
+        ApplyRingSlotStats(equipment, inactive, active, catalog, conditionSubject, sources);
         foreach (uint key in ItemStatAliases.RingFinalStats)
         {
             decimal factor = 1;
@@ -1851,7 +1829,7 @@ public static partial class Game
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
-        return (sources, attributes, inactive, wornItems);
+        return (sources, attributes, WithLockedRing(inactive), wornItems);
     }
 
     /// <summary>Moves a conditional passive stat onto its plain name when its condition holds, exactly as an item mod
