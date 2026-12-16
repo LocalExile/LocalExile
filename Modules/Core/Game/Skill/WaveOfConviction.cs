@@ -10,11 +10,13 @@ public static partial class Game
     {
         readonly Dictionary<uint, object> convictionWaves = [];
 
-        internal void ReleaseConvictionWave(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+        public void ReleaseConvictionWave(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim, Func<bool> current,
-            Action<(int X, int Y), int, Func<uint, (int X, int Y), bool>> hit, int repeat = 0)
+            Action<(int X, int Y), int, Func<uint, (int X, int Y), bool>> hit, int repeat = 0, bool playerCaster = true)
         {
-            var area = SkillAreaStats(Player, own, effect, caster);
+            var area = playerCaster
+                ? SkillAreaStats(Player, own, effect, caster)
+                : NonPlayerSkillAreaStats(Player, own, effect, caster);
             int extra = repeat * own.GetValueOrDefault(SkillArea.IncreasedPerRepeat);
             if (extra != 0) area[SkillArea.Increase] = area.GetValueOrDefault(SkillArea.Increase) + extra;
             int radiusPct = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);

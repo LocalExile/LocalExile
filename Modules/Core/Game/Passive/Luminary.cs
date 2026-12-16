@@ -693,6 +693,7 @@ public static partial class Game
                 ApplyItemCurseLocked(player, source, curse, 15, now, m.Effects.Stats, ignoresLimit: true, casterId: comp.EntityId);
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
+            comp.OnBlockLocked?.Invoke(now);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100

@@ -19,6 +19,10 @@ public static partial class Game
     internal static void TrackFriendlyAttackDamage(MonsterAttack attack, DamagePacket raw, MonsterModEffects mods,
         byte level, double effectiveness) =>
         FriendlyAttackDamageInputs.Add(attack, new(raw, mods, level, effectiveness));
+    public static void SetInitialAlliedFighterTarget(SpawnedMonster fighter, SpawnedMonster target) =>
+        InitialAlliedFighterTargets.AddOrUpdate(fighter, target);
+
+    static readonly RuleTable<SpawnedMonster, SpawnedMonster> InitialAlliedFighterTargets = new();
 
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire = default, int damageIncrease = 0)
@@ -128,12 +132,14 @@ public static partial class Game
         var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
         double nearestPick = double.MaxValue;
+        InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
             if (targetId == id || !MinionMayTarget(t)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
-            bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
+            bool prey = ReferenceEquals(initial, t) && d <= range
+                || stats is not null && IsPrey(player, stats, targetId, t, now);
             if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);

@@ -1257,7 +1257,8 @@ public static partial class MonsterSkills
         return last == from ? null : last;
     }
 
-    const int CycloneMaxDistance = 35, CycloneMinDistance = 8, CycloneOvershoot = 6;
+    public const int CycloneMaxDistance = 35;
+    const int CycloneMinDistance = 8, CycloneOvershoot = 6;
 
     /// <summary>Classic non-channelled monster Cyclone (<c>ActionType Cyclone</c>, 0x00c8): the client pathfinds and
     /// spins along a straight walk to the aim cell (3.29.3c <c>0x141d46760</c> / <c>0x1414b5b90</c>), so the server
@@ -1332,7 +1333,7 @@ public static partial class MonsterSkills
         }
     }
 
-    static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
     {
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y;
         double d = Math.Sqrt(dx * dx + dy * dy);

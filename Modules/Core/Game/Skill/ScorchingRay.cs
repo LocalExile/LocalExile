@@ -5,7 +5,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort ScorchingRayBuffRow = 762;
-    const double RayBaseLength = 60;
+    public const double RayBaseLength = 60;
     const double RayHalfWidth = 3;
 
     sealed class ScorchingRayArea
