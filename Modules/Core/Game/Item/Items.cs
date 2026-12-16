@@ -952,6 +952,72 @@ public static partial class Game
     static readonly RuleTable<Item, ScaledJewel> AdornedJewels = new();
     static readonly RuleTable<Item, ScaledJewel> ScaledQuivers = new();
 
+    /// <summary>Why this jewel exceeds a unique-jewel quantity limit given the other jewels already socketed in
+    /// passive-tree/cluster sockets, or null. Shared by socket placement, save normalization and imported builds so a
+    /// loaded or imported duplicate cannot keep contributing stats.</summary>
+    internal static string? SocketedJewelLimitRefusal(ItemCatalog catalog, UniqueCatalog uniques,
+        IReadOnlyList<InventoryItem> otherPlaced, Item item)
+    {
+        var jewelMods = catalog.Mods;
+        var limits = catalog.Limits;
+        bool spectrum = GrandSpectrum.IsSpectrum(item, jewelMods);
+        if (spectrum)
+        {
+            int limit = limits.Get("grand_spectrum", 3);
+            if (limit > 0 && otherPlaced.Count(placed => GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
+                return $"only {limit} Grand Spectrum jewels can be socketed";
+        }
+        if (TimelessJewelCatalog.IsHistoric(item, catalog))
+        {
+            int limit = limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
+            int existing = otherPlaced.Count(placed => TimelessJewelCatalog.IsHistoric(placed.Item, catalog));
+            if (limit > 0 && existing + 1 > limit)
+                return limit == 1 ? "only one Historic jewel can be socketed" : $"only {limit} Historic jewels can be socketed";
+        }
+        var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
+        var radiusEntry = RadiusJewelCatalogue.EntryOf(item, jewelMods);
+        bool impossibleEscape = ImpossibleEscapeCatalogue.Read(item, jewelMods) is not null;
+        if (!spectrum && radius is not { TattooEffectPct: > 0 } && radiusEntry is null && !impossibleEscape
+            && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
+        {
+            var limitedJewel = uniques.All.FirstOrDefault(d => d.JewelLimit > 0 && uniques.NameWord(d) == nameWord);
+            if (limitedJewel is not null && otherPlaced.Count(j =>
+                j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(nameWord)) >= limitedJewel.JewelLimit)
+                return $"only {limitedJewel.JewelLimit} {limitedJewel.Name} can be socketed";
+        }
+        if (impossibleEscape)
+        {
+            int limit = limits.Get("impossible_escape", SystemSettings.Default.ImpossibleEscapeLimit);
+            if (limit > 0)
+            {
+                int held = otherPlaced.Count(i => ImpossibleEscapeCatalogue.Read(i.Item, jewelMods) is not null);
+                if (held >= limit) return limit == 1
+                    ? "only 1 Impossible Escape can be socketed"
+                    : $"only {limit} Impossible Escape can be socketed";
+            }
+        }
+        if (radius is { TattooEffectPct: > 0 })
+        {
+            int limit = limits.Get("radius:Warrior's Tale", 1);
+            if (limit > 0 && otherPlaced.Count(placed =>
+                RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
+                return $"only {limit} Warrior's Tale can be socketed";
+        }
+        if (radiusEntry is { } limited)
+        {
+            int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
+            int limit = limits.Get($"radius:{limited.Name}", baseLimit);
+            if (limit > 0 && otherPlaced.Count(i => RadiusJewelCatalogue.IsSameEntry(i.Item, item, jewelMods)) >= limit)
+                return $"only {limit} {limited.Name} can be socketed";
+        }
+        if (item.Rarity == ItemRarity.Unique
+            && ItemModStats.Local(item, jewelMods).GetValueOrDefault(Stat.LocalIsSurvivalJewel) != 0
+            && otherPlaced.Any(i => i.Item.Rarity == ItemRarity.Unique
+                && ItemModStats.Local(i.Item, jewelMods).GetValueOrDefault(Stat.LocalIsSurvivalJewel) != 0))
+            return "only 1 Survival jewel can be socketed";
+        return null;
+    }
+
     /// <summary>Why a held item cannot go into PassiveJewels1 at (x, y), or null: the slot must be an ordinary large
     /// jewel socket whose passive node is allocated, or a cluster jewel's expansion socket whose jewel is socketed,
     /// and the item a normal jewel (a large cluster jewel goes into a tree socket only).</summary>
@@ -994,13 +1060,6 @@ public static partial class Game
         }
         var jewelMods = ItemsFor(player).Mods;
         bool spectrum = GrandSpectrum.IsSpectrum(item, jewelMods);
-        if (spectrum)
-        {
-            int limit = ItemsFor(player).Limits.Get("grand_spectrum", 3);
-            if (limit > 0 && ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-                .Count(placed => placed.X != x && GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
-                return $"only {limit} Grand Spectrum jewels can be socketed";
-        }
         if (TimelessJewelCatalog.IsHistoric(item, ItemsFor(player)))
         {
             if (expansion && TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
@@ -1008,46 +1067,10 @@ public static partial class Game
             if (HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: x), 1) is { } historicRefusal)
                 return historicRefusal;
         }
-        var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
-        if (!spectrum && radius is not { TattooEffectPct: > 0 } && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
-        {
-            var uniques = UniquesFor(player);
-            var limitedJewel = uniques.All.FirstOrDefault(d => d.JewelLimit > 0 && uniques.NameWord(d) == nameWord);
-            if (limitedJewel is not null && ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-                .Count(j => j.X != x && j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(nameWord)) >= limitedJewel.JewelLimit)
-                return $"only {limitedJewel.JewelLimit} {limitedJewel.Name} can be socketed";
-        }
-        if (ImpossibleEscapeCatalogue.Read(item, ItemsFor(player).Mods) is not null)
-        {
-            int limit = ItemsFor(player).Limits.Get("impossible_escape", SystemSettings.Default.ImpossibleEscapeLimit);
-            if (limit > 0)
-            {
-                var items = ItemsOf(player);
-                int held = items.Items(PlayerInventories.PassiveJewels)
-                    .Count(i => i.X != x && ImpossibleEscapeCatalogue.Read(i.Item, ItemsFor(player).Mods) is not null);
-                if (held >= limit) return limit == 1
-                    ? "only 1 Impossible Escape can be socketed"
-                    : $"only {limit} Impossible Escape can be socketed";
-            }
-        }
-        if (radius is { TattooEffectPct: > 0 })
-        {
-            int limit = ItemsFor(player).Limits.Get("radius:Warrior's Tale", 1);
-            if (limit > 0 && ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count(placed =>
-                placed.X != x && RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
-                return $"only {limit} Warrior's Tale can be socketed";
-        }
-        // A radius jewel may sit in a socket a cluster jewel adds, where its radius (and a Passage bypass) does nothing:
-        // the client only warns (PassiveNodeExpansionJewelRadiusWarning), and the radius passes skip expansion cells.
-        if (RadiusJewelCatalogue.EntryOf(item, ItemsFor(player).Mods) is { } limited)
-        {
-            int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
-            int limit = ItemsFor(player).Limits.Get($"radius:{limited.Name}", baseLimit);
-            var items = ItemsOf(player);
-            if (limit > 0 && items.Items(PlayerInventories.PassiveJewels)
-                .Count(i => i.X != x && RadiusJewelCatalogue.IsSameEntry(i.Item, item, ItemsFor(player).Mods)) >= limit)
-                return $"only {limit} {limited.Name} can be socketed";
-        }
+        var otherPlaced = ItemsOf(player).Items(PlayerInventories.PassiveJewels)
+            .Where(placed => placed.X != x).ToArray();
+        if (SocketedJewelLimitRefusal(ItemsFor(player), UniquesFor(player), otherPlaced, item) is { } limitRefusal)
+            return limitRefusal;
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
@@ -1205,14 +1228,22 @@ public static partial class Game
         static int SocketDepth(int cell) =>
             Passives.JewelNodeForSlot(cell) is not null || Passives.CharmNodeForSlot(cell) is not null ? 0
             : Passives.ClusterParent(cell) is int p && Passives.JewelNodeForSlot(p) is not null ? 1 : 2;
-        foreach (var item in items.Items(PlayerInventories.PassiveJewels).OrderBy(i => SocketDepth(i.X)).ToArray())
+        var pane = items.Items(PlayerInventories.PassiveJewels).ToList();
+        foreach (var item in pane.OrderBy(i => SocketDepth(i.X)).ToArray())
         {
             bool valid = item.Item.Identified && (Passives.CharmNodeForSlot(item.X) is { } charmNode
                 ? IsCharm(item.Item) && allocated.Contains(charmNode)
                 : Passives.ClusterNodeForSlot(item.X) is not null
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
+            if (valid && TimelessJewelCatalog.IsHistoric(item.Item, ItemsFor(player))
+                && HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: item.X), 1) is not null)
+                valid = false;
+            if (valid && SocketedJewelLimitRefusal(ItemsFor(player), UniquesFor(player),
+                    pane.Where(other => other.Id != item.Id).ToArray(), item.Item) is not null)
+                valid = false;
             if (valid) continue;
+            pane.Remove(item);
             if (ShapeOf(item.Item) is not { } shape
                 || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {

@@ -712,7 +712,7 @@ public static partial class Game
             return golem.InheritedMods with { Effects = new(values) };
         }
         string family = golem.Definition.Kind == "Carrion" ? "bone" : golem.Definition.Kind.ToLowerInvariant();
-        int recent = GolemSummonedInPastEightSeconds(golem, at)
+        int recent = GolemSummonedInPastEightSeconds(golem, now)
             ? Get(Stat.GolemDamagePlusPctIfSummonedInPast8Seconds) : 0;
         // golem_damage_+% is not a Stats row, so the term was always 0; the family golem_damage_+% stats and the
         // per-golem / per-type stats below are the real golem damage sources.

@@ -6,6 +6,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
 {
     public bool Attack { get; init; }
     public bool Spell { get; init; }
+    /// <summary>Hungry Abyss with 5 corrupted items: life leech uses the hit's Chaos damage component only.</summary>
+    public bool LifeLeechUsesChaosDamage { get; init; }
     // Whether the hit is melee damage: Vaal Pact's "Life Leech from Melee Damage is Instant" reads it (a bow attack is
     // Attack but not Melee). Molten Strike's melee hit sets it; its projectiles and other ranged attacks do not.
     public bool Melee { get; init; }
@@ -122,6 +124,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             Coefficients("energy_shield", get, damageScope, local))
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
+            LifeLeechUsesChaosDamage = get(Stat.LifeLeechUsesChaosDamage) != 0,
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
             WeaponManaLeechInstant = attack && Local(Stat.LocalManaLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
@@ -211,19 +214,25 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         if (directDamage <= 0 || taken.MinTotal <= 0) return default;
         double takenTotal = taken.MinTotal;
         double scale = directDamage / takenTotal / 10_000;
-        double Amount(DamagePacket coefficients, long extra, int extraElemental = 0)
+        double Amount(DamagePacket coefficients, long extra, int extraElemental = 0, bool life = false)
         {
             double weightedSum = 0;
-            foreach (var type in DamageTypes.ConversionOrder)
+            if (life && LifeLeechUsesChaosDamage)
             {
-                double val = taken[type].Min;
-                if (val > 0) weightedSum += val * (coefficients[type].Min + extra + (extraElemental != 0 && DamageTypes.IsElemental(type) ? extraElemental : 0));
+                double chaos = taken[DamageType.Chaos].Min;
+                if (chaos > 0) weightedSum = chaos * (coefficients[DamageType.Chaos].Min + extra);
             }
+            else
+                foreach (var type in DamageTypes.ConversionOrder)
+                {
+                    double val = taken[type].Min;
+                    if (val > 0) weightedSum += val * (coefficients[type].Min + extra + (extraElemental != 0 && DamageTypes.IsElemental(type) ? extraElemental : 0));
+                }
             double code = weightedSum * scale;
             return !Quantities.HasOverrides ? code
                 : Math.Max(0, Quantities.OfDouble("leech_hit_amount", code, HitAmountInputs, [weightedSum, directDamage, takenTotal]));
         }
-        return (Amount(Life, extraLife, elemental), Amount(Mana, extraMana), Amount(EnergyShield, extraEnergyShield));
+        return (Amount(Life, extraLife, elemental, life: true), Amount(Mana, extraMana), Amount(EnergyShield, extraEnergyShield));
     }
 
     /// <summary>The Life leeched from the hit's overkill: what it deals beyond <paramref name="targetLife"/>.</summary>

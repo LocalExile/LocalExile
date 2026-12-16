@@ -604,7 +604,7 @@ public sealed class PlayerElementalAilments
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
     {
         bool useIgniteModifiers = ignite || get(Stat.HasIgniteDurationOnSelfAsAllElementalAilmentsOnSelf) != 0;
-        if (useIgniteModifiers && !ignite) reduction += get(Stat.BaseSelfIgniteDurationMinusPct);
+        if (useIgniteModifiers && !ignite) reduction += get(Stat.BaseSelfIgniteDurationMinusPct) + get(Stat.SelfIgniteDurationMinusPct);
         int abberath = useIgniteModifiers ? get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) : 0;
         double factor = Math.Max(0, 1 - reduction / 100.0);
         double code = useIgniteModifiers ? factor * Math.Max(0, 1 + abberath / 100.0) : factor;

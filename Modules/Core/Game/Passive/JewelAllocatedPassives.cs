@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    static bool SuppressOrdinaryJewels(Player player, PassiveTree tree, AscendancyIdentity? selection)
+    internal static bool SuppressOrdinaryJewels(Player player, PassiveTree tree, AscendancyIdentity? selection)
     {
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         if (selectedDefinition is not null)

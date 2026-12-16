@@ -327,8 +327,17 @@ public sealed partial class UniqueCatalog
     public uint? NameWord(Definition definition) =>
         Identity(definition)?.Word;
 
-    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable.</summary>
-    public Item? Create(string name, Random random) => Find(name) is { } definition ? Create(definition, random) : null;
+    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable. When
+    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Dissolution of the Flesh and
+    /// other multi-base uniques), a random one is chosen so callers by name reach the whole base pool.</summary>
+    public Item? Create(string name, Random random)
+    {
+        if (Find(name) is not { } definition) return null;
+        string key = NameKey(name);
+        var exact = All.Where(d => NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact.Length > 1) definition = exact[random.Next(exact.Length)];
+        return Create(definition, random);
+    }
 
     /// <summary>The item of one definition, which tells apart the bases of a unique with several.</summary>
     public Item? Create(Definition definition, Random random)
@@ -442,9 +451,7 @@ public sealed partial class UniqueCatalog
                 && mods.All(m => items.Mods.ByHash(m.Hash)?.Stats.Any(stat =>
                     stat.Id is Stat.LocalJewelEffectBaseRadius or Stat.LocalJewelVariableRingRadiusValue) != true)
                 && radiusRow.Stats.ToList().FindIndex(stat => stat.Id == Stat.LocalJewelEffectBaseRadius) is int radiusAt and >= 0
-                && radiusRow.Stats[radiusAt].Min == radiusEntry.Radius
-                && radiusRow.Stats[radiusAt].Max == radiusEntry.Radius
-                && RadiusJewelCatalogue.ReadConversion(candidate, items.Mods) is not null)
+                && (radiusEntry.Kind == "radius" || RadiusJewelCatalogue.ReadConversion(candidate, items.Mods) is not null))
             {
                 var rolled = radiusRow.Roll(ModSection.Explicit, random);
                 var values = rolled.Values.ToArray();
