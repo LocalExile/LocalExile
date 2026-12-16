@@ -32,6 +32,7 @@ public static partial class Game
     static void ReleasePlacedArc(Player player, ProjectileSession session, PlacedSkills.Placed placed,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, double damageMore, WorldRecordBuilder bytes, Func<bool> current)
     {
+        using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
         double now = ProjectileWorldTime(player);
         var target = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, PlacedArcTargetRange, now);
         if (target.Value is null || !MonsterPresent(player, target.Key, target.Value)) return;
