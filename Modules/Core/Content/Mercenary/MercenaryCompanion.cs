@@ -607,7 +607,7 @@ public sealed partial class MercenaryModule
         MercenaryEquipment.ComputedStats computed)
     {
         var skills = SkillsFor(player);
-        var sharedAuras = new List<PlayerMinions.Aura>();
+        var sharedAuras = new List<PlayerMinions.Aura>(computed.EquipmentAuras);
         var blasphemyAuras = new List<BlasphemyAura>();
         var combatEffects = new List<int>();
         var effectToSkillRow = new Dictionary<int, int>();
