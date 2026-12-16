@@ -3064,8 +3064,10 @@ public sealed partial class MercenaryModule
         bool intimidating = comp.IntimidatingExerts > 0
             && CompanionAttackCanExert(player, m, skill.Effect, attack, supp);
         if (intimidating) comp.IntimidatingExerts--;
-        comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
+        var admitted = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence, guardRecipient, intimidating);
+        if (skill.Effect == 5852)
+            StartCompanionBlightLocked(player, comp, admitted, now, duration);
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -5317,6 +5319,44 @@ public sealed partial class MercenaryModule
                 });
             await PublishMinionOutcomes(player);
         });
+    }
+
+    static void StartCompanionBlightLocked(Player player, CompanionRuntime comp, PendingCompanionAttack action,
+        double now, double interval)
+    {
+        const int effect = 5852;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), support?.GetValueOrDefault(key) ?? 0);
+        int Get(uint key) => ActorScale.Add(key, actor.Effects[key], Own(key));
+        int radius = SkillArea.Radius(26, Get, spell: true);
+        int limit = Own(Stat.DisplayMaxBlightStacks);
+        int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
+        double layer = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => actor.Effects[key], Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), key => actor.Effects[key], Own,
+            SkillDurationModifiers.Kinds.Secondary);
+        double dps = ChaosGroundDps(Get, Own, null);
+        if (radius <= 0 || limit <= 0 || layer <= 0 || interval <= 0) return;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && actor.ActionGeneration == action.Generation
+            && player.Companion?.EntityId == comp.EntityId && !InGracePeriod(player);
+        actor.BusyUntil = Math.Max(actor.BusyUntil, now + interval * SpectreBlightPulses);
+        for (int pulse = 1; pulse <= SpectreBlightPulses; pulse++)
+        {
+            bool last = pulse == SpectreBlightPulses;
+            double at = now + pulse * interval;
+            session.ScheduleContact(ProjectileRuntime.Time(at), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                if (actor.FlinchUntil <= when && MonsterActionFactor(actor, when) > 0)
+                    ApplyActorBlightPulse(player, actor, action.Aim, radius, dps, limit, layer, slow, hinder, when);
+                if (!last) return;
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(comp.EntityId), null,
+                    comp.EntityId, actor, WorldId: comp.EntityId));
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
     }
 
     static void ReleaseCompanionChaosGroundLocked(Player player, CompanionRuntime comp, int effect,
