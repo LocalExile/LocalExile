@@ -31,7 +31,8 @@ public static class OwnedCountItemStats
         foreach (var key in Rules.Select(r => r.Count)) measured[key] = 0;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         measured[Totems] = player.Totems.Living(totemNow).Count();
-        measured[TrapsAndMines] = player.Placed.All.Count;
+        var (mines, traps) = ActivePlacements(player, minionNow);
+        measured[TrapsAndMines] = mines + traps;
         foreach (var minion in player.Minions.All)
         {
             if (minion.Monster.Dead || minion.Monster.Life == 0 || minionNow >= minion.Until
@@ -43,6 +44,22 @@ public static class OwnedCountItemStats
             };
             if (key is not null) measured[key]++;
         }
+    }
+
+    // Expired placements can wait for the object publication or removal pass.
+    internal static (int Mines, int Traps) ActivePlacements(Player player, double now)
+    {
+        int mines = 0, traps = 0;
+        double next = double.PositiveInfinity;
+        foreach (var placed in player.Placed.All.Values)
+        {
+            if (now >= placed.Until) continue;
+            if (placed.Mine) mines++;
+            else traps++;
+            next = Math.Min(next, placed.Until);
+        }
+        if (double.IsFinite(next)) Game.StatsChangeAt(next, () => Game.AreaTime(player));
+        return (mines, traps);
     }
 
     public static void Apply(Dictionary<uint, int> stats, StatCatalog catalog, IReadOnlyDictionary<string, long>? counts)
