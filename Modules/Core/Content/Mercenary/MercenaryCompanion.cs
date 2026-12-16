@@ -1259,6 +1259,18 @@ public sealed partial class MercenaryModule
             if (hand is not null && !hand.LocalDamage.IsZero)
             {
                 damage = hand.LocalDamage.Scale(baseMult);
+                if (effect == 314 && weapons.IsDualWielding
+                    && (useOffHand ? weapons.MainHand : weapons.OffHand) is { } other)
+                {
+                    damage = damage.Add(DamageType.Lightning, new(0, computed.MaxEnergyShield
+                        * ((other.LocalStats?.GetValueOrDefault(Stat.EphemeralEdgeMaximumLightningDamageFromEsPct) ?? 0) / 100d) * dmgEff));
+                    if (target?.Poisons.Stacks(now) >= 5)
+                        damage = damage.Add(DamageType.Chaos, new DamageRange(
+                            (other.LocalStats?.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) ?? 0) * dmgEff,
+                            (other.LocalStats?.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) ?? 0) * dmgEff));
+                    foreach (var (type, range) in other.LocalDamage.Components)
+                        damage = damage.Add(type, range.Scale(baseMult));
+                }
             }
             else if (Monsters.BaseDamage(variety, merc.Level) is var (bMin, bMax))
             {
@@ -1882,7 +1894,10 @@ public sealed partial class MercenaryModule
         if ((isBow || isWand || scaledProj is not null) && scaledRange < 45)
             scaledRange = 45;
 
-        int hits = Math.Max(1, baseAttack.Hits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
+        // Dual Strike already folds both hands into one damage packet. Keep only independent repeats.
+        int baseHits = effect == 314 && weapons.IsDualWielding
+            ? 1 + Math.Max(0, skillStats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits)) : baseAttack.Hits;
+        int hits = Math.Max(1, baseHits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
 
         // Generic chance and multiplier are already on the hit snapshot. Only project
         // the typed bonuses and the active skill's own contribution into those buckets.
