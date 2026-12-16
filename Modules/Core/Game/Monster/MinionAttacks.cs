@@ -398,12 +398,9 @@ public static partial class Game
             ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.PreventsKill(t, now), byMinion: true);
             return null;
         }
-        bool physicalAttack = !a.Spell && !a.Secondary && rolled[DamageType.Physical].Min > 0;
-        var impaleRules = physicalAttack && supported is not null
-            ? WeaponImpaleRules(effects.Stats, Stats, attack: true, supported.Stats, null, critical, melee: !a.Ranged)
-            : default;
-        ImpaleContact? impale = impaleRules.Base.Chance > 0 || t.Impale.Stacks > 0
-            ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, impaleRules, random) : null;
+        ImpaleContact? impale = supported is not null
+            ? MinionImpaleContact(t, supported, effects.Stats, null, rolled, critical, melee, now, random)
+            : t.Impale.Stacks > 0 ? new(0, now, default, random) : null;
         bool feedingFrenzy = supported is not null && beast is not null && damage > 0 && !t.Invulnerable
             && GolemStat(beast.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct) > 0;
         bool leeches = damage > 0 && m.BlightTowerDamageMore is not null && m.Life < m.MaxLife

@@ -1577,10 +1577,8 @@ public static partial class Game
                 allyAt: from, cannotKill: cull.PreventsKill(target, now), byMinion: true);
             return false;
         }
-        bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && !target.Effects.IsImmuneTo(DamageType.Physical) && rolled[DamageType.Physical].Min > 0;
-        var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
-        ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
-            ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
+        var impale = MinionImpaleContact(target, a, effects.Stats, g.Weapon, rolled, critical,
+            profile?.TargetContext.Melee ?? melee, now, random);
         bool targetWasFullLife = MonsterOnFullLife(target);
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         var recovery = profile?.Recovery;
@@ -1775,6 +1773,21 @@ public static partial class Game
         body.Life -= lifeLoss;
         if (body.Life == 0) GolemDieLocked(player, golem, now);
         else player.Minions.OutputQueue.Add(new([], null, golem.Id, body, PlayerMinions.OutputKind.Life));
+    }
+
+    static ImpaleContact? MinionImpaleContact(SpawnedMonster target, GolemState.Ability ability,
+        IReadOnlyDictionary<uint, int> stats, SkillCatalog.Unarmed? weapon, DamagePacket rolled,
+        bool critical, bool melee, double now, Random random)
+    {
+        // A hit can trigger existing stacks even when it cannot store any physical damage.
+        double physical = target.Effects.IsImmuneTo(DamageType.Physical) ? 0 : rolled[DamageType.Physical].Min;
+        bool existing = target.Impale.Stacks > 0;
+        if (physical <= 0 && !existing) return null;
+        var attack = ability.Attack;
+        ImpaleRules rules = attack.Secondary
+            ? WithRingImpaleDuration(ImpaleStats.FromSecondaryHit(stats, ability.Stats), stats)
+            : WeaponImpaleRules(stats, Stats, !attack.Spell, ability.Stats, attack.Spell ? null : weapon, critical, melee);
+        return existing || rules.Base.Chance > 0 ? new(physical, now, rules, random) : null;
     }
 
     static void MinionGainsOnHitLocked(Player player, GolemState.Golem minion, LeechSources? sources,
