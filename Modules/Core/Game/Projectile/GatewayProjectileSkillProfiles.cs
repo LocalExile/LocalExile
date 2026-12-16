@@ -287,7 +287,7 @@ public static class GatewayProjectileSkillProfiles
 
         // Arrow Nova's payload and circular volley. The child count keeps this stage's base count; the shared modifier
         // pass below adds the skill's and the support's extra arrows to it.
-        if (get(Stat.ProjectilesRain) != 0 || get(Stat.SkillIsRainSkill) != 0) p = ArrowNovaChildren(p);
+        if (get(Stat.ProjectilesRain) != 0 || get(Stat.SkillIsRainSkill) != 0) p = ArrowNovaChildren(p, effect == "TornadoShotAltX");
 
         // These player stats belong to a particular active skill, including its transfigured variants.
         int extraProjectiles = effect switch
@@ -299,6 +299,8 @@ public static class GatewayProjectileSkillProfiles
             "BlazingSalvo" or "BlazingSalvoRoyale" => get(Stat.BlazingSalvoNumberOfAdditionalProjectiles),
             "ForbiddenRite" or "ForbiddenRiteAltX" => get(Stat.ForbiddenRiteNumberOfAdditionalProjectiles),
             "SoulrendAltY" => Math.Max(0, get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1),
+            "VaalFireball" when get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0
+                => Math.Max(0, get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1),
             // The Split Arrow helmet enchant is a named active-skill input: the ordinary and Vaal gems add arrows;
             // Split Arrow of Splitting converts the same count into split targets through the pass below.
             "SplitArrow" or "SplitArrowAltX" or "SplitArrowAltY" or "VaalSplitArrow"
@@ -523,7 +525,7 @@ public static class GatewayProjectileSkillProfiles
     // that lands at the aim and releases the skill's whole volley in a circle from there. Frida 2026-11-04 (Split
     // Arrow, 18 arrows): all children started on one cell and the directions were exactly 20 degrees apart, the first
     // on the aim ray; the client drew both the payload and the children, and the payload dealt no damage.
-    static ProjectileProfile ArrowNovaChildren(ProjectileProfile parent)
+    static ProjectileProfile ArrowNovaChildren(ProjectileProfile parent, bool cloudburst)
     {
         var child = parent with
         {
@@ -551,7 +553,7 @@ public static class GatewayProjectileSkillProfiles
             // The first ray is the aim direction. Keep the circular release inside one server tick.
             EndEmission = new(child, Radial: true)
             {
-                Delay = ProjectileRuntime.Time(0.221),
+                Delay = ProjectileRuntime.Time(cloudburst ? 0.250 : 0.221),
                 LaunchWindow = ProjectileRuntime.TickQuanta,
             }
         };

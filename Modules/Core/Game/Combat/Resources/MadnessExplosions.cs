@@ -64,7 +64,7 @@ public static partial class Game
                     secondary: true, additionalIncreased: increased + target.HitIncrease);
                 var rows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                     increased + target.AilmentIncrease);
-                var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
+                var ignite = VoraciousFlame(IgniteSettingsFrom(rows, "secondary", TargetStat, player), TargetStat);
                 var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
                 if (target.HitMore != 1) hit = hit.Scale(target.HitMore);
                 return target.AilmentMore == 1 ? new(hit, ignite, MonsterIgnites.Settings.None, poison)
