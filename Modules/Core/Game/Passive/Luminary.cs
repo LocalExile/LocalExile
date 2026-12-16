@@ -430,6 +430,40 @@ public static partial class Game
 
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
+    public static (double Life, double EnergyShield) CompanionRegenerationPerMinute(
+        SpawnedMonster body, uint maxShield, double now)
+    {
+        var effects = body.Effects;
+        long flat = effects[Stat.BaseLifeRegenerationRatePerMinute]
+            + (long)body.Level * effects[Stat.LifeRegenerationRatePerMinutePerLevel];
+        long percent = effects[Stat.LifeRegenerationRatePerMinutePct]
+            + (long)(maxShield / 500) * effects[Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield];
+        if (maxShield >= 500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield];
+        if (maxShield >= 1000) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield];
+        if (maxShield >= 1500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield];
+        if (MonsterOnLowLife(body)) percent += effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife];
+        if (effects[Stat.Strength] >= 400) percent += effects[Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength];
+        if (body.Walk.Moving(now))
+        {
+            flat += effects[Stat.LifeRegenerationPerMinuteWhileMoving];
+            percent += effects[Stat.LifeRegenerationRatePerMinutePctWhileMoving];
+        }
+        else percent += (long)effects[Stat.LifeRegenerationRatePerMinutePctWhileStationary]
+            + effects[Stat.WhileStationaryGainLifeRegenerationRatePerMinutePct];
+        if (flat == 0 && percent == 0 && effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance] == 0)
+            return default;
+
+        int Get(uint key) => key switch
+        {
+            Stat.BaseLifeRegenerationRatePerMinute => ActorScale.Saturate(flat),
+            Stat.LifeRegenerationRatePerMinutePct => ActorScale.Saturate(percent),
+            Stat.UncappedFireDamageResistancePct when effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance] != 0
+                => CompanionHitResistance(body, DamageType.Fire, now).Value,
+            _ => effects[key],
+        };
+        return PanelStats.LifeRegeneration(Get, body.MaxLife, maxShield);
+    }
+
     static long CompanionGlobalDefences(MonsterModEffects effects) =>
         (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct]
         + effects[Stat.CombinedArmourAndEvasionRatingPlusPct];
