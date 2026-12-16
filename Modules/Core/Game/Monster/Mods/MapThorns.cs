@@ -175,10 +175,11 @@ public static partial class Game
             if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0
                 || AllyReflectImmune(effects, phys, critical)) return;
             int reacted;
-            int armour = (int)Math.Clamp(Math.Round(CompanionArmourAt(companion, now)), 0, int.MaxValue);
             bool recentBlock = MinionBlockRecent(companion.AttackBlockedAt, now) || MinionBlockRecent(companion.SpellBlockedAt, now);
             int share = phys ? PlayerHitMitigation.ArmourPercent(type, key => effects[key], false)
                 : MinionArmourShare(effects, type, recentBlock);
+            int armour = share == 0 ? 0 : (int)Math.Clamp(Math.Round(CompanionHitArmour(companion,
+                CompanionArmourAt(companion, now), false, now, player.IncomingHitRandom)), 0, int.MaxValue);
             if (phys)
             {
                 int physReduction = effects[Stat.NoPhysicalDamageReduction] != 0 ? 0

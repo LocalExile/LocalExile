@@ -496,13 +496,14 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100d);
     }
 
-    static double CompanionArmourAt(ActiveCompanion companion, double now)
+    static double CompanionArmourAt(ActiveCompanion companion, double now, bool projectile = false)
     {
         var body = companion.Monster;
         var effects = body.Effects;
         bool moving = body.Walk.Moving(now);
         long flat = moving ? 0 : effects[Stat.ArmourWhileStationary];
         long increased = moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary];
+        if (projectile) increased += effects[Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles];
         if (now - companion.AttackBlockedAt is >= 0 and <= RecentEvents.WindowSeconds
             || now - companion.SpellBlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
             flat += effects[Stat.XArmourIfYouHaveBlockedRecently];
@@ -512,6 +513,14 @@ public static partial class Game
             increased += DamageModel.Overcap(fire.Value, fire.Maximum);
         }
         return CompanionArmour(effects, companion.CurrentEnergyShield?.Invoke() == 0, flat, increased);
+    }
+
+    static double CompanionHitArmour(ActiveCompanion companion, double rating, bool ranged, double now, Random random)
+    {
+        CompanionDefences.TryGetValue(companion, out var defence);
+        return AllyHitArmour(companion.Monster.Effects, rating, ranged, true,
+            defence?.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now) == true,
+            defence?.Shield.Maximum ?? 0, defence?.Shield.Current ?? 0, random);
     }
 
     static int CompanionEvasionAt(ActiveCompanion companion, double now)
@@ -563,14 +572,16 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
-        double armourAtImpact = CompanionArmourAt(comp, now);
+        double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = Get(Stat.KeystoneAcrobatics) != 0;
-        int suppression = ActorScale.Saturate((long)Get(Stat.BaseSpellSuppressionChancePct)
-            + (long)Get(Stat.BaseSpellSuppressionChance150PctOfValue) * 3 / 2);
+        bool suppressedRecently = Get(Stat.SpellSuppressionChancePctIfSuppressedSpellRecently) != 0
+            && CompanionDefences.TryGetValue(comp, out var events)
+            && events.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now);
+        int suppression = ActorScale.Saturate(MinionSuppressionChance(effects, suppressedRecently));
         if (projectileContact && MonsterAvoidsProjectile(m, random)) return false;
         int spellDodge = (int)Math.Clamp((long)Get(Stat.ChanceToDodgeSpellsPct)
             + (acrobatics ? Math.Max(0, suppression) / 2 : 0), 0, DamageModel.SpellDodgeChanceCap);
@@ -804,6 +815,7 @@ public static partial class Game
             : effects.PhysicalReduction
                 + (m.Walk.Moving(now) ? 0 : Get(Stat.PhysicalDamageReductionRatingPctWhileNotMoving))
                 - CrushReduction(m, now);
+        double? hitArmour = null;
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
@@ -816,8 +828,10 @@ public static partial class Game
                 : MinionArmourShare(effects, type, blockedAttackRecently || blockedSpellRecently);
             if (DamageTypes.IsElemental(type))
                 share += BastionProtectionStat(player.Area, m, BastionPrismplateBuffRow, now);
+            if (share > 0 && value > 0)
+                hitArmour ??= CompanionHitArmour(comp, armourAtImpact, attackHit && !melee, now, random);
             value = PlayerHitMitigation.AfterResistance(type, value, physReduction,
-                elementalReduction, (int)Math.Min(int.MaxValue, armourAtImpact), share, Get(Stat.KeystoneSacredBastion) != 0,
+                elementalReduction, (int)Math.Min(int.MaxValue, hitArmour ?? 0), share, Get(Stat.KeystoneSacredBastion) != 0,
                 source.Effects[Stat.EnemyPhysReductionPctPenaltyVsHit]);
             long flat = PlayerDamageTaken.Flat(type, attackHit, Get);
             if (type == DamageType.Physical && actorSource && Get(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0

@@ -1125,8 +1125,14 @@ public static partial class Game
         // Earlier components can already have depleted the shield when the first
         // armour-eligible component is reached. Use the pre-hit pool for the whole hit.
         double rating = GolemArmourRating(fighter, now, shieldBefore, projectile, blockedRecently);
+        return AllyHitArmour(fighter.Monster.Effects, rating, ranged, roll, suppressedRecently,
+            fighter.MaximumShield, shieldBefore, random);
+    }
+
+    static double AllyHitArmour(MonsterModEffects effects, double rating, bool ranged, bool roll,
+        bool suppressedRecently, uint max, uint shieldBefore, Random random)
+    {
         if (rating <= 0) return 0;
-        var effects = fighter.Monster.Effects;
         if (roll)
         {
             int generic = effects[Stat.ChanceToDoubleArmourEffectOnHitPct];
@@ -1135,7 +1141,6 @@ public static partial class Game
                 * Math.Max(0, fromSuppression) / 100;
             int twice = (int)Math.Clamp(chance, 0, 100);
             int perMissing = effects[Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield];
-            uint max = fighter.MaximumShield;
             int boosted = max == 0 || perMissing <= 0 ? 0
                 : (int)Math.Min(100L, 20L * (max - Math.Min(max, shieldBefore)) / max * perMissing);
             if (twice > 0 || boosted > 0)
