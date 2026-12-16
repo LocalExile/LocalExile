@@ -284,6 +284,9 @@ public static partial class Game
         if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (player.Companion?.EntityId == sourceId)
         {
+            if (stunning > 0 && !source.Dead && source.Life > 0 && ReferenceEquals(player.Companion.Monster, source))
+                stun = stun with { OnStun = () => CompanionCharges.Stunned(player, sourceId, source,
+                    effects, skillStats, melee && !projectile, random, now) };
             if (hit.Life > 0 && damage > 0)
                 ExposureOnHitLocked(target, skillStats is null
                     ? key => effects[key]

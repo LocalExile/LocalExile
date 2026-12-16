@@ -98,6 +98,14 @@ public static partial class Game
             });
         }
 
+        internal static void Stunned(Player player, uint id, SpawnedMonster body, MonsterModEffects effects,
+            IReadOnlyDictionary<uint, int>? skill, bool melee, Random random, double now)
+        {
+            if (body.Dead || body.Life == 0 || !ReferenceEquals(player.Companion?.Monster, body)) return;
+            Apply(player, id, body, effects, default,
+                new ChargeEvent.Stun(melee, skill is null ? null : skill.GetValueOrDefault), random, now);
+        }
+
         internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
             bool blocked, bool spell, bool critical, Random random, double now, bool suppressed = false)
         {
