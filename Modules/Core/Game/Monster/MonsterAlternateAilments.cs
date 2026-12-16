@@ -326,21 +326,35 @@ public static partial class Game
     /// </summary>
     public static void AlternateAilmentsOnPlayerLocked(Player player, SpawnedMonster m, DamagePacket taken, bool blocked,
         double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false) =>
-        AlternateAilmentsOnPlayerLocked(player, m, taken, blocked, now, stats, settings, critical, attack: false);
+        AlternateAilmentsOnPlayerLocked(player, m, taken, blocked, now, stats, settings, critical, attack: false,
+            IncomingAlternateEffects(player, m, settings, now));
+
+    // Snapshot the conditions before the regular ailments of this hit land.
+    static (int Cold, int Lightning) IncomingAlternateEffects(Player player, SpawnedMonster m,
+        PlayerElementalAilments.HitSettings settings, double now)
+    {
+        int Source(uint key) => ActorScale.Saturate((long)m.Effects[key] + (settings.SourceStats?.Invoke(key) ?? 0));
+        int cold = Source(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
+        int lightning = Source(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
+        return (cold != 0 && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0 ? cold : 0,
+            lightning != 0 && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0 ? lightning : 0);
+    }
 
     static void AlternateAilmentsOnPlayerLocked(Player player, SpawnedMonster m, DamagePacket taken, bool blocked,
-        double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical, bool attack)
+        double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical, bool attack,
+        (int Cold, int Lightning) conditional)
     {
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         var effects = m.Effects;
         int Source(uint key) => ActorScale.Saturate((long)effects[key] + (settings.SourceStats?.Invoke(key) ?? 0));
-        if (Source(Stat.CannotInflictStatusAilments) != 0) return;
+        if (Source(Stat.CannotInflictStatusAilments) != 0 || Source(Stat.NeverAnyAilment) != 0) return;
         if (Source(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && Source(Stat.KeystoneAilmentCrit) != 0) return;
         int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
-        bool onCrit = critical && Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+        bool onCrit = critical && Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0
+            && Source(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
         bool secrets = onCrit && Source(SecretsOfSuffering) != 0;
         int any = Source(AnyAlternateChance);
         Func<uint, int>? raw = null;
@@ -367,9 +381,12 @@ public static partial class Game
             double asThough = Math.Max(0, 1 + Source(Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal) / 100d);
             double threshold = player.Pools.LifeBasedHitThreshold
                 * (a.Threshold is uint stat ? Math.Max(0, 1 + Get(stat) / 100d) : 1);
-            int magnitude = AlternateMagnitude(a, damage * asThough, threshold,
-                AlternateEffectModifier(a, key => PanelStats.Of(key, raw), Get));
-            double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d);
+            long bonus = critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
+            bonus += a.Kind == AlternateKind.Brittle ? conditional.Cold : a.Kind == AlternateKind.Sap ? conditional.Lightning : 0;
+            int Effect(uint key) => ActorScale.Saturate(PanelStats.Of(key, raw) + (key == a.VirtualEffect ? bonus : 0L));
+            int magnitude = AlternateMagnitude(a, damage * asThough, threshold, AlternateEffectModifier(a, Effect, Get));
+            double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d)
+                * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDurationPlusPctFinal) / 100d);
             AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid, duration);
         }
     }

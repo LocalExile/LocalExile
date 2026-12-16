@@ -5374,10 +5374,11 @@ public static partial class Game
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
+            var alternateEffects = IncomingAlternateEffects(player, m, incomingAilments, now);
             ApplyPlayerAilmentsLocked(player, ailmentBaseHit, takenForAilments,
                 monsterCritical, blocked, now, stats, incomingAilments, source: id);
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
-                blocked, now, stats, incomingAilments, critical: monsterCritical, attack: attackHit);
+                blocked, now, stats, incomingAilments, monsterCritical, attackHit, alternateEffects);
         }
         if (!preventDamagingAilments)
             ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
