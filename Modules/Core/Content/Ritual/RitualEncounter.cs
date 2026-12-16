@@ -428,7 +428,8 @@ public sealed class RitualEncounter
                 foreach (var m in v.Monsters)
                     if (byHash16.TryGetValue(m.VarietyHash, out var variety))
                         for (int c = 0; c < Math.Min((int)m.Count, 20); c++)
-                            state.VesselMonsters.Add((variety.Id, MonsterRarity.Normal));
+                            state.VesselMonsters.Add((variety.Id, m.SavedRarity is byte rarity
+                                && Enum.IsDefined((MonsterRarity)rarity) ? (MonsterRarity)rarity : MonsterRarity.Normal));
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
@@ -1093,18 +1094,19 @@ public sealed class RitualEncounter
     {
         if (ItemsFor(player).Find(RitualTables.BloodFilledVesselId) is not { Supported: true } type) return null;
         var mvRows = ClientTables.TableOrEmpty("MonsterVarieties");
-        var counts = new Dictionary<ushort, int>();
-        foreach (var (path, _) in altar.Credit)
+        var counts = new Dictionary<(ushort Hash, MonsterRarity Rarity), int>();
+        foreach (var (path, rarity) in altar.Credit)
         {
             if (Monsters.Find(path) is not { } variety || variety.Row < 0 || variety.Row >= mvRows.Count) continue;
             if (mvRows[variety.Row].IntOrNull("HASH16") is not int hash16) continue;
-            ushort h = (ushort)hash16;
-            counts[h] = counts.GetValueOrDefault(h) + 1;
+            var key = ((ushort)hash16, rarity);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
         }
         var monsters = counts
             .OrderByDescending(kv => kv.Value)
             .Take(16)
-            .Select(kv => new RitualEncounterMonster(kv.Key, (ushort)Math.Clamp(kv.Value, 1, ushort.MaxValue)))
+            .Select(kv => new RitualEncounterMonster(kv.Key.Hash, (ushort)Math.Clamp(kv.Value, 1, ushort.MaxValue))
+                { SavedRarity = (byte)kv.Key.Rarity })
             .ToList();
         return ItemCatalog.Create(type) with
         {
