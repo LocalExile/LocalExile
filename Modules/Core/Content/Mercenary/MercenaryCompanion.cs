@@ -3553,7 +3553,7 @@ public sealed partial class MercenaryModule
         }
 
         // 7. Combo Parents (S3 multi-step skills)
-        if (attack.ComboSteps is { Count: > 0 } steps)
+        if (effect != 8887 && attack.ComboSteps is { Count: > 0 } steps)
         {
             bool launched = false;
             var at = m.Walk.Position(now);
@@ -3613,6 +3613,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
         if (emittedProjectile is null && effect is 688 or 6873)
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, effect == 6873, 1);
+        if (effect == 8887)
+            emittedProjectile = new("Metadata/Projectiles/MercDeceleratingArrow", 1260, false, 2);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4974,6 +4976,7 @@ public sealed partial class MercenaryModule
                 0, int.MaxValue);
         }
         var scaledProj = off.Attack.Projectile ?? off.Attack.Trap?.Projectile ?? proj;
+        if (effect is 3990 or 8887 or 9771) scaledProj = proj;
         if (effect == 5100)
             scaledProj = scaledProj with { Metadata = "Metadata/Projectiles/MagmaOrbShort", Lobbed = true };
         var baseProj = useOverrideBase
@@ -5055,6 +5058,17 @@ public sealed partial class MercenaryModule
                 attack: !attack.Spell, arrows: isBow);
             profile = GatewayProjectileSkillProfiles.ScaleAreas(profile, nativeProjectile, Get, spell: attack.Spell)
                 with { SkipDeniedContacts = true };
+        }
+        if (effect == 8887)
+        {
+            double stopRange = Math.Clamp(distance, 1, profile.Range);
+            double deceleration = Math.Max(1, Get(Stat.DeceleratingProjectileSpeedVariationPlusPct)) / 100d;
+            profile = profile with
+            {
+                Count = 1, Range = stopRange, ContactArea = null, EndArea = null,
+                CannotChain = true, CannotFork = true, CannotSplit = true, CannotReturn = true,
+                Legs = _ => new CompanionDeceleratingArrow(stopRange, speed, deceleration),
+            };
         }
         if (effect == 12083)
             profile = EyeOfWinterProfile("EyeOfWinter", Get, speed) with { SkipDeniedContacts = true };
@@ -5212,10 +5226,22 @@ public sealed partial class MercenaryModule
             } : null,
         };
 
-        session.Schedule(ProjectileRuntime.Time(now),
-            () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
-            () => new(profile, owner, owner, 1, fromVec, toVec)
+        if (effect == 8887 && m.Variety is { } variety)
+        {
+            const int burst = 6943;
+            var localExplosion = attack.ComboSteps?.FirstOrDefault(step => step.ChildEffect == burst)?.ChildAttack
+                ?? BossKits.AttackFor(player, variety, m.Level, burst, attack.SkillId);
+            int radius = SkillArea.Radius(12, Get, spell: true);
+            offense = offense with { OnEnd = end =>
             {
+                if (!Current()) return;
+                var cell = ((int)Math.Round(end.Position.X), (int)Math.Round(end.Position.Y));
+                ApplyCompanionAreaDamageLocked(player, comp, burst, localExplosion, cell,
+                    localExplosion.AreaRadius > 0 ? localExplosion.AreaRadius : radius, ProjectileWorldTime(player), useOffHand,
+                    useOverrideBase: true, sequence: sequence);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            } };
+        }
         if (effect is 688 or 6873 && skillStats is not null)
         {
             var own = supp is null ? skillStats : MergeSkillStats(skillStats, supp);
@@ -6430,6 +6456,31 @@ public sealed partial class MercenaryModule
             () => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId,
             () => session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Chaos,
                 dps, session.Runtime.Now, groundArt: "ChaosOfferingOfJudgement"));
+    }
+
+    sealed class CompanionDeceleratingArrow(double range, double speed, double variation) : IProjectileLegs
+    {
+        const int legs = 8;
+        int index;
+        ProjectileVector direction;
+        public double Lifetime => 1 + range / Math.Max(1, speed) * (1 + variation);
+        public bool EndsAfterLegs => true;
+
+        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
+        {
+            direction = (aim - from).Unit;
+            return Next(from, blocked: false);
+        }
+
+        public ProjectileLeg Next(ProjectileVector from, bool blocked)
+        {
+            // shortcut: use straight equal-distance legs until a mercenary projectile trace supplies the continuous curve.
+            double progress = index++ / (double)legs;
+            return new(from + direction * (range / legs), Math.Max(1, speed / (1 + variation * progress)));
+        }
+
+        public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked) =>
+            blocked || index >= legs ? null : new(Next(from, blocked));
     }
 
     static void ScheduleCompanionRainImpacts(ProjectileSession session, ProjectileUse use,
