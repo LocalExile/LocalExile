@@ -54,11 +54,21 @@ public static partial class Game
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
             return true;
         }
-        if (effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation)) return false;
+        bool stormCall = effect is 3062 or 3063;
+        if (!stormCall && effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation)) return false;
         if (!GolemCurrent(player, spectre)) return true;
         var markers = SpectreTimedPayloads.GetOrCreateValue(spectre);
         int group = ++markers.Group;
         var at = action.Aim;
+        if (stormCall)
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double delay = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => spectre.Monster.Effects[key], Own);
+            var (loop, _) = StormCallArt(Own(Stat.SkillArtVariation));
+            System.Diagnostics.Debug.Assert(Own(Stat.BaseSkillEffectDuration) == 1000);
+            Place(at, effect, delay, loop ?? "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao");
+            return true;
+        }
         if (effect == CannibalCremation)
         {
             var ability = action.Ability;
