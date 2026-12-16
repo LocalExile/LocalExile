@@ -123,6 +123,7 @@ public static partial class Game
             if (player.PlayerLife > 0)
                 TryTriggerShadeFormWhenHitLocked(player, now);
             RageWhenHitLocked(player);
+            if (source is not null) OnPlayerHitAscendancyLocked(player, now, stats, lifeBefore);
             if (source is not null && report.Taken is { } hitTaken)
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));
             if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
