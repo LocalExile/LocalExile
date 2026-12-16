@@ -2026,7 +2026,7 @@ public static class BossKits
         _ => kind?.Ground,
     };
 
-    static MonsterGroundSpec? SkillGround(ActionClasses.ActionClass? kind, ActionClasses.GroundSpec? spec,
+    internal static MonsterGroundSpec? SkillGround(ActionClasses.ActionClass? kind, ActionClasses.GroundSpec? spec,
         ActionClasses.GroundAt at, Func<uint, int> get,
         IReadOnlyList<string> names, double? radius, bool spell)
     {

@@ -20,7 +20,7 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
-    const int SpectreUnrighteousFire = 720, SpectreThicketSlam = 182, SpectreBladeVortex = 5348;
+    const int SpectreUnrighteousFire = 720, SpectreThicketSlam = 182, SpectreBladeVortex = 5348, SpectreSlaveNet = 5220;
     const int WarlordImmortalCall = 311;
     const ushort ImmortalCallBuff = 108;
     static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
@@ -36,7 +36,7 @@ public static partial class Game
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
         or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;

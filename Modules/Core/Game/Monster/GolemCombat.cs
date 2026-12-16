@@ -1658,6 +1658,8 @@ public static partial class Game
             profile = profile with { ParallelOrigins = new(points, x / unitsPerCell,
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
+        if (a.Effect == SpectreSlaveNet)
+            profile = profile with { Range = distance, DirectDamage = false, EndArea = null };
         if (a.Effect == SpectreTornadoShot)
         {
             profile = MonsterTornadoShot(profile, distance, GolemStat(a.Stats, Stat.TornadoShotNumOfSecondaryProjectiles));
@@ -1706,6 +1708,23 @@ public static partial class Game
             Quiet = true, Presentation = presentation,
             OnLanding = summonsOnLanding ? at => QueueSpectreChildrenLocked(player, g, a.Effect, at) : null,
         };
+        if (a.Effect is SpectreSlaveNet)
+        {
+            var kind = ActionClasses.OfEffect(a.Effect);
+            int Own(uint key) => GolemStat(a.Stats, key);
+            if (BossKits.SkillGround(kind, BossKits.ActionGround(a.Id, kind), ActionClasses.GroundAt.ProjectileEnd,
+                Own, [], null, a.Attack.Spell) is { } ground)
+            {
+                if (a.Effect == SpectreSlaveNet)
+                {
+                    int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
+                    double seconds = SkillDurationModifiers.Seconds((int)Math.Round(ground.Seconds * 1000), key => mods[key], Own);
+                    System.Diagnostics.Debug.Assert(!profile.DirectDamage && slow == 80);
+                    offense = offense with { OnEnd = end => session.PlaceDamageGround(end.Position, ground.Radius, seconds,
+                        DamageType.Physical, 0, end.At, ground.ArtVariation, tarSlow: slow) };
+                }
+            }
+        }
         if (spiral)
         {
             int total = Math.Clamp(profile.Count, 2, 256);
