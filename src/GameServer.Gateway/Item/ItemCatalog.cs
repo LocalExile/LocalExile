@@ -1378,6 +1378,46 @@ public sealed class ItemCatalog
         var contractAreas = ClientTables.TableOrEmpty("HeistAreas").Where(a => a.IntOrNull("Contract_BaseItemTypesKey") is not null)
             .GroupBy(a => a.Int("Contract_BaseItemTypesKey")).ToDictionary(g => g.Key, g => g.First().Index);
         var baseItemTypesTable = ClientTables.Table("BaseItemTypes");
+        // item_types is generated from stock object templates. A cloned or newly-appended base inherits its source's
+        // (or InheritsFrom sibling's) wire components, tags, and quest flags so wire serialization matches the client.
+        if (MergedContentSnapshot.Current?.Map.Tables.GetValueOrDefault("BaseItemTypes") is { } bases)
+        {
+            Dictionary<string, string>? sampleByInherits = null;
+            foreach (var entry in bases.Entries.Values)
+            {
+                if (baseItemTypesTable.Row(entry.RowIndex) is not { } row || row.Text("Id") is not { Length: > 0 } target) continue;
+                if (components.ContainsKey(target)) continue;
+                string? source = entry.StockId;
+                if (source is null || !components.ContainsKey(source))
+                {
+                    string? inherits = row.TextOrNull("InheritsFrom");
+                    if (!string.IsNullOrEmpty(inherits))
+                    {
+                        if (components.ContainsKey(inherits)) source = inherits;
+                        else
+                        {
+                            sampleByInherits ??= BuildSampleByInherits(baseItemTypesTable, components);
+                            sampleByInherits.TryGetValue(inherits, out source);
+                        }
+                    }
+                }
+                if (source is not null && components.TryGetValue(source, out var inherited))
+                {
+                    components.TryAdd(target, inherited);
+                    if (itemTags.TryGetValue(source, out var tags)) itemTags.TryAdd(target, tags);
+                    if (questFlags.TryGetValue(source, out var flags)) questFlags.TryAdd(target, flags);
+                }
+            }
+        }
+        static Dictionary<string, string> BuildSampleByInherits(ClientTable table, Dictionary<string, IReadOnlyList<string>> known)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var r in table)
+                if (r.Text("Id") is { Length: > 0 } id && known.ContainsKey(id)
+                    && r.TextOrNull("InheritsFrom") is { Length: > 0 } inh)
+                    map.TryAdd(inh, id);
+            return map;
+        }
         {
             foreach (var r in baseItemTypesTable)
             {
