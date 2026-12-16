@@ -1405,14 +1405,14 @@ public sealed partial class MercenaryModule
                 }
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
-                if (effect == 1087 && attackHit)
+                if (effect is 1087 or 10845 && attackHit)
                 {
                     poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
                     if (companion is not null && contact.ChaosMore != 0)
                         poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
                     {
-                        Seconds = poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds),
+                        Seconds = effect == 1087 ? poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds) : poison.Seconds,
                         Chance = ActorScale.Saturate((long)Get(Stat.BaseChanceToPoisonOnHitPct)
                             + Get(Stat.ChanceToPoisonOnHitWithAttacksPct)),
                     };

@@ -282,6 +282,9 @@ public static partial class Game
         }
         if (hit.Life > 0 && target.Hostile && player.Companion?.EntityId == sourceId)
             ItemHexesOnHitLocked(player, target, effects.Stats, now, casterId: sourceId);
+        if (damage > 0 && !cannotInflictAilments && source.IsAlliedCompanion && attack.Effect is int pestilent
+            && skillStats?.GetValueOrDefault(Stat.MambaStrikeDealPctOfAllPoisonTotalDamagePerMinute) is > 0)
+            MarkPestilentStrike(player, targetId, target, pestilent, skillStats, effects.Stats, now, sourceId);
         if (hit.Life == 0 && target.Hostile)
         {
             onKill?.Invoke();
