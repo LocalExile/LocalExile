@@ -599,6 +599,8 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills = null, IReadOnlyDictionary<uint, int>? receivedAuras = null) =>
         ComputeStats(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras, esRecharging: false);
 
+    static readonly HashSet<uint> NoInactive = [];
+
     public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging) =>
@@ -687,6 +689,7 @@ public static class MercenaryEquipment
                 || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
         var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
         var rings = ConditionalRings(equipment);
+        var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
         var watched = RequiredPresence(equipped);
         var conditions = new Dictionary<string, bool>
         {
@@ -696,10 +699,20 @@ public static class MercenaryEquipment
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
-            subject: new StatConditions.Subject(ItemValue: rings.Value, Flags: conditions));
+        var subject = new StatConditions.Subject(
+            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key),
+            Flags: conditions);
+        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods, subject: subject);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
+        if (stats.ContainsKey(conflux)
+            && EquipmentConditionValues(equipment, Program.Items)["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(conflux);
+        ItemStatAliases.Apply(stats);
+        if (rings.Left is not null || rings.Right is not null)
+            ApplyRingSlotStats(equipment, NoInactive, null, Program.Items, subject, stats);
+        ApplyItemLocalRows(equipment, NoInactive, Program.Items.Mods, stats);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
@@ -723,8 +736,11 @@ public static class MercenaryEquipment
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods);
-            var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods);
+            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key));
+            var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
+            var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
+            if (hands.Value(item, "in_off_hand") != 1)
+                local.Remove(Stat.LocalChillOnHitMsIfInOffHand);
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
@@ -754,17 +770,18 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
-            if (equipRow == PlayerInventories.Ring1)
+            if (equipRow is PlayerInventories.Ring1 or PlayerInventories.Ring2)
             {
-                AddRingStat(item, Stat.LocalLeftRingSlotNoEnergyShieldRechargeOrRegeneration, Stat.NoEnergyShieldRechargeOrRegeneration);
-                AddRingStat(item, Stat.LocalLeftRingSlotEnergyShield, Stat.BaseMaximumEnergyShield);
-            }
-            if (equipRow == PlayerInventories.Ring2)
-            {
-                AddRingStat(item, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
-                    Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
-                const uint polaricFrost = Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
-                AddRingStat(item, polaricFrost, polaricFrost);
+                var source = ReflectsOtherRing(item, Program.Items.Mods)
+                    ? equipRow == PlayerInventories.Ring1 ? rings.Right : rings.Left
+                    : item;
+                if (source is not null && !ReflectsOtherRing(source, Program.Items.Mods))
+                {
+                    uint polaric = equipRow == PlayerInventories.Ring1
+                        ? Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy
+                        : Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
+                    AddRingStat(source, polaric, polaric);
+                }
             }
             if (equipRow == PlayerInventories.Boots)
             {
@@ -816,6 +833,34 @@ public static class MercenaryEquipment
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
         var bonuses = LuminaryBonusesOf(player);
         var clientStats = new Dictionary<uint, int>();
+
+        // A divisor belongs to one weapon. Summing both copies first would halve the bonus.
+        void AddFromHand(Item? source, uint key, uint target)
+        {
+            if (source is null || !stats.ContainsKey(key)) return;
+            int divisor = ItemModStats.Sum([source], Program.Items.Mods).GetValueOrDefault(key);
+            if (divisor > 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target)
+                    + Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / divisor);
+        }
+        AddFromHand(hands.Main, Stat.DamagePlus1PctPerXStrengthWhenInMainHand, Stat.DamagePlusPct);
+        AddFromHand(hands.Off, Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, Stat.PhysicalDamageReductionRatingPlusPct);
+        AddFromHand(hands.Main, Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, Stat.MaximumManaPlusPct);
+        AddFromHand(hands.Off, Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, Stat.MaximumEnergyShieldPlusPct);
+
+        // Level-based item bonuses use the hireling's level, even in a lower-level area.
+        void AddPerLevel(uint source, uint target)
+        {
+            if (stats.TryGetValue(source, out int coefficient) && coefficient != 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + (long)coefficient * mercLevel);
+        }
+        AddPerLevel(Stat.AttackDamagePlusPctPerLevel, Stat.AttackDamagePlusPct);
+        AddPerLevel(Stat.SpellDamagePlusPctPerLevel, Stat.SpellDamagePlusPct);
+        AddPerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
+        AddPerLevel(Stat.ChaosDamagePlusPctPerLevel, Stat.ChaosDamagePlusPct);
+        AddPerLevel(Stat.CriticalStrikeChancePlusPctPerLevel, Stat.CriticalStrikeChancePlusPct);
+        AddPerLevel(Stat.EnergyShieldPerLevel, Stat.BaseMaximumEnergyShield);
+        AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
 
         // Permanent mercenary Luminary scaling & client mirror stats (temporary mercenaries never receive Luminary bonuses)
         if (isPermanent)

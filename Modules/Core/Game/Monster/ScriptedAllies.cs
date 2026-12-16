@@ -132,8 +132,11 @@ public static partial class Game
             slayer: sourceId, destroyCorpse: destroyCorpse);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
-            if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))
-                IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false);
+            if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
+                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
+                && player.Companion?.EntityId == sourceId)
+                ApplyPolaricAshOnIgniteLocked(target, now,
+                    source.Effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
