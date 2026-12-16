@@ -542,7 +542,7 @@ public sealed class MonsterElementalAilments
         Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
         bool includeAllDamage, uint source, DamagePacket? maceChillDamage)
     {
-        if (threshold <= 0 || CannotInflict("chill", attacker)) return null;
+        if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0 || CannotInflict("chill", attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return null;
         double chilling = Inflicting(Kind.Chill, DamageType.Cold, damage, attacker, critical, maceChillDamage);

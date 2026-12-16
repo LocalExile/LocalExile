@@ -124,8 +124,9 @@ public static partial class Game
         double factor = MonsterDotTaken(m, type, now, null, minion);
         if (type == DamageType.Physical && m.Effects[Stat.NoPhysicalDamageReduction] == 0)
         {
-            long reduction = m.Effects.PhysicalReduction;
-            if (m.Walk.Moving(now)) reduction += m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+            long reduction = (long)m.Effects.PhysicalReduction - CrushReduction(m, now)
+                + (m.Walk.Moving(now) ? m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving]
+                    : m.Effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving]);
             factor *= (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
         }
         double More(uint stat) => Math.Max(0, 1 + m.Effects[stat] / 100d);
@@ -480,8 +481,12 @@ public static partial class Game
         effects[Stat.HasAvoidShockAsAvoidAllElementalAilments] == 0 ? 0
             : Math.Max(0, (long)effects[Stat.BaseAvoidShockPct] + effects[Stat.AvoidShockPct]);
 
-    static long MinionSuppressionAvoidance(MonsterModEffects effects) =>
-        Math.Max(0L, effects[Stat.BaseSpellSuppressionChancePct])
+    static long MinionSuppressionChance(MonsterModEffects effects, bool suppressedRecently) =>
+        (long)effects[Stat.BaseSpellSuppressionChancePct]
+        + (suppressedRecently ? effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently] : 0);
+
+    static long MinionSuppressionAvoidance(MonsterModEffects effects, bool suppressedRecently) =>
+        Math.Max(0L, MinionSuppressionChance(effects, suppressedRecently))
             * Math.Max(0, effects[Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue]) / 100;
 
     static bool CanIgniteMinion(MonsterModEffects target) =>
@@ -500,12 +505,13 @@ public static partial class Game
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
         double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
-            critical, attack, now, MergeMonsterModAilments(default, source), damagingAilmentFactor, hitCriticalMultiplier);
+            critical, attack, now, MergeMonsterModAilments(default, source), damagingAilmentFactor, hitCriticalMultiplier,
+            suppressedRecently: MinionBlockRecent(golem.SuppressedAt, now));
 
     static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
         PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier,
-        bool spellHit = false, MonsterAttack? skill = null, bool melee = false)
+        bool spellHit = false, MonsterAttack? skill = null, bool melee = false, bool suppressedRecently = false)
     {
         var target = golem.Monster;
         var effects = source.Effects;
@@ -569,14 +575,14 @@ public static partial class Game
                 _ => IgniteIncreases.Contains(n) ? 0 : Get(n),
             };
             double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d)
-                * Math.Max(0, 1 + (ailments.MonsterIgniteDamageFinalPct ?? 0) / 100d)
+                * Math.Max(0, 1 + ((ailments.MonsterIgniteDamageFinalPct ?? 0) + Skill(Stat.MonsterIgniteDamagePlusPctFinal)) / 100d)
                 // IncomingAilmentSettings already carries the skill's ignite final.
                 * Math.Max(0, 1 + effects[Stat.ActiveSkillIgniteDamagePlusPctFinal] / 100d) * damageMultiplier;
             if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(ActorScale.Saturate((long)AvoidIgnitePct(victim, critical)
-                    + MinionShockAvoidance(victim) + MinionSuppressionAvoidance(victim)
+                    + MinionShockAvoidance(victim) + MinionSuppressionAvoidance(victim, suppressedRecently)
                     + (MonsterOnLowLife(target) ? victim[Stat.AvoidIgnitePctWhenOnLowLife] : 0)), 100, random))
             {
                 double seconds = ignite.RemainingSeconds * durationMultiplier

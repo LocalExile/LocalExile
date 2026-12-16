@@ -51,9 +51,9 @@ public static partial class Game
         // Split before advancing so time spent stationary never completes a moving timer.
         double moving = body.Walk.MovingSeconds(from, now);
         double stop = Math.Min(now, body.Walk.ArrivesAt), start = stop - moving;
-        double unlocked = state.PowerLostAt + RecentEvents.WindowSeconds;
         for (double at = from; at < now;)
         {
+            double unlocked = state.PowerLostAt + RecentEvents.WindowSeconds;
             double end = now;
             void Split(double t) { if (t > at && t < end) end = t; }
             if (moving > 0) { Split(start); Split(stop); }

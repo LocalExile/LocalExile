@@ -9,12 +9,12 @@ public static partial class Game
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64,
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
-        TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072, SuppressedSpell = 262144,
+        TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
         Leech = LifeLeech | ShieldLeech,
         Offence = Hit | Critical, Kill = Killed | KilledCursed,
-        Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage | SuppressedSpell,
+        Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
     }
 
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
@@ -98,9 +98,7 @@ public static partial class Game
         new(GearCondition.BlockedAttack, Stat.BlockPctIfBlockedAnAttackRecently, Stat.MonsterBaseBlockPct),
         new(GearCondition.BeenHit, Stat.AttackSpeedPlusPctIfHaveBeenHitRecently, Stat.AttackSpeedPlusPct),
         new(GearCondition.BeenHit, Stat.AttackAndCastSpeedPlusPctIfHaventBeenHitRecently, Stat.AttackAndCastSpeedPlusPct, Absent: true),
-        new(GearCondition.SuppressedSpell, Stat.SpellSuppressionChancePctIfSuppressedSpellRecently, Stat.BaseSpellSuppressionChancePct),
         new(GearCondition.BeenHit, Stat.AttackDamagePlusPctIfHitRecently, Stat.AttackDamagePlusPct),
-        new(GearCondition.SuppressedSpell, Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently, Stat.BaseSpellDamagePctSuppressed, Absent: true),
         new(GearCondition.TakenDamage, Stat.BlockChanceOnDamageTakenPct, Stat.MonsterBaseBlockPct),
         new(GearCondition.TakenDamage, Stat.ChanceToBlockSpellsPctIfDamagedByAHitRecently, Stat.BaseSpellBlockPct),
         new(GearCondition.TakenSavageHit, Stat.GainAttackSpeedPlusPctFor4SecondsIfTakenSavageHit, Stat.AttackSpeedPlusPct),
@@ -118,7 +116,7 @@ public static partial class Game
 
     // A blocked hit still counts as contact. A savage hit requires life loss after shield absorption.
     static void RecordMinionItemDefence(GolemState.Golem fighter, double now, bool spell, bool blocked,
-        bool suppressed, bool damaged, uint lostLife)
+        bool damaged, uint lostLife)
     {
         var effects = fighter.Monster.Effects;
         bool savage = lostLife > 0 && lostLife * 100L >= 15L * fighter.Monster.MaxLife;
@@ -137,7 +135,6 @@ public static partial class Game
             events.Record(StatConditions.Blocked, now);
             events.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
         }
-        if (suppressed) events.Record(StatConditions.SuppressedSpell, now);
         if (!damaged) return;
         events.Record(StatConditions.TakenDamage, now);
         if (spell) events.Record(StatConditions.TakenSpellDamage, now);
@@ -196,14 +193,17 @@ public static partial class Game
             if (Needs(GearCondition.LifeLeech) && MinionLifeLeeches.TryGetValue(fighter, out var leech) && leech.Timed.Active(now))
                 state |= GearCondition.LifeLeech;
             if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
-            if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
-            if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
-            if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
-            if (Needs(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;
-            if (Needs(GearCondition.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= GearCondition.Chilled;
-            if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
-            if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
-            if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
+            if (m is not null)
+            {
+                if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
+                if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
+                if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
+                if (Needs(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;
+                if (Needs(GearCondition.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= GearCondition.Chilled;
+                if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
+                if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
+                if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
+            }
             if (Needs(GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
@@ -223,7 +223,6 @@ public static partial class Game
                 Check(GearCondition.TakenSavageHit, StatConditions.TakenSavageHit);
                 Check(GearCondition.TakenSpellDamage, StatConditions.TakenSpellDamage);
                 Check(GearCondition.TakenDamage, StatConditions.TakenDamage);
-                Check(GearCondition.SuppressedSpell, StatConditions.SuppressedSpell);
             }
             return state & watch;
         }

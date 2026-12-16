@@ -187,7 +187,7 @@ public static partial class Game
     static int GolemBlockChance(Player player, GolemState.Golem golem, bool spell, bool protective, double now, bool projectileContact = false, SpawnedMonster? attacker = null)
     {
         var effects = golem.Monster.Effects;
-        if (effects[spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks] != 0
+        if (effects[Stat.NeverBlock] != 0 || effects[spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks] != 0
             || golem.Shield == 0 && effects[Stat.CannotBlockWhileNoEnergyShield] != 0) return 0;
         if (protective && !spell)
         {
@@ -359,9 +359,8 @@ public static partial class Game
         }
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
-        long suppressionChance = spellHit ? effects[Stat.BaseSpellSuppressionChancePct] : 0;
-        bool suppressedRecently = now - g.SuppressedAt is >= 0 and <= RecentEvents.WindowSeconds;
-        if (spellHit && suppressedRecently) suppressionChance += effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently];
+        bool suppressedRecently = MinionBlockRecent(g.SuppressedAt, now);
+        long suppressionChance = spellHit ? MinionSuppressionChance(effects, suppressedRecently) : 0;
         if (spellHit && Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
             suppressionChance += SpellDefences(player, currentPlayer, now).Suppression;
         if (spellHit && acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed
@@ -374,8 +373,8 @@ public static partial class Game
         bool partialBlock = effects[Stat.KeystoneGlancingBlows] != 0 || effects[Stat.BaseBlockPctDamageTaken] > 0
             || effects[Stat.BlockPctDamageTakenFromElemental] > 0;
         uint shieldBeforeBlock = g.Shield;
-        long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell,
-            MinionBlockRecent(g.BlockedAt, now));
+        bool blockedRecently = MinionBlockRecent(g.BlockedAt, now);
+        long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell, blockedRecently);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
                 blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
@@ -383,7 +382,7 @@ public static partial class Game
         {
             g.BlockedAt = now;
             if (!partialBlock && !reflectedPhysical)
-                RecordMinionItemDefence(g, now, spellHit, true, false, false, 0);
+                RecordMinionItemDefence(g, now, spellHit, true, false, 0);
             if (HasMinionItemStats(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)
                 ApplyMinionItemCharges(player, g, new ChargeEvent.Block(spellHit), default, now, random);
             if (effects[Stat.PermanentlyIntimidateEnemyOnBlock] != 0
@@ -436,7 +435,8 @@ public static partial class Game
             // A block pays before any damage retained by a partial block. Use the defender's own
             // weapon and defences, and stop recovery at the same ceilings as instant gains on hit.
             if (effects[Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock] is > 0 and var armourPct)
-                (MinionRegeneration.GetOrCreateValue(g).Armour ??= new()).Begin(now, 1, GolemArmour(g, now) * armourPct / 100d);
+                (MinionRegeneration.GetOrCreateValue(g).Armour ??= new()).Begin(now, 1,
+                    GolemArmourRating(g, now, g.Shield, projectile: false, blockedRecently) * armourPct / 100d);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
@@ -452,7 +452,7 @@ public static partial class Game
                 double recovery = effects[Stat.EnergyShieldGainedOnBlock]
                     + g.MaximumShield * (long)Math.Max(0, effects[Stat.EnergyShieldPctGainedOnBlock]) / 100;
                 if (effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock] is > 0 and var fromArmour)
-                    recovery += Math.Floor(GolemArmour(g, now) * fromArmour / 100);
+                    recovery += Math.Floor(GolemArmourRating(g, now, g.Shield, projectile: false, blockedRecently) * fromArmour / 100);
                 if (effects[Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock] is > 0 and var fromEvasion)
                     recovery += Evasion() * (long)fromEvasion / 100;
                 if (spellHit)
@@ -598,7 +598,7 @@ public static partial class Game
         double? hitArmour = null;
         double ArmourForHit() => hitArmour ??= GolemHitArmour(g, now, shieldBefore, projectileContact,
             !reflectedPhysical && !attack.Spell && !attack.Secondary && (projectileContact || attack.Ranged),
-            !blocked || partialBlock, random);
+            !blocked || partialBlock, blockedRecently, suppressedRecently, random);
         int ninetyChance = effects[Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct];
         bool ninety = ninetyChance > 0 && damageToMitigate.Components.Any(component => DamageTypes.IsElemental(component.Type))
             && RandomRolls.Chance(ninetyChance, 100, random);
@@ -630,7 +630,7 @@ public static partial class Game
                     physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            else if (value > 0 && MinionArmourShare(effects, type, MinionBlockRecent(g.BlockedAt, now)) is > 0 and var share)
+            else if (value > 0 && MinionArmourShare(effects, type, blockedRecently) is > 0 and var share)
             {
                 double armour = ArmourForHit() * share / 100;
                 if (type == DamageType.Chaos)
@@ -761,7 +761,7 @@ public static partial class Game
         m.Life = (uint)Math.Max(0, (long)m.Life - damage);
         if (damage > 0) MinionHeldAtOneLife(player, g, now);
         if (!reflectedPhysical)
-            RecordMinionItemDefence(g, now, spellHit, blocked, suppressed, damageAfterInterception > 0,
+            RecordMinionItemDefence(g, now, spellHit, blocked, damageAfterInterception > 0,
                 lifeBeforeItemHit > m.Life ? lifeBeforeItemHit - m.Life : 0);
         if (reflectedPhysical)
         {
@@ -843,7 +843,7 @@ public static partial class Game
                     Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
                         && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
                     Stat.ImmuneToShock when shockImmune => 1,
-                    Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects)),
+                    Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
                     Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
                     _ => effects[stat],
                 };
@@ -872,7 +872,7 @@ public static partial class Game
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour
                 + Math.Max(0, unblockedMitigated[DamageType.Physical].Min - mitigated[DamageType.Physical].Min), now);
-            if (source.Hostile) MinionChargesWhenHitLocked(player, g, critical, spellHit, now, random);
+            if (source.Hostile) MinionChargesWhenHitLocked(player, g, critical, spellHit, now, random, suppressed);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
             {
@@ -880,10 +880,11 @@ public static partial class Game
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
                 GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
-                    settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact);
+                    settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
+                    suppressedRecently);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                 {
-                    int Source(uint name) => source.Effects[name];
+                    int Source(uint name) => settings.SourceStat(name);
                     if (!GolemBlindImmune(m) && RandomRolls.Chance(Source(Stat.GlobalChanceToBlindOnHitPct), 100, random)
                         && !RandomRolls.Chance(effects[Stat.AvoidBlindPct], 100, random))
                     {
@@ -896,7 +897,9 @@ public static partial class Game
                     // monster's permanent effects. Test full Life before this hit's loss.
                     ApplyContactDebuffsLocked(m, settings.SourceStat, spellHit, critical, now, random,
                         targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
-                    AlternateAilmentsOnHitLocked(m, mitigated, critical, now, Source, random);
+                    if (Source(Stat.NeverAnyAilment) == 0)
+                        AlternateAilmentsOnHitLocked(m, mitigated, critical, now,
+                            stat => PanelStats.Of(stat, settings.SourceStat), random, attack: !attack.Spell && !attack.Secondary);
                 }
             }
         }
@@ -997,7 +1000,7 @@ public static partial class Game
             && body.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) additional += frozen;
         if (Get(Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently) is int filled and not 0
             && MinionRegeneration.TryGetValue(fighter, out var recent)
-            && now - recent.LeechFilledAt is >= 0 and <= RecentEvents.WindowSeconds) additional += filled;
+            && MinionBlockRecent(recent.LeechFilledAt, now)) additional += filled;
         double life = UnscaledLifeRecoup(Get, taken, additional);
         double shield = UnscaledShieldRecoup(Get, taken, suppressed);
         int physical = enemyHit && taken[DamageType.Physical].Min > 0
@@ -1056,19 +1059,22 @@ public static partial class Game
         }
     }
 
-    static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now, Random random)
+    static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now,
+        Random random, bool suppressed = false)
     {
         if (!HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
             MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
-        // Daresso's Defiance reads the charges held before the hit takes them away.
+        // Daresso's Defiance reads the effective charges before the hit takes them away.
         if (fighter.Monster.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMsPerEnduranceCharge] is > 0 and var perCharge)
         {
             ExpireMinionChargesLocked(player, fighter, now);
-            if (fighter.CombatCharges?.Held(ChargeType.Endurance) is > 0 and var held)
-                GainMinionOnslaughtLocked(player, fighter, now, held * (perCharge / 1000d));
+            int endurance = MinionEffectiveCharges(fighter, fighter.Player, fighter.Monster.Effects.Stats, ChargeType.Endurance);
+            if (endurance > 0)
+                GainMinionOnslaughtLocked(player, fighter, now, endurance * (perCharge / 1000d));
         }
-        ApplyMinionItemCharges(player, fighter, new ChargeEvent.WhenHit(critical) { Spell = spell }, default, now, random);
+        ApplyMinionItemCharges(player, fighter, new ChargeEvent.WhenHit(critical) { Spell = spell, Suppressed = suppressed },
+            default, now, random);
     }
 
     static bool ShatteringIceGolemBurstLocked(Player player, GolemState.Golem g, double now)
@@ -1121,18 +1127,20 @@ public static partial class Game
 
     static double GolemArmour(GolemState.Golem minion, double now) => GolemArmourRating(minion, now, minion.Shield, projectile: false);
 
-    static double GolemHitArmour(GolemState.Golem fighter, double now, uint shieldBefore, bool projectile, bool ranged, bool roll, Random random)
+    static double GolemHitArmour(GolemState.Golem fighter, double now, uint shieldBefore, bool projectile, bool ranged,
+        bool roll, bool blockedRecently, bool suppressedRecently, Random random)
     {
         // Earlier components can already have depleted the shield when the first
         // armour-eligible component is reached. Use the pre-hit pool for the whole hit.
-        double rating = GolemArmourRating(fighter, now, shieldBefore, projectile);
+        double rating = GolemArmourRating(fighter, now, shieldBefore, projectile, blockedRecently);
         if (rating <= 0) return 0;
         var effects = fighter.Monster.Effects;
         if (roll)
         {
             int generic = effects[Stat.ChanceToDoubleArmourEffectOnHitPct];
             int fromSuppression = effects[Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue];
-            long chance = generic + (long)effects[Stat.BaseSpellSuppressionChancePct] * fromSuppression / 100;
+            long chance = generic + Math.Max(0L, MinionSuppressionChance(effects, suppressedRecently))
+                * Math.Max(0, fromSuppression) / 100;
             int twice = (int)Math.Clamp(chance, 0, 100);
             int perMissing = effects[Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield];
             uint max = fighter.MaximumShield;
@@ -1165,7 +1173,8 @@ public static partial class Game
         return (int)Math.Clamp(share, 0, 100);
     }
 
-    static double GolemArmourRating(GolemState.Golem minion, double now, uint shield, bool projectile)
+    static double GolemArmourRating(GolemState.Golem minion, double now, uint shield, bool projectile,
+        bool? blockedRecently = null)
     {
         var effects = minion.Monster.Effects;
         if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0 || effects[Stat.YouHaveNoArmourOrEnergyShield] != 0
@@ -1178,11 +1187,12 @@ public static partial class Game
             fireOvercap = DamageModel.Overcap(uncapped, fire.Maximum + effects[Stat.BaseMaximumFireDamageResistancePct]);
         }
         bool moving = minion.Monster.Walk.Moving(now);
+        bool recentBlock = blockedRecently ?? MinionBlockRecent(minion.BlockedAt, now);
         return Math.Max(0L, (long)GolemStat(minion.Player, Stat.MinionPhysicalDamageReductionRating)
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
             + (long)minion.Monster.MaxLife * effects[Stat.MaximumLifePctToAddAsMaximumArmour] / 100
-            + (MinionBlockRecent(minion.BlockedAt, now) ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
+            + (recentBlock ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
             + (moving ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
                 + MinionArmourAndEvasionIncrease(key => effects[key])

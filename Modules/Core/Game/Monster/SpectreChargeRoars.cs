@@ -22,7 +22,8 @@ public static partial class Game
         {
             int count = RemovableSpectreCharge(spectre, type, now);
             if (count == 0) continue;
-            var limits = Charges.LimitsOf(type, key => spectre.Monster.Effects[key], charges.Held(type));
+            var limits = Charges.LimitsOf(type, key => spectre.Monster.Effects[key], charges.Held(type),
+                MinionChargeMaximum(spectre, spectre.Player, spectre.Monster.Effects.Stats, type));
             var (before, after) = charges.Lose(type, count, limits);
             PublishMinionChargeLocked(player, spectre, type, after, charges.ExpiresAt(type), now);
             if (type == ChargeType.Power) powerLost = before - after;
@@ -142,7 +143,8 @@ public static partial class Game
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,
         bool toMaximum = false, bool shared = false)
     {
-        if (amount <= 0 || PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        if (amount <= 0 || fighter.Monster is null || fighter.Monster.Dead || fighter.Monster.Life == 0
+            || PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
         ExpireMinionChargesLocked(owner, fighter, now);
         var monster = fighter.Monster;
         int Get(uint key) => monster.Effects[key];

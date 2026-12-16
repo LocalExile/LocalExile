@@ -23,7 +23,7 @@ public static partial class Game
     {
         if (NecromanticShieldStats(player, owner) is not { } projected) return;
         foreach (var (key, value) in projected) AddProjectedShieldStat(recipient, key, value);
-        if (minion.Monster is not null && GearConditions(projected) is { Effects.Length: > 0 } conditions)
+        if (GearConditions(projected) is { Effects.Length: > 0 } conditions)
         {
             var state = conditions.Read(player, minion, now);
             foreach (var effect in conditions.Effects)

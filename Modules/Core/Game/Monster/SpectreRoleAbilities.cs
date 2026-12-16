@@ -173,7 +173,7 @@ public static partial class Game
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
         {
             var source = SupportedSkill(player, fighter.Source);
-            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, now - fighter.BlockedAt is >= 0 and <= 4);
+            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, MinionBlockRecent(fighter.BlockedAt, now));
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
         if (action.Ability.Effect == EldritchEyeChannel) return true;

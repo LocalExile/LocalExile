@@ -172,7 +172,7 @@ public static partial class Game
 
     static bool MinionShieldLeeching(GolemState.Golem minion, double now)
     {
-        if (!MinionShieldLeeches.TryGetValue(minion, out var leech)) return false;
+        if (minion.Monster is null || !MinionShieldLeeches.TryGetValue(minion, out var leech)) return false;
         if (MonsterLeechFor(minion.Monster, minion.MaximumShield).Shield.CannotLeech)
         {
             MinionShieldLeeches.Remove(minion);

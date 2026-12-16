@@ -85,14 +85,23 @@ public static partial class Game
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
         (int X, int Y) at, double now)
     {
-        RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
+        if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
+            RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
         // Handle equipment here so damage over time and secondary kills also use the
         // victim's death snapshot. Skill grants stay on the skill's own hit path.
         if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
         {
             var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
-                victim.Poisons.StacksAtDeath(now));
+                victim.Poisons.StacksAtDeath(now))
+            {
+                Ignited = victim.Ignites.Burning || victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now),
+                Chilled = victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = victim.ShockedAtDeath ?? victim.Ailments.ShockedAtDeath(now),
+                Cursed = victim.CursedAtDeath,
+                WitherStacks = victim.WitherStacksAtDeath,
+                Taunted = victim.TauntedAtDeath || victim.TauntedUntil > now,
+            };
             ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
         if (fighter.Definition.Kind == "AnimatedGuardian")

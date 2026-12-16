@@ -314,7 +314,7 @@ public static partial class Game
             foreach (var (key, value) in statBuffs.Combined)
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
-        if (golem.Monster is not null && GearConditions(golem) is { Effects.Length: > 0 } conditions)
+        if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
         {
             var state = conditions.Read(player, golem, now);
             foreach (var effect in conditions.Effects)
@@ -981,7 +981,7 @@ public static partial class Game
                     string slug = type.ToString().ToLowerInvariant();
                     int min = mods[Stat.Of($"global_minimum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_minimum_added_{slug}_damage")];
                     int max = mods[Stat.Of($"global_maximum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_maximum_added_{slug}_damage")];
-                    if (!spell && type == DamageType.Fire && now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+                    if (!spell && type == DamageType.Fire && MinionBlockRecent(golem.BlockedAt, now))
                     {
                         min += mods[Stat.MinimumAddedFireDamageIfBlockedRecently];
                         max += mods[Stat.MaximumAddedFireDamageIfBlockedRecently];
@@ -1687,7 +1687,7 @@ public static partial class Game
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
         if (GolemStat(golem.Gear, Stat.MaximumAddedFireDamageIfBlockedRecently) != 0)
-            hash.Add(now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds);
+            hash.Add(MinionBlockRecent(golem.BlockedAt, now));
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         hash.Add(now - golem.LastDevouredCorpseAt < 4);

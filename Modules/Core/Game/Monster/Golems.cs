@@ -255,6 +255,7 @@ public static partial class Game
             MinionChargeClocks.AddOrUpdate(replacement, chargeClocks);
         }
         replacement.BlockedAt = oldGolem.BlockedAt;
+        replacement.SuppressedAt = oldGolem.SuppressedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
         replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;
         replacement.ItemShockedGroundReadyAt = oldGolem.ItemShockedGroundReadyAt;

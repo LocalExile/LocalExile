@@ -240,12 +240,13 @@ public static partial class Game
         double convertedRegen = 0;
         if (PanelStats.ZealotsOath(RecoveryStat))
         {
-            if (EnergyShield.ConversionAllowed(RecoveryStat))
+            if (!PanelStats.LifeRegenerationBlocked(RecoveryStat) && EnergyShield.ConversionAllowed(RecoveryStat))
                 convertedRegen = (flatRegen + g.MaximumShield * proportionalRegen)
                     * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRegenerationRatePlusPct) / 100d)
                     * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100d);
         }
-        else if (RecoveryStat(Stat.NoLifeRegeneration) == 0)
+        else if (!PanelStats.LifeRegenerationBlocked(RecoveryStat)
+            && RecoveryStat(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
             recovery += (flatRegen + m.MaxLife * proportionalRegen)
                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
@@ -2163,7 +2164,7 @@ public static partial class Game
         if (use is not null) use.Hit = true;
         var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Primary: primary,
             Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
-            Bleeding: target.Bleeds.BurningAt(now),
+            Bleeding: target.Bleeds.DiedBurning || target.Bleeds.BurningAt(now),
             Marked: target.MarkCastersAtDeath?.Contains(fighter.Id) ?? (target.HasCurses && target.Curses.HasMark(fighter.Id, now)),
             SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
         {
@@ -2172,6 +2173,12 @@ public static partial class Game
                 && AfterCorrosion(target, target.Effects.Armour(Monsters.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
             NoEvasion = effects[Stat.FrenzyChargeOnHitPctVsNoEvasionRating] != 0
                 && AfterCorrosion(target, target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+            Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+            Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+            Cursed = target.CursedAtDeath || (target.HasCurses && target.Curses.HasActive(now)),
+            WitherStacks = target.Life == 0 ? target.WitherStacksAtDeath : ReadWithered(target, now).Count,
+            Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
         };
         ApplyMinionItemCharges(player, fighter, hit, MinionWeaponProfile(player, fighter), now, random);
     }

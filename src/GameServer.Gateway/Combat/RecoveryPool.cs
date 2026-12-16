@@ -7,6 +7,7 @@ public static class RecoveryPool
     // Only snap upwards, so tiny positive amounts continue to accumulate across frames.
     public static double SnapWholePoint(double amount)
     {
+        if (!(amount > 0) || !double.IsFinite(amount)) return amount;
         double next = Math.Ceiling(amount);
         return next - amount <= 1e-9 ? next : amount;
     }
