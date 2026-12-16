@@ -1045,8 +1045,6 @@ public static partial class Game
                     result.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
                     if (randomAddedElement is { } element) result = result.WithRandomElement(element);
                 }
-                if (golem.Definition.Kind == "HolyArmament")
-                    result.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
                 if (wild is { } chosen) result.AddSkill(DamageType.Physical, chosen, Raw(Stat.ElementalStrikePhysicalDamagePctToConvert));
                 return result;
             }
