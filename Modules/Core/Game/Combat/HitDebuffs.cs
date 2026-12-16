@@ -650,7 +650,7 @@ public static partial class Game
     static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
         ApplyIntimidateLocked(monster, now, until, stunDurationPct, PlayerStatValues(player).GetValueOrDefault);
 
-    internal static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
+    public static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
         AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);
@@ -863,7 +863,7 @@ public static partial class Game
         monster.DebilitatedUntil = double.NegativeInfinity;
     }
 
-    internal static void ApplyAbyssalHinderLocked(SpawnedMonster monster, double now, double seconds, int slow)
+    public static void ApplyAbyssalHinderLocked(SpawnedMonster monster, double now, double seconds, int slow)
     {
         if (slow <= 0 || seconds <= 0 || monster.Effects[Stat.YouCannotBeHindered] != 0
             || monster.Effects[Stat.ImmuneToHinder] != 0) return;

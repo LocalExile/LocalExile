@@ -24,7 +24,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, InfernalCryMark> InfernalCryMarks = new();
     static readonly RuleTable<ProjectileSession, ConcurrentQueue<InfernalCryDeath>> InfernalCryDeaths = new();
 
-    internal static void ApplyInfernalCryDebuffLocked(Player player, ushort skillId, int effect,
+    public static void ApplyInfernalCryDebuffLocked(Player player, ushort skillId, int effect,
         IReadOnlyDictionary<uint, int> own, (int X, int Y) at, int warcryRadius, double now, SpawnedMonster? companion = null)
     {
         int percent = own.GetValueOrDefault(Stat.InfernalCryPctMaxLifeAsFireOnDeath);

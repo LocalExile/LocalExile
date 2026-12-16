@@ -1454,7 +1454,7 @@ public static partial class Game
     readonly record struct CompanionPride(Player Owner, uint Id, int Radius, int Min, int Max, double Entered);
     static readonly RuleTable<SpawnedMonster, Dictionary<SpawnedMonster, CompanionPride>> CompanionPrideSources = new();
 
-    internal static void SetCompanionPrideLocked(Player owner, uint id, SpawnedMonster source, SpawnedMonster target,
+    public static void SetCompanionPrideLocked(Player owner, uint id, SpawnedMonster source, SpawnedMonster target,
         int radius, int minimum, int maximum, double now)
     {
         if (maximum <= 0)

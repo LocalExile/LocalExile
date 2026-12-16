@@ -93,7 +93,7 @@ public static partial class Game
             .OrderBy(e => e.Distance).Take(count).Select(e => (e.Key, e.Value)).ToArray();
     }
 
-    internal static void AttachCompanionTrarthusLocked(Player player, SpawnedMonster actor, ushort skill, int effect,
+    public static void AttachCompanionTrarthusLocked(Player player, SpawnedMonster actor, ushort skill, int effect,
         (int X, int Y) aim, uint targetId, double now, Action<(int X, int Y), int, double> snap)
     {
         var stats = NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level);

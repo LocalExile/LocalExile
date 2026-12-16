@@ -74,7 +74,7 @@ public static partial class Game
             });
     }
 
-    internal static List<ProjectileVector> KineticRainLandings(ProjectileSession session, ProjectileVector origin,
+    public static List<ProjectileVector> KineticRainLandings(ProjectileSession session, ProjectileVector origin,
         ProjectileVector target, int reach, int halfWidth, int count, int team, ProjectileActorKey owner)
     {
         var direction = (target - origin).Unit;
@@ -106,7 +106,7 @@ public static partial class Game
         return areas;
     }
 
-    internal static void ScheduleKineticRain(ProjectileSession session, IReadOnlyList<ProjectileVector> areas,
+    public static void ScheduleKineticRain(ProjectileSession session, IReadOnlyList<ProjectileVector> areas,
         Func<bool> current, Action<ProjectileVector> impact)
     {
         // Use the ground-volley scheduler's contact lead and spacing until the wand animation is measured.

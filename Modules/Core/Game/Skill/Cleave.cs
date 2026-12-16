@@ -7,8 +7,8 @@ public static partial class Game
     internal const int CleaveBaseRadius = 20;
     const int CleaveNearbyRadius = 20;
     const int CleaveNearbyBonusLimit = 10;
-    internal const ushort VaalCleaveStolenModsBuffRow = 2138; // vaal_cleave_stolen_mods_buff
-    internal const ushort VaalCleaveExecutionerBuffRow = 2139; // vaal_cleave_executioner_buff
+    public const ushort VaalCleaveStolenModsBuffRow = 2138; // vaal_cleave_stolen_mods_buff
+    public const ushort VaalCleaveExecutionerBuffRow = 2139; // vaal_cleave_executioner_buff
 
     static readonly uint VaalCleaveStealModsOnKillStat = Stat.Of("vaal_cleave_steal_mods_on_kill");
     static readonly uint VaalCleaveExecutionerAoeStat = Stat.Of("vaal_cleave_executioner_area_of_effect_+%");
@@ -140,7 +140,7 @@ public static partial class Game
         area.Buffs.Set(stolen.Owner, new(VaalCleaveStolenModsBuffRow, stolen.Owner, U68: Buff.Seconds(stealSec)));
     }
 
-    internal static Dictionary<uint, int> VaalCleaveStolenStats(Player player, SpawnedMonster victim)
+    public static Dictionary<uint, int> VaalCleaveStolenStats(Player player, SpawnedMonster victim)
     {
         var catalog = ItemsFor(player).Mods;
         var stats = new Dictionary<uint, int>();

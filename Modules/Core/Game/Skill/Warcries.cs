@@ -392,7 +392,7 @@ public static partial class Game
         return affectedAllies;
     }
 
-    internal static void GrantCompanionInfernalCryLocked(Player owner, SpawnedMonster companion,
+    public static void GrantCompanionInfernalCryLocked(Player owner, SpawnedMonster companion,
         IReadOnlyDictionary<uint, int> own, (int X, int Y) at, int radius, double now)
     {
         var actor = companion.Effects.Stats;

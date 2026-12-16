@@ -3,8 +3,8 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     public const string FeastOfFleshEffect = "FeastOfFlesh";
-    internal const int FeastOfFleshIntervalMs = 5_000;
-    internal const int FeastOfFleshBaseRadius = 60;
+    public const int FeastOfFleshIntervalMs = 5_000;
+    public const int FeastOfFleshBaseRadius = 60;
 
     sealed class FeastOfFleshTimer(uint host)
     {
@@ -124,7 +124,7 @@ public static partial class Game
         return consumed;
     }
 
-    internal static int ConsumeFeastCorpsesLocked(Player player, ProjectileSession session, (int X, int Y) origin,
+    public static int ConsumeFeastCorpsesLocked(Player player, ProjectileSession session, (int X, int Y) origin,
         double now, int radius, int count)
     {
         var candidates = new List<(uint Id, SpawnedMonster Monster, double Distance)>();

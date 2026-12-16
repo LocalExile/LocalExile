@@ -28,7 +28,7 @@ public static class PlayerHitMitigation
     public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get)
         => ArmourPercent(type, get, pools.ArmourAppliesToChaosDamage);
 
-    internal static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
+    public static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
     {
         int raw = type switch
         {
@@ -48,7 +48,7 @@ public static class PlayerHitMitigation
     /// CalcDefence 16de4b82, applyDmgTakenConversion) and its rating is that share of armour; it adds to the elemental
     /// damage reduction under the shared cap; additional physical reduction stays physical. A per-hit armour decision
     /// overrides only this calculation and never writes the permanent pools.</summary>
-    public static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
+    internal static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
         int physicalReduction = 0, int elementalReduction = 0, int? effectiveArmour = null, int? armourPercent = null,
         bool imbalancedGuard = false) =>
         AfterResistance(pools, type, damage, physicalReduction, elementalReduction, effectiveArmour, armourPercent,
@@ -62,7 +62,7 @@ public static class PlayerHitMitigation
         return AfterResistance(type, damage, Math.Max(0, physicalReduction), elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
     }
 
-    internal static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
+    public static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
         int rating, int share, bool imbalancedGuard, int overwhelm)
     {
         int armour = rating;

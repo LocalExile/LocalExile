@@ -71,7 +71,7 @@ public static partial class Game
 
         int RollVortexBlades(BladeVortexPattern pattern) => RandomRolls.Chance(pattern.ExtraBladeChance, 100, AreaRng(Player)) ? 2 : 1;
 
-        internal void ReleaseBladeVortex(uint actor, ushort skill, int artVariation, SupportedGem source,
+        public void ReleaseBladeVortex(uint actor, ushort skill, int artVariation, SupportedGem source,
             IReadOnlyDictionary<uint, int> caster, Func<bool> current, Action<int, double, int, int> hit, int? actorEffect = null)
         {
             if (CaptureBladeVortex(source, caster) is { } pattern)

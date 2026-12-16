@@ -6,7 +6,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal static Task CreateMercenaryDecoyTotem(Player player, uint sourceId, SpawnedMonster source, int effect,
+    public static Task CreateMercenaryDecoyTotem(Player player, uint sourceId, SpawnedMonster source, int effect,
         int varietyRow, (int X, int Y) at, int limit)
     {
         var catalog = SkillsFor(player);
