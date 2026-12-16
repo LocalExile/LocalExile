@@ -165,12 +165,13 @@ public static partial class Game
         int key = CooldownKey(player, source.Effect, source.Level);
         var cooldown = CooldownStateLocked(player, key, plan, now);
         if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost, 100, triggered: true)) return null;
-        if (!cooldown.TryUse(now, plan)) return null;
+        bool preventsCooldown = CooldownResetTriggered(player, source.Effect, source.Id, AreaRng(player));
+        if (!preventsCooldown && !cooldown.TryUse(now, plan)) return null;
         loss.Consumed = true;
         loss.LifeCost = lifeCost;
         player.SkillReadyAt[key] = now + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, source.Id, synchronizeProgress: true);
-        ApplyIntimidatingCryLocked(player, gem.Stats, CharacterPlayerStats(player), now, applyMovementBuff: true, skillId: source.Id);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(source.Id, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, source.Id, synchronizeProgress: true);
         Console.WriteLine($"[gateway] Cat Stealth loss triggers Intimidating Cry skill=0x{source.Id:x4} source={grant.Host} t={now:0.000000}");
         var at = player.Walk.Position(now);
         return InstanceProtocol.InstantAction(player.Id, source.Id, at.X, at.Y,
