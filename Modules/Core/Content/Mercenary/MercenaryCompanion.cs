@@ -3592,6 +3592,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect is 3104 or 3109)
+        {
+            ReleaseCompanionFlameblastLocked(player, comp, pending, now);
+            return false;
+        }
+
         var emittedProjectile = attack.Projectile;
         if (emittedProjectile is null && effect is 2262 or 12349)
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
@@ -5274,7 +5280,8 @@ public sealed partial class MercenaryModule
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
-            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert);
+            if (ailmentScale != 1)
+                off = off with { Ignite = off.Ignite.ScaleDamage(ailmentScale), Bleed = off.Bleed.ScaleDamage(ailmentScale), Poison = off.Poison.ScaleDamage(ailmentScale) };
             if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert))
             {
                 landed = true;
@@ -5846,6 +5853,48 @@ public sealed partial class MercenaryModule
         uint maximum = shield.Maximum;
         leech.Configure(now, new(1, maximum * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
         leech.Grant(now, damage * (double)fraction / 10_000d, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
+    }
+
+    const int VaalFlameblastMaxStages = 15;
+    const int VaalFlameblastBurstStep = 3;
+    const int VaalFlameblastBaseRadius = 45;
+
+    void ReleaseCompanionFlameblastLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        var own = support is null ? native : MergeSkillStats(native, support);
+        bool vaal = effect == 3109;
+        int maximum = vaal ? VaalFlameblastMaxStages : Math.Max(1, own.GetValueOrDefault(Stat.FlameblastMaximumStages));
+        int first = vaal ? VaalFlameblastBurstStep : maximum;
+        int baseRadius = vaal ? VaalFlameblastBaseRadius : own.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
+        const double tick = (double)ProjectileRuntime.TickQuanta / ProjectileRuntime.QuantaPerSecond;
+        double interval = Math.Max(tick, pending.ScaledAttack.Seconds);
+        var stats = MergeSkillStats(actor.Effects.Stats, own);
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && (vaal || actor.ActionGeneration == pending.Generation);
+        if (!vaal) actor.BusyUntil = Math.Max(actor.BusyUntil, now + (maximum - 1) * interval + tick);
+        int initialRadius = SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true);
+        if (maximum > 1)
+            session.RainArt(ProjectileSession.Vector(pending.Aim), HarbingerCatalog.FlameblastMarkerAo, (first - 1) * interval, initialRadius);
+        for (int stage = first; stage <= maximum; stage += first)
+        {
+            int burst = stage;
+            session.ScheduleContact(ProjectileRuntime.Time(now + (burst - 1) * interval), Current, () =>
+            {
+                int basis = Math.Max(vaal ? 6 : 0, baseRadius + (burst - 1) * own.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage));
+                int radius = SkillArea.Radius(basis, stats.GetValueOrDefault, spell: true);
+                double damage = Math.Max(0, 1 + burst * own.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d);
+                double ailments = Math.Max(0, 1 + burst * own.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack) / 100d);
+                session.RainArt(ProjectileSession.Vector(pending.Aim), HarbingerCatalog.FlameblastExplodeAo, .4, radius);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, pending.Aim, radius,
+                    ProjectileWorldTime(player), pending.UseOffHand, damageScale: damage, ailmentScale: ailments, sequence: pending.Sequence);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
     }
 
     void ReleaseCompanionFlameDashLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
