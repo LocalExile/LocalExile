@@ -130,7 +130,7 @@ public static class ArenaHazards
                 : PlayerDamageTaken.ShiftOverTime(rawAt(p.Walk.Position(now), false), Get);
             var immune = PlayerImmunities(p); uint before = p.PlayerLife; uint reservedBefore = p.PlayerReservedLife; double shield = p.EnergyShield.Current;
             uint manaBefore = p.PlayerMana;
-            int loss = ApplyArenaGround(p, raw, stats, immune, now, seconds, e.Carry);
+            int loss = ApplyPlayerHazard(p, raw, stats, immune, now, seconds, e.Carry);
             loss = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, loss, now, stats);
             uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - loss), now);
             RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);

@@ -14,7 +14,8 @@ public static partial class Game
     sealed class RemnantAuraExposure
     {
         public readonly List<RemnantAuraSource> Sources = [];
-        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity, Carry, TakenCarry;
+        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity;
+        public readonly double[] Carry = new double[5];
         public ushort? Buff;
         public uint Source;
         public int SlowPct;
@@ -134,27 +135,29 @@ public static partial class Game
         var source = conn.Closed || conn.LeavingArea || conn.PlayerLife == 0 || InGracePeriod(conn)
             ? null : RemnantAuraAt(conn, state, conn.Walk.Position(until), until);
         RemnantAuraIcon(conn, state, source);
-        if (source is null) { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
         int Get(uint key) => player.GetValueOrDefault(key);
-        if (conn.Immune || physicalImmune || Get(Stat.BaseCannotBeDamaged) != 0)
-        { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
+        if (source is null || conn.Immune || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
+        var immune = PlayerImmunities(conn, player);
+        if (physicalImmune) immune.Add(DamageType.Physical);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Physical, 1, 1), Get);
+        if (!split.Components.Any(part => !immune.Contains(part.Item1)))
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
         if (until <= from) return 0;
         if (!state.Taking) { state.Started = from; state.Taking = true; }
         double lethe = Get(Stat.KeystoneLetheShade) != 0 && until - Math.Max(otherDotStart, state.Started) < 1 ? .5 : 1;
         double raw = conn.PlayerMaxLife * source.Aura.PhysLifePerMinute / 6000d
             + conn.EnergyShield.Maximum * source.Aura.PhysEsPerMinute / 6000d;
-        double physReduction = PlayerDamageReduction(conn, player).Physical;
-        double amount = raw * GuardDamageOverTime(conn, DamageType.Physical).Seconds(from, until)
-            * Math.Max(0, 1 - physReduction / 100d)
-            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe * MonsterPrideTakenFactorLocked(conn, until) + state.Carry;
-        int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-        state.Carry = amount - damage;
-        damage = PlayerTakenOverTime(conn, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(conn.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        GameEvents.RunPlayerDamageOverTime(conn, DamageType.Physical, damage, until);
-        return DamagePlayerNonChaosOverTime(conn, DamageType.Physical, damage, until, Get,
-            ref conn.NonChaosDotBypassCarry, reportDamage: false);
+        return ApplyPlayerHazard(conn, split.Scale(raw * lethe), player, immune, until, until - from,
+            state.Carry, monsterAura: true);
     }
 
     public static void TickRemnantAurasLocked(Player conn, double now)

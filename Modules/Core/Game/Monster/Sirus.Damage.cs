@@ -84,7 +84,7 @@ static partial class Sirus
                 uint lifeBefore = p.PlayerLife;
                 uint reservedBefore = p.PlayerReservedLife;
                 uint manaBefore = p.PlayerMana;
-                int lifeDamage = ApplyArenaGround(p, raw, stats, immune, now, seconds, e.DotCarry);
+                int lifeDamage = ApplyPlayerHazard(p, raw, stats, immune, now, seconds, e.DotCarry);
                 lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, lifeDamage, now, stats);
                 uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - lifeDamage), now);
                 RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);

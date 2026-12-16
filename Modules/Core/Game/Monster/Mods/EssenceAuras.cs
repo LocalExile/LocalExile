@@ -10,7 +10,8 @@ public static partial class Game
     sealed class EssenceAuraExposure
     {
         public readonly List<EssenceAuraSource> Sources = [];
-        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity, Carry, TakenCarry;
+        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity;
+        public readonly double[] Carry = new double[5];
         public ushort? Buff;
         public ushort BuffRow;
         public uint Source;
@@ -115,23 +116,28 @@ public static partial class Game
         var source = player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             ? null : EssenceAuraAt(player, state, player.Walk.Position(until), until);
         EssenceAuraIcon(player, state, source);
-        if (source is null) { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        if (player.Immune || chaosImmune || Get(Stat.BaseCannotBeDamaged) != 0)
-        { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
+        if (source is null || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
+        var immune = PlayerImmunities(player, playerStats);
+        if (chaosImmune) immune.Add(DamageType.Chaos);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Chaos, 1, 1), Get);
+        if (!split.Components.Any(part => !immune.Contains(part.Item1)))
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
         if (until <= from) return 0;
         if (!state.Taking) { state.Started = from; state.Taking = true; }
         double lethe = Get(Stat.KeystoneLetheShade) != 0 && until - Math.Max(otherDotStart, state.Started) < 1 ? .5 : 1;
         double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d;
-        double amount = raw * Math.Max(0, until - from)
-            * DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * PlayerAilmentDamageTakenFactor(player, until, 0) * lethe + state.Carry;
-        int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-        state.Carry = amount - damage;
-        damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, until, playerStats);
+        return ApplyPlayerHazard(player, split.Scale(raw * lethe), playerStats, immune, until, until - from,
+            state.Carry, monsterAura: true);
     }
 
     public static void TickEssenceAurasLocked(Player player, double now)

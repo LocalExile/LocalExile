@@ -899,10 +899,10 @@ public static partial class Game
             _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
         }) / 100d);
 
-    // Both arena implementations pass an already shifted packet. Keep fractions per final type
+    // Arenas and monster auras pass an already shifted packet. Keep fractions per final type
     // and apply guard windows before paying that type from shield, mana or life.
-    internal static int ApplyArenaGround(Player player, DamagePacket raw, IReadOnlyDictionary<uint, int> stats,
-        HashSet<DamageType> immune, double now, double seconds, double[] carry)
+    internal static int ApplyPlayerHazard(Player player, DamagePacket raw, IReadOnlyDictionary<uint, int> stats,
+        HashSet<DamageType> immune, double now, double seconds, double[] carry, bool monsterAura = false)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
@@ -916,19 +916,28 @@ public static partial class Game
         foreach (var type in DamageTypes.ConversionOrder)
         {
             if (raw[type].Min <= 0 || immune.Contains(type)) continue;
-            double taken = GuardDamageOverTime(player, type).Seconds(now - seconds, now);
+            var window = GuardDamageOverTime(player, type);
+            double taken = window.Seconds(now - seconds, now);
             if (taken <= 0) continue;
             long increased = common + TypedDotIncreasedPct(type, Get, player.InCausticCloud);
-            if (type == DamageType.Physical && player.Walk.Moving(now))
-                increased += Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving);
-            double factor = PlayerAilmentDamageTakenFactor(player, now, ActorScale.Saturate(increased))
-                * TypedDotFinalFactor(type, Get) * final;
+            double factor = PlayerAilmentDamageTakenFactor(player, now, ActorScale.Saturate(increased));
+            if (type == DamageType.Physical)
+            {
+                int moving = Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving);
+                if (moving != 0)
+                {
+                    double share = Math.Clamp(window.MovingSeconds(now - seconds, now, player.Walk.MovingSeconds) / taken, 0, 1);
+                    factor = (1 - share) * factor + share * PlayerAilmentDamageTakenFactor(player, now, ActorScale.Saturate(increased + moving));
+                }
+                if (monsterAura) factor *= MonsterPrideTakenFactorLocked(player, now);
+            }
+            factor *= TypedDotFinalFactor(type, Get) * final;
             if (type is DamageType.Physical or DamageType.Chaos)
                 factor *= Math.Max(0, 1 + Get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100d);
             else
                 factor *= Math.Max(0, 1 - reduction.Elemental / 100d);
             double resistance = type == DamageType.Physical ? reduction.Physical
-                : Math.Min((long)Resistance(player, type) + (type == DamageType.Chaos
+                : Math.Min((long)DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(player, type));
             int slot = (int)type;
             double amount = raw[type].Min * Math.Max(0, 1 - resistance / 100d) * taken * factor + carry[slot];
