@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -64,12 +65,14 @@ public sealed class AreaBuffs(GameArea area)
     // (flags bit0) or the buff it gives.
     readonly record struct Key(uint Entity, ushort Row, uint Source, bool AuraSource, ushort Tag);
 
+    readonly record struct Entry(Buff Snapshot, Buff Owner);
+
     // What the area wrote, with the server clock's expiry. The client can still show the icon at zero.
-    readonly Dictionary<Key, (ushort Instance, Buff Buff, double Ends)> written = [];
+    readonly Dictionary<Key, (ushort Instance, Entry Entry, double Ends)> written = [];
     readonly Dictionary<uint, HashSet<Key>> writtenByEntity = [];
     readonly PriorityQueue<(Key Key, ushort Instance), double> expiries = new();
     int timedCount;
-    readonly Dictionary<Key, Buff?> pending = [];
+    readonly Dictionary<Key, Entry?> pending = [];
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
     volatile bool publishing;
@@ -99,23 +102,52 @@ public sealed class AreaBuffs(GameArea area)
         && (buff.F6c is not float rate || float.IsFinite(rate))
         && (buff.U68 is not uint bits || BitConverter.UInt32BitsToSingle(bits) is > 0 and < float.PositiveInfinity);
 
+    static Entry? Prepare(Buff buff)
+    {
+        if (!Valid(buff)) return null;
+        if (buff.Values is null && buff.List is null) return new(buff, buff);
+        try
+        {
+            return new(buff with { Values = Copy(buff.Values), List = Copy(buff.List) }, buff);
+        }
+        catch (Exception)
+        {
+            // Mod collections can throw even when reading Count or disposing an enumerator.
+            return null;
+        }
+
+        static IReadOnlyList<uint>? Copy(IReadOnlyList<uint>? words)
+        {
+            if (words is null) return null;
+            int count = words.Count;
+            var copy = ImmutableArray.CreateBuilder<uint>();
+            foreach (uint word in words)
+            {
+                if (copy.Count >= count) throw new InvalidDataException();
+                copy.Add(word);
+            }
+            if (copy.Count != count) throw new InvalidDataException();
+            return copy.DrainToImmutable();
+        }
+    }
+
     IEnumerable<KeyValuePair<Key, Buff>> LiveLocked(uint entity)
     {
         double now = area.Time;
         if (writtenByEntity.TryGetValue(entity, out var existing))
             foreach (var key in existing)
                 if (!pending.ContainsKey(key) && written[key].Ends > now)
-                    yield return new(key, written[key].Buff);
+                    yield return new(key, written[key].Entry.Snapshot);
         if (pendingByEntity.TryGetValue(entity, out var staged))
             foreach (var key in staged)
-                if (pending[key] is { } buff) yield return new(key, buff);
+                if (pending[key] is { } buff) yield return new(key, buff.Snapshot);
     }
 
-    bool Stage(Key key, Buff? buff)
+    bool Stage(Key key, Entry? buff)
     {
         if (buff is not null)
         {
-            if (!Valid(buff)) return false;
+            if (!Valid(buff.Value.Snapshot)) return false;
             int upperBound = (writtenByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0)
                 + (pendingByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0);
             if (upperBound >= Capacity && Current(key) is null && LiveLocked(key.Entity).Count() >= Capacity) return false;
@@ -124,7 +156,7 @@ public sealed class AreaBuffs(GameArea area)
         return true;
     }
 
-    void StageValidated(Key key, Buff? buff)
+    void StageValidated(Key key, Entry? buff)
     {
         if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
             && (Current(key) is null) != (buff is null))
@@ -139,7 +171,7 @@ public sealed class AreaBuffs(GameArea area)
     /// <summary>True while <see cref="Publish"/> is emitting area-managed buff records into <see cref="GameArea.Delta"/>.</summary>
     internal bool IsPublishing => publishing;
 
-    void SetWrittenLocked(Key key, (ushort Instance, Buff Buff, double Ends) entry)
+    void SetWrittenLocked(Key key, (ushort Instance, Entry Entry, double Ends) entry)
     {
         written[key] = entry;
         if (!writtenByEntity.TryGetValue(key.Entity, out var keys)) writtenByEntity[key.Entity] = keys = [];
@@ -181,17 +213,16 @@ public sealed class AreaBuffs(GameArea area)
     }
 
     // The buff the entity has under that key: as set this frame, or as written while its countdown runs. Under the gate.
-    Buff? Current(Key key) => pending.TryGetValue(key, out var set) ? set
-        : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Buff : null;
+    Entry? Current(Key key) => pending.TryGetValue(key, out var set) ? set
+        : written.TryGetValue(key, out var was) && was.Ends > area.Time ? was.Entry : null;
 
-    public void Set(uint entity, Buff buff) { lock (gate) Stage(KeyOf(entity, buff), buff); }
+    public void Set(uint entity, Buff buff) => TrySet(entity, buff);
 
     /// <summary>Stages a buff only if an instance is available for it on this entity.</summary>
     public bool TrySet(uint entity, Buff buff)
     {
-        var key = KeyOf(entity, buff);
-        lock (gate)
-            return Stage(key, buff);
+        if (Prepare(buff) is not { } entry) return false;
+        lock (gate) return Stage(KeyOf(entity, buff), entry);
     }
 
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
@@ -200,9 +231,10 @@ public sealed class AreaBuffs(GameArea area)
     /// every pass, with the remaining time it computes then). An end that moved is a <see cref="Set"/>.</summary>
     public void Keep(uint entity, Buff buff)
     {
+        if (Prepare(buff) is not { } entry) return;
         var key = KeyOf(entity, buff);
         lock (gate)
-            if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
+            if (Current(key) is not { } current || !current.Snapshot.SameBesidesDuration(entry.Snapshot)) Stage(key, entry);
     }
 
     public void Clear(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
@@ -215,7 +247,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         var key = KeyOf(entity, buff);
         lock (gate)
-            if (ReferenceEquals(Current(key), buff)) Stage(key, null);
+            if (ReferenceEquals(Current(key)?.Owner, buff)) Stage(key, null);
     }
 
     /// <summary>Whether the entity has that buff now (as set this frame, or written and not run out).</summary>
@@ -225,7 +257,7 @@ public sealed class AreaBuffs(GameArea area)
     /// <summary>The active buff under the same key used by <see cref="Set"/> and <see cref="Clear"/>.</summary>
     public Buff? Get(uint entity, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
     {
-        lock (gate) return Current(new(entity, row, source, auraSource, tag));
+        lock (gate) return Current(new(entity, row, source, auraSource, tag))?.Snapshot;
     }
 
     /// <summary>Whether the entity has a buff of that row now, from any source.</summary>
@@ -318,7 +350,7 @@ public sealed class AreaBuffs(GameArea area)
             {
                 var entry = written[key];
                 if (entry.Instance == instance && entry.Ends > now)
-                    return pending.TryGetValue(key, out var next) ? next : entry.Buff;
+                    return pending.TryGetValue(key, out var next) ? next?.Snapshot : entry.Entry.Snapshot;
             }
         }
         return null;
@@ -331,9 +363,10 @@ public sealed class AreaBuffs(GameArea area)
         lock (gate)
         {
             double now = area.Time;
-            foreach (var (key, (instance, buff, ends)) in written)
+            foreach (var (key, (instance, entry, ends)) in written)
             {
                 if (ends <= now || !area.Delta.CanReplay(key.Entity, player)) continue;
+                var buff = entry.Snapshot;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
                 area.Delta.Add(key.Entity, current.Add(key.Entity, instance), null, only: player);
             }
@@ -344,14 +377,18 @@ public sealed class AreaBuffs(GameArea area)
     /// <see cref="Keep"/> keeps one; the others of that kind end.</summary>
     public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs)
     {
-        var now = buffs.ToDictionary(b => KeyOf(entity, b));
-        if (now.Values.Any(buff => !Valid(buff))) return;
+        Dictionary<Key, Entry> now = [];
+        foreach (var buff in buffs)
+        {
+            if (Prepare(buff) is not { } entry) return;
+            now.Add(KeyOf(entity, buff), entry);
+        }
         Dictionary<Key, Buff> snapshot;
         lock (gate) snapshot = LiveLocked(entity).ToDictionary();
 
         var removals = snapshot.Where(pair => group(pair.Value) && !now.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList();
         if (snapshot.Count - removals.Count + now.Keys.Count(key => !snapshot.ContainsKey(key)) > Capacity) return;
-        var updates = now.Where(pair => !snapshot.TryGetValue(pair.Key, out var old) || !old.SameBesidesDuration(pair.Value)).ToList();
+        var updates = now.Where(pair => !snapshot.TryGetValue(pair.Key, out var old) || !old.SameBesidesDuration(pair.Value.Snapshot)).ToList();
 
         lock (gate)
         {
@@ -362,7 +399,7 @@ public sealed class AreaBuffs(GameArea area)
                 if (!ReferenceEquals(snapshot.GetValueOrDefault(key), buff)) return;
                 count++;
             }
-            if (count != snapshot.Count || now.Values.Any(buff => !Valid(buff))) return;
+            if (count != snapshot.Count || now.Values.Any(entry => !Valid(entry.Snapshot))) return;
             foreach (var key in removals) StageValidated(key, null);
             foreach (var (key, buff) in updates) StageValidated(key, buff);
         }
@@ -443,9 +480,9 @@ public sealed class AreaBuffs(GameArea area)
                     area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
                 // A staged addition can spend a slot released later in pending order.
-                foreach (var (key, buff) in pending)
+                foreach (var (key, staged) in pending)
                 {
-                    if (buff is not null && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
+                    if (staged?.Snapshot is { } buff && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
                     {
                         if (rowObservers?.TryGetValue(key.Entity, out var changes) == true)
                             Interlocked.Increment(ref changes.Revision);
@@ -455,27 +492,28 @@ public sealed class AreaBuffs(GameArea area)
                     RemoveWrittenLocked(key);
                     area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
                 }
-                foreach (var (key, buff) in pending)
+                foreach (var (key, staged) in pending)
                 {
-                    if (buff is null) continue;
+                    if (staged is not { } entry) continue;
+                    var buff = entry.Snapshot;
                     uint entity = key.Entity;
                     bool had = written.TryGetValue(key, out var was);
                     bool timed = buff.U68 is not null;
-                    if (had && !timed && was.Buff.Same(buff))
+                    if (had && !timed && was.Entry.Snapshot.Same(buff))
                     {
                         // ClearIfCurrent follows the latest owner even when the wire value is unchanged.
-                        written[key] = (was.Instance, buff, was.Ends);
+                        written[key] = (was.Instance, entry, was.Ends);
                         continue;
                     }
                     // Client 0x141e14d80: bit 6 (replace=true) rebuilds the existing buff instance in place (0x141e09e20),
                     // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
                     // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.
-                    bool valuesChanged = had && !(was.Buff.Values ?? []).SequenceEqual(buff.Values ?? []);
-                    bool replace = had && (timed || was.Buff.U68 is not null || valuesChanged) && !buff.KeepInstance;
+                    bool valuesChanged = had && !(was.Entry.Snapshot.Values ?? []).SequenceEqual(buff.Values ?? []);
+                    bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged) && !buff.KeepInstance;
                     ushort instance = had ? was.Instance : Take(entity);
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;
-                    SetWrittenLocked(key, (instance, buff, ends));
+                    SetWrittenLocked(key, (instance, entry, ends));
                     if (had && double.IsFinite(was.Ends)) timedCount--;
                     if (double.IsFinite(ends))
                     {

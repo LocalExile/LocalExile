@@ -781,7 +781,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
         {
             try { action(area, id); }
-            catch (Exception ex) { Console.Error.WriteLine($"[monster] LeftArea failed: {ex}"); }
+            catch (Exception ex) { Console.Error.WriteLine($"[monster] LeftArea failed: {ex.GetType().FullName}"); }
         }
     }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
@@ -831,7 +831,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             foreach (var action in then)
             {
                 try { action(before, after); }
-                catch (Exception ex) { Console.Error.WriteLine($"[monster] AfterStatsRebuild failed: {ex}"); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AfterStatsRebuild failed: {ex.GetType().FullName}"); }
             }
     }
     // The client's speed roll for this object in percent (MonsterSpeedRoll.cs); Walk's speed already includes it.

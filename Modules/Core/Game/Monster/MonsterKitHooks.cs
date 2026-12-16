@@ -371,7 +371,7 @@ public static class MonsterKitHooks
                     }
                     catch (Exception ex)
                     {
-                        LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {entry.Effect}: {ex.GetType().Name}: {ex.Message}");
+                        LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {entry.Effect}: {ex.GetType().FullName}");
                     }
                 }
             }
@@ -389,7 +389,7 @@ public static class MonsterKitHooks
             catch (Exception ex)
             {
                 string varietyId = context.Variety?.Id ?? "<unknown>";
-                LogHookFailureOnce(hook, $"[monster-kit] KitCustomizer failed for '{varietyId}': {ex.GetType().Name}: {ex.Message}");
+                LogHookFailureOnce(hook, $"[monster-kit] KitCustomizer failed for '{varietyId}': {ex.GetType().FullName}");
             }
         }
 
