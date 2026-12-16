@@ -11,8 +11,19 @@ public readonly record struct DamageTakenWindow(double Start, double End, double
             ? this with { Additional = (additional.Start, additional.End, additional.Multiplier) }
             : this;
 
+    (double Start, double End)? Nothing { get; init; }
+
+    /// <summary>The same window with no damage at all taken from <paramref name="start"/> to <paramref name="end"/>.</summary>
+    public DamageTakenWindow Without(double start, double end) => end > start ? this with { Nothing = (start, end) } : this;
+
     public double Seconds(double from, double until)
     {
+        if (until <= from) return 0;
+        if (Nothing is { } none)
+        {
+            var rest = this with { Nothing = null };
+            return rest.Seconds(from, Math.Min(until, none.Start)) + rest.Seconds(Math.Max(from, none.End), until);
+        }
         double code = Math.Max(0, until - from) + (Multiplier - 1) * Math.Max(0, Math.Min(until, End) - Math.Max(from, Start));
         if (Additional is { } extra)
         {
@@ -27,6 +38,11 @@ public readonly record struct DamageTakenWindow(double Start, double End, double
     public double MovingSeconds(double from, double until, Func<double, double, double> moving)
     {
         if (until <= from) return 0;
+        if (Nothing is { } none)
+        {
+            var rest = this with { Nothing = null };
+            return rest.MovingSeconds(from, Math.Min(until, none.Start), moving) + rest.MovingSeconds(Math.Max(from, none.End), until, moving);
+        }
         double moved = Math.Clamp(moving(from, until), 0, until - from);
         double start = Math.Max(from, Start), end = Math.Min(until, End);
         double overlapMoved = end > start && moved > 0 && Multiplier != 1 ? moving(start, end) : 0;

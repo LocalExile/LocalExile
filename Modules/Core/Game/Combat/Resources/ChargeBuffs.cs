@@ -28,6 +28,26 @@ public static class ChargeBuffs
     /// <summary>The BuffDefinitions Id of each row.</summary>
     public static string Id(ChargeType type, bool converted = false) => $"{Charges.Label(type, converted)}_charge";
 
+    /// <summary><c>brine_charge</c>, with BuffVisuals 43.</summary>
+    public const ushort BrineRow = 30;
+
+    /// <summary>The Brine Charge buff with the charges held and the seconds they have left; none at 0. The log line comes
+    /// back.</summary>
+    public static string ApplyBrine(Player player, double now)
+    {
+        var state = player.PlayerChargeState;
+        state.Brine.Present();
+        if (state.Brine.Held == 0)
+        {
+            player.Area.Buffs.Clear(player.Id, BrineRow, player.Id);
+            return "brine_charge off";
+        }
+        double left = Math.Max(0, state.Brine.ExpiresAt - now) * state.ExpiryRate;
+        player.Area.Buffs.Set(player.Id, new(BrineRow, player.Id, U68: Buff.Seconds(left),
+            Stacks: (ushort)Math.Clamp(state.Brine.Held, 0, ushort.MaxValue)));
+        return $"brine_charge (BuffDefinitions row {BrineRow}) × {state.Brine.Held}, {left:0.###} s";
+    }
+
     /// <summary>One change on the player's Buffs component: the type's buff (its row, or its special row when converted)
     /// with its count and, for charges that expire, the seconds left; none at 0. The player is its own source. The log
     /// line comes back.</summary>

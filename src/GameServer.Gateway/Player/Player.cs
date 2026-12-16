@@ -148,6 +148,7 @@ public sealed class MonsterPlacedObjects
         double LandAt, double Armed, double Until, double TriggerRadius)
     {
         public bool Landed;
+        public (GolemState.Golem Owner, GolemState.Ability Ability)? Friendly { get; init; }
         /// <summary>Set off, it stays until <see cref="Until"/> only because its action draws the ground it left
         /// (Fire Trap's burning ground); it is set off no more.</summary>
         public bool Spent;
@@ -224,6 +225,7 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
     /// none.</summary>
@@ -248,6 +250,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
+    public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
@@ -285,6 +288,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A trap skill (ActiveSkillTypes Trapped): the action throws a trap at its aim, and the trap, set off,
     /// plays this attack from where it lies (Game.MonsterTraps). Null for any other skill.</summary>
     public MonsterAttack? Trap { get; init; }
+    public bool IsPlacedDeviceHit { get; init; }
     /// <summary>A skill whose area lands later than its cast (Storm Call): the action sets a marker at its aim, and the
     /// marker strikes with this attack's area when its time is up (Game.MonsterMarkers). Null for any other skill.</summary>
     public MonsterDelayedStrike? Strike { get; init; }
@@ -817,6 +821,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Hindered by a spell hit until when, shown with the client's hinder buff (ReminderTextHinder: 4 seconds);
     // hindered enemies have 30% reduced movement speed (Game.HinderSeconds and the walk factor).
     public double HinderedUntil = double.NegativeInfinity, HinderShownUntil;
+    public double AbyssalHinderedUntil = double.NegativeInfinity;
+    public int AbyssalHinderPct;
     public double TotemHinderedUntil = double.NegativeInfinity;
     public List<(double Until, int Pct)>? WitherHinders;
     public ushort HinderBuff;
@@ -1204,6 +1210,10 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
     public double AttackBlockedAt { get; set; } = double.NegativeInfinity;
     public double SpellBlockedAt { get; set; } = double.NegativeInfinity;
+    public Action<double>? OnBlockLocked { get; init; }
+    public Action<uint, SpawnedMonster, double>? OnBlockedHitLocked { get; init; }
+    public Func<int>? ExtraSpellBlock { get; init; }
+    public Action<SpawnedMonster, (int X, int Y), double>? OnEnemyTravelLocked { get; init; }
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
@@ -1223,8 +1233,10 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <see cref="ApplyTypedDamageLocked"/> when unset.</summary>
     public Func<Player, int, bool, double, int>? ApplyHitTypedDamageLocked { get; init; }
     public WardState Ward { get; } = new();
+    public PhysicalAegisState PhysicalAegis { get; } = new();
     public Func<uint>? CurrentEnergyShield { get; init; }
     public Func<bool>? EnergyShieldFull { get; init; }
+    public Func<int, double, int>? ModifyTakenHitLocked { get; init; }
 
     /// <summary>Asynchronous damage handler for out-of-frame callers; returns actual life damage taken.</summary>
     public Func<Player, int, double, Task<int>>? ApplyDamageAsync { get; init; }
@@ -1933,6 +1945,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
+                LastStoppedTakingFireAt = NoBurningDamageUntil = TakingHazardFireUntil = double.NegativeInfinity;
+                TakingFireLastTick = false;
             }
             PreviousLife = playerLife;
             bool changed = playerLife != value;
@@ -1955,6 +1969,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LastStunnedOrBlockedStunAt = double.NegativeInfinity;
     public double LastStoppedTakingDotAt = double.NegativeInfinity;
     public bool TakingDotLastTick;
+    // Kaom's Binding: when the player last stopped taking Burning Damage, and until when they take none of it for that.
+    public double LastStoppedTakingFireAt = double.NegativeInfinity;
+    public double NoBurningDamageUntil = double.NegativeInfinity;
+    public bool TakingFireLastTick;
+    // A boss's burning ground deals its own damage (ArenaHazards.Ground): until when its last step counts.
+    public double TakingHazardFireUntil = double.NegativeInfinity;
     public double LastCritTakenAt = double.NegativeInfinity;
     public double StationarySince = double.NegativeInfinity;
     public bool OnBurningGround;
@@ -2046,6 +2066,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public LabyrinthDay.Entry? LabyrinthEntry;
     public int? NpcRewardOffer;
     public Dictionary<uint, Item> NpcRewardItems = [];
+    // Whether a window of the NPC talked to covers its dialogue (a shop, a sale, the divination trade), and whether an
+    // option was picked from its list since the click: closing that window then leads back to the list (NpcListReturn.cs).
+    public volatile bool NpcWindowOpen, NpcOptionPicked;
+    // The option list about to come back after such a window, or the talk after a claimed reward; null for neither.
+    public volatile NpcListReturn? NpcListReturn;
     // NPCs created on this connection by object id (town NPCs, /npc).
     public readonly Dictionary<uint, SpawnedNpc> Npcs = [];
 

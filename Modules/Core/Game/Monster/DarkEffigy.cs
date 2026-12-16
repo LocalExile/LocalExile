@@ -117,6 +117,7 @@ public static partial class Game
         var player = effigy.Owner;
         var random = player.IncomingHitRandom;
         var body = effigy.Body;
+        if (FriendlyCastShieldBlocksLocked(player, source, body.Walk.Position(now), now)) return false;
         bool spell = attack.Spell && !attack.Secondary;
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0
@@ -125,7 +126,7 @@ public static partial class Game
             body.Life, body.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));
-        var unimmune = rolled.Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
+        var unimmune = PlayerDamageTaken.ShiftMonsterHit(body.Effects, rolled).Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
         var taken = DamageModel.Mitigate(unimmune, type =>
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
         taken = taken.Scale(MonsterDamageTaken(body, spell, now, hit: true));

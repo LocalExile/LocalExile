@@ -24,8 +24,8 @@ using System.Runtime.CompilerServices;
 
 public static class ChargeEffects
 {
-    /// <summary>Metadata/Characters/Character.ot's per-charge stats (the Brine charge ones belong to another charge
-    /// type and are left out). They are the base forms the panel rows sum and <see cref="PerCharge"/> reads.</summary>
+    /// <summary>Metadata/Characters/Character.ot's per-charge stats (the Brine Charge ones belong to another charge
+    /// type: <c>PanelStatDefaults</c>). They are the base forms the panel rows sum and <see cref="PerCharge"/> reads.</summary>
     public static readonly IReadOnlyList<(uint Stat, int Value)> Inherent =
     [
         (Stat.BaseAttackSpeedPlusPctPerFrenzyCharge, 4),

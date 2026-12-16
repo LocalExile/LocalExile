@@ -205,12 +205,15 @@ public static partial class Game
 
     static bool OneHandMelee(ItemCatalog.BaseType type) => WeaponIdentity.OneHandMelee(type.Class);
 
+    static IReadOnlyList<InventoryItem> WeaponProfileRow(Player player, byte row, IReadOnlyList<InventoryItem> items) =>
+        DancingDervishManifested(player) && row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+            ? [] : EnergyBladeRow(player, row, items);
     // Current actions and passive weapon conditions use only the hands' active rows. A normal weapon swap trades
     // these rows with 14/15 before recomputing pools; an explicit false is reserved for inspecting both stored sets.
     public static WeaponProfile WeaponProfileFor(Player player, bool activeSet = true)
     {
         var items = ItemsOf(player);
-        var weapons = WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+        var weapons = WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
             id => IsInactive(player, id), ItemsFor(player), activeSet, () => HasShield(player));
         return weapons.Unarmed && IsHollowPalmUnencumbered(player) ? weapons.WithHollowPalm(true) : weapons;
     }
@@ -219,7 +222,7 @@ public static partial class Game
     public static WeaponProfile AnimationWeaponProfileFor(Player player)
     {
         var items = ItemsOf(player);
-        return WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+        return WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
             id => IsInactive(player, id), ItemsFor(player), activeSet: true, () => HasShield(player), expandedIdentities: false);
     }
 

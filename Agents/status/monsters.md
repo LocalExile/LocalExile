@@ -221,6 +221,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
@@ -268,9 +269,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
+  caster-owned projectile and area effects, shield and ally reactions, temporary fighters and death triggers,
   in-place duel body, rolled `0x8080+` skills with inline supports, owner links and full stats (offline only),
   and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
+  Hired companions use independent projectile contacts, timed ground effects and minion offerings.
+  Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
   gem Rucksack, show the `MercenaryEncounter` map icon, and exclude the empty Bladereach build.
@@ -287,6 +291,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Hired followers resolve delayed slams, channelling, temporary allied fighters and hit-triggered effects.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
@@ -579,8 +584,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters),
-  magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod counts are our own numbers;
+- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters; map
+  density calibrated to official Dunes runs) and rare mod counts are our own numbers; magic/rare pack chances are
+  calibrated from official map monster counts (maps: 12% magic, 10% rare before Atlas increases);
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;

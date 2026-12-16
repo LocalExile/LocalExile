@@ -156,6 +156,7 @@ public static partial class Game
             && frozenLife == 0 && frozenMana == 0 && criticalLife == 0
             ? null : new(life, mana, shield)
             {
+                LifeLeechUsesChaosDamage = Get(Stat.LifeLeechUsesChaosDamage) != 0,
                 ElementalLifeLeechVsAilments = elemental, ShieldLeechOnFireHit = fireHit,
                 LifeOnBleedingHit = onBleed, ManaOnTauntedHit = onTaunt, GainOnHit = (vitality, 0, discipline),
                 NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
@@ -191,16 +192,17 @@ public static partial class Game
         var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife, extraMana, extraEs);
         if (directDamage > 0 && taken.MinTotal > 0)
         {
+            double lifeDirect = sources.LifeLeechUsesChaosDamage
+                ? directDamage * (taken[DamageType.Chaos].Min / taken.MinTotal) : directDamage;
             if (critical && sources.LifeLeechOnAttackCritical > 0)
-                amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
+                amounts.Life += lifeDirect * (sources.LifeLeechOnAttackCritical / 10000d);
             if (critical && sources.LifeLeechOnCritical > 0)
-                amounts.Life += directDamage * (sources.LifeLeechOnCritical / 10000d);
+                amounts.Life += lifeDirect * (sources.LifeLeechOnCritical / 10000d);
             if (sources.LifeAndManaLeechAfterKill > 0
                 && player.RecentEvents.Amount(StatConditions.KilledEnemy, AreaTime(player)) > 0)
             {
-                double recovery = directDamage * (sources.LifeAndManaLeechAfterKill / 10000d);
-                amounts.Life += recovery;
-                amounts.Mana += recovery;
+                amounts.Life += lifeDirect * (sources.LifeAndManaLeechAfterKill / 10000d);
+                amounts.Mana += directDamage * (sources.LifeAndManaLeechAfterKill / 10000d);
             }
         }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.

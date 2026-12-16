@@ -463,8 +463,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Unstable wave packs check the wake zone of nearby living players before placement.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
-  Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance
-  the bar by experience and rarity. Killing the marked rares can summon Vruun and three Flesh Bells.
+  Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,
+  and kills advance the bar by experience and rarity. Stabilising always releases its final rares (2, or 4 with Clawed
+  Open), and the Breach closes after them; killing them can summon Vruun and three Flesh Bells.
   The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
   are estimates for 3.29 based on 3.30 captures.
   Unstable Breach, Hive and Fortress monster drops (bosses and summons too) are held to the end and stacked.

@@ -124,6 +124,15 @@ public static partial class Game
             return;
         if (!RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
+        if (SupportedHitInputsFor(player, source.Id, area: true, capturedGem: gem) is not { } inputs) return;
+        var weapon = WeaponFor(player);
+        var snapshot = new WeaponAreaTriggerSnapshot(playerStats, inputs,
+            CaptureSkillCriticalRoll(player, source.Id),
+            SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
+                extraBaseCrit: 0, caster: playerStats),
+            SupportedCriticalMultiplier(player, gem, weapon, playerStats, AttackHand.Main),
+            weapon.LocalSources);
+
         // Consume one Void Arrow and restart accrual timer if we were capped.
         var state = VoidArrowStates.GetOrCreateValue(player);
         bool wasFull = state.Held >= state.Maximum;
@@ -147,11 +156,6 @@ public static partial class Game
             CannotReturn = true,
         };
         var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
-        var snapshot = new WeaponAreaTriggerSnapshot(playerStats, WeaponFor(player),
-            CaptureSkillCriticalRoll(player, source.Id),
-            SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
-                extraBaseCrit: 0, caster: playerStats),
-            SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats, AttackHand.Main));
         int epoch = player.ProjectileEpoch;
         session.ReleaseNow(new(profile, actor, actor, 1, origin, destination)
         {
@@ -161,7 +165,7 @@ public static partial class Game
                 SourceSkill = source.Id,
                 Valid = () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
                 VoidShotArrival = (at, arrived) => ApplyWeaponAreaTriggerHitLocked(player, session, source.Id, gem,
-                    at, 18, arrived, AttackHand.Main, "Void Shot", useSkillCoefficients: true, snapshot: snapshot),
+                    at, 18, arrived, AttackHand.Main, "Void Shot", snapshot),
             },
         });
 
@@ -171,58 +175,58 @@ public static partial class Game
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Void Shot triggered on bow attack"));
     }
 
-    internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SkillCatalog.Unarmed Weapon,
-        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult);
+    internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SupportedHitInputs Inputs,
+        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, IReadOnlyDictionary<uint, int>? WeaponLocal);
+
+    // The hit of an attack an item triggers, from the inputs every supported attack uses: the weapon's damage before any
+    // increase and the skill's own share of it and of added damage. Only a random element is rolled for each target.
+    readonly record struct TriggeredAttackHit(SupportedHitInputs Inputs, DamagePacket Hit, double More)
+    {
+        public static TriggeredAttackHit Of(SupportedHitInputs inputs, double more = 1) => new(inputs, Resolve(inputs, more), more);
+
+        public DamagePacket Against(Random random)
+        {
+            var inputs = ResolveRandomElementInputs(Inputs, random);
+            return ReferenceEquals(inputs, Inputs) ? Hit : Resolve(inputs, More);
+        }
+
+        static DamagePacket Resolve(SupportedHitInputs inputs, double more)
+        {
+            var hit = SupportedHitFrom(inputs, suppress: true);
+            return more == 1 ? hit : hit.Scale(more);
+        }
+    }
 
     // Shared attack-damage area hit helper for item-triggered attack payloads (Void Shot, Tentacle Whip, Fiery Impact).
     internal static int ApplyWeaponAreaTriggerHitLocked(Player player, ProjectileSession session, ushort skillId,
         SupportedGem gem, (int X, int Y) centre, int baseRadius, double now, AttackHand hand, string label,
-        bool useSkillCoefficients = false, WeaponAreaTriggerSnapshot? snapshot = null) =>
-        ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, gem, [centre], baseRadius, now, hand, label,
-            useSkillCoefficients, snapshot);
+        WeaponAreaTriggerSnapshot? snapshot = null) =>
+        ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, gem, [centre], baseRadius, now, hand, label, snapshot);
 
     static int ApplyWeaponAreaTriggerHitsLocked(Player player, ProjectileSession session, ushort skillId,
         SupportedGem gem, ReadOnlySpan<(int X, int Y)> centres, int baseRadius, double now, AttackHand hand,
-        string label, bool useSkillCoefficients = false, WeaponAreaTriggerSnapshot? snapshot = null)
+        string label, WeaponAreaTriggerSnapshot? snapshot = null)
     {
         var playerStats = snapshot?.Stats ?? CharacterPlayerStats(player);
-        var combined = MergeSkillStats(playerStats, gem.Stats);
-        int Get(uint stat) => GolemStat(combined, stat);
-        var weapon = snapshot?.Weapon ?? (hand == AttackHand.Off
-            ? WeaponIn(player, ActiveOffHand(player)) ?? WeaponFor(player)
-            : WeaponFor(player));
-        bool isMelee = SkillsFor(player).HasType(gem.Effect, "Melee");
-        var baseDamage = weapon.HitDamage(playerStats);
-        if (useSkillCoefficients)
-        {
-            var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
-            baseDamage = SupportedAttackDamage.Raw(weapon, Get, new(0), coefficients.Base, coefficients.Added, melee: isMelee);
-        }
-        if (baseDamage.IsZero) return 0;
+        var weapon = hand == AttackHand.Off ? WeaponIn(player, ActiveOffHand(player)) : null;
+        if ((snapshot?.Inputs ?? SupportedHitInputsFor(player, skillId, area: true, weapon, capturedGem: gem)) is not { } inputs) return 0;
+        var attack = TriggeredAttackHit.Of(inputs,
+            Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.ActiveSkillAreaDamagePlusPctFinal) / 100d));
+        if (attack.Hit.IsZero) return 0;
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
-        var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-        var modifiers = gem.Supports.SelectMany(s => s.Stats)
-            .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
-            .Select(s => (s.Key, s.Value)).ToList();
-        var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-        var packet = PlayerHitDamage.Resolve(baseDamage, Get, conversion,
-            spell: false, melee: isMelee, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
-            supportModifiers: modifiers, skillTypes: types, wieldingWand: weapon.WieldingWand, wieldingBow: weapon.Bow);
-        int areaMorePct = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAreaDamagePlusPctFinal);
-        if (areaMorePct != 0) packet = packet.Scale(Math.Max(0, 1 + areaMorePct / 100d));
-        if (packet.IsZero) return 0;
-
         var rng = AreaRng(player);
+        var resolvedWeapon = snapshot is null ? weapon ?? WeaponFor(player) : null;
+        var local = snapshot is null ? resolvedWeapon!.LocalSources : snapshot.WeaponLocal;
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-            elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
-        var mods = HitResistMods(playerStats, gem.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
+            elementalSkill: IsElementalSkill(player, gem.Effect), area: true).ForWeapon(local);
+        var mods = HitResistMods(playerStats, gem.Stats, local);
+        var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
         var criticalRoll = snapshot is null ? CaptureSkillCriticalRoll(player, skillId) : snapshot.CriticalRoll;
         int critChance = snapshot?.CritChance ?? SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = snapshot?.BaseCritMult ??
-            SupportedCriticalMultiplier(player, gem, weapon, playerStats, hand);
+            SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
         int hits = 0;
 
         foreach (var centre in centres)
@@ -235,7 +239,7 @@ public static partial class Game
                     continue;
 
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
-                    baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
                     continue;
                 if (accepted.StageStarts)
                 {

@@ -102,8 +102,7 @@ public static partial class Game
         }
         if (immune) return 0;
         double since = Math.Max(0, from - affliction.Started);
-        double taken = damageTaken * MonsterDotTaken(body, DamageType.Physical, to) * ((100 - body.Effects.PhysicalReduction) / 100d)
-            * MinionSoulEaterDamageTaken(minion, to);
+        double taken = damageTaken * MinionDotTaken(minion, DamageType.Physical, to);
         double damage = affliction.Carry + (AfflictionDamageUnits(elapsed) - AfflictionDamageUnits(since)) * baseRate * taken;
         double whole = Math.Floor(damage);
         affliction.Carry = damage - whole;
@@ -140,21 +139,23 @@ public static partial class Game
         return !minion.Monster.Dead;
     }
 
-    static bool MinionHasOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats, double now) =>
+    static bool MinionHasOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats, double now,
+        IReadOnlyDictionary<uint, int>? stats = null) =>
         now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
         || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
             && AfflictedMinions.TryGetValue(minion, out _)
-        || MinionAtMaximumEnduranceOnslaught(minion, ownerStats);
+        || GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
+            && minion.Monster is { } wearer && MonsterOnLowLife(wearer)
+        || MinionAtMaximumEnduranceOnslaught(minion, ownerStats, stats);
 
-    static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats)
+    static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats,
+        IReadOnlyDictionary<uint, int>? stats = null)
     {
-        if (minion.Monster is not { } monster) return false;
-        var effects = monster.Effects;
-        if (effects[Stat.GainOnslaughtWhileAtMaximumEnduranceCharges] == 0) return false;
-        int count = minion.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
-        int? maximum = GolemStat(ownerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-            ? ChargeMaxima.Of(ChargeType.Endurance, ownerStats.GetValueOrDefault) : null;
-        return count == Charges.LimitsOf(ChargeType.Endurance, key => effects[key], count, maximum).Maximum;
+        var source = stats ?? minion.Monster?.Effects.Stats;
+        if (source is null || GolemStat(source, Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) == 0) return false;
+        int maxEndurance = MinionChargeMaximum(minion, ownerStats, source, ChargeType.Endurance);
+        return StandardChargesAtMaximum(MinionHeldCharges(minion, ownerStats, source, ChargeType.Endurance),
+            maxEndurance, converted: false, ChargeScaling.CountsAsMaximum(ChargeType.Endurance, key => GolemStat(source, key)));
     }
 
     static void ExplodeAfflictionLocked(Player player, GolemState.Golem minion, int percent, (int X, int Y) at, double now)
@@ -188,7 +189,7 @@ public static partial class Game
         int poisonChance = effects[Stat.BaseChanceToPoisonOnHitPct]
             + (damage[DamageType.Chaos].Max > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0);
         var profile = new MinionHitProfile(ignite, MonsterIgnites.Settings.None, poison, poisonChance,
-            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration, DamagePacket.Empty, DamagePacket.Empty);
+            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration);
         int effect = SkillsFor(player).EffectRow(AfflictionEffect);
         foreach (var (id, target) in player.Area.MonstersNear(at, radius + 10).ToArray())
         {

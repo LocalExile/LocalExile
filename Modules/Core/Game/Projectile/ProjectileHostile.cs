@@ -12,6 +12,14 @@ public static partial class Game
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
     internal const int IncursionWaterVortex = 4395;
+    const int SpectreHydraForkArrow = 6185;
+
+    static ProjectileProfile HydraForkArrow(ProjectileProfile profile, double distance)
+    {
+        var child = profile with { Count = 2, SpreadRadians = Math.PI / 3, Range = Math.Max(10, profile.Range / 2) };
+        return profile with { Range = Math.Min(profile.Range, distance),
+            EndEmission = new(child) { ExcludeImpactTarget = true } };
+    }
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -283,18 +291,16 @@ public static partial class Game
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
-                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+                CannotChainFromEnemies = SkillStat(Stat.SkillCannotChainFromEnemies) != 0
+                    || EffectStat(Stat.SkillCannotChainFromEnemies) != 0,
+                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct)
+                    + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
             };
         }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
-        if (a.Effect == 6184)
-        {
-            var child = profile with { Count = 2, SpreadRadians = Math.PI / 3, Range = Math.Max(10, profile.Range / 2) };
-            profile = profile with { Range = Math.Min(profile.Range, distance),
-                EndEmission = new(child) { ExcludeImpactTarget = true } };
-        }
+        if (a.Effect == 6184) profile = HydraForkArrow(profile, distance);
         string? shieldShard = projectile.Metadata switch
         {
             "Metadata/Projectiles/ChattersShieldThrow" => "Metadata/Projectiles/ChattersShieldThrowSecondary",
@@ -434,7 +440,8 @@ public static partial class Game
         if (secondFormCritical != 0)
             profile = IceSpearForms("IceSpear", profile, SkillStat);
         if (a.Effect is int effect && SkillsFor(player).EffectId(effect) is { } effectId && effectId.Contains("TornadoShot", StringComparison.Ordinal))
-            profile = MonsterTornadoShot(profile, (aim - origin).Length, SkillsFor(player).EffectStats(effect, m.Level));
+            profile = MonsterTornadoShot(profile, (aim - origin).Length,
+                SkillsFor(player).EffectStats(effect, m.Level).FirstOrDefault(s => s.Item1 == Stat.TornadoShotNumOfSecondaryProjectiles).Item2);
         if (nativeEffect == AntalieVaalBurningArrow && NativeMonsterStat(skill, Stat.VaalBurningArrowExplodeOnHit) != 0)
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
@@ -710,10 +717,9 @@ public static partial class Game
     /// tornado_shot_num_of_secondary_projectiles secondary arrows around it, as the player's does
     /// (GatewayProjectileSkillProfiles.TornadoShotChildren). A monster's action draws none of its arrows, so these are
     /// the server's objects: before, its two arrows flew on past the aim and never split.</summary>
-    static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, IReadOnlyList<(uint, int)> stats)
+    public static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
     {
-        int secondary = Stat.TornadoShotNumOfSecondaryProjectiles is var key
-            && stats.FirstOrDefault(s => s.Item1 == key).Item2 is > 0 and var n ? Math.Min(n, 16) : 3;
+        int secondary = secondaryCount > 0 ? Math.Min(secondaryCount, 16) : 3;
         var child = arrow with
         {
             Id = "Metadata/Projectiles/TornadoShotSecondaryArrow",
@@ -961,7 +967,7 @@ public static partial class Game
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1038,6 +1044,7 @@ public static partial class Game
             Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
+            ProjectileContact = !contact.IsArea,
         };
     }
 }
@@ -1054,12 +1061,15 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    internal static double CloseRangeFactor(int penaltyPct, double distance) =>
+        1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
+
     public double ContactMultiplier(ProjectileDamage contact)
     {
         double factor = contact.Multiplier;
         if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
         if (CloseRangePenaltyPct != 0)
-            factor *= 1 - CloseRangePenaltyPct / 100d * Math.Clamp((35 - contact.Projectile.Distance) / 25, 0, 1);
+            factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
         if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
         return factor;
     }
@@ -1077,6 +1087,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileSession, ProjectileDamage, ProjectileHitResult> Hit)
 {
     public Action<(int X, int Y)>? OnLanding { get; init; }
+    public Action<ProjectileEntity>? OnSpawn { get; init; }
+    public Action<ProjectileEntity>? OnReturn { get; init; }
     public Action<ProjectileEvent>? OnEnd { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }

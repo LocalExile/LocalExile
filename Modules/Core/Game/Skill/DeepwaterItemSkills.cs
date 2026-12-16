@@ -118,6 +118,7 @@ public static partial class Game
         var profile = new ProjectileProfile(meta?.Id ?? "Metadata/Projectiles/GhostProjectile")
         {
             Count = 1,
+            Pierce = GatewayProjectileModifiers.PierceBudget(stats.GetValueOrDefault, arrowSkill: false),
             Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
             Range = range,
         };
@@ -136,6 +137,8 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(now + delay), () => CurrentGameWork && session.Active, () =>
                 new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1, new(sx, sy), new(tx, ty))
                 {
+                    EnemyContactsFrom = stats.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
+                        ? TargetAccuracy.CloseRangeCells : 0,
                     Payload = new ProjectileOffense(packet, false, 10000, 500, 150, GhostCannonsEffect)
                     {
                         Effect = gem.Effect,
@@ -256,7 +259,10 @@ public static partial class Game
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var modifiers = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value));
         var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Physical, modifiers, types);
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed);
+        int technique = playerStats.GetValueOrDefault(Stat.KeystonePreciseTechnique);
+        double more = technique == 0 ? 1 : PlayerHitDamage.PreciseTechniqueMore(technique,
+            WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
+        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed * more);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)

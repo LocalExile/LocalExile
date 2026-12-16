@@ -28,6 +28,74 @@ public static partial class Game
         return new(hollow, main, first, hollow ? secondary : tertiary, Radius(18) + first * .5f);
     }
 
+    static float IceTrapAngle(uint id)
+    {
+        // The detached TrapIceRune action uses child index 2.
+        var random = new AnimationVariantSelector.NativeRandom([IceTrapActionSequence, 2, 0, id]);
+        return random.Range(0, BitConverter.Int32BitsToSingle(0x40c90fd0));
+    }
+
+    static List<(int X, int Y)> IceTrapRing(Player player, (int X, int Y) at, float direction, float distance)
+    {
+        var points = new List<(int X, int Y)>(4);
+        var sight = player.Layout.Sight;
+        for (int i = 0; i < 4; i++, direction += MathF.PI / 2)
+        {
+            var point = (at.X + (int)(MathF.Sin(direction) * distance), at.Y - (int)(MathF.Cos(direction) * distance));
+            if (sight is null || !ClientPathfinder.LineBelow(point, at, sight, 1)) points.Add(point);
+        }
+        return points;
+    }
+
+    static void QueueSpectreIceRunes(Player player, GolemState.Golem spectre, GolemState.Ability ability,
+        MonsterPlacedObjects.Trap trap, double now)
+    {
+        var stats = MergeSkillStats(spectre.Monster.Effects.Stats, ability.Stats);
+        int Radius(int basis) => SkillArea.Radius(basis, stats.GetValueOrDefault, spell: true);
+        int first = GolemStat(ability.Stats, Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
+        int second = GolemStat(ability.Stats, Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius);
+        System.Diagnostics.Debug.Assert(first == 9 && second == 6);
+        float angle = IceTrapAngle(trap.Id);
+        float distance = Radius(18) + Radius(first) * .5f;
+        QueueRing(1, angle, Radius(first));
+        QueueRing(2, angle + MathF.PI / 4, Radius(second));
+
+        void QueueRing(int wave, float direction, int radius)
+        {
+            if (radius <= 0) return;
+            double due = now + wave * IceTrapRuneInterval;
+            foreach (var point in IceTrapRing(player, trap.At, direction, distance))
+                spectre.Pulses.Add(new(ability with { Radius = radius }, point, due, 1, Once: true) { Next = due });
+        }
+    }
+
+    public static void ReleaseCompanionIceTrap(ProjectileSession session, uint id, (int X, int Y) at, double now,
+        Func<uint, int> get, Func<bool> current, Action<(int X, int Y), int, double> hit)
+    {
+        var player = session.Player;
+        int Radius(uint stat) => SkillArea.Radius(get(stat), get, spell: true);
+        int centre = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        int first = Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
+        int second = Radius(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius);
+        if (centre > 0) hit(at, centre, now);
+        float angle = IceTrapAngle(id);
+        float distance = SkillArea.Radius(18, get, spell: true) + first * .5f;
+        long start = session.Runtime.Now;
+        Queue(1, angle, first);
+        Queue(2, angle + MathF.PI / 4, second);
+
+        void Queue(int wave, float direction, int radius)
+        {
+            if (radius <= 0) return;
+            var points = IceTrapRing(player, at, direction, distance);
+            session.ScheduleContact(start + ProjectileRuntime.Time(wave * IceTrapRuneInterval), current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                foreach (var point in points) hit(point, radius, when);
+            });
+        }
+    }
+
     static void ReleaseIceTrap(Player player, PlacedSkills.Placed placed, IceTrapRunes runes,
         double now, double more, bool currentSkill, bool spellDamage)
     {
@@ -48,23 +116,14 @@ public static partial class Game
         var session = ProjectilesFor(player);
         var runtime = session.Runtime;
         long start = runtime.Now;
-        // The detached TrapIceRune action uses child index 2 and a four-position ring rotated by its seeded angle.
-        var random = new AnimationVariantSelector.NativeRandom([IceTrapActionSequence, 2, 0, placed.Id]);
-        float angle = random.Range(0, BitConverter.Int32BitsToSingle(0x40c90fd0));
-        var sight = player.Layout.Sight;
+        float angle = IceTrapAngle(placed.Id);
         ScheduleRing(1, angle, runes.FirstRadius);
         ScheduleRing(2, angle + MathF.PI / 4, runes.SecondRadius);
 
         void ScheduleRing(int wave, float direction, int radius)
         {
             if (radius <= 0) return;
-            var points = new List<(int X, int Y)>(4);
-            for (int i = 0; i < 4; i++, direction += MathF.PI / 2)
-            {
-                var point = (placed.At.X + (int)(MathF.Sin(direction) * runes.Distance),
-                    placed.At.Y + (int)(-MathF.Cos(direction) * runes.Distance));
-                if (sight is null || !ClientPathfinder.LineBelow(point, placed.At, sight, 1)) points.Add(point);
-            }
+            var points = IceTrapRing(player, placed.At, direction, runes.Distance);
             if (points.Count == 0) return;
             runtime.Schedule(start + ProjectileRuntime.Time(wave * IceTrapRuneInterval), () =>
             {

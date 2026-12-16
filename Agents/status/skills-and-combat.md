@@ -192,7 +192,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spell Suppression. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- Endurance, Frenzy, Power, converted and Blood Charges, including Reap's life cost and mixed-target hits. Docs: [11](../docs/protocol/11-skills.md) Â§15.
+- Endurance, Frenzy, Power, converted, Brine and Blood Charges, including Reap's life cost and mixed-target hits.
+  Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.
   Blood tendrils start within a forward cone and follow each beam's chain limit through distinct enemies.
@@ -230,9 +231,35 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
+  Monster hits use the same defences for damage, shield bypass and ailment thresholds.
+
+- Server checks cover shared charges on beasts and timed item bonuses on guardians and mercenaries.
+  Expired summons stop contributing to ally bonuses and damage sharing.
+
+- Mercenary duels and hired companions use equipment conditions and attribute bonuses. Server tests cover
+  charge changes on combat events, timed recovery from hits and kills, and equipment effects that expire
+  when the hireling stops moving or loses an ailment. Party transitions still need a live check.
+- Server checks cover minion attack range, conversion and ailment bonuses against changing targets.
+  They also cover companion hits and guardian recovery from shield thresholds and overlapping ignites.
+
+- Server checks cover guardian gear changes after hits, blocks and charge gains, plus leech, recoup and
+  incoming ailments. Party play and client displays still need verification.
+
+- Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
+  for equipment bonuses. Guardian armour conditions and spectre skill timing were verified in game.
+- Server checks cover hired mercenary hit damage from attributes, weapon families and converted damage types.
+
 - Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
+
+- Server checks cover charge thresholds on guardians and hired mercenaries, including bonuses from
+  a shield passed to a minion through Necromantic Aegis. They also cover weapon speed, damage conversion,
+  critical hits and damaging ailments on minion attacks. Charge expiry during party play still needs live coverage.
+
+- Server checks cover guardian equipment and inherited gloves as enemies enter and leave range. They also cover
+  hireling ring reflections, item aliases, weapon hands and level bonuses. Party transfers still need live coverage.
 
 - Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
   monster replacement and private object replay. Live checks cover a subset of combat.
@@ -397,7 +424,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
   The client's Life rate goes out as 0 at the cap.
 
-- Summoned followers stop pathless walk orders and retry when a route becomes available.
+- Followers return after repeated blocked steps unless rooted. Server checks cover hit timing and damage shifts.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
 - Summon totems select eligible corpses and blades, and offerings can target an eligible living zombie.
 - Spell Totem Support applies its final damage penalty canonically across area spell totems, Earthbreaker Support
@@ -697,6 +724,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ice Cyclone leaves chilled ground along the minion's path.
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
+- Hydra spectres fire Barrage in sequence ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
 - Itemised corpses can be raised as spectres; shared minion auras deduplicate buff icons and apply ally bonuses
@@ -1161,6 +1189,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
 - Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
   triggers from non-hit player shock sources as well as hit shocks.
+- Server checks cover hired mercenary gear conditions, socket bonuses and Abyss jewels. Hit checks cover the
+  attacking hand, per-skill bonuses, enemy conditions, critical hits, damage rolls, penetration and suppression.
+- Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).
 - Garb of the Ephemeral's nearby-ally action-speed floor reaches players, minions and Mercenaries (not checked live).

@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 static partial class Game
 {
-    const ushort TraumaBuffRow = 1873;
+    public const ushort TraumaBuffRow = 1873;
     static readonly RuleTable<Player, TraumaState> TraumaStates = new();
 
     sealed class TraumaState(GameArea area, int epoch)
@@ -234,7 +234,7 @@ static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        internal void BoneshatterPulse((int X, int Y) at, int radius, int variation)
+        public void BoneshatterPulse((int X, int Y) at, int radius, int variation)
         {
             const string art = "Metadata/Effects/Spells/trauma_strike/shockwave.ao";
             Effect(at.X, at.Y, Art.AnimatedInPlaceOf(art, variation), ProjectileRuntime.Time(.6), radius);

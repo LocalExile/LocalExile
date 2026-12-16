@@ -5,6 +5,14 @@ public sealed class SiphoningState
     public int Epoch, Held, Maximum, Gain, Presented;
     public HashSet<uint> Sources = [];
     public double Until, UsedUntil, At, PerMinute, Pending, TakenCarry, BypassCarry;
+    public double[]? Guarded, TypedCarry;
+
+    public void ClearDamage()
+    {
+        Pending = TakenCarry = BypassCarry = 0;
+        Guarded = TypedCarry = null;
+    }
+
     public ushort Buff;
     public double PresentedUntil;
     public bool Degenerating, PresentedDegenerating;

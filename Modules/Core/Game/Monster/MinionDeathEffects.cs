@@ -6,7 +6,7 @@ public static partial class Game
     sealed record MinionDeathHit(GameArea Area, int Epoch, int Physical, double At);
     static readonly RuleTable<Player, Queue<MinionDeathHit>> MinionDeathHits = new();
 
-    static void OwnedMinionDeathEffectsLocked(Player player, GolemState.Golem dead, double now)
+    static void OwnedMinionDeathEffectsLocked(Player player, GolemState.Golem dead, double now, bool nativeDeath = false)
     {
         if (dead.DeathEffectsApplied || !GolemCurrent(player, dead) || player.PlayerLife == 0 || InTown(player)
             || dead.Definition.Kind is ItemHarbingerFamily or "DoedresEffigy" or VolatileAnomalyFamily
@@ -27,6 +27,7 @@ public static partial class Game
         RecoverSurvivingMinionsOnDeathLocked(player, dead.Id, stats);
 
         MinionDeathGroundLocked(player, dead, stats, now);
+        if (nativeDeath && dead.Definition.Kind == "Spectre") PlaceNativeSpectreDeathGround(player, dead, now);
         int physical = GolemStat(stats, Stat.PhysicalDamageTakenOnMinionDeath);
         if (physical > 0)
             MinionDeathHits.GetOrCreateValue(player).Enqueue(new(player.Area, player.ProjectileEpoch, physical, now));
@@ -41,6 +42,24 @@ public static partial class Game
                 RecoverMinionLifeLocked(player, survivor, (long)survivor.Monster.MaxLife * recovery / 100);
     }
 
+    static void PlaceNativeSpectreDeathGround(Player player, GolemState.Golem dead, double now)
+    {
+        int effect = dead.Monster.Variety?.GrantedEffects?.FirstOrDefault(effect => effect is 5682 or 5686) ?? 0;
+        if (effect == 0) return;
+        var stats = GolemData.Skill(SkillsFor(player), effect, dead.Monster.Level).Stats;
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        var type = effect == 5682 ? DamageType.Fire : DamageType.Chaos;
+        int variation = Own(type == DamageType.Fire ? Stat.GroundFireArtVariation : Stat.GroundCausticArtVariation);
+        if (GroundKindOf(type == DamageType.Fire ? "Fire" : "CausticCloud", variation) is not { ArtCells: > 0 } ground) return;
+        int perMinute = Own(type == DamageType.Fire ? Stat.BaseFireDamageToDealPerMinute : Stat.BaseChaosDamageToDealPerMinute);
+        int Area(uint key) => Own(key) + dead.Monster.Effects[key];
+        double radius = SkillArea.Radius((int)Math.Round(ground.ArtCells), Area, spell: true);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => dead.Monster.Effects[key], Own);
+        System.Diagnostics.Debug.Assert(Own(Stat.CastOnDeathPct) == 100 && perMinute > 0);
+        PlaceMinionDamageGround(player, dead, now, ProjectileSession.Vector(dead.Monster.Walk.Position(now)),
+            type, perMinute / 60d, radius, seconds, variation);
+    }
+
     static void MinionDeathGroundLocked(Player player, GolemState.Golem dead, IReadOnlyDictionary<uint, int> stats, double now)
     {
         int chaos = GolemStat(stats, Stat.MinionCausticCloudOnDeathMaximumLifePerMinuteToDealAsChaosDamagePct);
@@ -52,28 +71,35 @@ public static partial class Game
         {
             var effects = dead.Monster.Effects;
             int Get(uint stat) => effects[stat];
-            if (DamageStats.Prohibited(type, Get) || ItemsFor(player).Mods.ById(nativeGround) is not { } basis) return;
+            if (ItemsFor(player).Mods.ById(nativeGround) is not { } basis) return;
             // The belt records store damage only. The corresponding native death grounds supply the geometry and lifetime.
             int radius = basis.Stats.FirstOrDefault(stat => stat.Id == radiusStat)?.Min ?? 0;
             int duration = basis.Stats.FirstOrDefault(stat => stat.Id == Stat.MonsterGroundEffectOnDeathBaseDurationMs)?.Min ?? 0;
             double seconds = SkillDurationModifiers.Seconds(duration, _ => 0, Get);
-            if (seconds <= 0 || radius <= 0) return;
-            var (_, unitDps, increase) = MinionHazardDamage(player, dead, now, dead.Monster.MaxLife * perMinute / 6000d, area: true);
-            bool burning = type == DamageType.Fire;
-            double increased = (double)increase + Get(Stat.DamageOverTimePlusPct) +
-                (burning ? Get(Stat.FireDamagePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.FireDamageOverTimePlusPct)
-                    : Get(Stat.ChaosDamagePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct));
-            double dotMultiplier = Get(Stat.DotMultiplierPlus) + Get(burning ? Stat.FireDotMultiplierPlus : Stat.ChaosDotMultiplierPlus);
-            double dps = unitDps * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + dotMultiplier / 100)
-                * Math.Max(0, 1 + Get(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
-                * Math.Max(0, 1 + Get(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
-                * Math.Max(0, 1 + Get(burning ? Stat.SupportBurningDamagePlusPctFinal : Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d)
-                * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-            if (dps <= 0) return;
-            ProjectilesFor(player).PlaceDamageGround(ProjectileSession.Vector(dead.Monster.Walk.Position(now)),
-                SkillArea.Radius(radius, Get, spell: true), seconds, type, dps, ProjectileRuntime.Time(now),
-                loot: KillLootSupport.Read(SupportedSkill(player, dead.Source).Stats));
+            PlaceMinionDamageGround(player, dead, now, ProjectileSession.Vector(dead.Monster.Walk.Position(now)),
+                type, dead.Monster.MaxLife * perMinute / 6000d, SkillArea.Radius(radius, Get, spell: true), seconds);
         }
+    }
+
+    static void PlaceMinionDamageGround(Player player, GolemState.Golem minion, double now, ProjectileVector position,
+        DamageType type, double baseDps, double radius, double seconds, int variation = 0)
+    {
+        int Get(uint stat) => minion.Monster.Effects[stat];
+        if (seconds <= 0 || radius <= 0 || baseDps <= 0 || DamageStats.Prohibited(type, Get)) return;
+        var (_, unitDps, increase) = MinionHazardDamage(player, minion, now, baseDps, area: true);
+        bool burning = type == DamageType.Fire;
+        double increased = (double)increase + Get(Stat.DamageOverTimePlusPct) +
+            (burning ? Get(Stat.FireDamagePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.FireDamageOverTimePlusPct)
+                : Get(Stat.ChaosDamagePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct));
+        double dotMultiplier = Get(Stat.DotMultiplierPlus) + Get(burning ? Stat.FireDotMultiplierPlus : Stat.ChaosDotMultiplierPlus);
+        double dps = unitDps * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + dotMultiplier / 100)
+            * Math.Max(0, 1 + Get(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Get(burning ? Stat.SupportBurningDamagePlusPctFinal : Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d)
+            * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
+        if (dps <= 0) return;
+        ProjectilesFor(player).PlaceDamageGround(position, radius, seconds, type, dps, ProjectileRuntime.Time(now),
+            variation, loot: KillLootSupport.Read(SupportedSkill(player, minion.Source).Stats));
     }
 
     // A minion can die while a hit aimed at its owner is still being allocated. Apply the self-hit only after

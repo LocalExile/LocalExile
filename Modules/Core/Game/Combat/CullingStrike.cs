@@ -99,17 +99,27 @@ public static partial class Game
             threshold = Math.Max(10, threshold);
         // Conditional culling sources that depend on the target's state grant the standard 10% cull.
         // Pacifism (CannotKill) still governs the hit.
-        if (threshold == 0 && !cull.CannotKill && cullStats is not null)
+        if (threshold < 10 && !cull.CannotKill && cullStats is not null)
         {
             int Get(uint k) => cullStats.GetValueOrDefault(k);
             bool applies = false;
-            if (Get(Stat.CullingStrikeOnBurningEnemies) != 0 && BurningTarget(player, m)) applies = true;
+            double now = ProjectileWorldTime(player);
+            if (Get(Stat.CullingStrikeOnBurningEnemies) != 0 && BurningTarget(player, m, now)) applies = true;
             if (Get(Stat.CullingStrikeOnFrozenEnemies) != 0
-                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, AreaTime(player)) > 0) applies = true;
-            if (Get(Stat.CullingStrikeVsCursedEnemies) != 0 && m.HasCurses && m.Curses.HasActive(ProjectileWorldTime(player))) applies = true;
-            if (Get(Stat.CullingStrikeVsMarkedEnemy) != 0 && m.Curses.All.Values.Any(c => c.Mark)) applies = true;
-            if (Get(Stat.CullingStrikeOnEnemiesAffectedByPoachersMark) != 0
-                && m.Curses.All.Values.Any(c => c.Effect == "PoachersMark")) applies = true;
+                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) applies = true;
+            if (Get(Stat.CullingStrikeVsCursedEnemies) != 0 && m.HasCurses && m.Curses.HasActive(now)) applies = true;
+            if (m.HasCurses)
+            {
+                bool marked = Get(Stat.CullingStrikeVsMarkedEnemy) != 0;
+                bool poacher = Get(Stat.CullingStrikeOnEnemiesAffectedByPoachersMark) != 0;
+                if (marked || poacher)
+                    foreach (var curse in m.Curses.All.Values)
+                        if (curse.Mark && curse.IsActiveAt(now) && (marked || curse.Effect == "PoachersMark"))
+                        {
+                            applies = true;
+                            break;
+                        }
+            }
             if (Get(Stat.CulledIfHitWhileUnder10PctLife) != 0 && m.Life * 100L <= m.MaxLife * 10L) applies = true;
             if (applies) threshold = 10;
         }
@@ -233,7 +243,7 @@ public static partial class Game
     static bool BurningAt(SpawnedMonster m, double now, Player? player)
     {
         if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now) || TrarthusBurning(m, now)
-            || ConflagrationBurning(m, now) || BloodSpellBurning(m, now))
+            || ConflagrationBurning(m, now) || BloodSpellBurning(m, now) || RunningCinderflame(m, now) > 0)
             return true;
         if (player is null) return false;
         if (ProjectileSession.OnBurningDamageGround(player.Area, m, now)

@@ -5,7 +5,7 @@ public static partial class Game
     // GroundEffectTypes.Consecration uses 10 cells; the grant has no radius modifier of its own.
     const int ConsecrateRadius = 10;
 
-    static bool IsConsecrateGrant(WornGrantedSkills.Grant grant) =>
+    public static bool IsConsecrateGrant(WornGrantedSkills.Grant grant) =>
         grant.EffectId == ConsecrateEffect && grant.ModId == ConsecrateMod;
 
     static void TriggerConsecrateOnCriticalHitLocked(Player player, SpawnedMonster target)
@@ -32,6 +32,28 @@ public static partial class Game
             if (TryReleaseStoredItemSpell(player, session, new(new(source.Id, gem), lifetime), at,
                 "Consecrate", announce: true)) return;
         }
+    }
+
+    public static bool PlaceCompanionConsecrateLocked(Player player, SpawnedMonster companion,
+        WornGrantedSkills.Grant grant, double now)
+    {
+        if (InTown(player) || player.Paused || player.PendingTransfer is not null) return false;
+        var stats = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
+        double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        System.Diagnostics.Debug.Assert(duration > 0 && stats.GetValueOrDefault(Stat.CastOnCritPct) == 100);
+        if (duration <= 0) return false;
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var at = companion.Walk.Position(now);
+        const FlaskGrounds.Kind kind = FlaskGrounds.Kind.ConsecratedGround;
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, ConsecrateRadius, now + duration,
+            QueueGroundArtLocked(player, kind, at, ConsecrateRadius))
+        {
+            LifeRegenerationPerMinutePct = stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct),
+        });
+        PresentNearby(player);
+        ProjectilesFor(player).Enqueue(() => PublishFlaskChanges(player));
+        return true;
     }
 
     static void ReleaseConsecrateLocked(Player player, ProjectileSession session, SupportedGem gem, (int X, int Y) at)

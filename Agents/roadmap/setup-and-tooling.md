@@ -14,7 +14,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The [offline export](../docs/re/tooling.md) audits the current table and lists candidates from the checked-in inventory.
   `SplitClientMessages` drops the rest of a read at an unknown id, so every message after it in that read is lost.
 - Mods: the rest after the [mod host](../status/setup-and-tooling.md) ([modding](../docs/dev/modding.md)).
-  Mod areas still need a safe login destination before the first handshake and support for chunked handshakes.
+  Area-only servers still need a safe login destination before the first handshake. Chunked handshakes remain open.
+  Verify that the live client sends its gameplay digest before the Gateway sends the first area header.
   Catalog overrides are still open. `InstancePacks` changes a single instance's draw and leaves catalog rows intact.
   Live verification of stat hook reloads with unchanged equipment is still open.
   League migration: the client's Migrate and Migrate All buttons, and the differences they show, for ended leagues. Send 0x1a with the account's ended

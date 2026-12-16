@@ -16,12 +16,12 @@ public static partial class Game
     const string TrarthanBargain = "DarkPactAltX";
     const ushort TrarthanRuin = 2632; // dark_pact_ruin
     const int TrarthanRuinThreshold = 7;
-    const string DarkBargainSkeletonAo = "Metadata/Effects/Spells/skeletal_chains/minion_explode.ao";
-    const string DarkBargainPlayerAo = "Metadata/Effects/Spells/skeletal_chains/explosion.ao";
+    public const string DarkBargainSkeletonAo = "Metadata/Effects/Spells/skeletal_chains/minion_explode.ao";
+    public const string DarkBargainPlayerAo = "Metadata/Effects/Spells/skeletal_chains/explosion.ao";
     // ESTIMATE: no table carries how far the skill looks for a skeleton or how far a chain jumps.
     public const int DarkBargainSeekRadius = 40;
     public const int DarkBargainChainRadius = 40;
-    const double DarkBargainChainSeconds = 0.1;
+    public const double DarkBargainChainSeconds = 0.1;
     const int DarkBargainArtMs = 1500;
 
     // Traps and mines are life actors with one point (the same rule Blood Offering uses for placed devices in

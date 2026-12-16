@@ -9,7 +9,7 @@ public static partial class Game
 
         void ClearProjectileBladeSources()
         {
-            foreach (var source in new[] { knifeBlades, placedBladefallBlades })
+            foreach (var source in new[] { knifeBlades, placedBladefallBlades, companionBladefallBlades })
             {
                 if (source is null) continue;
                 Player.LingeringBladeSources.Remove(source);
@@ -18,6 +18,16 @@ public static partial class Game
             }
             knifeBlades = null;
             placedBladefallBlades = null;
+            companionBladefallBlades = null;
+        }
+
+        public void ClearCompanionBladefallBlades()
+        {
+            if (companionBladefallBlades is not { } source) return;
+            Player.LingeringBladeSources.Remove(source);
+            foreach (var blade in source.Blades) RetireSkillEffectObject(blade.Id);
+            source.Blades.Clear();
+            companionBladefallBlades = null;
         }
 
         void LeaveKnifeBlade(ProjectileEvent value)

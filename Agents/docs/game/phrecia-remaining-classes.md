@@ -1,10 +1,10 @@
 # Phrecia: the last nine classes
 
 Blind Prophet, Architect of Chaos, Servant of Arakaali, Wildspeaker, Bog Shaman, Herald, Daughter of Oshabi,
-Puppeteer and Scavenger, through the `phreciaascendancies` mod. Each is off until `Game_VERIFIED_<CLASS>=1`, with
-the same read-only graph check as the other classes ([Phrecia modules](phrecia-modules.md)).
+Puppeteer and Scavenger, through the `phreciaascendancies` mod. They are enabled with the other classes and use the
+same read-only graph check ([Phrecia modules](phrecia-modules.md)).
 
-**Not checked live.** Node stats, granted skills and buff radii come from `data/client.db` (3.29.3c). Most stats
+**Not all checked live.** Node stats, granted skills and buff radii come from `data/client.db` (3.29.3c). Most stats
 already run through existing item, mastery, keystone, `StatConditions` and `fx_modifiers` consumers; this list is
 what these classes added or completed.
 
@@ -21,3 +21,5 @@ what these classes added or completed.
 | Scavenger | Leadership's Price: `all_damage_can_scorch`/`inflict_brittle`/`sap` in `fx_modifiers` + `StatConditions` (`BuffDefinitions` 1665–1667) and immediate attribute-equality re-evaluation | Cerberus Limb 30% block shield spell leech (`StatConditions.EquipmentPropertyThresholdId`); Starforge physical shock; Tawhoa's Felling |
 
 Scavenger's Tabula Rasa has no stats or granted effect in the client data and does nothing.
+Soul Taker's `melee_attacks_usable_without_mana_cost` lets melee attacks use the Mana that is left when insufficient
+Mana would otherwise prevent them (0 Mana still attacks); the unique axe with the same stat uses that consumer too.

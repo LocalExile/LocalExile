@@ -33,12 +33,13 @@ public static partial class Game
 
     const string SkillChilledGroundArt = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao";
 
-    static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
-        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false)
+    public static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
+        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false,
+        ProjectileSession? session = null)
     {
         if (duration <= 0 || radius <= 0) return;
         ShowReservationArtLocked(player, at, art, radius / 23f, duration);
-        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats, proxy: proxy);
+        (session ?? ProjectilesFor(player)).AddChillingGround(at, radius, duration, stats, proxy: proxy);
     }
 
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
@@ -157,16 +158,19 @@ public static partial class Game
                 proxy: proxy);
         }
 
-        internal void PlaceVortexGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
-            double damageMore, PlacedSkills.Placed? placed = null, IReadOnlyDictionary<uint, int>? casterOverride = null)
+        public void PlaceVortexGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
+            double damageMore, PlacedSkills.Placed? placed = null, IReadOnlyDictionary<uint, int>? casterOverride = null,
+            bool companionTrap = false)
         {
             var caster = casterOverride ?? (placed is not null ? TotemCasterStats(CharacterPlayerStats(Player)) : CharacterPlayerStats(Player));
-            var area = SkillAreaStats(Player, own, effect, caster);
+            var area = companionTrap ? NonPlayerSkillAreaStats(Player, own, effect, caster)
+                : SkillAreaStats(Player, own, effect, caster);
             int Own(uint key) => own.GetValueOrDefault(key);
             int Get(uint key) => area.GetValueOrDefault(key);
             double duration = placed?.EffectDurationSeconds
                 ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
-            double dps = ColdGroundDps(Get, Own, spell: true, mine: placed is { Mine: true }, trap: placed is { Mine: false });
+            double dps = ColdGroundDps(Get, Own, spell: true, mine: placed is { Mine: true },
+                trap: companionTrap || placed is { Mine: false });
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,

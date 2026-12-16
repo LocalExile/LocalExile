@@ -22,7 +22,6 @@ public static partial class Game
         LoadDivineSentinelAuraData();
         LoadGuardianItemAuraRadii();
         LoadAnimatedGuardianPanelSlots();
-        LoadSpectreChildrenData();
         LoadSpectreConstructs();
         LoadAbyssalVarieties();
         LoadSpectrePassiveAuras();
@@ -736,7 +735,7 @@ public static partial class Game
             ? ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)
             : player.Area.Monsters.Values.Any(m => ReferenceEquals(m, corpse));
 
-    static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
+    public static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
         bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, string? family = null, bool raisingSpectre = false)
     {
         bool hooked = family is not null && GameEvents.CorpseRaisable.Any;
@@ -784,7 +783,7 @@ public static partial class Game
     }
 
     // The living actor uses the raised body's row, including the old saves that recorded the ordinary monster's row.
-    static MonsterCatalog.Variety RaisedSpectreVariety(MonsterCatalog.Variety corpse)
+    public static MonsterCatalog.Variety RaisedSpectreVariety(MonsterCatalog.Variety corpse)
     {
         int row = SpectreOverrides.GetValueOrDefault(corpse.Row, corpse.Row);
         return (uint)row < (uint)Monsters.All.Count ? Monsters.All[row] : corpse;
@@ -1054,43 +1053,20 @@ public static partial class Game
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
+        IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
+        int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
+        if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
         if (animated is not null)
         {
-            fighter.Equipment = animated.Equipment;
+            fighter.Equipment = new(animated.Equipment);
             fighter.AnimatedLingeringBlade = animated.BladeSource is not null || replacement?.Old.AnimatedLingeringBlade == true;
             var catalog = ItemsFor(player);
-            bool inheritGloves = definition.Family == "Clone"
-                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
-                && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
-                && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
-            IEnumerable<Item> items = definition.Family == "Clone"
-                ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
-                : fighter.Equipment.Values;
-            fighter.Gear = new(WornItemSum(player, items));
-            if (definition.Family == "AnimatedGuardian" || inheritGloves)
-            {
-
-                foreach (var (slot, defenceItem) in fighter.Equipment)
-                {
-                    if (inheritGloves && slot != PlayerInventories.Gloves) continue;
-                    if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
-                        or PlayerInventories.Boots or PlayerInventories.Offhand1)
-                        || catalog.ByHash(defenceItem.TypeHash) is not { } type) continue;
-                    if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
-                        AddDefence(Stat.MonsterBaseBlockPct, ItemModStats.ShieldBlock(catalog, defenceItem, type));
-                    if (catalog.Defences(type) is not { } defences) continue;
-                    var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
-                    AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
-                    AddDefence(Stat.BaseEvasionRating, evasion);
-                    AddDefence(Stat.BaseMaximumEnergyShield, shield);
-                }
-                void AddDefence(uint stat, int value)
-                {
-                    if (value > 0)
-                        fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
-                }
-            }
+            if (definition.Family == "AnimatedGuardian"
+                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } hand
+                && GuardianWeaponUsesBothHands(hand, catalog))
+                fighter.Equipment.Remove(PlayerInventories.Offhand1);
+            visibleGear = fighter.Equipment;
+            RefreshAnimatedGear(player, fighter, aim, AreaTime(player), areaLocked: false);
             if (fighter.Equipment.GetValueOrDefault((byte)2) is { } item) fighter.Weapon = WeaponIn(player, (item, ItemsFor(player).ByHash(item.TypeHash)));
         }
         bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);
@@ -1124,8 +1100,6 @@ public static partial class Game
             fighter.Abilities = GolemAbilities(player, variety, level, fighter, playerStats);
             fighter.Skills = GolemNativeSkills(player, level, fighter.Abilities);
         }
-        int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
-        if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
         var consumed = corpse;
         var limitPool = SummonLimitPool(definition);
         bool SameLimit(GolemState.Golem g) => g.Definition.Kind == definition.Family
@@ -1159,7 +1133,7 @@ public static partial class Game
             ownedEnergyShield: energyShield,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
-            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(player, fighter),
+            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(player, visibleGear),
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
@@ -1330,13 +1304,14 @@ public static partial class Game
             player.Area.Buffs.Clear(player.Id, PhantasmalMightBuff, fighter.Id);
         if (fighter.Definition.Kind == MistyReflectionEffect)
             player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
+        if (fighter.Definition.Kind is "Spectre" or "AnimatedGuardian")
+            ClearMinionSoulEaterLocked(player, fighter);
         if (fighter.Definition.Kind == "Spectre")
         {
             RemoveFallenSpectreVisualLocked(player, fighter.Id);
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
-            ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }
@@ -1800,6 +1775,11 @@ public static partial class Game
         if (changed) SaveSummons(player);
     }
 
+    // Cleanup can run after hit resolution, so registry membership alone is insufficient.
+    static bool LivingSummonAt(Player player, GolemState.Golem summon, double now) =>
+        !summon.Monster.Dead && summon.Monster.Life > 0 && player.Summons.Until.TryGetValue(summon.Id, out double until)
+        && now < until && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(summon.Id), summon.Monster);
+
     static int LivingSummons(Player player, string family, double now)
     {
         int count = 0;
@@ -1818,16 +1798,32 @@ public static partial class Game
             stats[Stat.DamagePlusPct] = ActorScale.Saturate((long)GolemStat(stats, Stat.DamagePlusPct) + (long)amount * live);
     }
 
-    static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now)
+    static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now,
+        Dictionary<string, int>? byFamily = null)
     {
-        // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
-        // summon, a golem, a reservation minion, an elemental relic. A permanent one has no duration.
+        // Include minions registered outside the summon and golem rosters exactly once.
+        // A permanent minion has no duration.
         int minions = 0, permanent = 0;
         double earliestExpiry = double.PositiveInfinity;
         foreach (var (id, fighter) in player.Summons.Fighters)
             if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Summons.Until.TryGetValue(id, out double until) && now < until)
             {
                 minions++;
+                if (byFamily is not null)
+                {
+                    // MinionType shares the skeleton stat but assigns Animate Weapon of
+                    // Ranged Arms a separate counter. Vaal minions also have a total.
+                    string kind = fighter.Definition.Kind;
+                    string family = kind switch
+                    {
+                        "VaalSkeleton" => "Skeleton",
+                        "AnimatedWeapon" when fighter.Definition.Id == "AnimateWeaponAltY" => "RangedAnimatedWeapon",
+                        _ => kind,
+                    };
+                    byFamily[family] = byFamily.GetValueOrDefault(family) + 1;
+                    if (kind is "VaalSkeleton" or "VaalAbsolution" or "VaalDomination" or "VaalAnimatedWeapon")
+                        byFamily["Vaal"] = byFamily.GetValueOrDefault("Vaal") + 1;
+                }
                 if (double.IsPositiveInfinity(until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, until);
             }
@@ -1835,45 +1831,69 @@ public static partial class Game
             if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Reservations.Until.TryGetValue(id, out double until) && now < until)
             {
                 minions++;
+                if (byFamily is not null && fighter.Definition.Kind == "Purity")
+                    byFamily["Purity"] = byFamily.GetValueOrDefault("Purity") + 1;
                 if (double.IsPositiveInfinity(until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, until);
             }
         foreach (var golem in player.Golems.All.Values)
             if (!golem.Monster.Dead && golem.Monster.Life > 0) { minions++; permanent++; }
-        foreach (var relic in player.Minions.All)
-            if (ElementalRelicNativeType(relic.Kind) is not null && !relic.Monster.Dead && relic.Monster.Life > 0 && now < relic.Until
-                && !player.Summons.Fighters.ContainsKey(relic.Id) && !player.Golems.All.ContainsKey(relic.Id)
-                && !player.Reservations.Fighters.ContainsKey(relic.Id))
-            {
-                minions++;
-                if (double.IsPositiveInfinity(relic.Until)) permanent++;
-                else earliestExpiry = Math.Min(earliestExpiry, relic.Until);
-            }
-        return (minions, permanent, earliestExpiry);
+        foreach (var owned in player.Minions.All)
+        {
+            if ((!owned.RuleSummoned && !owned.SpiritChieftain && ElementalRelicNativeType(owned.Kind) is null)
+                || owned.Monster.Dead || owned.Monster.Life == 0
+                || player.Summons.Fighters.ContainsKey(owned.Id) || player.Golems.All.ContainsKey(owned.Id)
+                || player.Reservations.Fighters.ContainsKey(owned.Id)
+                || !player.Area.Monsters.TryGetValue(owned.Id, out var held) || !ReferenceEquals(held, owned.Monster)) continue;
+            double until = owned.SpiritChieftain
+                ? Math.Min(owned.Until, player.SpiritChieftains.Active(now)?.Until ?? now)
+                : owned.Until;
+            if (now >= until) continue;
+            minions++;
+            if (double.IsPositiveInfinity(until)) permanent++;
+            else earliestExpiry = Math.Min(earliestExpiry, until);
+        }
+        if (player.Beasts.Active is { } beast && BeastBodyCurrent(player, beast))
+        {
+            minions++;
+            permanent++;
+            if (byFamily is not null) byFamily["Beast"] = 1;
+        }
+        // Manifested weapons have no duration and are owned by Rampage, not PlayerMinions.
+        int dervishes = LivingDancingDervishes(player);
+        if (byFamily is not null) byFamily["DancingDervish"] = dervishes;
+        return (minions + dervishes, permanent + dervishes, earliestExpiry);
     }
 
     static void AddSummonCounts(Player player, StatMap stats)
     {
-        foreach (var (rarity, count) in new[] { (MonsterRarity.Normal, Stat.NumberOfDominatedNormalMonsters),
-            (MonsterRarity.Magic, Stat.NumberOfDominatedMagicMonsters), (MonsterRarity.Rare, Stat.NumberOfDominatedRareMonsters) })
-            stats[count] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == "Dominating" + rarity && !g.Monster.Dead);
-        if (Stat.NumberOfDominatedVaalMonsters is var ascended)
-            stats[ascended] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == "VaalDomination" && !g.Monster.Dead);
-        if (Stat.NumberOfDominatedMonsters is var dominated)
-            stats[dominated] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) && !g.Monster.Dead);
+        // Use the same lifetime and life checks for the family rows and total.
+        // An expired summon may remain registered until the next cleanup pass.
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var (minions, permanent, earliestExpiry) = ActiveMinionCounts(player, AreaTime(player), counts);
+        if (double.IsFinite(earliestExpiry)) StatsChangeAt(earliestExpiry, () => AreaTime(player));
         foreach (var (kind, key) in SummonCountNames)
-            stats[key] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == kind && !g.Monster.Dead && g.Monster.Life > 0);
-        var (minions, permanent, _) = ActiveMinionCounts(player, AreaTime(player));
+            stats[key] = counts.GetValueOrDefault(kind);
+        stats[Stat.NumberOfDominatedMonsters] = counts.GetValueOrDefault("DominatingNormal")
+            + counts.GetValueOrDefault("DominatingMagic") + counts.GetValueOrDefault("DominatingRare");
         stats[Stat.NumberOfActiveMinions] = minions;
         stats[Stat.NumberOfActivePermanentMinions] = permanent;
     }
     static readonly IReadOnlyDictionary<string, uint> SummonCountNames = new Dictionary<string, uint>
     {
+        ["DominatingNormal"] = Stat.NumberOfDominatedNormalMonsters, ["DominatingMagic"] = Stat.NumberOfDominatedMagicMonsters,
+        ["DominatingRare"] = Stat.NumberOfDominatedRareMonsters, ["VaalDomination"] = Stat.NumberOfDominatedVaalMonsters,
         ["Absolution"] = Stat.NumberOfActiveAbsolutionSentinels, ["VaalAbsolution"] = Stat.NumberOfActiveVaalAbsolutionSentinels,
         ["Phantasm"] = Stat.NumberOfActivePhantasms, ["Zombie"] = Stat.NumberOfActiveZombies, ["Spectre"] = Stat.NumberOfActiveSpectres,
         ["Skeleton"] = Stat.NumberOfActiveSkeletons, ["RagingSpirit"] = Stat.NumberOfActiveRagingSpirits, ["HolyRelic"] = Stat.NumberOfActiveRelics,
         ["Reaper"] = Stat.NumberOfActiveReapers, ["VaalAnimatedWeapon"] = Stat.NumberOfActiveVaalAnimatedWeapons,
         ["AnimatedWeapon"] = Stat.NumberOfActiveAnimatedWeapons, ["AnimatedGuardian"] = Stat.NumberOfActiveAnimatedArmour,
         ["HolyArmament"] = Stat.NumberOfActiveHolyStrikeAnimatedWeapons,
+        ["Beast"] = Stat.NumberOfActiveBeastMinions,
+        ["DancingDervish"] = Stat.NumberOfActiveManifestedUniqueWeapons,
+        ["SpectralWolf"] = Stat.NumberOfActiveWolves, ["SpectralTiger"] = Stat.NumberOfActiveTigers,
+        ["Spider"] = Stat.NumberOfActiveSpiderMinions, [SpectralSpiritFamily] = Stat.NumberOfActiveEssenceSpirits,
+        [VoidSpawnFamily] = Stat.NumberOfActiveVoidSpawn, ["Purity"] = Stat.NumberOfActiveHeraldOfLightMinions,
+        ["RangedAnimatedWeapon"] = Stat.NumberOfActiveRangedAnimatedWeapons, ["Vaal"] = Stat.NumberOfActiveMinionsFromVaalSkills,
     };
 }

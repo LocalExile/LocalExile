@@ -3,6 +3,9 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int ShockNovaRadius = 26, ShockNovaRingOuter = 20, ShockNovaRingInner = 13;
+    const double ShockNovaOuterDelay = .045;
+
     static bool ShockNovaEffect(string? effect) => effect is "ShockNova" or "ShockNovaAltX" or "ShockNovaRoyale";
 
     static int ShockNovaProcessionRepeats(Player player, int effect, int level, int quality) =>
@@ -11,7 +14,7 @@ public static partial class Game
                 .FirstOrDefault(s => s.Item1 == Stat.BaseSpellRepeatCount).Item2, 0, 8)
             : 0;
 
-    readonly record struct ShockNovaPulse((int X, int Y) Centre, int Radius, int InnerRadius,
+    public readonly record struct ShockNovaPulse((int X, int Y) Centre, int Radius, int InnerRadius,
         double DamageMore, int ExtraShockChance, int RingDamageIncreased = 0)
     {
         public bool OutsideInnerRadius((int X, int Y) at) => InnerRadius == 0 || Dist(at, Centre) >= InnerRadius;
@@ -19,15 +22,19 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        void ScheduleShockNova(int effect, int level, int quality, (int X, int Y) from, (int X, int Y) aim,
+        public void ScheduleShockNova(int effect, int level, int quality, (int X, int Y) from, (int X, int Y) aim,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, Func<bool> current,
-            Action<ShockNovaPulse> contact)
+            Action<ShockNovaPulse> contact, bool companion = false)
         {
             var direction = GroundSlamWave.Direction(from, aim);
             if (direction == default) direction = (1, 0);
-            int Radius(int baseRadius) => SkillRadius(Player, baseRadius, own, spell: true, effect, caster);
-            int radius = Radius(26), ringOuter = Radius(20), ringInner = Radius(13);
-            int total = ShockNovaProcessionRepeats(Player, effect, level, quality) + 1;
+            int Radius(int baseRadius) => companion
+                ? NonPlayerSkillRadius(Player, baseRadius, own, spell: true, effect, caster)
+                : SkillRadius(Player, baseRadius, own, spell: true, effect, caster);
+            int radius = Radius(ShockNovaRadius), ringOuter = Radius(ShockNovaRingOuter), ringInner = Radius(ShockNovaRingInner);
+            int total = companion ? 1 + Math.Clamp(own.GetValueOrDefault(Stat.SkillRepeatCount), 0, 8)
+                : ShockNovaProcessionRepeats(Player, effect, level, quality) + 1;
+            int areaPerRepeat = companion ? own.GetValueOrDefault(Stat.SupportGreaterSpellEchoAreaOfEffectPlusPctPerRepeat) : 0;
             int ringShockChance = own.GetValueOrDefault(Stat.ShockNovaRingChanceToShockPlusPct);
             int ringDamageIncreased = own.GetValueOrDefault(Stat.ShockNovaRingDamagePlusPct);
             double ringDamage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d);
@@ -35,11 +42,14 @@ public static partial class Game
             long start = Runtime.Now;
             for (int pulse = 0; pulse < total; pulse++)
             {
-                double offset = pulse * ringOuter;
+                double offset = companion ? 0 : pulse * ringOuter;
                 var centre = (from.X + (int)Math.Round(offset * direction.X), from.Y + (int)Math.Round(offset * direction.Y));
+                double scale = SkillArea.RadiusMultiplier(areaPerRepeat * pulse);
+                int ring = (int)Math.Round(ringOuter * scale), inner = (int)Math.Round(ringInner * scale);
+                int nova = (int)Math.Round(radius * scale);
                 long due = start + ProjectileRuntime.Time(pulse * .16);
-                ScheduleContact(due, current, () => contact(new(centre, ringOuter, ringInner, ringDamage, ringShockChance, ringDamageIncreased)));
-                ScheduleContact(due + ProjectileRuntime.Time(.045), current, () => contact(new(centre, radius, 0, 1, 0, 0)));
+                ScheduleContact(due, current, () => contact(new(centre, ring, inner, ringDamage, ringShockChance, ringDamageIncreased)));
+                ScheduleContact(due + ProjectileRuntime.Time(ShockNovaOuterDelay), current, () => contact(new(centre, nova, 0, 1, 0, 0)));
             }
         }
 

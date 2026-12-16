@@ -35,17 +35,26 @@ public static partial class Game
 
     static readonly RuleTable<SkillCatalog, IReadOnlyDictionary<uint, int>> TemporalChainsOnHitStats = new();
 
+    // Untimed callers use positive infinity as the sentinel for the current aggregate.
+    static int HitCurseStat(SpawnedMonster monster, uint stat, double at) =>
+        monster.ExistingCurses is not { } curses || double.IsNaN(at) ? 0
+            : double.IsPositiveInfinity(at) ? curses[stat] : curses.StatsAt(at).GetValueOrDefault(stat);
+
     static int ProjectileCurseStat(SpawnedMonster target, uint stat, double now)
     {
-        if (!target.HasCurses || target.Curses[stat] == 0) return 0;
-        target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
-        return target.Curses[stat];
+        if (target.ExistingCurses is not { } curses || double.IsNaN(now) || curses[stat] == 0) return 0;
+        if (double.IsFinite(now)) curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
+        return HitCurseStat(target, stat, now);
     }
 
-    static DamageRange PoachersAddedPhysical(SpawnedMonster target, double now)
+    public static DamageRange PoachersAddedPhysical(SpawnedMonster target, double now)
     {
-        int max = ProjectileCurseStat(target, Stat.MaximumAddedPhysicalDamageTaken, now);
-        return max <= 0 ? default : new(target.Curses[Stat.MinimumAddedPhysicalDamageTaken], max);
+        if (target.ExistingCurses is not { } curses || double.IsNaN(now)
+            || curses[Stat.MaximumAddedPhysicalDamageTaken] <= 0) return default;
+        if (double.IsFinite(now)) curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
+        var stats = double.IsPositiveInfinity(now) ? curses.Stats : curses.StatsAt(now);
+        int max = stats.GetValueOrDefault(Stat.MaximumAddedPhysicalDamageTaken);
+        return max <= 0 ? default : new(stats.GetValueOrDefault(Stat.MinimumAddedPhysicalDamageTaken), max);
     }
 
     static bool ExternalTemporalChains(Player player, string effect) => effect == "TemporalChains"
@@ -63,8 +72,8 @@ public static partial class Game
         if (target.CurseStatsAtDeath is not null || !target.HasCurses) return;
         target.Curses.Expire(now, rewardSouls: target.Hostile);
         // MonsterCurses replaces the composed stats when a curse transfers.
-        target.CurseStatsAtDeath = target.Curses.Stats;
-        target.MarkCastersAtDeath ??= target.Curses.All.Values.Where(c => c.Mark && c.Until > now)
+        target.CurseStatsAtDeath = target.Curses.StatsAt(now);
+        target.MarkCastersAtDeath ??= target.Curses.All.Values.Where(c => c.Mark && c.IsActiveAt(now))
             .Select(c => c.Caster).ToHashSet();
     }
 
@@ -82,7 +91,7 @@ public static partial class Game
             if (!target.HasCurses) return;
             target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
             GrantHexSoulsLocked(player, target, now);
-            stats = target.Curses.Stats;
+            stats = target.Curses.StatsAt(now);
         }
         if (stats is not { Count: > 0 }) return;
         var random = AreaRng(player);
@@ -576,11 +585,11 @@ public static partial class Game
 
     static void TransferMarksOnDeathLocked(Player player, SpawnedMonster dead, double now)
     {
-        dead.MarkCastersAtDeath ??= dead.Curses.All.Values.Where(c => c.Mark && c.Until > now)
+        dead.MarkCastersAtDeath ??= dead.Curses.All.Values.Where(c => c.Mark && c.IsActiveAt(now))
             .Select(c => c.Caster).ToHashSet();
         const int radius = 30;
         var at = dead.Walk.Position(now);
-        foreach (var mark in dead.Curses.All.Values.Where(c => c.Mark && c.TransferChance > 0 && c.Until > now).ToArray())
+        foreach (var mark in dead.Curses.All.Values.Where(c => c.Mark && c.TransferChance > 0 && c.IsActiveAt(now)).ToArray())
         {
             var owner = CurseOwnerInArea(player, mark.Caster);
             if (owner is null || !RandomRolls.Chance(mark.TransferChance, 100, AreaRng(owner))) continue;

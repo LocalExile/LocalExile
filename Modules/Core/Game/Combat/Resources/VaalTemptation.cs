@@ -3,18 +3,18 @@ using GameServer.Core.World;
 internal sealed class VaalTemptationState
 {
     internal const ushort BuffRow = 1135;
-    internal sealed record Snapshot((ushort Skill, double Seconds, int PerMinute)[] Stacks, double DamageCarry);
+    internal sealed record Snapshot((ushort Skill, double Seconds, int PerMinute)[] Stacks, double[] DamageCarry);
 
     readonly List<(ushort Tag, ushort Skill, double Start, double End, int PerMinute)> stacks = [];
     ushort tag;
-    internal double DamageCarry;
+    internal readonly double[] DamageCarry = new double[5];
     internal bool Active => stacks.Count != 0;
 
     internal VaalTemptationState() { }
 
     internal VaalTemptationState(Player player, Snapshot value, double now)
     {
-        DamageCarry = value.DamageCarry;
+        value.DamageCarry.CopyTo(DamageCarry, 0);
         foreach (var stack in value.Stacks)
             Add(player, stack.Skill, now, stack.Seconds, stack.PerMinute);
     }
@@ -27,24 +27,27 @@ internal sealed class VaalTemptationState
             U68: Buff.Seconds(seconds), Tag: tag));
     }
 
-    internal double Take(Player player, double from, double now)
+    internal void Take(Player player, double from, double now, DamagePacket split, Span<double> damage)
     {
-        var window = Game.GuardDamageOverTime(player, DamageType.Physical);
-        double damage = 0;
+        // Each stack can start or expire inside a different guard window.
+        damage.Clear();
         for (int i = stacks.Count - 1; i >= 0; i--)
         {
             var stack = stacks[i];
             double first = Math.Max(from, stack.Start), last = Math.Min(now, stack.End);
-            if (first < last) damage += stack.PerMinute * window.Seconds(first, last) / 60d;
+            if (first < last)
+                foreach (var type in DamageTypes.ConversionOrder)
+                    if (split[type].Min > 0)
+                        damage[(int)type] += stack.PerMinute * split[type].Min
+                            * Game.GuardDamageOverTime(player, type).Seconds(first, last) / 60d;
             if (stack.End > now) continue;
             player.Area.Buffs.Clear(player.Id, BuffRow, player.Id, tag: stack.Tag);
             stacks.RemoveAt(i);
         }
-        return damage;
     }
 
     internal Snapshot? Capture(double now) => Active
-        ? new([.. stacks.Where(s => s.End > now).Select(s => (s.Skill, s.End - now, s.PerMinute))], DamageCarry)
+        ? new([.. stacks.Where(s => s.End > now).Select(s => (s.Skill, s.End - now, s.PerMinute))], [.. DamageCarry])
         : null;
 
     internal void Clear(Player player)
@@ -52,7 +55,7 @@ internal sealed class VaalTemptationState
         foreach (var stack in stacks)
             player.Area.Buffs.Clear(player.Id, BuffRow, player.Id, tag: stack.Tag);
         stacks.Clear();
-        DamageCarry = 0;
+        Array.Clear(DamageCarry);
     }
 }
 
@@ -69,25 +72,32 @@ public static partial class Game
     {
         if (player.ResourceEffectsState is not ResourceEffectsState { Temptation: { Active: true } state } effects
             || !ResourceEffectsCurrent(player, effects)) return;
-        double raw = state.Take(player, from, now);
-        if (raw > 0 && !InGracePeriod(player) && !InTown(player) && !player.Immune && !HardcoreProgressBlocked(player))
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Physical, 1, 1), Get);
+        Span<double> amounts = stackalloc double[5];
+        state.Take(player, from, now, split, amounts);
+        if (!InGracePeriod(player) && !InTown(player) && !player.Immune && !HardcoreProgressBlocked(player)
+            && Get(Stat.BaseCannotBeDamaged) == 0)
         {
-            int Get(uint key) => stats.GetValueOrDefault(key);
-            if (!DamageImmunities.From(Get).Contains(DamageType.Physical) && Get(Stat.BaseCannotBeDamaged) == 0)
+            var immune = PlayerImmunities(player, stats);
+            var reduction = PlayerDamageReduction(player, stats, hit: false);
+            int life = 0;
+            foreach (var type in DamageTypes.ConversionOrder)
             {
-                int damage = PlayerTakenOverTime(player, raw, Get, ref state.DamageCarry,
-                    IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
-                    reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-                int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get);
-                life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
-                RecordRechargeLifeDamage(player, life, now, stats);
-                player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
-                if (player.PlayerLife == 0)
-                {
-                    state.Clear(player);
-                    player.InvalidateIncomingHits();
-                    RecordHardcoreDeath(player);
-                }
+                int slot = (int)type;
+                if (amounts[slot] <= 0 || immune.Contains(type)) continue;
+                int loss = TakeSelfDotComponent(player, type, amounts[slot], now, stats, Get, reduction,
+                    ref state.DamageCarry[slot], ref player.NonChaosDotBypassCarry);
+                life = ActorScale.Saturate((long)life + loss);
+            }
+            life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
+            RecordRechargeLifeDamage(player, life, now, stats);
+            player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
+            if (player.PlayerLife == 0)
+            {
+                state.Clear(player);
+                player.InvalidateIncomingHits();
+                RecordHardcoreDeath(player);
             }
         }
         if (!state.Active) effects.Temptation = null;

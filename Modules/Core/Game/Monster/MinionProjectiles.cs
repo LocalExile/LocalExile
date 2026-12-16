@@ -29,6 +29,8 @@ public static partial class Game
     static bool AllyNpc(Player player, uint id, SpawnedMonster m) =>
         m.AlliedFighter && m.Variety is { } type && !player.Minions.Owns(id, m)
         && (type.Id == EinharMonsterType
+            || type.Id == "Metadata/Monsters/Mirage/RangerMirage" && m.Attack?.Effect == 12349
+                && player.Companion is { } owner && owner.EntityId == m.SummonerId
             || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
 
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
@@ -107,7 +109,8 @@ public static partial class Game
         int accuracy = m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
         return new ProjectileUse(profile, owner, owner, 1, origin, aim)
         {
-            Payload = new MinionProjectileOffense(id, m, m.Attack!, accuracy, $"{m.Label} {projectile.Metadata}")
+            // A volley needs its own identity even when the next one reuses the native attack.
+            Payload = new MinionProjectileOffense(id, m, skill is null ? m.Attack! : m.Attack! with { }, accuracy, $"{m.Label} {projectile.Metadata}")
                 { Presentation = presentation, TemporaryAllyUntil = attack.TemporaryAllyUntil },
             TargetSplit = skill is null ? null : (target, at) =>
                 player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
@@ -166,6 +169,7 @@ public static partial class Game
             ? source.SkillStats : null;
         CommitMinionHitLocked(player, contact.Target.Id, target, hit, accepted.Damage, now,
             $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})",
+            stun: skill is null ? null : accepted.Stun,
             source: AllyNpc(player, shot.MinionId, shot.Monster) ? null : shot.Monster, skill: skill, slayer: shot.MinionId,
             fighter: hit.Life == 0 || player.Links.On(shot.MinionId) is { EffectId: "IntuitiveLink" }
                 ? OwnedFighter(player, shot.MinionId) : null);

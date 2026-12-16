@@ -782,7 +782,7 @@ public static class VaalCorruption
                 int domain = type.Class == "AbyssJewel" ? AbyssJewelDomain : JewelDomain;
                 if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, domain) is not { } chosen)
                     return item with { Corrupted = true };
-                return ReplaceImplicits(item, chosen) with { Corrupted = true };
+                return ReplaceCorruptedImplicit(item, chosen, random) with { Corrupted = true };
             }
 
             case 2:
@@ -897,6 +897,19 @@ public static class VaalCorruption
         int insertAt = kept.FindLastIndex(m => m.Section == ModSection.Enchant) + 1;
         kept.Insert(insertAt, implicitMod);
         return item with { Mods = kept };
+    }
+
+    // As on equipment, an item with several implicits (a corrupted jewel's corrupted implicits, a synthesised
+    // implicit, Gilded Fossil) has one random existing implicit replaced instead of all of them.
+    static Item ReplaceCorruptedImplicit(Item item, ItemMod implicitMod, Random random)
+    {
+        var indices = new List<int>();
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Implicit) indices.Add(i);
+        if (indices.Count <= 1) return ReplaceImplicits(item, implicitMod);
+        var mods = item.Mods.ToList();
+        mods[indices[random.Next(indices.Count)]] = implicitMod;
+        return item with { Mods = mods };
     }
 
 }

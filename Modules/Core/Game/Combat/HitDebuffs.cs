@@ -83,7 +83,12 @@ public static partial class Game
         int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
             Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy),
             CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInAshForXSecondsWhenIgnitingEnemy));
-        if (seconds <= 0) return false;
+        return ApplyPolaricAshOnIgniteLocked(m, now, seconds);
+    }
+
+    static bool ApplyPolaricAshOnIgniteLocked(SpawnedMonster m, double now, int seconds)
+    {
+        if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
         m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
         return true;
@@ -579,7 +584,7 @@ public static partial class Game
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false)
+        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false, bool hostileSource = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -618,7 +623,7 @@ public static partial class Game
         int graspingVines = get(Stat.AddXGraspingVinesOnHit);
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
-        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);
+        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random, hostileSource);
         if (!m.Invulnerable && (get(Stat.CoverInFrostOnHit) != 0
             || RandomRolls.Chance(get(Stat.CoverInFrostOnHitPct), 100, random)))
         {
@@ -633,9 +638,9 @@ public static partial class Game
         return chance > 0 && PlayerBurningAt(player, now) ? chance : 0;
     }
 
-    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random)
+    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random, bool hostileSource = false)
     {
-        if (m.Hostile && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
+        if (m.Hostile != hostileSource && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
         {
             m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
@@ -645,7 +650,7 @@ public static partial class Game
     static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
         ApplyIntimidateLocked(monster, now, until, stunDurationPct, PlayerStatValues(player).GetValueOrDefault);
 
-    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
+    public static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
         AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);
@@ -690,6 +695,7 @@ public static partial class Game
         Retime(MaimCannotCrit);
         m.HinderedUntil = End(m.HinderedUntil);
         m.TotemHinderedUntil = End(m.TotemHinderedUntil);
+        m.AbyssalHinderedUntil = End(m.AbyssalHinderedUntil);
         if (m.WitherHinders is { } hinders)
             for (int i = 0; i < hinders.Count; i++)
                 hinders[i] = (End(hinders[i].Until), hinders[i].Pct);
@@ -831,20 +837,20 @@ public static partial class Game
             || monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }) return;
         monster.Curses.Expire(now, rewardSouls: true);
         GrantHexSoulsLocked(player, monster, now);
-        int milliseconds = monster.Curses[Stat.DebilitateSelfForXMillisecondsOnHit];
+        int milliseconds = HitCurseStat(monster, Stat.DebilitateSelfForXMillisecondsOnHit, now);
         if (milliseconds > 0)
             ApplyDebilitateLocked(player, monster.ObjectId, monster, now, milliseconds / 1000d);
     }
 
-    static void ApplyDebilitateLocked(Player player, uint id, SpawnedMonster monster, double now, double seconds)
+    static void ApplyDebilitateLocked(Player player, uint id, SpawnedMonster monster, double now, double seconds, uint? caster = null)
     {
         double until = now + seconds / monster.RecipientDebuffRate;
         if (until <= monster.DebilitatedUntil) return;
         if (monster.DebilitateSource != 0)
             player.Area.Buffs.Clear(id, DebilitateBuffRow, monster.DebilitateSource);
-        monster.DebilitateSource = player.Id;
+        monster.DebilitateSource = caster ?? player.Id;
         monster.DebilitatedUntil = until;
-        player.Area.Buffs.Set(id, BuffRows.Spec(DebilitateBuffRow, player.Id, DebilitateStats, until - now));
+        player.Area.Buffs.Set(id, BuffRows.Spec(DebilitateBuffRow, monster.DebilitateSource, DebilitateStats, until - now));
         monster.PresentationChanged?.Invoke();
     }
 
@@ -857,8 +863,20 @@ public static partial class Game
         monster.DebilitatedUntil = double.NegativeInfinity;
     }
 
+    public static void ApplyAbyssalHinderLocked(SpawnedMonster monster, double now, double seconds, int slow)
+    {
+        if (slow <= 0 || seconds <= 0 || monster.Effects[Stat.YouCannotBeHindered] != 0
+            || monster.Effects[Stat.ImmuneToHinder] != 0) return;
+        double until = now + seconds / monster.RecipientDebuffRate;
+        if (monster.AbyssalHinderedUntil > now && monster.AbyssalHinderPct > slow && monster.AbyssalHinderedUntil >= until) return;
+        monster.AbyssalHinderPct = monster.AbyssalHinderedUntil > now && monster.AbyssalHinderedUntil > until
+            ? Math.Max(monster.AbyssalHinderPct, slow) : slow;
+        monster.AbyssalHinderedUntil = Math.Max(monster.AbyssalHinderedUntil, until);
+        monster.PresentationChanged?.Invoke();
+    }
+
     internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
-        || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
+        || m.TotemHinderedUntil > now || m.AbyssalHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
         || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0 || m.Effects[Stat.IsHindered] != 0;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>

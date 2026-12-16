@@ -21,12 +21,23 @@ public static partial class Game
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
+            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && HasMinionChargeSources(fighter))
+                stun = WithMinionItemStun(player, fighter, contact, now);
             if (hit.Life == 0)
             {
                 RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
                     ?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
-                minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
+                var effects = fighter.Monster.Effects;
+                long rarity = effects[Stat.BaseItemFoundRarityPlusPct];
+                if (!damageOverTime && !secondary && fighter.Definition.Kind == "Clone")
+                {
+                    if (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+                        rarity += effects[Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked];
+                    if (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(now))
+                        rarity += effects[Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen];
+                }
+                minionGearIir = Math.Max(0, ActorScale.Saturate(rarity));
                 if (fighter.Definition.Kind == "AnimatedGuardian")
                     DirectGuardianKills.AddOrUpdate(monster, fighter);
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
@@ -48,8 +59,8 @@ public static partial class Game
             if (fighter.Definition.Kind == "AnimatedGuardian" && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now)))
             {
                 int percent = fighter.Monster.Effects[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage];
-                ResolveOwnedKillExplosionLocked(player, id, monster, fighter, now, DamageType.Lightning, percent,
-                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius);
+                ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, DamageType.Lightning, percent,
+                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius, fighter);
             }
         }
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
@@ -62,16 +73,43 @@ public static partial class Game
         }
     }
 
+    static StunHit WithMinionItemStun(Player player, GolemState.Golem fighter, StunHit hit, double now)
+    {
+        // A successful stun may not start a new flinch. Preserve the summon support's
+        // callback and roll only the fighter's own equipment on the same confirmation.
+        return hit with { OnStun = hit.OnStun + (() =>
+        {
+            if (WatchesItemEvent(fighter, GearCondition.StunnedEnemy))
+                MinionItemEvents.GetOrCreateValue(fighter).Record(StatConditions.StunnedEnemy, now);
+            ApplyMinionItemCharges(player, fighter, new ChargeEvent.Stun(hit.Melee),
+                MinionWeaponProfile(player, fighter), now, AreaRng(player));
+        }) };
+    }
+
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
         (int X, int Y) at, double now)
     {
+        if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
+            RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
-        if (fighter.Definition.Kind == "AnimatedGuardian")
+        // Equipment and Ice Bite use the death snapshot, including secondary kills.
+        if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian"
+            || fighter.Monster.Effects[Stat.ChanceToGainFrenzyChargeOnKillingFrozenEnemyPct] != 0)
         {
-            if (fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
-                GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
-            ApplyGuardianDeathsOathLocked(player, fighter, now);
+            var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
+                victim.Poisons.StacksAtDeath(now))
+            {
+                Ignited = victim.Ignites.Burning || victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now),
+                Chilled = victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = victim.ShockedAtDeath ?? victim.Ailments.ShockedAtDeath(now),
+                Cursed = victim.CursedAtDeath,
+                WitherStacks = victim.WitherStacksAtDeath,
+                Taunted = victim.TauntedAtDeath || victim.TauntedUntil > now,
+            };
+            ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+            ApplyGuardianDeathsOathLocked(player, fighter, now);
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
@@ -94,6 +132,30 @@ public static partial class Game
         QueueGuardianWeaponOnKillLocked(player, fighter, at, now);
     }
 
+    static long MinionLifeOnKill(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
+    {
+        var body = fighter.Monster;
+        var effects = body.Effects;
+        long flat = effects[Stat.BaseLifeGainedOnEnemyDeath] + (long)effects[Stat.LifeGainedOnEnemyDeathPerLevel] * body.Level;
+        long pct = effects[Stat.RecoverPctMaximumLifeOnKill];
+        if (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
+            flat += effects[Stat.LifeGainedOnKillingIgnitedEnemies];
+        if (victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            pct += effects[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy];
+        if (victim.CursedAtDeath) pct += effects[Stat.RecoverPctMaximumLifeOnKillingCursedEnemy];
+        pct += (long)victim.WitherStacksAtDeath * effects[Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct];
+        long poisoned = (long)GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
+            + effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
+        int perPoison = effects[Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill];
+        int stacks = poisoned != 0 || perPoison != 0 ? victim.Poisons.StacksAtDeath(now) : 0;
+        if (stacks > 0) pct += poisoned;
+        if (effects[Stat.RecoverMaximumLifeOnEnemyKilledChancePct] is > 0 and var chance
+            && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
+            pct = Math.Max(100, pct);
+        double amount = flat + body.MaxLife * (pct * 100d + stacks * (double)perPoison) / 10000;
+        return amount > 0 ? (long)Math.Min(body.MaxLife, amount) : 0;
+    }
+
     static void RecoverMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
     {
         var body = fighter.Monster;
@@ -101,24 +163,7 @@ public static partial class Game
         var effects = body.Effects;
         if (body.Life < body.MaxLife && effects[Stat.CannotRecoverLife] == 0 && effects[Stat.KeystoneVaalPact] == 0)
         {
-            long flat = effects[Stat.BaseLifeGainedOnEnemyDeath] + (long)effects[Stat.LifeGainedOnEnemyDeathPerLevel] * body.Level;
-            long pct = effects[Stat.RecoverPctMaximumLifeOnKill];
-            if (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
-                flat += effects[Stat.LifeGainedOnKillingIgnitedEnemies];
-            if (victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-                pct += effects[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy];
-            if (victim.CursedAtDeath) pct += effects[Stat.RecoverPctMaximumLifeOnKillingCursedEnemy];
-            pct += (long)victim.WitherStacksAtDeath * effects[Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct];
-            long poisoned = (long)GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
-                + effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
-            int perPoison = effects[Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill];
-            int stacks = poisoned != 0 || perPoison != 0 ? victim.Poisons.StacksAtDeath(now) : 0;
-            if (stacks > 0) pct += poisoned;
-            if (effects[Stat.RecoverMaximumLifeOnEnemyKilledChancePct] is > 0 and var chance
-                && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
-                pct = Math.Max(100, pct);
-            double amount = flat + body.MaxLife * (pct * 100d + stacks * (double)perPoison) / 10000;
-            if (amount > 0) RecoverMinionLifeLocked(player, fighter, (long)Math.Min(body.MaxLife, amount));
+            RecoverMinionLifeLocked(player, fighter, MinionLifeOnKill(player, fighter, victim, now));
         }
 
         if (fighter.ShieldPool.Full || fighter.MaximumShield == 0
@@ -128,7 +173,14 @@ public static partial class Game
         long shieldPct = effects[Stat.RecoverEnergyShieldPctOnKill];
         if (victim.CursedAtDeath) shieldPct += effects[Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy];
         double gain = shield + fighter.MaximumShield * (double)shieldPct / 100;
-        if (gain < 1) return;
+        RecoverMinionShieldLocked(player, fighter, gain, now);
+    }
+
+    static void RecoverMinionShieldLocked(Player player, GolemState.Golem fighter, double gain, double now)
+    {
+        var body = fighter.Monster;
+        if (gain < 1 || fighter.ShieldPool.Full || fighter.MaximumShield == 0 || body.Dead || body.Life == 0
+            || body.Effects[Stat.CannotRecoverEnergyShield] != 0 || body.Effects[Stat.NoEnergyShieldRecovery] != 0) return;
         fighter.ShieldPool.Recover((uint)Math.Min(fighter.MaximumShield, gain),
             MonsterRecoveryCeiling(body, fighter.Shield, fighter.MaximumShield));
         if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))
@@ -166,8 +218,17 @@ public static partial class Game
 
     static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
-        int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
-        TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+        if (fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
+        double seconds = MinionKillUnholyMightSeconds(fighter.Monster.Effects, AreaRng(player));
+        if (seconds > 0) GrantMinionUnholyMight(fighter, now + seconds);
+    }
+
+    static double MinionKillUnholyMightSeconds(MonsterModEffects effects, Random random)
+    {
+        double seconds = Math.Max(0, effects[Stat.UnholyMightOnKillDurationMs]) / 1000d;
+        int chance = effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        if (chance > 0 && RandomRolls.Chance(chance, 100, random)) seconds = Math.Max(seconds, 4);
+        return seconds;
     }
 
     static void MinionUnholyMightOnSpellHitLocked(Player player, GolemState.Golem fighter, bool spell, int chance, double now)
@@ -179,8 +240,13 @@ public static partial class Game
     {
         if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
             || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
-        if (fighter.UnholyMightUntil >= now + 4) return;
-        fighter.UnholyMightUntil = now + 4;
+        GrantMinionUnholyMight(fighter, now + 4);
+    }
+
+    static void GrantMinionUnholyMight(GolemState.Golem fighter, double until)
+    {
+        if (fighter.UnholyMightUntil >= until) return;
+        fighter.UnholyMightUntil = until;
         fighter.InputHash = 0;
     }
 

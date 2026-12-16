@@ -36,9 +36,9 @@ public static partial class Game
     }
 
     // The IceCrash_ contact fixes the impact cell. Its update advances to the next ring every 0.4 seconds.
-    internal sealed class IceCrashUse
+    public sealed class IceCrashUse
     {
-        internal const double Interval = .4;
+        public const double Interval = .4;
         internal const ushort Action = 0x53d9;
 
         readonly Player player;
@@ -55,14 +55,14 @@ public static partial class Game
 
         internal double DamageMore { get; private set; } = 1;
         internal int Extent => stages[^1].Radius;
-        internal int StageCount => stages.Length;
+        public int StageCount => stages.Length;
 
         internal static bool Cadence(string? effect) => effect == "IceCrashAltX";
 
         internal static bool Handles(string? effect) =>
             effect is "IceCrash" or "IceCrashAltX" or "IceCrashAltY" or "IceCrashRoyale";
 
-        internal static int BaseRadius(int phase, IReadOnlyDictionary<uint, int> stats)
+        public static int BaseRadius(int phase, IReadOnlyDictionary<uint, int> stats)
         {
             var (key, fallback) = phase switch
             {
@@ -73,7 +73,7 @@ public static partial class Game
             return stats.GetValueOrDefault(key) is > 0 and var radius ? radius : fallback;
         }
 
-        internal static (int X, int Y) Impact(Player player, (int X, int Y) from, (int X, int Y) aim, int reach)
+        public static (int X, int Y) Impact(Player player, (int X, int Y) from, (int X, int Y) aim, int reach)
         {
             if (from == aim) return from;
             var dir = GroundSlamWave.Direction(from, aim);
@@ -83,7 +83,7 @@ public static partial class Game
             return ClientPathfinder.LineBelow(from, intended, Floor, 1, out var last) ? last : intended;
         }
 
-        internal IceCrashUse(Player player, (int X, int Y) centre, int epoch, AttackHand hand, bool cadence,
+        public IceCrashUse(Player player, (int X, int Y) centre, int epoch, AttackHand hand, bool cadence,
             IReadOnlyDictionary<uint, int> area, IReadOnlyDictionary<uint, int> skill, double size, int? radiusOverride,
             uint excluded, uint? onlyTarget, ISet<uint>? once, Func<uint, (int X, int Y), bool>? filter)
         {
@@ -126,7 +126,7 @@ public static partial class Game
             return false;
         }
 
-        internal (int Radius, double More) AppendStage(int phase, double now,
+        public (int Radius, double More) AppendStage(int phase, double now,
             List<(uint Id, SpawnedMonster M)> targets)
         {
             var stage = stages[phase];

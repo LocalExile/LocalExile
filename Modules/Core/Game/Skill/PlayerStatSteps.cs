@@ -732,7 +732,7 @@ public static partial class Game
             double now = AreaTime(player);
             int active = 0;
             foreach (var totem in player.Totems.All)
-                if (totem.Alive(now)) active++;
+                if (totem.MercenaryOwner is null && totem.Alive(now)) active++;
             if (active > 0) AddTo(stats, Stat.DamageTakenPlusPctFinal, (long)perTotem * active);
         });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));

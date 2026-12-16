@@ -361,8 +361,9 @@ public static partial class Game
         int Get(uint key) => rawSources.GetValueOrDefault(key);
         session.Observe(Get);
         var grants = types.Select(type =>
-            new ChargeEvent.Grant(type, session.Limits(type).Maximum, source)).ToArray();
+            new ChargeEvent.Grant(type, session.Limits(type).Maximum, source) { ToMaximum = true }).ToArray();
         var existing = session.State.Carry(now).ToDictionary(c => c.Type);
+        var existingBrine = session.State.CarryBrine(now);
         var admitted = session.Admit(entryAt, grants, Get, () => WeaponProfileFor(player), true, AreaRng(player));
         var aged = session.Refresh(now);
         var merged = session.State.Carry(now).ToDictionary(c => c.Type);
@@ -376,7 +377,15 @@ public static partial class Game
                 };
             else merged[type] = carried;
         }
-        session.State.Restore(merged.Values, now);
+        var restore = merged.Values.ToList();
+        if (existingBrine is { } oldBrine)
+        {
+            var liveBrine = session.State.CarryBrine(now);
+            restore.Add(liveBrine is { } live
+                ? live with { Held = Math.Max(live.Held, oldBrine.Held), Remaining = Math.Max(live.Remaining, oldBrine.Remaining) }
+                : oldBrine);
+        }
+        session.State.Restore(restore, now);
         var restored = session.Refresh(now);
         foreach (string line in admitted.Log.Concat(aged.Log).Concat(restored.Log))
             Console.WriteLine($"[gateway] {player.Connection.Remote} {line} ({entryName} entry {entryAt:0.###})");

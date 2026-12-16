@@ -2,7 +2,7 @@ using GameServer.Core.Projectiles;
 
 static partial class Game
 {
-    const ushort StaticStrikeBuffRow = 1172;
+    public const ushort StaticStrikeBuffRow = 1172;
     const ushort StaticStrikeActionHash = 0x2254;
 
     sealed class StaticStrikeState
@@ -225,7 +225,7 @@ static partial class Game
         return Task.CompletedTask;
     }
 
-    static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
+    public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
         (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now)
     {
         var primary = player.Area.MonstersNear(from, radius)

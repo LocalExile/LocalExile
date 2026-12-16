@@ -3,8 +3,8 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     public const string FeastOfFleshEffect = "FeastOfFlesh";
-    const int FeastOfFleshIntervalMs = 5_000;
-    const int FeastOfFleshBaseRadius = 60;
+    public const int FeastOfFleshIntervalMs = 5_000;
+    public const int FeastOfFleshBaseRadius = 60;
 
     sealed class FeastOfFleshTimer(uint host)
     {
@@ -72,24 +72,7 @@ public static partial class Game
             int maxCorpses = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.NumberOfCorpsesToConsume, 10));
             int radius = SkillRadius(player, FeastOfFleshBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
 
-            var candidates = new List<(uint Id, SpawnedMonster Monster, double Distance)>();
-            foreach (var (id, monster) in player.Area.Monsters)
-            {
-                if (!IsCorpse(monster) || monster.Ailments.Shattered || monster.CorpseConsumed) continue;
-                double d = Dist(origin, monster.Walk.Position(now));
-                if (d <= radius) candidates.Add((id, monster, d));
-            }
-            if (candidates.Count == 0) return 0;
-
-            candidates.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
-            int toConsume = Math.Min(maxCorpses, candidates.Count);
-            for (int i = 0; i < toConsume; i++)
-            {
-                var (id, corpse, _) = candidates[i];
-                if (corpse.CorpseConsumed) continue;
-                session.ConsumeSpellCorpse(id, corpse, now);
-                consumed++;
-            }
+            consumed = ConsumeFeastCorpsesLocked(player, session, origin, now, radius, maxCorpses);
             if (consumed == 0) return 0;
 
             long lifeGain = (long)consumed * gem.Stats.GetValueOrDefault(Stat.FeastOfFleshGainXLifePerCorpseConsumed);
@@ -138,6 +121,28 @@ public static partial class Game
             await SendPlayerMana(player, "mana after Feast of Flesh");
         if (shieldChanged)
             await SendPlayerEnergyShield(player);
+        return consumed;
+    }
+
+    public static int ConsumeFeastCorpsesLocked(Player player, ProjectileSession session, (int X, int Y) origin,
+        double now, int radius, int count)
+    {
+        var candidates = new List<(uint Id, SpawnedMonster Monster, double Distance)>();
+        foreach (var (id, monster) in player.Area.Monsters)
+        {
+            if (!IsCorpse(monster) || monster.Ailments.Shattered || monster.CorpseConsumed) continue;
+            double distance = Dist(origin, monster.Walk.Position(now));
+            if (distance <= radius) candidates.Add((id, monster, distance));
+        }
+        candidates.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+        int consumed = 0;
+        for (int i = 0; i < Math.Min(count, candidates.Count); i++)
+        {
+            var (id, corpse, _) = candidates[i];
+            if (corpse.CorpseConsumed) continue;
+            session.ConsumeSpellCorpse(id, corpse, now);
+            consumed++;
+        }
         return consumed;
     }
 }

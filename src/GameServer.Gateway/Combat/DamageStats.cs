@@ -298,6 +298,23 @@ public static class DamageStats
         return false;
     }
 
+    // Enemy skill and modifier dictionaries can carry either the base or resolved restriction.
+    // Check the type dealt by the effect, even when its hit was of a different type.
+    public static bool ProhibitedOverTime(DamageType type, Func<uint, int> get, bool attack = false)
+    {
+        if (Prohibited(type, get, attack) || get(Stat.DealNoDamage) != 0
+            || get(Stat.DealNoDamageOverTime) != 0 || get(Stat.BaseDealNoDamageOverTime) != 0) return true;
+        return type switch
+        {
+            DamageType.Fire => get(Stat.DealNoFireDamage) != 0 || get(Stat.DealNoFireDamageOverTime) != 0,
+            DamageType.Cold => get(Stat.DealNoColdDamage) != 0 || get(Stat.DealNoColdDamageOverTime) != 0,
+            DamageType.Lightning => get(Stat.DealNoLightningDamage) != 0 || get(Stat.DealNoLightningDamageOverTime) != 0,
+            DamageType.Physical => get(Stat.DealNoPhysicalDamage) != 0 || get(Stat.DealNoPhysicalDamageOverTime) != 0,
+            DamageType.Chaos => get(Stat.DealNoChaosDamage) != 0 || get(Stat.DealNoChaosDamageOverTime) != 0,
+            _ => false,
+        };
+    }
+
     static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
         new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
 
@@ -435,6 +452,15 @@ public static class DamageStats
 
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool? attack)
     {
+        return BuildConversion(stats, attack, includeRandom: true);
+    }
+
+    /// <summary>Shared conversion and gain rules for callers that roll random elements separately at release.</summary>
+    public static DamageConversion FixedConversion(IReadOnlyDictionary<uint, int> stats, bool? attack) =>
+        BuildConversion(stats, attack, includeRandom: false);
+
+    static DamageConversion BuildConversion(IReadOnlyDictionary<uint, int> stats, bool? attack, bool includeRandom)
+    {
         var conversion = new DamageConversion();
         // Use direct lookups for player and skill dictionaries. Derived types can reimplement the interface.
         var dictionary = stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
@@ -498,6 +524,7 @@ public static class DamageStats
         if (elementalChaos > 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
+        if (!includeRandom) return conversion;
         int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
         if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
         int randEleConvert = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);

@@ -135,7 +135,8 @@ public static partial class Game
                 () => session.Active && player.PlayerLife > 0 && player.ProjectileEpoch == channel.Epoch,
                 () =>
                 {
-                    var use = CaptureGemProjectile(player, session, channel.Skill, gem, channel.Aim, critical, channel.Sequence);
+                    var use = CaptureGemProjectile(player, session, channel.Skill, gem, channel.Aim, critical, weaponHand: null, channel.Sequence,
+                        additionalArrows: TakeBowArrows(player, gem.Effect));
                     return use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, channel.Stages, channel.MaxStages) };
                 });
         }
@@ -148,7 +149,18 @@ public static partial class Game
             int arrows = Math.Max(1, arrow.Profile.Count);
             int count = shot.ScourgePodsPerProjectile ? Math.Min(256, shot.ScourgePods)
                 : shot.ScourgePods / arrows + (arrow.VolleyIndex < shot.ScourgePods % arrows ? 1 : 0);
-            int thorns = shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowNumberOfPodProjectiles);
+            double thornMore = Math.Max(0, 1 + shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowPodProjectileDamagePlusPctFinal) / 100d);
+            var thornOffense = shot.ScaleDamage(thornMore) with
+            {
+                ScourgePods = 0, ScourgePodsPerProjectile = false, MirageSource = null,
+                ClientPredicted = false, Presentation = null, AreaVisual = null
+            };
+            ScheduleScourgePods(arrow, count, shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowNumberOfPodProjectiles),
+                SkillArtVariation(Player, shot.Gem), thornOffense, () => Active && Player.PlayerLife > 0);
+        }
+
+        public void ScheduleScourgePods(ProjectileEntity arrow, int count, int thorns, int variation, object thornOffense, Func<bool> current)
+        {
             if (count <= 0 || thorns <= 0 || arrow.Speed <= 0) return;
 
             // Distribute pods between release and aim on that arrow's flight, up to its travel range.
@@ -160,7 +172,6 @@ public static partial class Game
             const double bloom = .55, thornLife = .527;
             double rangeCap = SystemSettings.Default.ProjectileMaximumRangeCells;
             double reachBeforeExpiry = thornSpeed * thornLife;
-            int variation = SkillArtVariation(Player, shot.Gem);
             var thorn = new ProjectileProfile(Art.Projectile(ScourgeThorn, variation))
             {
                 ContactCells = SkillsFor(Player).ProjectileContactCells(ScourgeThorn),
@@ -174,12 +185,6 @@ public static partial class Game
                 SkipDeniedReturnContacts = arrow.Profile.SkipDeniedReturnContacts,
                 ExcludeTurnaroundTarget = arrow.Profile.ExcludeTurnaroundTarget,
             };
-            double thornMore = Math.Max(0, 1 + shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowPodProjectileDamagePlusPctFinal) / 100d);
-            var thornOffense = shot.ScaleDamage(thornMore) with
-            {
-                ScourgePods = 0, ScourgePodsPerProjectile = false, MirageSource = null,
-                ClientPredicted = false, Presentation = null, AreaVisual = null
-            };
             var origin = arrow.Position;
             double initialDistance = arrow.Distance;
             for (int i = 0; i < count; i++)
@@ -189,11 +194,11 @@ public static partial class Game
                 if (TraceTerrain(origin, point) is not null) break;
                 Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(distance / arrow.Speed), () =>
                 {
-                    if (!Active || Player.PlayerLife == 0 || arrow.Distance - initialDistance + .01 < distance) return;
+                    if (!current() || arrow.Distance - initialDistance + .01 < distance) return;
                     RainArt(point, ScourgePodArt, bloom, clip: 0);
                     Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(bloom), () =>
                     {
-                        if (!Active || Player.PlayerLife == 0) return;
+                        if (!current()) return;
                         Runtime.Release(arrow.Use with { Profile = thorn, Origin = point,
                             Aim = point + arrow.Direction, Payload = thornOffense, ProjectileTargets = null, ProjectileSpeeds = null,
                             ProjectilePayloads = null, TargetSplit = null, TargetPierce = null });

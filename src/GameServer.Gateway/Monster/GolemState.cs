@@ -27,6 +27,7 @@ public sealed class GolemState
         public double UnholyMightUntil;
         public double Regeneration;
         public double RagingSpiritSelfDamageCarry;
+        public double PoisonChaosCarry, PoisonNonChaosCarry;
         public double DeathsOathFrom, DeathsOathUntil, DeathsOathDps, DeathsOathCarry;
         public Flasks.Effects? RecoveryFlasks;
         public UtilityFlasks.Effects? UtilityFlasks;
@@ -51,6 +52,7 @@ public sealed class GolemState
         public double ItemShockedGroundReadyAt;
         public double LastShockedEnemyAt = double.NegativeInfinity;
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
+        public double SuppressedAt = double.NegativeInfinity;
         public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];
         public bool AnimatedLingeringBlade;
@@ -75,12 +77,14 @@ public sealed class GolemState
         SkillCatalog.MonsterProjectileInfo? Projectile = null, int Crit = 0)
     {
         public GameServer.Core.World.DamageType? RandomAddedElement { get; init; }
+        public int? WeaponRollSeed { get; init; }
         public int? RepeatCriticalRoll { get; init; }
         public int RepeatDoubleDamageChance { get; init; }
     }
     public sealed record Action(Ability Ability, uint Target, SpawnedMonster? Victim, (int X, int Y) Aim, double ContactAt, int Generation)
     {
         public bool Started;
+        public bool WarpArrival;
         public double At = ContactAt;
         public Ability? Original;
         public int RepeatIndex, RepeatsRemaining;
@@ -105,6 +109,7 @@ public sealed class GolemState
     public sealed record Pulse(Ability Ability, (int X, int Y) At, double Until, double Interval, bool Follows = false, bool Once = false)
     {
         public double Next;
+        public double DamageMultiplier { get; init; } = 1;
         public readonly HashSet<uint> Hit = [];
     }
 

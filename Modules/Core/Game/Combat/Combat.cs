@@ -382,13 +382,8 @@ public static partial class Game
             extra => SkillArea.RadiusPercent(key => key == SkillArea.BaseIncreased ? Get(key) + extra : Get(key), spell: false))));
     }
 
-    // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
-    public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+    static int MeleeWeaponRangeBonus(SkillCatalog.Unarmed weapon, Func<uint, int> Val)
     {
-        if (!weapon.Melee) return weapon.Range;
-        var ps = CharacterPlayerStats(player);
-        int Val(uint k) => ps.GetValueOrDefault(k) + (skillStats?.GetValueOrDefault(k) ?? 0);
         int bonus = Val(Stat.MeleeRangePlus) + Val(Stat.MeleeWeaponRangePlus);
         string cls = weapon.ItemClass ?? "";
         if (cls is "Staff" or "Warstaff") bonus += Val(Stat.MeleeRangePlusWithStaff);
@@ -401,6 +396,17 @@ public static partial class Game
             bonus += Val(Stat.MeleeRangePlusWithTwoHanded);
         else if (!string.IsNullOrEmpty(cls))
             bonus += Val(Stat.MeleeRangePlusWithOneHanded);
+        return bonus;
+    }
+
+    // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
+    public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
+    {
+        if (!weapon.Melee) return weapon.Range;
+        var ps = CharacterPlayerStats(player);
+        int Val(uint k) => ps.GetValueOrDefault(k) + (skillStats?.GetValueOrDefault(k) ?? 0);
+        int bonus = MeleeWeaponRangeBonus(weapon, Val);
         if (OffhandWeaponFor(player) is not null) bonus += Val(Stat.MeleeRangePlusWhileDualWielding);
         else if (ActiveOffHand(player)?.Type?.Class == "Shield") bonus += Val(Stat.MeleeRangePlusWhileWieldingShield);
         if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0
@@ -2931,7 +2937,8 @@ public static partial class Game
                 if (session.Active && player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(source, SupportedSkill(player, skillId)) && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null)
                 {
-                    ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
+                    ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start,
+                        additionalArrows: TakeBowArrows(player, gem.Effect));
                     pen?.Invoke();
                 }
             });
@@ -3990,7 +3997,7 @@ public static partial class Game
     internal static double CascadeDelay(IReadOnlyDictionary<uint, int> skill, int index) =>
         (1 + index / 2) * .10 * Math.Max(0, 1 + skill.GetValueOrDefault(Stat.SupportSpellCascadeAreaDelayPlusPct) / 100d);
 
-    static List<(int X, int Y)> SpellCascadeAreas(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+    public static List<(int X, int Y)> SpellCascadeAreas(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
         (int X, int Y) from, (int X, int Y) to, int? resolvedRadius = null)
     {
         var areas = new List<(int X, int Y)>();
@@ -4376,6 +4383,7 @@ public static partial class Game
         List<string>? described = null;
         mods = ImpurityHitMods(m, now, mods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: attack);
+        rolled = PlayerDamageTaken.ShiftMonsterHit(m.Effects, rolled);
         var elemental = ReadElementalHitResistances(m, rolled, now, pen, strike, mods);
         var mitigated = rolled.Select((type, range) =>
         {

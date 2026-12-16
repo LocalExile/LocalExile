@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameServer.Core.World;
 
 
 /// <summary>
@@ -10,7 +11,7 @@ using System.Collections.Concurrent;
 /// <see cref="Die"/> takes every gained charge at once. <see cref="Presentation"/> says which charge buffs the client
 /// must get or lose. Not thread-safe: the Gateway calls it in the area's frame.
 /// </summary>
-public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType, double>? gained = null,
+public sealed partial class ChargeSession(Charges.State? state = null, Action<ChargeType, double>? gained = null,
     Func<double>? clock = null, Func<double, double, double>? movingSeconds = null)
 {
     /// <summary>How often the ticker steps (seconds): expiry and periodic gains are this precise.</summary>
@@ -22,9 +23,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     public Charges.State State { get; } = state ?? new();
     internal Player? Owner { get; init; }
     public ChargeDegeneration Degeneration { get; } = new();
-    internal Func<DamageTakenWindow>? DegenerationDamageTime { get; init; }
+    internal Func<DamageType, DamageTakenWindow>? DegenerationDamageTime { get; init; }
     public void SettleDegeneration(double now) => Degeneration.Advance(now, this, movingSeconds ?? ((_, _) => 0),
-        Degeneration.Active && now > Degeneration.At ? DegenerationDamageTime?.Invoke() ?? default : default);
+        Degeneration.Active && now > Degeneration.At ? DegenerationDamageTime : null);
     readonly ConcurrentQueue<ChargeEvent> events = new();
     readonly ChargeGains.Timers timers = new();
     readonly Charges.Limits[] limits = [Default, Default, Default];
@@ -43,6 +44,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     int pendingLife;
     int pendingSelfColdDamage;
     bool enduranceChargeLost;
+    int appliedBowArrows;
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
 
@@ -86,7 +88,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
     }
 
-    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0;
+    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0
+        || State.Brine.Held > 0;
 
     // With nothing held the ticker may have left the rate as it last was (TimesCharges): a gain rolled with these stats
     // is timed by their rate. Held charges keep the ticker's, as their deadlines always did.
@@ -137,15 +140,20 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             Record(ChargeGains.ToMaximumStat(type));
             Record(Charges.MinimumConversionFlag(type));
         }
+        if (Degeneration.Active)
+            foreach (uint key in PlayerDamageTaken.OverTimeShiftStats) Record(key);
         observedOnce = true;
         foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
+        Record(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
         spare = observed;
         observed = seen;
-        if (preservedAny) Woken?.Invoke();
+        bool bowArrowsGone = BowArrows != 0 && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) == 0;
+        if (bowArrowsGone) BowArrows = 0;
+        if (preservedAny || bowArrowsGone) Woken?.Invoke();
     }
 
     int Observed(uint name) => observed.GetValueOrDefault(name);
@@ -169,12 +177,17 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         timers.Reset();
         Degeneration.Clear(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
         LastHitAt = double.NegativeInfinity;
+        bool hadHeldBrine = State.Brine.Held > 0;
         bool any = State.Clear();
         Array.Clear(expected);
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
         enduranceChargeLost = false;
+        bool hadBowArrows = BowArrows != 0;
+        BowArrows = 0;
+        if ((hadHeldBrine || appliedBrine != 0) && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (any || hadBowArrows || hadHeldBrine || appliedBrine != 0) Woken?.Invoke();
         return any;
     }
 
@@ -203,6 +216,26 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         int cold = pendingSelfColdDamage;
         pendingSelfColdDamage = 0;
         return cold;
+    }
+
+    /// <summary>The additional arrows the next bow attack fires: the Frenzy Charges lost on reaching the maximum
+    /// (<see cref="ChargeTriggers.BowArrowsOnMaximumFrenzy"/>). Reaching it again replaces them.</summary>
+    public int BowArrows { get; private set; }
+
+    /// <summary>How often <see cref="BowArrows"/> was set: a Barrage settles its volley when it starts and takes no later arrows.</summary>
+    internal int BowArrowsGains { get; private set; }
+
+    /// <summary>Whether <see cref="BowArrows"/> changed since the last step: the skill records carry the count.</summary>
+    internal bool BowArrowsChanged => BowArrows != appliedBowArrows;
+
+    /// <summary>The bow attack released now fires them.</summary>
+    internal int TakeBowArrows()
+    {
+        int arrows = BowArrows;
+        if (arrows == 0) return 0;
+        BowArrows = 0;
+        Woken?.Invoke();
+        return arrows;
     }
 
     /// <summary>What one step did: whether the charges the stats count changed, and lines for the log.</summary>
@@ -336,6 +369,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+        observed[Charges.ConversionFlag(ChargeType.Endurance)] = stats(Charges.ConversionFlag(ChargeType.Endurance));
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -345,6 +380,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 State.Set(type, set.Count, now, limits[(int)type]);
                 expected[(int)type] = State.Held(type);   // the /charges command is not a loss
             }
+            if (set is { Type: null, Count: 0 }) State.Brine.Clear();
             log.Add(set.Type is { } t ? $"{Charges.Name(t)} charges set to {set.Count}" : "charges cleared");
             return;
         }
@@ -406,7 +442,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (var type in Charges.Types)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
         Settle(now, rng ?? Random.Shared, log);
-        bool changed = false;
+        bool changed = SettleBrine(now, log) | BowArrowsChanged;
+        appliedBowArrows = BowArrows;
         foreach (var type in Charges.Types)
         {
             int count = Effective(type);
@@ -474,12 +511,13 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             log.Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
+        if (TakeBrine(gain, toMaximum, now, rng, log)) return;
         int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
         // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
         // the gain leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
@@ -492,7 +530,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
-        // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple): only the gain that reaches it.
+        // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {
             if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ColdDamageOnMaximumPower) is int selfCold and > 0)
@@ -501,6 +539,11 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 log.Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
             }
             foreach (var trigger in ChargeTriggers.OnMaximum(gain.Type, Observed)) Apply(trigger, now, rng, log);
+            if (gain.Type == ChargeType.Frenzy && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) != 0)
+            {
+                BowArrows = Math.Max(0, now2 - Effective(ChargeType.Frenzy));
+                BowArrowsGains++;
+            }
         }
     }
 
@@ -538,6 +581,6 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         return changes;
     }
 
-    /// <summary>Forgets the buffs sent (a new player object has none).</summary>
-    public void ForgetShown() => Array.Clear(shown);
+    /// <summary>Forgets the buffs sent (a new player object or post-reload session has none).</summary>
+    public void ForgetShown() => State.ForgetPresented();
 }

@@ -115,19 +115,26 @@ public static partial class Game
                 || effects[Stat.DamageCannotBeReflected] != 0 || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
                 || effects[phys ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0) return;
             int reacted;
+            int armour = (int)Math.Clamp(Math.Round(CompanionArmourAt(companion, now)), 0, int.MaxValue);
+            int share = PlayerHitMitigation.ArmourPercent(type, key => effects[key], false);
             if (phys)
             {
-                int armour = (int)Math.Clamp(Math.Round(CompanionArmour(effects,
-                    companion.CurrentEnergyShield?.Invoke() == 0)), 0, int.MaxValue);
-                reacted = DamageModel.Reduce(basis, DamageModel.ArmourReduction(armour, basis)
-                    + effects.PhysicalReduction - CrushReduction(body, now));
+                int physReduction = effects[Stat.NoPhysicalDamageReduction] != 0 ? 0
+                    : effects.PhysicalReduction
+                        + (body.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])
+                        - CrushReduction(body, now);
+                reacted = PlayerHitMitigation.AfterResistance(type, basis, physReduction, 0, armour, share,
+                    effects[Stat.KeystoneSacredBastion] != 0, overwhelm: 0);
             }
             else
             {
                 var resistance = CompanionHitResistance(body, type, now);
-                reacted = (int)Math.Round(basis * (100d - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100d);
-                int elementalReduction = CompanionElementalReduction(body, now);
-                if (elementalReduction != 0) reacted = DamageModel.Reduce(reacted, elementalReduction);
+                bool ignoreResistance = type == DamageType.Lightning
+                    && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
+                reacted = (int)Math.Round(ignoreResistance ? basis
+                    : basis * (100d - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100d);
+                reacted = PlayerHitMitigation.AfterResistance(type, reacted, 0, CompanionElementalReduction(body, now),
+                    armour, share, effects[Stat.KeystoneSacredBastion] != 0, overwhelm: 0);
             }
             int taken = ActorScale.Saturate((long)effects[Stat.ReflectDamageTakenPlusPct]
                 + effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]);

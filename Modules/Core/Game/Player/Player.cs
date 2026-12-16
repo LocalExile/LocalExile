@@ -417,6 +417,7 @@ public static partial class Game
         ClearDoubleStrikeMomentum(player);
         ClearTrauma(player);
         ClearWardBreakOnDeath(player);
+        KeepChillingAreaLightning(player, 0);
         player.StrikeLocations.Clear();   // skill_location_memory is CancelOnDeath
         player.SpiritChieftains.End(AreaTime(player));   // the chieftain minion dies with the player
         player.Totems.KillAll(AreaTime(player));   // and his totems (the tick sends their deaths)
@@ -728,7 +729,17 @@ public static partial class Game
         if (Own(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
             || Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
             fromEs = Math.Min(cost, player.EnergyShield.Current - es);
-        return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
+        uint manaDue = cost - fromEs;
+        bool ignoresInsufficientMana = (Read(Stat.MeleeAttacksUsableWithoutManaCost) != 0
+                && skills.IsAttack(effect) && skills.IsMelee(effect))
+            || Read(Stat.SkillUsableWithInsufficientMana) != 0;
+        if (ignoresInsufficientMana && manaDue > player.PlayerMana)
+        {
+            // Insufficient Mana doesn't prevent the use: pay the Mana that is there instead of refusing it.
+            cost = fromEs + player.PlayerMana;
+            manaDue = player.PlayerMana;
+        }
+        return player.PlayerMana >= manaDue && !(life > 0 && player.PlayerLife <= (uint)life);
     }
 
     // Whether the player can pay a use of the skill now: checked before a use's admission spends a cooldown use or a
@@ -1429,34 +1440,58 @@ public static partial class Game
         double effectSeconds = lethe.Seconds(recoveryFrom, now);
         double groundSeconds = lethe.Seconds(now - seconds, now);
         double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
-        bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
+        double elementalRate = player.Degens.Elemental, fireShare = 1;
+        if (player.NoBurningDamageUntil > recoveryFrom && player.Degens.Fire > 0 && elementalEffectSeconds > 0)
+        {
+            fireShare = DegenSeconds(GuardDamageOverTime(player, DamageType.Fire), lethe, recoveryFrom, now) / elementalEffectSeconds;
+            elementalRate = Math.Max(0, elementalRate - player.Degens.Fire * (1 - fireShare));
+        }
+        bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune
             && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
         bool typedLightning = player.Degens.Elemental > 0
             && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
         Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-        if (player.Degens.Elemental > 0)
-            elementalEffectSeconds *= PlayerDamageTaken.ElementalFinalFactor(incomingStat);
-        int chaosOverTime = player.Degens.Other > 0
-            ? IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) : 0;
-        if (observe || typedLightning || chaosOverTime != 0) player.Degens.GetTypedRates(amounts);
+        if (player.Degens.Elemental > 0 || player.Degens.Other > 0)
+            player.Degens.GetTypedRates(amounts);
+        else amounts.Clear();
+        amounts[(int)DamageType.Fire] *= fireShare;
 
-        // Only the typed part of Other is chaos. Unattributed ground damage has no damage type.
-        double legacyRate = player.Degens.Other;
-        if (chaosOverTime != 0)
+        // Known rates are already resistance-mitigated. Combine increased taken additively, then
+        // apply the final modifiers for their actual type. Keep legacy rates without a type separate.
+        double final = finalTrapTakenFactor ?? GroundFinal();
+        double GroundFinal()
         {
-            ref double typed = ref amounts[(int)DamageType.Chaos];
-            double original = typed;
-            typed *= Math.Max(0, 1 + chaosOverTime / 100d);
-            legacyRate = Math.Max(0, legacyRate - original) + typed;
+            if (incomingStat(Stat.BaseCannotBeDamaged) != 0) return 0;
+            double generic = Math.Max(0, 1 + ((long)incomingStat(Stat.BaseDamageTakenPlusPct)
+                + incomingStat(Stat.DegenEffectPlusPct)) / 100d);
+            return generic > 0 ? trapTakenFactor / generic : PlayerFinalOverTimeTakenFactor(player, incomingStat,
+                player.FlaskEffects.CategoriesAt(now).Life);
         }
-        double legacyChaos = legacyRate * groundSeconds * trapTakenFactor;
+        double TypedRate(DamageType type, double rate) => rate <= 0 ? 0 : rate * final
+            * BaseOverTimeFactor(type, incomingStat, type == DamageType.Chaos && player.InCausticCloud, 0,
+                type == DamageType.Physical && player.Walk.Moving(now))
+            * TypedDotFinalFactor(type, incomingStat);
+        double untypedElemental = Math.Max(0, elementalRate - amounts[(int)DamageType.Fire]
+            - amounts[(int)DamageType.Cold] - amounts[(int)DamageType.Lightning]);
+        double untypedOther = Math.Max(0, player.Degens.Other - amounts[(int)DamageType.Chaos]);
+        double elementalTotal = untypedElemental * trapTakenFactor * PlayerDamageTaken.ElementalFinalFactor(incomingStat);
+        for (int i = 0; i < 5; i++)
+        {
+            var type = (DamageType)i;
+            if (!DamageTypes.IsElemental(type)) continue;
+            amounts[i] = TypedRate(type, amounts[i]);
+            elementalTotal += amounts[i];
+        }
+        ref double typedChaos = ref amounts[(int)DamageType.Chaos];
+        typedChaos = TypedRate(DamageType.Chaos, typedChaos);
+        double legacyChaos = (untypedOther * trapTakenFactor + typedChaos) * groundSeconds;
         chaosGroundDamage = healsChaos ? legacyChaos : 0;
-        elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
-        double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
+        elementalGroundDamage = elementalTotal * elementalEffectSeconds;
+        double elementalDamage = healsElemental ? 0 : elementalGroundDamage;
         double legacyChaosDamage = healsChaos ? 0 : legacyChaos;
         // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
         double lightningDamage = typedLightning && !healsElemental
-            ? amounts[(int)DamageType.Lightning] * elementalEffectSeconds * trapTakenFactor : 0;
+            ? amounts[(int)DamageType.Lightning] * elementalEffectSeconds : 0;
         if (!typedLightning)
         {
             trapCarry += player.LightningGroundDotCarry;
@@ -1466,10 +1501,16 @@ public static partial class Game
         trapCarry += Math.Max(0, elementalDamage - lightningDamage);
         legacyChaosCarry += legacyChaosDamage;
         double priorPhysicalTrapCarry = physicalTrapCarry;
-        int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
-        int lightningWhole = (int)Math.Truncate(player.LightningGroundDotCarry);
-        player.LightningGroundDotCarry -= lightningWhole;
-        int legacyChaosWhole = (int)Math.Truncate(legacyChaosCarry); legacyChaosCarry -= legacyChaosWhole;
+        // Match TakenOverTime at whole-point boundaries, retaining real fractions between frames.
+        static int Whole(ref double carry)
+        {
+            int whole = (int)Math.Clamp(Math.Floor(carry + 1e-9), 0, int.MaxValue);
+            carry = Math.Max(0, carry - whole);
+            return whole;
+        }
+        int trapWhole = Whole(ref trapCarry);
+        int lightningWhole = Whole(ref player.LightningGroundDotCarry);
+        int legacyChaosWhole = Whole(ref legacyChaosCarry);
         int groundWhole = ActorScale.Saturate((long)trapWhole + lightningWhole + legacyChaosWhole);
         if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
@@ -1478,7 +1519,7 @@ public static partial class Game
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
-                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : elementalSeconds) * trapTakenFactor;
+                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : elementalSeconds);
                 known += amounts[i];
             }
             amounts[5] = Math.Max(0, elementalDamage + legacyChaosDamage - known);
@@ -1511,16 +1552,13 @@ public static partial class Game
             double physicalSeconds = DegenSeconds(GuardDamageOverTime(player, DamageType.Physical), lethe, recoveryFrom, now);
             double bloodRage = Math.Min(player.Degens.Physical, BloodRageDegen(player));
             double otherPhysical = Math.Max(0, player.Degens.Physical - bloodRage);
-            double stepRate = otherPhysical * trapTakenFactor;
+            double stepRate = TypedRate(DamageType.Physical, otherPhysical);
             if (bloodRage > 0)
             {
                 stats ??= CharacterPlayerStats(player);
-                double physFactor = 1 - Math.Clamp(PlayerDamageReduction(player, stats).Physical,
+                double physFactor = 1 - Math.Clamp(PlayerDamageReduction(player, stats, hit: false).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
-                double finalFactor = finalTrapTakenFactor ?? (incomingStat(Stat.BaseCannotBeDamaged) > 0 ? 0
-                    : incomingStat(Stat.BaseDamageTakenPlusPct) + incomingStat(Stat.DegenEffectPlusPct) <= -100 ? 1
-                    : trapTakenFactor / (1 + (incomingStat(Stat.BaseDamageTakenPlusPct)
-                        + incomingStat(Stat.DegenEffectPlusPct)) / 100.0));
+                double finalFactor = final * Math.Max(0, 1 + incomingStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100d);
                 stepRate += bloodRage * physFactor * BloodRageTakenFactor(player, stats, now, incomingStat) * finalFactor;
             }
             physicalTrapCarry += stepRate * physicalSeconds;
@@ -1530,7 +1568,7 @@ public static partial class Game
                 * MonsterPrideTakenFactorLocked(player, now);
         double physicalDamage = Math.Max(0, physicalTrapCarry - priorPhysicalTrapCarry);
         stepDotDamage = elementalDamage + legacyChaosDamage + physicalDamage;
-        int physicalWhole = (int)Math.Truncate(physicalTrapCarry); physicalTrapCarry -= physicalWhole;
+        int physicalWhole = Whole(ref physicalTrapCarry);
         if (physicalWhole > 0)
             lifeTrap = (int)Math.Min(int.MaxValue,
                 (long)lifeTrap + DamagePlayerNonChaosOverTime(player, DamageType.Physical, physicalWhole, now, incomingStat));
@@ -1890,6 +1928,8 @@ public static partial class Game
                     player.LastStunnedOrBlockedStunAt = double.NegativeInfinity;
                     player.LastStoppedTakingDotAt = double.NegativeInfinity;
                     player.TakingDotLastTick = false;
+                    player.LastStoppedTakingFireAt = player.NoBurningDamageUntil = player.TakingHazardFireUntil = double.NegativeInfinity;
+                    player.TakingFireLastTick = false;
                     dotOnset = double.NegativeInfinity;
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
@@ -1974,6 +2014,7 @@ public static partial class Game
                     }
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
+                    else player.StationarySince = Math.Max(player.StationarySince, player.Walk.LastDisplacementAt);
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
                         || MapChaosDegenPerSecond(player) > 0
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
@@ -1992,25 +2033,34 @@ public static partial class Game
                     }
                     if (takingDotNow && !player.TakingDotLastTick) dotOnset = recoveryFrom;
                     player.TakingDotLastTick = takingDotNow;
+                    bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
+                    bool canTakeFire = !player.Immune && !InGracePeriod(player) && RecoveryStat(Stat.BaseCannotBeDamaged) == 0
+                        && !PlayerImmunities(player, recoveryStats).Contains(DamageType.Fire) && !healsElemental;
+                    bool takingFireNow = canTakeFire && (burnPerSecond > 0 || TakesFireOverTime(player, now, RecoveryStat));
+                    if (player.TakingFireLastTick && !takingFireNow) player.LastStoppedTakingFireAt = now;
+                    player.NoBurningDamageUntil =
+                        RecoveryStat(Stat.TakeNoFireDamageOverTimeIfStoppedTakingFireDamageOverTimeRecently) != 0
+                            ? player.LastStoppedTakingFireAt + RecentEvents.WindowSeconds : double.NegativeInfinity;
+                    // Fire that takes nothing is not burning damage taken: its end starts no new four seconds.
+                    player.TakingFireLastTick = takingFireNow && now >= player.NoBurningDamageUntil;
                     var lethe = takingDotNow && now < dotOnset + 1 + seconds && RecoveryStat(Stat.KeystoneLetheShade) != 0
                         ? new DamageTakenWindow(dotOnset, dotOnset + 1, .5) : default;
                     double unhingedFinal = Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
-                    double finalTrapTakenFactor = finalTakenFactor * unhingedFinal;
                     double trapTakenFactor = takenFactor * unhingedFinal;
-                    var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
-                        ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    var burnWindow = burnPerSecond > 0 ? GuardDamageOverTime(player, DamageType.Fire) : default;
+                    // The ground's elements share a window; what its Fire part takes less is worked out there.
+                    var elementalWindow = player.Degens.Elemental > 0 ? GuardDamageOverTime(player, DamageType.Cold) : default;
                     int burnTakenPct = ActorScale.Saturate((long)RecoveryStat(Stat.BaseDamageTakenPlusPct)
                         + RecoveryStat(Stat.DegenEffectPlusPct));
                     double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now, burnTakenPct))
-                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * finalTakenFactor;
+                        * DegenSeconds(burnWindow, lethe, recoveryFrom, now) * finalTakenFactor;
                     burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
-                    bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
                         elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,
                         out double elementalGroundDamage, out double chaosGroundDamage, out double stepDotDamage,
-                        recoveryStats, lethe, finalTrapTakenFactor);
+                        recoveryStats, lethe, finalTakenFactor);
                     var (dissolutionActive, _, trapLoss) = ResolveRecoveryOverTimeLoss(
                         player, lifeBurn, lifeTrap, now, recoveryStats, RecoveryStat, ref lifeCap);
                     double lifeRecharge = AdvanceKeystoneRecovery(player, recoveryFrom, now, lifeBefore < lifeCap, RecoveryStat);
@@ -2140,7 +2190,7 @@ public static partial class Game
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
                     double elementalHealing = healsElemental && !player.Immune && !LifeRecovery.NonLeechBlocked(RecoveryStat)
-                        ? burnWhole + elementalGroundDamage * trapTakenFactor : 0;
+                        ? burnWhole + elementalGroundDamage : 0;
                     elementalHealingCarry = elementalHealing > 0 ? elementalHealingCarry + elementalHealing : 0;
                     double wholeHealing = Math.Truncate(elementalHealingCarry);
                     elementalHealingCarry -= wholeHealing;
@@ -2521,7 +2571,8 @@ public static partial class Game
 
     static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
-        ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own);
+        ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+            * UnboundAvatarElementalMore(player, playerStats);
 
     static double ScaleRighteousFireDps(double basis,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own)

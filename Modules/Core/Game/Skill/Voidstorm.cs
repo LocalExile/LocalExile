@@ -25,7 +25,7 @@ public static partial class Game
         GameArea? voidstormBlindArea;
         long nextVoidstormBlindAt;
 
-        internal void RainImpact(ProjectileUse use, ProjectileVector at, ProjectileAreaRecipe recipe)
+        public void RainImpact(ProjectileUse use, ProjectileVector at, ProjectileAreaRecipe recipe)
         {
             Runtime.Impact(use, at, recipe);
             if (use.Payload is ProjectileOffense { VoidstormDriver: { } driver } shot)

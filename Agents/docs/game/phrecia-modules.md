@@ -1,7 +1,7 @@
 # Phrecia Ascendancies mod
 
 The mod `phreciaascendancies` in LocalExile-Mods (once the Legacy module `PhreciaAscendancies`) owns the existing
-Phrecia family's class capabilities, opt-ins, read-only installed-graph verification, allocated node-stat sources and
+Phrecia family's class capabilities, read-only installed-graph verification, allocated node-stat sources and
 native graph selector.
 It brings the Phrecia league, whose `league.json` lists it and the mod `idols` (`"mods"`) beside the standard game
 modules. Any other league can list `phreciaascendancies` independently.
@@ -9,25 +9,20 @@ League lists are startup configuration; rebuilding the mod reloads its code.
 
 ## Scope
 
-The initial extraction preserves Gambler, Antiquarian and Aristocrat from main.
-Their class descriptors live under `Classes/<Name>`; a class is enabled only after its implementation is supported.
-The mod builds all 19 identities (`AscendancyCatalog.Build`) while it is loaded, without making unfinished classes
-playable; with the mod away a saved choice is kept and the character is refused at entry.
-Behemoth adds its descriptor and node sources under `Classes/Behemoth`; its reusable stat-driven engines stay in Game.
-Whisperer adds its exact Deadeye/Ranger descriptor and reusable Mana/Recoup/Blind engines in a separate dependent PR.
-Harbinger remains separate work.
-Other contributors' classes are not copied into this prerequisite.
+All 19 implemented class descriptors live under `Classes/<Name>` and are enabled when the mod is loaded for the
+player's league. The mod builds all 19 identities (`AscendancyCatalog.Build`) from the server's combined `phrecia`
+passive graph; with the mod away a saved choice is kept and the character is refused at entry.
+The league that lists the mod owns the native class selector: its `GraphSelector` (stat 21146) is sent for unascended
+characters and saved Phrecia selections, and C→S 0x39 resolves the chosen `Ascendancy.dat` row to the Phrecia identity
+after Izaro is beaten. `gm-commands`' `/ascendancy phrecia <Class>` still selects directly for development.
 Idols are their own mod, `idols`, listed by the league beside this one; neither depends on the other.
 See [Idols](idols.md).
 
-The existing `Game_VERIFIED_GAMBLER`, `Game_VERIFIED_ANTIQUARIAN` and `Game_VERIFIED_ARISTOCRAT`
-opt-ins still require the reviewed combined 3.29.3b graph installed separately.
-Behemoth uses the same read-only boundary behind `Game_VERIFIED_BEHEMOTH=1`.
-Whisperer uses `Game_VERIFIED_WHISPERER=1` and the current packed graph boundary; see [Whisperer](whisperer.md).
-Harbinger uses `Game_VERIFIED_HARBINGER=1`; see [Harbinger](harbinger.md).
-The mod verifies the original and alternate graph bytes read-only.
-It never installs, repairs or writes the client archive.
-Normal and unascended characters have no alternate-graph verification requirement.
+The server half verifies the installed ordinary and original/combined alternate graph bytes read-only on admission;
+it never installs, repairs or writes the client archive. The mod's optional LECE client half supplies the combined
+3.29.3c graph (`Metadata/AlternateSkillGraphs/CustomAscendancyPassiveSkillGraph.psg`) as a declared replaced stock
+path through LECE's read-only file overlay. Without it the client uses the stock alternate graph (missing 29 current
+ordinary nodes); ordinary characters and leagues without alt ascendancies never read the overlay.
 
 ## Engine boundary and progress
 
@@ -39,7 +34,8 @@ The existing allocation, connectivity, awards, paid refund and compare-and-save 
 Save family, stable identity, revision, nodes, awards and unknown fields keep their existing representation.
 
 `AscendancyPolicies` admits an optional family only when its provider is loaded, its host generation is active,
-the connection's league lists that provider and the class has its compatibility opt-in.
+the connection's league lists that provider and the class is supported; the native selector maps rows through
+`SelectorFamily` for unascended characters in a league listing one optional provider.
 Selection, pre-inventory admission, point awards and passive mutations use that same boundary.
 The command lists available choices only.
 A missing provider or unsupported saved identity refuses admission before inventory preparation and save normalization.

@@ -105,6 +105,35 @@ public static partial class Game
         return values;
     }
 
+    public const ushort BastionPrismplateBuffRow = 2609;
+    public const ushort BastionInvulnerabilityBuffRow = 848;
+
+    static bool IsBastionProtectionRow(ushort row) =>
+        row is BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow;
+
+    public static void GrantBastionProtectionLocked(Player recipient, ActiveCompanion? companion, uint caster,
+        bool invulnerable, double seconds, double now)
+    {
+        ushort row = invulnerable ? BastionInvulnerabilityBuffRow : BastionPrismplateBuffRow;
+        (uint Key, int Value)[] stats = invulnerable
+            ? [(Stat.BaseCannotBeDamaged, 1), (Stat.CannotDie, 1)]
+            : [(Stat.ArmourPctAppliesToFireColdLightningDamage, 10)];
+        var gift = new WarcryGrant(recipient.Area, row, caster, now + seconds, stats);
+        if (companion is not null)
+            ReceiveWarcry(recipient.Area, companion.EntityId, MinionWarcryGrants.GetOrCreateValue(companion.Monster), gift, now);
+        else
+        {
+            ReceiveWarcry(recipient.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+            UpdateWarcryStats(recipient);
+        }
+    }
+
+    public static int BastionProtectionStat(GameArea area, SpawnedMonster recipient, ushort row, double now) =>
+        MinionWarcryGrants.TryGetValue(recipient, out var grants)
+            ? grants.Where(grant => grant.Area == area && grant.Row == row && grant.Until > now)
+                .Select(grant => grant.Values[0].Value).DefaultIfEmpty().Max() : 0;
+
     sealed record WarcryGrant(GameArea Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0)
     {
         public double ContinuousSince { get; init; }
@@ -132,7 +161,7 @@ public static partial class Game
         if (grants is null) return;
         AddWarcryStats(grants, area, now, stats, stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         foreach (var grant in grants)
-            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or InspiringCryBuffRow && grant.Area == area && grant.Until > now)
+            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or InspiringCryBuffRow or BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
         AddEscalation(grants, area, now, stats);
     }
@@ -160,8 +189,11 @@ public static partial class Game
                     strongest = competing < strength || competing == strength && i < j;
                 }
                 if (strongest && value != 0)
-                    stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key),
-                        ScaleReceivedBuff(value, receivedEffect));
+                {
+                    int applied = key is Stat.BaseCannotBeDamaged or Stat.CannotDie
+                        ? value : ScaleReceivedBuff(value, receivedEffect);
+                    stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), applied);
+                }
             }
         }
     }
@@ -169,13 +201,14 @@ public static partial class Game
     static void ReceiveWarcry(GameArea area, uint entity, List<WarcryGrant> grants, WarcryGrant gift, double now)
     {
         double since = now;
-        foreach (var grant in grants)
-            if (grant.Area == area && grant.Until > now)
-                since = Math.Min(since, grant.ContinuousSince);
+        if (!IsBastionProtectionRow(gift.Row))
+            foreach (var grant in grants)
+                if (grant.Area == area && grant.Until > now && !IsBastionProtectionRow(grant.Row))
+                    since = Math.Min(since, grant.ContinuousSince);
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
         grants.Add(gift with { ContinuousSince = since });
         double seconds = gift.Until - now;
-        if (gift.Row is VengefulCryBuffRow or InspiringCryBuffRow)
+        if (gift.Row is VengefulCryBuffRow or InspiringCryBuffRow or BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow)
         {
             area.Buffs.Set(entity, BuffRows.Spec(gift.Row, gift.Source,
                 gift.Values.ToDictionary(v => v.Key, v => v.Value), seconds));
@@ -200,6 +233,46 @@ public static partial class Game
             MarkPlayerStats(recipient, PlayerStatStep.Sources);
             UpdateWarcryStats(recipient);
         }
+    }
+
+    public static void GrantCompanionRallyingCryLocked(Player owner, uint sourceId, SpawnedMonster companion,
+        DamagePacket weapon, IReadOnlyDictionary<uint, int> own, (int X, int Y) at, double now)
+    {
+        var actor = companion.Effects.Stats;
+        int Get(uint key) => ActorScale.Add(key, actor.GetValueOrDefault(key), own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0 || weapon.IsZero) return;
+        int radius = SkillArea.Radius(45, Get, spell: false);
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.GetValueOrDefault, own.GetValueOrDefault);
+        if (seconds <= 0 || radius <= 0) return;
+        int players = (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner)
+            .Count(ally => ally.Area == owner.Area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                && Dist(ally.Walk.Position(now), at) <= radius);
+        int power = WarcryPowerAt(owner, at, radius, now, "RallyingCry", actor, players,
+            NearbyRallyingTotems(owner, at, radius), own, excludeActor: sourceId);
+        double buffEffect = Math.Max(0, 1 + (Get(Stat.WarcryBuffEffectPlusPct) + (double)Get(Stat.SkillBuffEffectPlusPct)
+            + Get(Stat.RallyingCryBuffEffectPlusPct)) / 100);
+        double fraction = Math.Clamp(power, 0, 30) / 5 * own.GetValueOrDefault(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower)
+            * buffEffect / 100d;
+        if (fraction <= 0) return;
+        var values = RallyingCryDamage(weapon, fraction);
+        var gift = new WarcryGrant(owner.Area, RallyingCryBuffRow, sourceId, now + seconds, values, values.Sum(v => (long)v.Value));
+        foreach (var recipient in (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner))
+        {
+            if (recipient.Area != owner.Area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0
+                || Dist(recipient.Walk.Position(now), at) > radius) continue;
+            ReceiveWarcry(owner.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+            UpdateWarcryStats(recipient);
+        }
+        double minionEffect = Math.Max(0, 1 + own.GetValueOrDefault(Stat.RallyingCryBuffEffectOnMinionsPlusPctFinal) / 100d);
+        var minionValues = RallyingCryDamage(weapon, fraction * minionEffect);
+        var ownMinionGift = gift with { Values = minionValues, Strength = minionValues.Sum(v => (long)v.Value) };
+        foreach (var (id, ally) in owner.Area.MonstersNear(at, radius))
+            if (id != sourceId && !ally.Hostile && !ally.Dead && ally.Life > 0
+                && RallyingCryAlly(ally) && !RallyingCryMirage(ally) && Dist(ally.Walk.Position(now), at) <= radius)
+                ReceiveWarcry(owner.Area, id, MinionWarcryGrants.GetOrCreateValue(ally),
+                    ally.SummonerId == sourceId ? ownMinionGift : gift, now);
     }
 
     static WarcryGrant? ActiveSelfEnduringCry(Player player, double now) =>
@@ -295,7 +368,7 @@ public static partial class Game
         double since = now, until = now;
         foreach (var grant in grants)
         {
-            if (grant.Area != area || grant.Until <= now) continue;
+            if (grant.Area != area || grant.Until <= now || IsBastionProtectionRow(grant.Row)) continue;
             since = Math.Min(since, grant.ContinuousSince);
             until = Math.Max(until, grant.Until);
         }
@@ -392,6 +465,29 @@ public static partial class Game
         return affectedAllies;
     }
 
+    public static void GrantCompanionInfernalCryLocked(Player owner, SpawnedMonster companion,
+        IReadOnlyDictionary<uint, int> own, (int X, int Y) at, int radius, double now)
+    {
+        var actor = companion.Effects.Stats;
+        int Get(uint key) => ActorScale.Add(key, actor.GetValueOrDefault(key), own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0) return;
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.GetValueOrDefault, own.GetValueOrDefault);
+        if (seconds <= 0) return;
+        double buffEffect = Math.Max(0, 1 + (Get(Stat.WarcryBuffEffectPlusPct) + (double)Get(Stat.SkillBuffEffectPlusPct)) / 100);
+        int power = WarcryPowerAt(owner, at, radius, now, "InfernalCry", actor, 0, own: own);
+        if (WarcryBuffStats("InfernalCry", power, buffEffect, own.GetValueOrDefault) is not { } values
+            || values[0].Value <= 0) return;
+        var gift = new WarcryGrant(owner.Area, InfernalCryBuffRow, companion.ObjectId, now + seconds, values);
+        foreach (var recipient in (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner))
+        {
+            if (recipient.Area != owner.Area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0
+                || Dist(recipient.Walk.Position(now), at) > radius) continue;
+            ReceiveWarcry(owner.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            UpdateWarcryStats(recipient);
+        }
+    }
+
     static bool RallyingCryMirage(SpawnedMonster ally) =>
         ally.Variety?.Id.StartsWith("Metadata/Monsters/MirageWarrior/", StringComparison.Ordinal) == true;
 
@@ -419,9 +515,9 @@ public static partial class Game
         return count;
     }
 
-    static int WarcryPowerAt(Player player, (int X, int Y) at, int radius, double now, string effectId,
+    public static int WarcryPowerAt(Player player, (int X, int Y) at, int radius, double now, string effectId,
         IReadOnlyDictionary<uint, int> stats, int nearbyAllies, int nearbyTotems = 0,
-        IReadOnlyDictionary<uint, int>? own = null)
+        IReadOnlyDictionary<uint, int>? own = null, uint excludeActor = 0)
     {
         int Get(uint key) => own is null ? stats.GetValueOrDefault(key)
             : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key));
@@ -434,7 +530,7 @@ public static partial class Game
             _ => 0
         });
         bool rallying = effectId == "RallyingCry";
-        long nearby = player.Area.Monsters.Values.Where(m => !m.Dead && m.Life > 0
+        long nearby = player.Area.Monsters.Values.Where(m => (excludeActor == 0 || m.ObjectId != excludeActor) && !m.Dead && m.Life > 0
             && (m.Hostile || rallying && RallyingCryAlly(m)) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
         if (rallying) nearby += 5L * nearbyAllies + nearbyTotems;
         return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));
@@ -776,7 +872,6 @@ public static partial class Game
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental, invertElemental: invert);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
-                    uint lifeBefore = m.Life;
                     int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
                     int criticalMultiplier = 100;
                     if (critical)
@@ -790,10 +885,12 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId, critical: critical);
-                    var cull = Cull.Of(stats, null, critical, spell: false, weaponHit: false);
+                    var rolledStun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, null, true);
+                    var cull = StunCullsLocked(ref rolledStun, Cull.Of(stats, null, critical, spell: false, weaponHit: false),
+                        m, stats, null, now, rng);
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
-                    StunHit? stun = null;
+                    StunHit? stun = damage > 0 ? rolledStun : null;
                     if (applied.Life > 0 && damage > 0)
                     {
                         var poisonOnTarget = default(MonsterPoisons.Settings);
@@ -807,7 +904,6 @@ public static partial class Game
                         ApplySecondaryExplosionOnHitLocked(player, targetId, m, resisted, critical, criticalMultiplier,
                             stats, null, -1, true, centreNow, now, rng, poisonOnTarget, blind);
                         SecondaryExplosionIgnite(player, targetId, m, igniteOnTarget, contact, critical, now, stats, null, true);
-                        stun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, null, lifeBefore, true);
                     }
                     if (applied.StageStarts)
                     {

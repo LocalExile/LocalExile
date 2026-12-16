@@ -280,6 +280,30 @@ public sealed class MonsterPoisons
 
     public double Until => active.Count == 0 ? 0 : active.Max(p => p.Until);
 
+    /// <summary>Seconds with any poison and seconds summed over all stacks, before Advance removes expired ones.</summary>
+    public (double Poisoned, double Stacked) ActiveSeconds(double from, double until)
+    {
+        if (from >= until || active.Count == 0) return default;
+        // Normally appended in combat order. Delayed hits can arrive with an earlier start.
+        List<Poison> ordered = active;
+        for (int i = 1; i < active.Count; i++)
+            if (active[i].From < active[i - 1].From)
+            {
+                ordered = [.. active.OrderBy(p => p.From)];
+                break;
+            }
+        double covered = from, poisoned = 0, stacked = 0;
+        foreach (var poison in ordered)
+        {
+            double start = Math.Max(from, poison.From), end = Math.Min(until, poison.Until);
+            if (start >= end) continue;
+            stacked += end - start;
+            poisoned += Math.Max(0, end - Math.Max(covered, start));
+            covered = Math.Max(covered, end);
+        }
+        return (poisoned, stacked);
+    }
+
     public int Stacks(double now)
     {
         int count = 0;
@@ -361,15 +385,19 @@ public sealed class MonsterPoisons
     /// <summary>The same advance, also reporting the end of the last cut where the active stacks dealt positive damage:
     /// not the frame time, and null when no positive mitigated subinterval existed.</summary>
     public int Advance(double until, double factor, out double? lastDamageAt, uint? lifeAtStart = null)
-        => Advance(until, factor, out lastDamageAt, lifeAtStart, null, null);
+        => (int)Advance(until, factor, out lastDamageAt, lifeAtStart, null, null, round: true);
+
+    /// <summary>Advances once and leaves rounding to a recipient that routes the raw damage to multiple pools.</summary>
+    public double AdvanceUnrounded(double until, out double? lastDamageAt) =>
+        Advance(until, 1, out lastDamageAt, null, null, null, round: false);
 
     public double AccruedThrough => last;
 
     public int Advance(double until, IEnumerable<double> boundaries, Func<double, double> factorAt, uint? lifeAtStart) =>
-        Advance(until, 0, out _, lifeAtStart, boundaries, factorAt);
+        (int)Advance(until, 0, out _, lifeAtStart, boundaries, factorAt, round: true);
 
-    int Advance(double until, double factor, out double? lastDamageAt, uint? lifeAtStart,
-        IEnumerable<double>? boundaries, Func<double, double>? factorAt)
+    double Advance(double until, double factor, out double? lastDamageAt, uint? lifeAtStart,
+        IEnumerable<double>? boundaries, Func<double, double>? factorAt, bool round)
     {
         lastDamageAt = null;
         if (active.Count == 0 || !(until > last)) return 0;
@@ -402,6 +430,11 @@ public sealed class MonsterPoisons
         }
         last = until;
         active.RemoveAll(p => p.Until <= until);
+        if (!round)
+        {
+            carry = 0;
+            return damage;
+        }
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
         return whole;

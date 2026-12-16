@@ -78,6 +78,9 @@ public static class PlayerDamageTaken
         ..PurityShifts,
     ];
 
+    internal static readonly uint[] OverTimeShiftStats = OverTimeShifts.Select(s => s.Stat)
+        .Append(Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage).Distinct().ToArray();
+
     const uint Increased = Stat.BaseDamageTakenPlusPct, ElementalIncreased = Stat.ElementalDamageTakenPlusPct,
         MeleeIncreased = Stat.MeleeDamageTakenPlusPct, SpellIncreased = Stat.BaseSpellDamageTakenPlusPct,
         FlatPhysicalFromAttacks = Stat.PhysicalAttackDamageTakenPlus,
@@ -99,9 +102,9 @@ public static class PlayerDamageTaken
     static readonly uint[] TypedAvoidStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"avoid_{t.ToString().ToLowerInvariant()}_damage_%"))];
     static readonly string[] ShiftScaleInputs = ["shift_pct"];
 
-    static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
+    internal static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
 
-    static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
+    internal static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
 
     static uint TypedAvoid(DamageType type) => TypedAvoidStats[(int)type];
 
@@ -232,14 +235,12 @@ public static class PlayerDamageTaken
         long elemInc = DamageTypes.IsElemental(type) ? (long)get(ElementalIncreased) + get(ItemChargeDefences.ElementalHitTaken) : 0;
         int meleeInc = melee ? get(MeleeIncreased) : 0, spellInc = spell ? get(SpellIncreased) : 0,
             projInc = projectile ? get(Stat.ProjectileDamageTakenPlusPct) : 0,
-            leechInc = get(Leeching) != 0 ? get(WhileLeeching) : 0;
+            leechInc = IncomingResourceDefences.IncreasedWhileLeeching(get);
         int code = ActorScale.Saturate((long)genericInc + typedInc + elemInc + meleeInc + spellInc + projInc + leechInc);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("player_taken_increased_pct", code, IncreasedInputs,
                 [genericInc, typedInc, elemInc, meleeInc, spellInc, projInc, leechInc]), int.MinValue, int.MaxValue);
     }
-
-    const uint Leeching = Stat.IsLeeching, WhileLeeching = Stat.DamageTakenPlusPctWhileLeeching;
 
     /// <summary>"+X Physical Damage taken from Hits" and the other types' (PoB's takenFlat), plus "... Physical Damage taken
     /// from Attack Hits" for an attack, added to the type's damage after resistance and armour.</summary>
@@ -305,6 +306,26 @@ public static class PlayerDamageTaken
     public static DamagePacket Shift(DamagePacket hit, Func<uint, int> get) => Shift(hit, get, Shifts);
 
     public static DamagePacket ShiftOverTime(DamagePacket damage, Func<uint, int> get) => Shift(damage, get, OverTimeShifts);
+
+    // Monster effects are snapshots. Check for relevant stats once per snapshot so ordinary hits
+    // don't scan every shift rule or allocate a stat reader.
+    sealed record MonsterShifts(bool Hit, bool OverTime);
+    static readonly RuleTable<MonsterModEffects, MonsterShifts> MonsterShiftRules = new();
+
+    static MonsterShifts ReadShifts(MonsterModEffects effects)
+    {
+        bool extra = effects[Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage] > 0;
+        return new(extra || Shifts.Any(rule => effects[rule.Stat] != 0),
+            extra || OverTimeShifts.Any(rule => effects[rule.Stat] != 0));
+    }
+
+    internal static DamagePacket ShiftMonsterHit(MonsterModEffects effects, DamagePacket damage) =>
+        effects.Stats.Count != 0 && MonsterShiftRules.GetValue(effects, ReadShifts).Hit
+            ? Shift(damage, effects.Stats.GetValueOrDefault) : damage;
+
+    internal static DamagePacket ShiftMonsterDot(MonsterModEffects effects, DamagePacket damage) =>
+        effects.Stats.Count != 0 && MonsterShiftRules.GetValue(effects, ReadShifts).OverTime
+            ? ShiftOverTime(damage, effects.Stats.GetValueOrDefault) : damage;
 
     static DamagePacket Shift(DamagePacket damage, Func<uint, int> get, (uint Stat, DamageType[] From, DamageType To)[] shifts)
     {

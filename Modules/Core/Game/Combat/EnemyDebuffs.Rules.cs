@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -145,6 +146,7 @@ public static partial class Game
     {
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         MaddeningPresenceOf.Remove(player);
+        KeepChillingAreaLightning(player, 0);
         ForgetAscendancyBuffs(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
@@ -896,6 +898,7 @@ public static partial class Game
         bool malediction = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveMalediction) != 0;
         bool blindMalediction = cursing && playerStats.GetValueOrDefault(Stat.EnemiesBlindedByYouHaveMalediction) != 0;
         int lifeReserved = cursing ? playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyLifeReservedByStatPct) : 0;
+        KeepChillingAreaLightning(player, cursing ? playerStats.GetValueOrDefault(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) : 0);
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
@@ -1149,7 +1152,8 @@ public static partial class Game
             m.UnnervedUntil = double.NegativeInfinity;
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
-        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
+        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil),
+            Math.Max(m.AbyssalHinderedUntil, BlightHinder(m, now).Until));
         hinderUntil = Math.Max(hinderUntil, CurseHinder(m, now).Until);
         if (m.WitherHinders is { } witherHinders)
         {
@@ -1353,7 +1357,7 @@ public static partial class Game
         // Its next timed change: a debuff or curse ending.
         void Next(double until) { if (until > now && until < wake) wake = until; }
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
-        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil);
+        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil); Next(m.AbyssalHinderedUntil);
         Next(BlightHinder(m, now).Until);
         if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);
@@ -1447,11 +1451,38 @@ public static partial class Game
             PhysicalEnemyAuras.Remove(monster);
     }
 
+    readonly record struct CompanionPride(Player Owner, uint Id, int Radius, int Min, int Max, double Entered);
+    static readonly RuleTable<SpawnedMonster, Dictionary<SpawnedMonster, CompanionPride>> CompanionPrideSources = new();
+
+    public static void SetCompanionPrideLocked(Player owner, uint id, SpawnedMonster source, SpawnedMonster target,
+        int radius, int minimum, int maximum, double now)
+    {
+        if (maximum <= 0)
+        {
+            if (CompanionPrideSources.TryGetValue(target, out var active) && active.Remove(source) && active.Count == 0)
+                CompanionPrideSources.Remove(target);
+            return;
+        }
+        var sources = CompanionPrideSources.GetOrCreateValue(target);
+        double entered = sources.TryGetValue(source, out var previous) ? previous.Entered : now;
+        sources[source] = new(owner, id, radius, minimum, maximum, entered);
+    }
+
     static (double Pride, int Flesh) PhysicalEnemyAuraTaken(SpawnedMonster monster, double now, bool hit)
     {
         // Keep fixed scalar modifiers that a caller set independently of a player aura.
         double pride = SpectrePrideTaken(monster, now, double.IsNaN(monster.PrideSince) ? monster.PridePhysicalMore : 0);
         int flesh = hit && monster.FleshFrom is null ? monster.TakenFromPlayer.Physical : 0;
+        if (CompanionPrideSources.TryGetValue(monster, out var companions))
+            foreach (var (source, aura) in companions)
+            {
+                var owner = aura.Owner;
+                if (source.Dead || owner.Closed || owner.LeavingArea || owner.PlayerLife == 0
+                    || owner.Companion?.EntityId != aura.Id || !ReferenceEquals(owner.Area.Monsters.GetValueOrDefault(aura.Id), source)) continue;
+                double at = double.IsNaN(now) ? AreaTime(owner) : now;
+                if (Dist(source.Walk.Position(at), monster.Walk.Position(at)) <= aura.Radius)
+                    pride = Math.Max(pride, AuraCatalog.PridePhysicalMore(aura.Min, aura.Max, at - aura.Entered));
+            }
         if (!PhysicalEnemyAuras.TryGetValue(monster, out var sources)) return (pride, flesh);
 
         foreach (var (source, aura) in sources)
@@ -1470,6 +1501,30 @@ public static partial class Game
             }
         }
         return (pride, flesh);
+    }
+
+    // Algor Mortis: the players of an area whose Chilling Areas also grant increased Lightning Damage taken. A hit or a
+    // burn asks where the monster stands then, so a monster that enters or leaves a Chilling Area needs no step.
+    static readonly RuleTable<GameArea, ConcurrentDictionary<Player, int>> ChillingAreaLightning = new();
+
+    static void KeepChillingAreaLightning(Player player, int pct)
+    {
+        if (pct > 0) ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct;
+        else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.TryRemove(player, out _);
+    }
+
+    /// <summary>The increased Lightning Damage a monster takes in the Chilling Areas of Algor Mortis's wearers. It is the
+    /// same modifier from each of them, so only the strongest counts.</summary>
+    static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
+    {
+        if (monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
+            || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
+        int taken = 0;
+        foreach (var (player, pct) in players)
+            if (pct > taken && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+                && InOwnedChillingArea(player, monster, double.IsNaN(now) ? AreaTime(player) : now))
+                taken = pct;
+        return taken;
     }
 
     // The blind auras: the hostile monsters in their zones that can be blinded.

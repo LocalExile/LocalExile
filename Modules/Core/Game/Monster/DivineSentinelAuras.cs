@@ -95,8 +95,11 @@ public static partial class Game
     }
 
     /// <summary>Clears any shared non-curse auras published by a companion entity.</summary>
-    public static void ClearCompanionSharedAuras(Player owner, uint entityId) =>
+    public static void ClearCompanionSharedAuras(Player owner, uint entityId)
+    {
         ClearSharedMinionAuras(owner, entityId);
+        SyncCompanionResistanceAuras(owner, entityId, 0, 0);
+    }
 
     const string AllyNpcKind = "AllyNpc";
 

@@ -127,24 +127,22 @@ public static partial class Game
             _ = AreaFrames.Start(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
     }
 
-    static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)
+    static KillRecovery ResolveKillRecovery(KillRecovery recovery, SpawnedMonster m, double now, bool allowLife,
+        TinctureKillBonus? tincture, Random random, out int poisonStacks)
     {
-        var session = LeechOf(player);
-        if (player.PlayerLife == 0) return null;
         // The corpse keeps its killing hit's ailments (wiki Ailment: they count as killing an affected enemy); a
         // shattered one kept only that it was frozen.
-        double now = ProjectileWorldTime(player);
-        var k = session.OnKill.For(m.Ignites.IgnitedAt(now) || m.Ignites.DiedBurning,
+        var k = recovery.For(m.Ignites.IgnitedAt(now) || m.Ignites.DiedBurning,
             m.ChilledAtDeath ?? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             m.ShockedAtDeath ?? m.Ailments.ShockedAtDeath(now), m.FrozenAtDeath ?? m.Ailments.FrozenAtDeath(now));
-        var conditions = session.OnKill.When;
+        var conditions = recovery.When;
         if (m.CursedAtDeath)
             k = k with
             {
                 LifePct = ActorScale.Saturate((long)k.LifePct + conditions.CursedLifePct),
                 EnergyShieldPct = ActorScale.Saturate((long)k.EnergyShieldPct + conditions.CursedEnergyShieldPct),
             };
-        int poisonStacks = conditions.PoisonedLifePct != 0 || conditions.LifePermyriadPerPoison != 0
+        poisonStacks = conditions.PoisonedLifePct != 0 || conditions.LifePermyriadPerPoison != 0
             ? m.Poisons.StacksAtDeath(now) : 0;
         if (poisonStacks > 0)
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + conditions.PoisonedLifePct) };
@@ -154,20 +152,36 @@ public static partial class Game
         var curses = m.CurseStatsAtDeath ?? m.ExistingCurses?.StatsAt(now);
         k = k with
         {
-            Life = session.RecoversLife && !session.LifeGainOnHitBlocked
+            Life = allowLife
                 ? ActorScale.Saturate((long)k.Life + (curses?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0) + (tincture?.Life ?? 0))
                 : k.Life,
             Mana = ActorScale.Saturate((long)k.Mana + (curses?.GetValueOrDefault(Stat.ManaGrantedWhenKilled) ?? 0) + (tincture?.Mana ?? 0)),
         };
-        if (k.FullLifeChance > 0 && GameServer.Core.World.RandomRolls.Chance(k.FullLifeChance, 100, AreaRng(player)))
+        if (k.FullLifeChance > 0 && GameServer.Core.World.RandomRolls.Chance(k.FullLifeChance, 100, random))
             k = k with { LifePct = Math.Max(k.LifePct, 100) };
+        return k;
+    }
+
+    static double KillLifeChange(KillRecovery k, uint maximum, int perPoison, int poisonStacks, int medallionPct = 0)
+    {
+        return perPoison == 0 || poisonStacks == 0
+            ? Math.Floor(k.Life + maximum * (double)(k.LifePct + medallionPct) / 100)
+            : (double)decimal.Floor(k.Life + maximum
+                * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)perPoison) / 10_000m);
+    }
+
+    static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)
+    {
+        var session = LeechOf(player);
+        if (player.PlayerLife == 0) return null;
+        double now = ProjectileWorldTime(player);
+        var k = ResolveKillRecovery(session.OnKill, m, now, session.RecoversLife && !session.LifeGainOnHitBlocked,
+            tincture, AreaRng(player), out int poisonStacks);
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
         uint life = player.PlayerLife, mana = player.PlayerMana;
         int medallionPct = session.RecoversLife && !session.LifeGainOnHitBlocked ? BloodsoakedRecoveryPct(player, attackHit: false) : 0;
-        double lifeChange = conditions.LifePermyriadPerPoison == 0 || poisonStacks == 0
-            ? Amount(k.Life, k.LifePct + medallionPct, player.PlayerMaxLife)
-            : (double)decimal.Floor(k.Life + player.PlayerMaxLife
-                * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
+        double lifeChange = KillLifeChange(k, player.PlayerMaxLife, session.OnKill.When.LifePermyriadPerPoison,
+            poisonStacks, medallionPct);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
         if (k.LifeLossPct > 0)

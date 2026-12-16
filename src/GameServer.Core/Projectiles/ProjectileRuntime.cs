@@ -28,6 +28,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public long Now { get; private set; }
     public Func<Action, Action>? WrapScheduled { get; set; }
     public IReadOnlyCollection<ProjectileEntity> Projectiles => projectiles.Values;
+    public bool InFlight(long id) => projectiles.ContainsKey(id);
     public static long Time(double seconds) => checked((long)Math.Round(seconds * QuantaPerSecond));
 
     public void Schedule(long at, Action command)
@@ -40,6 +41,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public long Release(ProjectileUse use)
     {
         Validate(use.Profile);
+        if (!double.IsFinite(use.EnemyContactsFrom) || use.EnemyContactsFrom < 0)
+            throw new ArgumentOutOfRangeException(nameof(use), "EnemyContactsFrom must be finite and non-negative.");
         if (use.ProjectilePayloads is { } payloads && payloads.Count != use.Profile.Count)
             throw new ArgumentException("Payload count must match initial projectile count.", nameof(use));
         if (use.ProjectileTargets is { } targets)
@@ -508,6 +511,16 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
 
         if (!contactsEnemies) return best;
+        if (p.Distance < p.Use.EnemyContactsFrom - CircleTolerance)
+        {
+            // No enemy is contacted yet: stop where that ends, so that the next sweep starts there.
+            double closed = p.Use.EnemyContactsFrom - p.Distance;
+            if (closed > p.Remaining) return best;
+            double opensIn = Math.Max(1, Math.Ceiling(TravelSeconds(p, closed) * QuantaPerSecond));
+            if (opensIn > end - Now) return best;
+            long at = Now + (long)opensIn;
+            return best is null || at < best.Value.At ? new(at, p, null, null, default) : best;
+        }
         var directRule = DirectHitRule(p);
         bool skipDenied = p.Phase == 0 ? p.Profile.SkipDeniedContacts || p.Profile.OutboundHitLimit is not null
             : p.Profile.SkipDeniedReturnContacts || p.Profile.ReturnHitLimit is not null;
@@ -660,6 +673,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Distance -= excess; p.Remaining += excess; p.Position = point;
         }
         if (c.Interaction is { } interaction) { Interact(p, interaction, actors); return; }
+        if (c.Target is null && c.End is null) return; // Enemy contacts open here (ProjectileUse.EnemyContactsFrom).
         if (c.Target is { } target)
         {
             p.Contacts.Add(target.Key);
@@ -817,7 +831,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             || p.Phase > 0 && p.Profile.PierceAllOnReturn && !p.Profile.CannotPierce
             || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange, centre: contact).Any(a => a.CanBeSplitTarget)))
             || (!p.Profile.CannotPierce && p.Pierce != 0) || (!p.Profile.CannotFork && p.Fork > 0)
-            || (!p.Profile.CannotChain && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
+            || (!p.Profile.CannotChain && !p.Profile.CannotChainFromEnemies && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
@@ -879,7 +893,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ForkProjectiles(p, axis.Length > 0 ? axis.Unit : p.Direction);
             return true;
         }
-        if (!profile.CannotChain && p.Chain > 0
+        if (!profile.CannotChain && !profile.CannotChainFromEnemies && p.Chain > 0
             && SelectChainTarget(p, actors, contact: target.Position(Now)) is { } next)
         {
             p.Chain--;

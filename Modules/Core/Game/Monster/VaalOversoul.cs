@@ -9,6 +9,7 @@ using static Program;
 // The boss, its area and its two instance flags are in VaalOversoul.Table.cs.
 public static partial class VaalOversoul
 {
+    internal const double LaserContactFraction = .499 / 2.666;
     public const int Slam = 1118, Summon = 1122, Laser = 1125, Travel = 1130, Ice = 1132, Cold = 1135, Rocks = 1137, RockHit = 1139;
     static readonly int[] Effects = [Rocks, Ice, Travel, Slam, Summon, Laser, RockHit, Cold];
     // Same arm slots as Effects. The meat arm rains ice, the claw fires Ball Lightning.
@@ -353,7 +354,7 @@ public static partial class VaalOversoul
                 $"[{Label}] {Game.SkillsFor(c).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");
             if (effect != Travel) await All(ModelScale(), true);
             if (effect == Laser)
-                events.Add((now + attack.Seconds * .499 / 2.666, generation, Laser, aim, 0));
+                events.Add((now + attack.Seconds * LaserContactFraction, generation, Laser, aim, 0));
             else if (effect == Slam)
             {
                 double d = Math.Max(1, Distance(pos, aim));

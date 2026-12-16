@@ -19,6 +19,7 @@ public static partial class Game
     public static void LoadMonsterMinionsData()
     {
         TotemSkins = LoadTotemSkins();
+        LoadSpectreChildrenData();
         AfflictionSplitVarieties = LoadAfflictionSplitDemons();
     }
 

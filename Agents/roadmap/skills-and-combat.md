@@ -6,6 +6,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
   and area transitions.
 
@@ -15,7 +17,26 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- In a party, compare guardian recovery at each mask threshold with full and depleted energy shield.
+  Check companion and bow clone hits as the target starts bleeding and recovers.
+
+- Compare guardian life and energy shield in a party as a blocked hit triggers recovery and a linked
+  guardian takes poison or aggravated bleeding. Check charge expiry on both clients.
+
+- Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
+  Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
+- Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
+
+- In a party, switch a mercenary's charge conversion belt while a guardian and a beast share charges.
+  Check hit recovery and ally bonuses as charges expire and the summons leave the area.
+
+- Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
+  temporary leech and recent hit bonuses without losing permanent equipment effects.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
+
+- Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
+  Compare a hireling's reflected ring bonuses after swapping hands and changing areas.
 
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.
@@ -25,6 +46,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Check life-paid links and reserved mana after gear swaps, then compare live minion bonuses before and after
   resummoning.
+- Check minion path retries in crowds, shifted ground damage against shields and hits near mark expiry in party play.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
 - Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
   Predictive rain can outlast mana exhaustion.
@@ -52,6 +74,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
+- Compare Hydra side arrows with the original encounter near walls and on uneven ground.
 - **Raise Spectre:** compare which corpse the client selects when two itemised bodies of different sizes overlap.
 - **Fallen spectres:** verify the original orb placement and cosmetic variants while several spectres await recovery.
 - **Spark start cell:** the server flies each spark on the client's wander but from the server's walk position, so a
@@ -108,7 +131,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
-    not modelled (Divine, Brine, Crab and Celestial Charges, and stealing).
+    not modelled (Divine, Crab and Celestial Charges, and stealing).
   - Deferred (owner's decision, 2026-10-29): Spirit and Siphoning Charges. Their only 3.29 player sources are unique
     mods (`maximum_spirit_charges_per_abyss_jewel_equipped`,
     `maximum_siphoning_charges_per_elder_or_shaper_item_equipped`), so they need unique definitions beyond
@@ -120,7 +143,10 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     duration/application and stacking. Left/right ring operators are slot-local: do not sum them globally.
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
-  - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
+  - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
+    projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
+  - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
+  - Attributes: check signed equipment cycles, conversions and mercenary gates after swapping attribute gear.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,

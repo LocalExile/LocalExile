@@ -543,7 +543,7 @@ public static partial class Game
                             w.Hand = skill.Stats.GetValueOrDefault(Stat.SkillDoubleHitsWhenDualWielding) != 0
                                 && SelectAttackHand(player, w.LinkedSkillId, 0) == AttackHand.Both
                                 ? AttackHand.Both : AttackHand.Main;
-                            double attackSeconds = Math.Max(0.15, SupportedAttackSeconds(player, w.LinkedSkillId, w.Hand));
+                            double attackSeconds = Math.Max(0.15, AttackSecondsForHand(player, w.LinkedSkillId, w.Hand, startingPair: false, selfUsed: false));
                             double contact = GemAttackContactDelay(player, w.LinkedGem.Effect, attackSeconds, out var contactClip, out _);
                             if (w.Channelled)
                             {

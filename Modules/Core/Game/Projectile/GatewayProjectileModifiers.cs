@@ -4,6 +4,26 @@ using GameServer.Core.Projectiles;
 /// <summary>Binds resolved stats to source-neutral projectile profiles and their child stages.</summary>
 public static class GatewayProjectileModifiers
 {
+    internal static int PierceBudget(Func<uint, int> get, bool arrowSkill, int skillPierce = 0)
+    {
+        long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
+        rawPierce += get(Stat.ProjectilesPierce1AdditionalTargetPer10StatValue) / 10
+            + get(Stat.ProjectilesPierce1AdditionalTargetPer15StatValue) / 15;
+        // The doubled talisman implicit rounds down before doubling its pierce count.
+        int talisman = get(Stat.TalismanImplicitProjectilesPierce1AdditionalTargetPer10);
+        if (talisman > 0) rawPierce += talisman >= 50 ? talisman / 20 * 2 : talisman / 10;
+        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
+        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
+        if (arrowSkill)
+            rawPierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), rawPierce
+                + get(Stat.ArrowBaseNumberOfTargetsToPierce) + get(Stat.ArrowsPierceAdditionalTarget)
+                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10);
+        int pierce = Math.Max(0, ActorScale.Saturate(rawPierce + skillPierce));
+        if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
+            || arrowSkill && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
+        return pierce;
+    }
+
     static int NativeForkRoll(ProjectileEntity source)
     {
         var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
@@ -43,21 +63,7 @@ public static class GatewayProjectileModifiers
         // and the raw inputs, including the two legacy quiver stats.
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
-        long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
-        rawPierce += get(Stat.ProjectilesPierce1AdditionalTargetPer10StatValue) / 10
-            + get(Stat.ProjectilesPierce1AdditionalTargetPer15StatValue) / 15;
-        // The doubled talisman implicit rounds down before doubling its pierce count.
-        int talisman = get(Stat.TalismanImplicitProjectilesPierce1AdditionalTargetPer10);
-        if (talisman > 0) rawPierce += talisman >= 50 ? talisman / 20 * 2 : talisman / 10;
-        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
-        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
-        if (arrowSkill)
-            rawPierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), rawPierce
-                + get(Stat.ArrowBaseNumberOfTargetsToPierce) + get(Stat.ArrowsPierceAdditionalTarget)
-                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10);
-        int pierce = Math.Max(0, ActorScale.Saturate(rawPierce + skillPierce));
-        if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
-            || arrowSkill && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
+        int pierce = PierceBudget(get, arrowSkill, skillPierce);
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))
             + get(Stat.NumberOfAdditionalChainsForProjectiles)
             + (attack ? get(Stat.AttacksNumOfAdditionalChains) : get(Stat.NumberOfAdditionalChainsForSpellProjectiles));

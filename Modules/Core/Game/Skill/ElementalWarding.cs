@@ -155,6 +155,8 @@ public static partial class Game
             };
             session.ReleaseNow(new(profile, actor, actor, 1, new(centre.X, centre.Y), new(aim.X, aim.Y))
             {
+                EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
+                    ? TargetAccuracy.CloseRangeCells : 0,
                 Payload = new ProjectileOffense(packet, true, 0,
                     SupportedCriticalChanceFor(player, gem, release: true, extraIncrease: 0, weaponCritical: null,
                         extraBaseCrit: 0, caster: playerStats),
@@ -165,7 +167,7 @@ public static partial class Game
                     Level = gem.Level,
                     SkillStats = gem.Stats,
                     CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
-                    Penetration = Penetration.Of(playerStats, Stats, true, gem.Stats),
+                    Penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats),
                     ResistanceMods = HitResistMods(playerStats, gem.Stats),
                     ReturnMultiplier = ProjectileReturn.DamageMore(Get),
                 },

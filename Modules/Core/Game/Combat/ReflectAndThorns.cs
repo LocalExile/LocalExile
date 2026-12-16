@@ -259,9 +259,7 @@ public static partial class Game
     {
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell, projectile);
         if (blockChance <= 0) return false;
-        bool lucky = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
-        bool unlucky = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
-        return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, lucky, unlucky);
+        return RollPlayerBlock(player, blockChance, stats, now, spell);
     }
 
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
@@ -294,8 +292,7 @@ public static partial class Game
             attackHit: true, out bool cannotEvade, out _, out _);
         if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, null, map, now, spell: false);
-        if (!DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
-                player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky)) return 100;
+        if (!RollPlayerBlock(player, blockChance, stats, now, spell: false)) return 100;
         return PlayerDamageTaken.BlockedPct(type, stats);
     }
 
