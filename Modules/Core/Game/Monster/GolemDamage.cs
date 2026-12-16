@@ -282,6 +282,21 @@ public static partial class Game
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
                 ApplyIntimidateLocked(source, now, double.PositiveInfinity, effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+            int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
+            int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
+            if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
+                && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+            {
+                int BlockingStats(uint stat) => effects[stat];
+                int EnemyStats(uint stat) => source.Effects[stat];
+                double ailmentArea = AilmentArea(BlockingStats, static _ => 0, spell: false);
+                if (RandomRolls.Chance(chillOnBlock, 100, random))
+                    source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, BlockingStats, EnemyStats, ailmentArea);
+                if (RandomRolls.Chance(shockOnBlock, 100, random))
+                    source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, BlockingStats, EnemyStats, ailmentArea,
+                        stated: null, rules: MonsterShockRules(BlockingStats));
+            }
             if (GolemTracksBlockTypes(effects))
             {
                 var history = GolemBlocks.GetOrCreateValue(g);
