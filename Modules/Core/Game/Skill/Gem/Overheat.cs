@@ -27,15 +27,17 @@ public static partial class Game
     public static double OverheatAilmentMore(Player player, ushort skillId) =>
         player.SupportGems.OverheatMore.GetValueOrDefault(skillId, 1);
 
-    public static MonsterIgnites.Settings WithOverheat(Player player, ushort skillId, MonsterIgnites.Settings settings)
+    public static MonsterIgnites.Settings WithOverheat(Player player, ushort skillId, MonsterIgnites.Settings settings,
+        SupportedHitInputs? inputs = null)
     {
-        double more = OverheatAilmentMore(player, skillId);
+        double more = inputs?.ReleaseAilmentMore ?? OverheatAilmentMore(player, skillId);
         return more == 1 ? settings : settings.ScaleDamage(more);
     }
 
-    public static MonsterPoisons.Settings WithOverheat(Player player, ushort skillId, MonsterPoisons.Settings settings)
+    public static MonsterPoisons.Settings WithOverheat(Player player, ushort skillId, MonsterPoisons.Settings settings,
+        SupportedHitInputs? inputs = null)
     {
-        double more = OverheatAilmentMore(player, skillId);
+        double more = inputs?.ReleaseAilmentMore ?? OverheatAilmentMore(player, skillId);
         return more == 1 ? settings : settings.ScaleDamage(more);
     }
 }

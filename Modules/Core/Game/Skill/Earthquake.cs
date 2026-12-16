@@ -12,6 +12,7 @@ public static partial class Game
         internal bool MirageProxy { get; init; }
         internal bool AmbushExerted { get; init; }
         internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
+        internal double? OverheatMore { get; init; }
     }
 
     static RetainedAreaAttack CaptureAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
@@ -26,6 +27,8 @@ public static partial class Game
             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
             hitMore, ailmentMore, phase)
         {
+            OverheatMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
+                ? OverheatAilmentMore(player, skillId) : 1,
             WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null,
                 allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect),

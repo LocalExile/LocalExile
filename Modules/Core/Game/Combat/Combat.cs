@@ -1247,7 +1247,7 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
             WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
-                playerStats, skill.Stats, spell: false, hand));
+                playerStats, skill.Stats, spell: false, hand), inputs);
     }
 
     static MonsterIgnites.Settings SupportedHandBleed(Player player, ushort skillId, bool spell, string hand,
@@ -1259,7 +1259,7 @@ public static partial class Game
             return SupportedBleed(player, skillId, false, playerStats, weapon, melee, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
-        return WithOverheat(player, skillId, BleedSettings(rows, hand, get, weapon?.LocalSources, melee, inputs.WieldingBow, player: player));
+        return WithOverheat(player, skillId, BleedSettings(rows, hand, get, weapon?.LocalSources, melee, inputs.WieldingBow, player: player), inputs);
     }
 
     static MonsterPoisons.Settings SupportedHandPoison(Player player, ushort skillId, bool spell, string hand,
@@ -1271,7 +1271,7 @@ public static partial class Game
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources,
-            player: player, melee: inputs.Melee, weaponClass: weapon?.ItemClass));
+            player: player, melee: inputs.Melee, weaponClass: weapon?.ItemClass), inputs);
     }
 
     static MonsterIgnites.Settings MergeSwingAilment(MonsterIgnites.Settings main, MonsterIgnites.Settings? off,

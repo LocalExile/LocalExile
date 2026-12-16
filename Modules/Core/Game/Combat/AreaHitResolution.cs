@@ -137,6 +137,11 @@ public static partial class Game
             capturedInputs = capturedInputs with { AilmentSourceType = DamageType.Cold };
             if (offInputs is not null) offInputs = offInputs with { AilmentSourceType = DamageType.Cold };
         }
+        if (overlay.RetainedAttack?.OverheatMore is double overheatMore)
+        {
+            capturedInputs = capturedInputs with { ReleaseAilmentMore = overheatMore };
+            if (offInputs is not null) offInputs = offInputs with { ReleaseAilmentMore = overheatMore };
+        }
         WeaponHitTrigger[]? weaponTriggers = null;
         if (state.OwnerContact && attackContact && !capturedInputs.Secondary
             && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))

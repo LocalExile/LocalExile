@@ -182,7 +182,7 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
             WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
-                playerStats, skill.Stats, spell, hand));
+                playerStats, skill.Stats, spell, hand), inputs);
     }
 
     static MonsterIgnites.Settings WithControlledBlazeIgnite(MonsterIgnites.Settings settings,

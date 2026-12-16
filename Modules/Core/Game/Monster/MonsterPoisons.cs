@@ -86,7 +86,7 @@ public static partial class Game
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
             spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
             applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player,
-            melee: inputs?.Melee == true, weaponClass: weapon?.ItemClass));
+            melee: inputs?.Melee == true, weaponClass: weapon?.ItemClass), inputs);
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
