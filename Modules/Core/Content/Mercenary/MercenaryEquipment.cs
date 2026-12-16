@@ -1104,22 +1104,16 @@ public static class MercenaryEquipment
         }
 
         int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
-        int Held(ChargeType type) => Math.Min(Maximum(type), type switch
-        {
-            ChargeType.Endurance => charges.Endurance,
-            ChargeType.Frenzy => charges.Frenzy,
-            ChargeType.Power => charges.Power,
-            _ => 0,
-        });
-        bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
         int Effective(ChargeType type) => MonsterEffectiveCharges(stats, charges, type);
+        bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
+        int Permanent(ChargeType type) => MonsterEffectiveCharges(stats, default, type);
         static uint MapMercenaryChargeTarget(uint stat) => stat switch
         {
             Stat.AdditionalBlockPct => Stat.MonsterBaseBlockPct,
             Stat.AdditionalSpellBlockPct => Stat.BaseSpellBlockPct,
             _ => stat,
         };
-        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false,
+        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Effective, Maximum, guardian: false,
             countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
         if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
         {
@@ -1128,7 +1122,7 @@ public static class MercenaryEquipment
             // checks no-endurance max resistance at hit time; expanding either here would double-count in combat.
             int Source(uint key) => key is Stat.DamageWhileNoFrenzyChargesPlusPct
                 or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0 : stats.GetValueOrDefault(key);
-            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
+            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Effective, static _ => false,
                 ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false, countsAsMax: CountsAsMax))
             {
                 uint target = MapMercenaryChargeTarget(key);
@@ -1152,24 +1146,23 @@ public static class MercenaryEquipment
         if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
         {
             watchCharges = true;
-            if (StandardChargesAtMaximum(Held(ChargeType.Endurance), Maximum(ChargeType.Endurance),
+            if (StandardChargesAtMaximum(Effective(ChargeType.Endurance), Maximum(ChargeType.Endurance),
                     converted: false, CountsAsMax(ChargeType.Endurance)))
                 ApplyMercenaryOnslaught(stats);
         }
-        // Ralakesh's Impatience ("count as having maximum charges"): grant inherent monster charge stats here so
-        // the Defence panel matches combat; SyncMonsterChargeStatsLocked skips counted-max types to avoid double-counting.
-        if (CountsAsMax(ChargeType.Endurance) && Maximum(ChargeType.Endurance) is > 0 and var countedEndurance)
+        // The panel and combat share these permanent bonuses. Temporary stats add only charges above this floor.
+        if (Permanent(ChargeType.Endurance) is > 0 and var countedEndurance)
         {
             stats[Stat.BaseResistAllElementsPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + 15L * countedEndurance);
             stats[Stat.BaseAdditionalPhysicalDamageReductionPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct) + 15L * countedEndurance);
         }
-        if (CountsAsMax(ChargeType.Frenzy) && Maximum(ChargeType.Frenzy) is > 0 and var countedFrenzy)
+        if (Permanent(ChargeType.Frenzy) is > 0 and var countedFrenzy)
         {
             stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 15L * countedFrenzy);
             stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 15L * countedFrenzy);
             stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 5L * countedFrenzy);
         }
-        if (CountsAsMax(ChargeType.Power) && Maximum(ChargeType.Power) is > 0 and var countedPower)
+        if (Permanent(ChargeType.Power) is > 0 and var countedPower)
             stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
         ApplyEquippedAttributes(stats, mercLevel, conditions, hands);
 

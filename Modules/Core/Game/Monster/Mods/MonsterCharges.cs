@@ -32,7 +32,8 @@ public static partial class Game
         public double LastMapChargeTickAt = double.NegativeInfinity;
         public bool HasChargedMod, HasEnragingMod;
         public IReadOnlyList<ItemMod>? CheckedMods;
-        public int AppliedEndurance, AppliedFrenzy, AppliedPower, AppliedCountedMaxMask;
+        public int AppliedEndurance, AppliedFrenzy, AppliedPower;
+        public (int Endurance, int Frenzy, int Power) AppliedPermanent;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
     }
 
@@ -71,7 +72,8 @@ public static partial class Game
     public static double MonsterFrenzyDamageFactor(SpawnedMonster m)
     {
         int frenzy = MonsterCharges.TryGetValue(m, out var s) ? s.Frenzy : 0;
-        if (!m.Hostile && (frenzy > 0
+        if (!m.Hostile && (frenzy > 0 || m.Effects[Stat.BaseMinimumFrenzyCharges] != 0
+            || m.Effects[Stat.MinimumFrenzyPowerEnduranceCharges] != 0
             || m.Effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0
             || m.Effects[ChargeScaling.AllCountAsMaximum] != 0))
             frenzy = MonsterEffectiveCharges(m, ChargeType.Frenzy);
@@ -115,10 +117,14 @@ public static partial class Game
     /// <summary>Effective charge count for a monster or companion, clamping held charges to its maximum and
     /// respecting <see cref="ChargeScaling.CountsAsMaximum"/> (e.g. Ralakesh's Impatience).</summary>
     public static int MonsterEffectiveCharges(SpawnedMonster m, ChargeType type) =>
-        MonsterEffectiveCharges(m.Effects.Stats, MonsterChargesOf(m), type);
+        EffectiveChargeCount(m.Effects.Stats, MonsterChargesOf(m), type, minimum: !m.Hostile);
 
     public static int MonsterEffectiveCharges(IReadOnlyDictionary<uint, int> stats,
-        (int Endurance, int Frenzy, int Power) held, ChargeType type)
+        (int Endurance, int Frenzy, int Power) held, ChargeType type) =>
+        EffectiveChargeCount(stats, held, type, minimum: true);
+
+    static int EffectiveChargeCount(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type, bool minimum)
     {
         int maximum = MonsterChargeLimit(stats, type);
         if (ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key)))
@@ -130,8 +136,13 @@ public static partial class Game
             ChargeType.Power => held.Power,
             _ => 0,
         };
-        return Math.Min(maximum, count);
+        int floor = minimum ? CompanionMinimum(stats, type, maximum) : 0;
+        return Math.Clamp(count, floor, maximum);
     }
+
+    static int CompanionMinimum(IReadOnlyDictionary<uint, int> stats, ChargeType type, int maximum) =>
+        MinionHasChargeMinimum(stats)
+            ? Charges.LimitsOf(type, key => stats.GetValueOrDefault(key), maximum: maximum).Minimum : 0;
 
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
     /// and using its modified duration. Immediately syncs its temporary stats and client charge buff (refreshing duration even
@@ -167,6 +178,7 @@ public static partial class Game
             ChargeType.Frenzy => state.Frenzy,
             _ => state.Power,
         };
+        if (!m.Hostile) held = Math.Max(held, CompanionMinimum(effects.Stats, type, maximum));
         int next = (int)Math.Min(maximum, (long)held + count);
         int duration = Charges.LimitsOf(type, Get, next, maximum).DurationMs;
         if (duration <= 0) return 0;
@@ -536,7 +548,7 @@ public static partial class Game
         bool hadPower = state.AppliedPower > 0 || state.Power > 0;
         state.Endurance = state.Frenzy = state.Power = 0;
         state.AppliedEndurance = state.AppliedFrenzy = state.AppliedPower = 0;
-        state.AppliedCountedMaxMask = 0;
+        state.AppliedPermanent = default;
         if (hadEndurance || hadFrenzy || hadPower)
             m.RemoveTemporaryStats(MonsterChargeStatsKey);
         if (id == 0) return;
@@ -545,25 +557,29 @@ public static partial class Game
         if (hadPower) area.Buffs.Clear(id, PowerChargeBuffRow, id);
     }
 
-    static int MonsterCountedMaxMask(SpawnedMonster m)
+    // The companion's equipment already supplies minimum and counted-maximum bonuses. Keep only
+    // the excess from expiring charges in the temporary stats, including after equipment changes.
+    static (int Endurance, int Frenzy, int Power) PermanentChargeBonuses(SpawnedMonster m)
     {
-        if (m.Hostile) return 0;
-        var effects = m.Effects;
-        if (effects[ChargeScaling.AllCountAsMaximum] != 0) return 0b111;
-        int mask = 0;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)] != 0) mask |= 1 << (int)ChargeType.Endurance;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)] != 0) mask |= 1 << (int)ChargeType.Frenzy;
-        if (effects[ChargeScaling.CountAsMaximumStat(ChargeType.Power)] != 0) mask |= 1 << (int)ChargeType.Power;
-        return mask;
+        if (m.Hostile) return default;
+        var stats = m.Effects.Stats;
+        if (!MinionHasChargeMinimum(stats) && stats.GetValueOrDefault(ChargeScaling.AllCountAsMaximum) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)) == 0
+            && stats.GetValueOrDefault(ChargeScaling.CountAsMaximumStat(ChargeType.Power)) == 0)
+            return default;
+        return (MonsterEffectiveCharges(stats, default, ChargeType.Endurance),
+            MonsterEffectiveCharges(stats, default, ChargeType.Frenzy),
+            MonsterEffectiveCharges(stats, default, ChargeType.Power));
     }
 
     static void SyncMonsterChargeStatsLocked(GameArea? area, uint id, SpawnedMonster m, MonsterChargeState state, double now, ChargeType? refreshType = null)
     {
-        int countedMaxMask = MonsterCountedMaxMask(m);
+        var permanent = PermanentChargeBonuses(m);
         bool countsChanged = state.Endurance != state.AppliedEndurance
             || state.Frenzy != state.AppliedFrenzy
             || state.Power != state.AppliedPower
-            || countedMaxMask != state.AppliedCountedMaxMask;
+            || permanent != state.AppliedPermanent;
         if (!countsChanged && refreshType is null)
             return;
 
@@ -576,11 +592,11 @@ public static partial class Game
             state.AppliedEndurance = state.Endurance;
             state.AppliedFrenzy = state.Frenzy;
             state.AppliedPower = state.Power;
-            state.AppliedCountedMaxMask = countedMaxMask;
+            state.AppliedPermanent = permanent;
 
-            int tempEndurance = (countedMaxMask & (1 << (int)ChargeType.Endurance)) != 0 ? 0 : state.Endurance;
-            int tempFrenzy = (countedMaxMask & (1 << (int)ChargeType.Frenzy)) != 0 ? 0 : state.Frenzy;
-            int tempPower = (countedMaxMask & (1 << (int)ChargeType.Power)) != 0 ? 0 : state.Power;
+            int tempEndurance = Math.Max(0, state.Endurance - permanent.Endurance);
+            int tempFrenzy = Math.Max(0, state.Frenzy - permanent.Frenzy);
+            int tempPower = Math.Max(0, state.Power - permanent.Power);
 
             if (tempEndurance == 0 && tempFrenzy == 0 && tempPower == 0)
             {
