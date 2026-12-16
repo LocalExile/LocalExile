@@ -13,6 +13,7 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public TotemState.Totem? CastingTotem { get; init; }
         public uint SourceId { get; init; }
         public Action<double>? RecoverLife { get; init; }
         public bool FromProxy { get; init; }
@@ -119,6 +120,11 @@ public sealed class MonsterEssenceDrain
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
         Func<Cast, double>? casterFactor)
+        => Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, casterFactor, null);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage)
     {
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
