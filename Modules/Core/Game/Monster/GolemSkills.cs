@@ -1195,6 +1195,8 @@ public static partial class Game
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
         SpectreSpectralThrow when NamedProjectile(skills, "Metadata/Projectiles/ThrownWeapon") is { } thrown
             => thrown with { AnimationKey = "SpectralThrow" },
+        16 when NamedProjectile(skills, "Metadata/Projectiles/FireballHoly") is { } fireball
+            => fireball with { AnimationKey = "SpellProjectileFire", FallbackAnimationKey = "SpellProjectile" },
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
         1858 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile"),
         6525 or 6526 or 6527 => NamedProjectile(skills, "Metadata/Projectiles/BetrayalSecretPoliceDagger"),
