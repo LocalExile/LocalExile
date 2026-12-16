@@ -87,7 +87,7 @@ public static class BlightTowers
         public int TemporalFullSlow;
         public double TemporalDecaySeconds;
         public double? TemporalExitAt;
-        public bool Invigorated;
+        public int Invigoration;
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
@@ -536,7 +536,7 @@ public static class BlightTowers
         List<SpawnedMonster>? unownedMonsters = null;
         foreach (var (m, state) in MonsterZoneAuras)
         {
-            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigorated;
+            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigoration > 0;
             var area = state.Area;
             state.SmotheringTier = -1;
             state.TemporalSlow = 0;
@@ -602,6 +602,7 @@ public static class BlightTowers
         ExpireTimedControls(d, player, now);
         StepPendingPetrifications(d, player, now);
         await StepBurningGrounds(player, d, living, now);
+        await StepMeteors(player, d, living, now);
         await StepLightningStorms(player, d, living, now, update);
 
         var members = membersOf(player);
@@ -653,7 +654,7 @@ public static class BlightTowers
             // Minion towers: summon a full squad only when every previously summoned minion is dead.
             if (TryGetMinionSpec(tower.Id, out string minionVarietyId, out int baseMinionCount))
             {
-                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, ringStats, atlasTowerMore * mapTowerMore, now, update);
+                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, towerRingStats, atlasTowerMore * mapTowerMore, now, update);
                 continue;
             }
 
@@ -688,7 +689,7 @@ public static class BlightTowers
             lock (d) spot.NextFire = now + interval;
 
             // Emit native tower cast animation for the exact Empowering tier (0..3), triggering EmptyAction* child projectiles via 0x01ce.
-            var aim = isLightningStorm && ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) <= 0
+            var aim = isLightningStorm && towerRingStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) <= 0
                 ? (X: spot.X, Y: spot.Y) : inRange[0].Pos;
             await SendTowerCast(player, d, spot, empower, aim.X, aim.Y, update);
 
@@ -702,7 +703,7 @@ public static class BlightTowers
                     : ImmobilizedStats;
                 // The native skill gives 25% more radius. Its unscaled prison geometry is estimated at 12 cells.
                 double radius = 12 * 1.25 * SkillArea.RadiusMultiplier(
-                    ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct));
+                    towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct));
                 foreach (var e in living)
                     if (e.M is { Dead: false, Life: > 0 } && !IsImmune(d, e.Lane, family)
                         && Dist(aim.X, aim.Y, e.Pos.X, e.Pos.Y) <= radius)
@@ -712,7 +713,7 @@ public static class BlightTowers
             if (tower.Id == "PetrificationTower")
             {
                 // GrantedEffectStatSets[10799–10802]: 2 seconds of slowing, then 5 seconds of petrification.
-                int delayPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
+                int delayPct = towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
                 double startsAt = now + 2.0 * Math.Max(0.0, 1.0 + delayPct / 100.0);
                 double dur = 5.0 * Math.Max(0.25, 1.0 + towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
                 int maxTargets = 10 + empower * 2;
@@ -761,15 +762,15 @@ public static class BlightTowers
             double scaled = baseDmg * damageScale;
             // Double damage applies to hits only, never damage over time (Chilling Beams, Meteor Burning Ground).
             int doubleDmgChance = isHit && empower > 0
-                ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
+                ? towerRingStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
             if (tower.Id is "StunningTower1" or "StunningTower2" or "StunningTower3")
             {
                 int tier = TierNumberOf(tower);
-                int cascades = Math.Clamp(1 + 2 * tier + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
-                int stunDuration = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
+                int cascades = Math.Clamp(1 + 2 * tier + empower + towerRingStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
+                int stunDuration = empower * 50 + towerRingStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
                 double stunSeconds = .75 * Math.Max(.25, 1 + stunDuration / 100d);
                 lock (d)
                 {
@@ -782,11 +783,11 @@ public static class BlightTowers
 
             if (isLightningStorm)
             {
-                StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, ringStats, now);
+                StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, towerRingStats, now);
                 continue;
             }
             await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, damageScale, empower, bypasses,
-                ringStats, now, effectiveRadius);
+                towerRingStats, now, effectiveRadius);
         }
     }
 
@@ -1019,36 +1020,49 @@ public static class BlightTowers
                 bool alwaysStun = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerAlwaysStun) > 0;
                 int burningMs = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerCreatesBurningGroundMs);
                 double radius = 18.0 * (1.0 + empower * 0.25);
-                for (int mIdx = 0; mIdx < meteors; mIdx++)
-                {
-                    var impact = inRange[mIdx % inRange.Count];
-                    foreach (var enemy in allLiving)
+                var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
+                int dps = meteor is { OverTime: > 0 }
+                    ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
+                    : Math.Max(1, damage / 3);
+                lock (d)
+                    for (int index = 0; index < meteors; index++)
                     {
-                        if (enemy.M.Dead || enemy.M.Life == 0) continue;
-                        if (Dist(impact.Pos.X, impact.Pos.Y, enemy.Pos.X, enemy.Pos.Y) <= radius)
-                        {
-                            bool imm = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !bypasses;
-                            if (!imm && alwaysStun && !enemy.M.CannotBeStunned && !enemy.M.Effects.CannotBeStunned)
-                                ApplyTimedControl(d, enemy.Id, enemy.M, StunStatsKey, now + 1.0, ImmobilizedStats);
-                            await HitBlightMonster(player, d, enemy.Id, enemy.M, EffectiveHit(damage, imm), DamageType.Fire, now, tower.Name);
-                        }
+                        var centre = inRange[index % inRange.Count].Pos;
+                        d.Meteors.Add(new(centre, now + 1, radius, damage, bypasses, alwaysStun, dps, burningMs, tower.Name));
                     }
-                    if (burningMs > 0)
-                    {
-                        // The Meteor skill's own burning damage, scaled without hit-only roll variance or double damage.
-                        var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
-                        int dps = meteor is { OverTime: > 0 }
-                            ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
-                            : Math.Max(1, damage / 3);
-                        lock (d)
-                            d.BurningGrounds.Add(new(impact.Pos.X, impact.Pos.Y, now + burningMs / 1000.0, dps, now + 0.5));
-                    }
-                }
                 break;
             }
             default:
                 await HitBlightMonster(player, d, inRange[0].Id, inRange[0].M, EffectiveHit(damage, inRange[0].Immune), DamageType.Physical, now, tower.Name);
                 break;
+        }
+    }
+
+    static async Task StepMeteors(Player player, Defence d,
+        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        TowerMeteor[] landed;
+        lock (d)
+        {
+            if (d.Meteors.Count == 0) return;
+            landed = d.Meteors.Where(meteor => meteor.Due <= now).ToArray();
+            d.Meteors.RemoveAll(meteor => meteor.Due <= now);
+        }
+        foreach (var meteor in landed)
+        {
+            foreach (var enemy in living)
+            {
+                if (enemy.M.Dead || enemy.M.Life == 0 || Dist(meteor.At.X, meteor.At.Y, enemy.Pos.X, enemy.Pos.Y) > meteor.Radius) continue;
+                bool immune = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !meteor.BypassesImmunity;
+                if (!immune && meteor.AlwaysStuns && !enemy.M.CannotBeStunned && !enemy.M.Effects.CannotBeStunned)
+                    ApplyTimedControl(d, enemy.Id, enemy.M, StunStatsKey, now + 1.0, ImmobilizedStats);
+                int damage = immune ? Math.Max(1, meteor.Damage / 100) : meteor.Damage;
+                await HitBlightMonster(player, d, enemy.Id, enemy.M, damage, DamageType.Fire, now, meteor.TowerName);
+            }
+            if (meteor.BurningMs > 0)
+                lock (d)
+                    d.BurningGrounds.Add(new(meteor.At.X, meteor.At.Y, now + meteor.BurningMs / 1000.0,
+                        meteor.BurningDps, now + 0.5));
         }
     }
 
@@ -1463,6 +1477,7 @@ public static class BlightTowers
             d.PendingPetrifications.Clear();
             d.LightningStorms.Clear();
             d.BurningGrounds.Clear();
+            d.Meteors.Clear();
             d.InvigoratedBuffInstances.Clear();
         }
         var members = membersOf(player);

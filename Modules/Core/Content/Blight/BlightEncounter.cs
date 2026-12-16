@@ -54,6 +54,9 @@ internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double
     public HashSet<uint> Targets { get; } = [];
 }
 
+public readonly record struct TowerMeteor((int X, int Y) At, double Due, double Radius, int Damage,
+    bool BypassesImmunity, bool AlwaysStuns, int BurningDps, int BurningMs, string TowerName);
+
 public enum Phase { Ready, Building, Running, Won, Lost }
 
 /// <summary>One pump defence of an instance. Its state is the instance's: whoever is in the instance sees and drives the same one.</summary>
@@ -94,6 +97,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
+    public readonly List<TowerMeteor> Meteors = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
     public readonly Dictionary<uint, int> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
