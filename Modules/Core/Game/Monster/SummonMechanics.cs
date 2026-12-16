@@ -56,10 +56,24 @@ public static partial class Game
             Add(Stat.SpellMaximumAddedPhysicalDamage, ActorScale.Saturate(max));
             if (double.IsFinite(nextExpiry)) StatsChangeAt(nextExpiry, () => AreaTime(player));
         }
-        foreach (var name in new[] { "damage", "maximum_life" })
-            Add(Stat.Of("active_skill_non_reaper_minion_" + name + "_+%_final"), player.Summons.Fighters.Values
-                .Where(g => g.Definition.Kind == "Reaper" && !g.Monster.Dead)
-                .Select(g => GolemStat(g.Own, Stat.Of("active_skill_non_reaper_minion_" + name + "_+%_final"))).DefaultIfEmpty().Min());
+        double at = AreaTime(player), nextReaperExpiry = double.PositiveInfinity;
+        int damage = int.MaxValue, life = int.MaxValue;
+        bool foundReaper = false;
+        foreach (var reaper in player.Summons.Fighters.Values)
+        {
+            if (reaper.Definition.Kind != "Reaper" || reaper.Monster.Dead || reaper.Monster.Life == 0
+                || !player.Summons.Until.TryGetValue(reaper.Id, out double until) || at >= until) continue;
+            foundReaper = true;
+            damage = Math.Min(damage, GolemStat(reaper.Own, Stat.ActiveSkillNonReaperMinionDamagePlusPctFinal));
+            life = Math.Min(life, GolemStat(reaper.Own, Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal));
+            nextReaperExpiry = Math.Min(nextReaperExpiry, until);
+        }
+        if (foundReaper)
+        {
+            Add(Stat.ActiveSkillNonReaperMinionDamagePlusPctFinal, damage);
+            Add(Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal, life);
+        }
+        if (double.IsFinite(nextReaperExpiry)) StatsChangeAt(nextReaperExpiry, () => AreaTime(player));
         return result ?? sources;
     }
 
