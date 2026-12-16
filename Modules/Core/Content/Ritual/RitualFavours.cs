@@ -16,6 +16,7 @@ public static class RitualFavours
     public const string DeferredDataKey = "ritual.deferred";
     static int GridWidth => RitualWire.ShopSlot.Width;
     static int GridHeight => RitualWire.ShopSlot.Height;
+    enum RewardTheme { Mixed, Currency, Unique, Card }
     static readonly JsonSerializerOptions Json = CharacterSaves.Opts;
 
     public sealed record DeferredEntry(
@@ -122,7 +123,6 @@ public static class RitualFavours
     {
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
-        var uniques = UniquesFor(player);
         var drops = DropsFor(player);
         var rune = state.Altars.Count > 0 ? state.Altars[0].Rune : null;
         string runeKind = rune?.Type ?? "";
@@ -130,6 +130,7 @@ public static class RitualFavours
         bool opulent = runeKind.Contains("Golden", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Golden", StringComparison.OrdinalIgnoreCase);
         bool vaal = runeKind.Contains("Vaal", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Vaal", StringComparison.OrdinalIgnoreCase);
         bool nameless = runeKind.Contains("Nameless", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Nameless", StringComparison.OrdinalIgnoreCase);
+        var theme = PickRewardTheme(rune, vaal || nameless, opulent, LeagueFor(player).HardMode, rng);
 
         // Priority: 2 = deferred, 1 = guaranteed (scarab corpses, splinter, nameless king/omen), 0 = rolled.
         var candidates = new List<(Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey, int Priority)>();
@@ -145,7 +146,7 @@ public static class RitualFavours
                 try
                 {
                     var rebuilt = CharacterSaves.FromSaved(entry.Item, catalog);
-                    byte flag = entry.MissedCount >= 2 ? RitualWire.FlagDeferredExpiring
+                    if (!MatchesTheme(theme, rebuilt, catalog)) continue;
                     byte flag = entry.BuyCost >= entry.OriginalCost ? RitualWire.FlagDeferredExpiring
                         : entry.MissedCount == 1 ? RitualWire.FlagDeferredWarning
                         : RitualWire.FlagDeferred;
@@ -167,15 +168,14 @@ public static class RitualFavours
                 candidates.Add((item, price, price, RitualWire.FlagNormal, null, 1));
                 corpseRewards.Add(item, corpse);
             }
-        }
 
         // 3. Roll fresh items: base 39..46 (retail 3.30 captures: 39 and 46 offers), scaled by map_ritual_reward_count_+%.
         int baseCount = Band(rng, "reward_count", 39, 47);
         int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), Math.Max(64, (int)K("reward_count_clamp_max", 64)));
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
-        // Guarantee at least one Ritual Splinter stack in map areas (level >= 68).
-        if (state.Level >= 68 && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
+        if ((theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
+            && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
         {
             int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26) + state.VesselCount * (int)K("splinter_stack_per_vessel", 5));
             stack = Math.Clamp(stack * Math.Max(100, 100 + state.SplinterStackPct) / 100, 1, Math.Max(1, (int)splinterType.MaxStack));
@@ -215,24 +215,22 @@ public static class RitualFavours
         }
 
         int level = Math.Clamp(state.Level, 1, 100);
-        var eligibleUniques = uniques.All
-            .Where(u => drops.IsDropEligibleUnique(u, level)
-                && !u.Corrupted && !u.Mirrored
-                && !u.Name.StartsWith("Replica ", StringComparison.Ordinal)
-                && catalog.Find(u.BaseTypeId) is { Supported: true } bt
-                && ItemDrops.Droppable(bt) && bt.DropLevel <= level)
-            .ToList();
-        var equipBases = catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
-            && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
-                || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList();
-        var scarabBases = level >= 68 ? catalog.All.Where(b => b.Supported && b.Class == "MapFragment"
-            && b.Id.Contains("Scarab", StringComparison.Ordinal)).ToList() : [];
-        var cardBases = catalog.All.Where(b => b.Supported && b.Class == "DivinationCard").ToList();
+        var equipBases = theme == RewardTheme.Mixed
+            ? catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
+                && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
+                    || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList()
+            : [];
 
         int safety = targetCount * 4;
         while (candidates.Count < targetCount && safety-- > 0)
         {
-            var rolled = RollRewardItem(catalog, rolls, uniques, drops, eligibleUniques, equipBases, scarabBases, cardBases, state, opulent, vaal, nameless, qualityBoost, rng);
+            var rolled = theme switch
+            {
+                RewardTheme.Currency => RollCurrency(catalog, state, level, rng, bonusStack: opulent, currencyOnly: true),
+                RewardTheme.Unique => RollUnique(drops, level, qualityBoost, rng),
+                RewardTheme.Card => RollCard(drops, level, rng),
+                _ => RollRewardItem(catalog, rolls, drops, equipBases, state, vaal, nameless, qualityBoost, rng),
+            };
             if (rolled is not { } r) continue;
             int price = PriceWithModifiers(r.BasePrice, state, isReroll, rng);
             candidates.Add((r.Item, price, price, RitualWire.FlagNormal, null, 0));
@@ -266,6 +264,7 @@ public static class RitualFavours
         {
             var compact = RollCompactRewardItem(catalog, drops, state, level, opulent, rng);
             if (compact is not { } cr) break;
+            if (!MatchesTheme(theme, cr.Item, catalog)) continue;
             var (cw, ch) = ItemSize(catalog, cr.Item);
             if (cw != 1 || ch != 1) continue;
             int price = PriceWithModifiers(cr.BasePrice, state, isReroll, rng);
@@ -332,6 +331,21 @@ public static class RitualFavours
         return offers;
     }
 
+    static RewardTheme PickRewardTheme(RitualTables.Rune? rune, bool specialException, bool opulent, bool hardMode, Random rng)
+    {
+        if (rune is not { IsUber: true } || specialException) return RewardTheme.Mixed;
+        if (opulent && rng.Next(100) < (int)K("opulent_currency_roll_pct", 65)) return RewardTheme.Currency;
+        return (RewardTheme)rng.Next((int)RewardTheme.Currency, (int)(hardMode ? RewardTheme.Unique : RewardTheme.Card) + 1);
+    }
+
+    static bool MatchesTheme(RewardTheme theme, Item item, ItemCatalog catalog) => theme switch
+    {
+        RewardTheme.Currency => catalog.ByHash(item.TypeHash)?.Class == "StackableCurrency",
+        RewardTheme.Unique => item.Rarity == ItemRarity.Unique,
+        RewardTheme.Card => catalog.ByHash(item.TypeHash)?.Class == "DivinationCard",
+        _ => true,
+    };
+
     /// <summary>A price/count band from loot_constants <c>ritual.favour.&lt;name&gt;_min</c>/<c>_max</c> (max exclusive, like
     /// <see cref="Random.Next(int,int)"/>).</summary>
     static int Band(Random rng, string name, int lo, int hi) =>
@@ -396,24 +410,18 @@ public static class RitualFavours
     }
 
     static (Item Item, int BasePrice)? RollRewardItem(
-        ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, ItemDrops drops,
-        IReadOnlyList<UniqueCatalog.Definition> eligibleUniques,
+        ItemCatalog catalog, ItemRolls rolls, ItemDrops drops,
         IReadOnlyList<ItemCatalog.BaseType> equipBases,
-        IReadOnlyList<ItemCatalog.BaseType> scarabBases,
-        IReadOnlyList<ItemCatalog.BaseType> cardBases,
         RitualEncounter.State state,
-        bool opulent, bool vaal, bool nameless, int qualityBoost, Random rng)
+        bool vaal, bool nameless, int qualityBoost, Random rng)
     {
         int roll = rng.Next(100);
         int level = Math.Clamp(state.Level, 1, 100);
 
-        // Opulent altars heavily favour currency stacks.
-        if (opulent && roll < (int)K("opulent_currency_roll_pct", 65)) return RollCurrency(catalog, state, level, rng, bonusStack: true);
-
         // Vaal altars favour corrupted items & Vaal gems / Vaal Orbs.
         if (vaal && roll < (int)K("vaal_corrupt_roll_pct", 45))
         {
-            var item = RollRareOrUnique(catalog, rolls, uniques, drops, eligibleUniques, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
+            var item = RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
             if (item is not null)
                 return (item.Value.Item with { Corrupted = true }, (int)(item.Value.BasePrice * K("vaal_price_multiplier", 1.15)));
         }
@@ -445,7 +453,7 @@ public static class RitualFavours
                 return (ItemCatalog.Create(king), Band(rng, "king_price", 6500, 11000));
         }
         if (roll < (int)K("roll_rare_unique_pct", 86))
-            return RollRareOrUnique(catalog, rolls, uniques, drops, eligibleUniques, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("rare_unique_chance_pct", 22) + qualityBoost / 3);
+            return RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("rare_unique_chance_pct", 22) + qualityBoost / 3);
         if (roll < (int)K("roll_card_scarab_pct", 94))
             return RollDivCardOrScarab(drops, level, rng);
         return RollCurrency(catalog, state, level, rng, bonusStack: false);
@@ -461,9 +469,11 @@ public static class RitualFavours
         return RollDivCardOrScarab(drops, level, rng) ?? RollCurrency(catalog, state, level, rng, bonusStack: opulent);
     }
 
-    static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng, bool bonusStack)
+    static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng,
+        bool bonusStack, bool currencyOnly = false)
     {
-        var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level).ToList();
+        var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level
+            && (!currencyOnly || catalog.Find(c.Id) is { Supported: true, Class: "StackableCurrency" })).ToList();
         int total = eligible.Sum(c => c.Weight);
         if (total <= 0) return null;
         int pick = rng.Next(total);
@@ -489,17 +499,19 @@ public static class RitualFavours
         return catalog.Find(id) is { Supported: true } t ? ItemCatalog.Create(t) : null;
     }
 
-    static (Item Item, int BasePrice)? RollRareOrUnique(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
-        ItemDrops drops, IReadOnlyList<UniqueCatalog.Definition> eligibleUniques,
+    static (Item Item, int BasePrice)? RollUnique(ItemDrops drops, int level, int qualityBoost, Random rng)
+    {
+        if (drops.UniqueDrop(level, rng, out string uniqueName, itemLevel: level, inMap: level >= 68) is not { } drop)
+            return null;
+        int price = RitualUniqueTierPrice(drops.UniqueTierOf(uniqueName), rng) + qualityBoost * 10;
+        return (drop.Item with { ItemLevel = (byte)level, Identified = true }, price);
+    }
+
+    static (Item Item, int BasePrice)? RollRareOrUnique(ItemCatalog catalog, ItemRolls rolls, ItemDrops drops,
         IReadOnlyList<ItemCatalog.BaseType> equipBases, int level, int qualityBoost, Random rng, int forceUniqueChance)
     {
-        if (rng.Next(100) < forceUniqueChance
-            && drops.UniqueDrop(level, rng, out string uniqueName, itemLevel: level, inMap: level >= 68) is { } uDrop)
-        {
-            string tier = drops.UniqueTierOf(uniqueName);
-            int baseCost = RitualUniqueTierPrice(tier, rng) + qualityBoost * 10;
-            return (uDrop.Item with { ItemLevel = (byte)level, Identified = true }, baseCost);
-        }
+        if (rng.Next(100) < forceUniqueChance && RollUnique(drops, level, qualityBoost, rng) is { } unique)
+            return unique;
         if (equipBases.Count == 0) return null;
         var chosen = equipBases[rng.Next(equipBases.Count)];
         var item = ItemCatalog.Create(chosen) with { ItemLevel = (byte)level };
@@ -533,6 +545,11 @@ public static class RitualFavours
                 : Band(rng, "scarab_price_common", 800, 2200);
             return (scarab.Item with { ItemLevel = (byte)level }, price);
         }
+        return RollCard(drops, level, rng);
+    }
+
+    static (Item Item, int BasePrice)? RollCard(ItemDrops drops, int level, Random rng)
+    {
         if (drops.Card(rng, level) is { } card)
         {
             double w = drops.PublishedCategoryWeight("card", card.Type.Id);
