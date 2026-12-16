@@ -3070,6 +3070,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 11977)
+        {
+            ReleaseCompanionVoltaxicBurstLocked(player, comp, pending);
+            return false;
+        }
+
         if (SkillsFor(player).EffectId(effect) == "FlameWallMercenary")
         {
             var own = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
@@ -4987,6 +4993,45 @@ public sealed partial class MercenaryModule
                 native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, own, when);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
+    }
+
+    static void ReleaseCompanionVoltaxicBurstLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending)
+    {
+        const int effect = 11977;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        var own = support is null ? native : MergeSkillStats(native, support);
+        var session = ProjectilesFor(player);
+        var attack = pending.ScaledAttack;
+        long due = session.Runtime.Now + ProjectileRuntime.Time(VoltaxicBurstDelaySeconds(player, effect, own, actor.Effects.Stats));
+        ulong cast = RegisterVoltaxicBurstCast(player, comp.EntityId, attack.SkillId, effect,
+            session.Runtime.Now, due, syncClient: true);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        session.Runtime.Schedule(due, () =>
+        {
+            if (!TryConsumeVoltaxicBurstCast(player, comp.EntityId, attack.SkillId, effect, cast, session.Runtime.Now,
+                syncClient: true, out int stacks) || !Current()) return;
+            double now = ProjectileWorldTime(player);
+            var centre = actor.Walk.Position(now);
+            int radius = VoltaxicBurstRadius(player, effect, own, actor.Effects.Stats);
+            session.RainArt(ProjectileSession.Vector(centre), VoltaxicBurstAo, VoltaxicBurstArtSeconds, radius);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, attack, centre, radius, now, pending.UseOffHand,
+                damageScale: VoltaxicBurstStackMore(stacks, own), sequence: pending.Sequence, lineOfSight: true,
+                onHit: id => MarkVoltaxicBurstHit(player, id, pending.ScaledAttack.SkillId, effect, own, [], now, radius, playerOwned: false, companionBlast: CorpseBlast));
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+
+        void CorpseBlast(VoltaxicBurstDeath death, double now)
+        {
+            if (!Current()) return;
+            double raw = (death.Corpse.MaxLifeWithoutParty ?? death.Corpse.MaxLife) * (double)death.Mark.LifePercent / 100;
+            var blast = attack with { Damage = DamagePacket.Of(DamageType.Lightning, raw, raw), Spell = false,
+                Secondary = true, Use = null, Hits = 1 };
+            ApplyCompanionAreaDamageLocked(player, comp, effect, blast, death.At, death.Mark.Radius, now, false,
+                useOverrideBase: true, excludeTarget: death.Entity, sequence: pending.Sequence, lineOfSight: true, unavoidable: true);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        }
     }
 
     const int CompanionTempestShield = 1571;
