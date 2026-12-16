@@ -1611,6 +1611,7 @@ public static partial class Game
         if (elementalIdle && groundHinder == 0 && tarSlow == 0 && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
+            && GlimpseOfEternityActionSlowPct(m, now) == 0
             && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lifeMovement && !temporaryMove) return;
         if (!elementalIdle) PresentMonsterElementalAilmentsLocked(player, id, a, now);
         // Only fall back to freeze: false when freeze actually stops the monster (factor == 0), so a frozen boss

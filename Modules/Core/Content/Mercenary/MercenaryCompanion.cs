@@ -757,7 +757,7 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
-        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "VaalVitalityMercenary"))
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
             int index = baseKit.FindIndex(k => k.Effect == effect);
@@ -2847,7 +2847,7 @@ public sealed partial class MercenaryModule
             }
             else
             {
-                aim = here;
+                aim = SkillsFor(player).EffectId(skill.Effect) == "TemporalAnomalyMercenary" ? targetAt : here;
                 actionTargetId = SkillCatalog.ActionTypeId(skill.Effect) == "FireShield" ? comp.EntityId : null;
             }
             if (guardRecipient is not null)
@@ -2955,7 +2955,19 @@ public sealed partial class MercenaryModule
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
-            ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
+            if (SkillsFor(player).EffectId(effect) == "TemporalAnomalyMercenary"
+                && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } anomaly)
+            {
+                int Get(uint k) => ActorScale.Saturate((long)anomaly.GetValueOrDefault(k) + m.Effects[k]);
+                double duration = SkillDurationModifiers.Seconds(anomaly.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    k => m.Effects[k], anomaly.GetValueOrDefault);
+                int radius = SkillArea.Radius(24, Get, spell: true);
+                SpawnGlimpseOfEternityZoneLocked(player, attack.SkillId, pending.Aim, radius,
+                    anomaly.GetValueOrDefault(Stat.ActionSpeedMinusPct), duration, now, comp.EntityId);
+                if (GroundKindOf("TemporalAnomaly", anomaly.GetValueOrDefault(Stat.GroundTemporalAnomalyArtVariation)) is { } art)
+                    ProjectilesFor(player).RainArt(ProjectileSession.Vector(pending.Aim), art.Art, duration, radius);
+            }
+            else ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
             return false;
         }
 

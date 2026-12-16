@@ -98,13 +98,13 @@ public static partial class Game
     }
 
     internal static void SpawnGlimpseOfEternityZoneLocked(Player player, ushort skillId, (int X, int Y) centre,
-        int radius, int slowPct, double duration, double now)
+        int radius, int slowPct, double duration, double now, uint? sourceId = null)
     {
         if (radius <= 0 || slowPct <= 0 || duration <= 0) return;
         var zone = new TemporalAnomalyZone
         {
             Area = player.Area,
-            SourceId = player.Id,
+            SourceId = sourceId ?? player.Id,
             SkillId = skillId,
             Centre = centre,
             Radius = radius,
