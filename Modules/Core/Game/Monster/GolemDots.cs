@@ -451,6 +451,14 @@ public static partial class Game
         return true;
     }
 
+    static long MinionShockAvoidance(MonsterModEffects effects) =>
+        effects[Stat.HasAvoidShockAsAvoidAllElementalAilments] == 0 ? 0
+            : Math.Max(0, (long)effects[Stat.BaseAvoidShockPct] + effects[Stat.AvoidShockPct]);
+
+    static long MinionSuppressionAvoidance(MonsterModEffects effects) =>
+        Math.Max(0L, effects[Stat.BaseSpellSuppressionChancePct])
+            * Math.Max(0, effects[Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue]) / 100;
+
     static bool CanIgniteMinion(MonsterModEffects target) =>
         !CannotBeIgnited(target);
 
@@ -516,7 +524,7 @@ public static partial class Game
                 fire += baseHit[DamageType.Chaos].Min;
             int IgniteStat(uint n) => n switch
             {
-                Stat.BaseChanceToIgnitePct => ActorScale.Saturate((long)ailments.IgniteChance + cursedChance),
+                Stat.BaseChanceToIgnitePct => ActorScale.Saturate((long)ailments.IgniteChance + cursedChance + victim[Stat.ChanceToBeFrozenShockedIgnitedPct]),
                 Stat.DotMultiplierPlus => ActorScale.Saturate(multiplier),
                 Stat.IgniteDamagePlusPct => ActorScale.Saturate((long)increased + Get(Stat.FireDamageOverTimePlusPct)
                     + ailments.IgniteDamageIncreasedPct),
@@ -531,6 +539,7 @@ public static partial class Game
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(ActorScale.Saturate((long)AvoidIgnitePct(victim, critical)
+                    + MinionShockAvoidance(victim) + MinionSuppressionAvoidance(victim)
                     + (MonsterOnLowLife(target) ? victim[Stat.AvoidIgnitePctWhenOnLowLife] : 0)), 100, random))
                 AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }

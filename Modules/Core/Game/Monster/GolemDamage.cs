@@ -776,22 +776,37 @@ public static partial class Game
             var settings = MergeMonsterModAilments(attack.Ailments, source);
             if (!elementalImmune && m.Life > 0)
             {
+                long extra = effects[Stat.ChanceToBeFrozenShockedIgnitedPct];
+                if (m.HasCurses && m.Curses.HasActive(now))
+                    extra += sourceEffects[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies];
                 int Attacker(uint stat) => stat switch
                 {
                     Stat.NeverChill when settings.NeverChill => 1,
                     Stat.NeverFreeze when settings.NeverFreeze => 1,
                     Stat.NeverShock when settings.NeverShock => 1,
-                    Stat.ChanceToFreezePct => settings.FreezeChance,
-                    Stat.ChanceToShockPct => settings.ShockChance,
-                    Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
+                    Stat.ChanceToFreezePct => ActorScale.Saturate(settings.FreezeChance + extra),
+                    Stat.ChanceToShockPct => ActorScale.Saturate(settings.ShockChance + extra),
+                    Stat.AllDamageCanChill when settings.AllDamageCanChill || effects[Stat.AllDamageTakenCanChill] != 0 => 1,
                     Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                     Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
                     Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                     _ => settings.SourceStat(stat),
                 };
-                bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
-                int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)
-                    ? 1 : effects[stat];
+                bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
+                    || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
+                bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
+                    || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+                    || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
+                int Defender(uint stat) => stat switch
+                {
+                    Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
+                    Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
+                        && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
+                    Stat.ImmuneToShock when shockImmune => 1,
+                    Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects)),
+                    Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
+                    _ => effects[stat],
+                };
                 var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
                 int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
                 if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
