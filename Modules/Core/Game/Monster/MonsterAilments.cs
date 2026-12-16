@@ -739,6 +739,11 @@ public static partial class Game
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
 
+    static int MonsterLifeMovementPct(SpawnedMonster m) =>
+        MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife]
+        : m.IsAlliedCompanion && m.Life > 0 && m.Life >= m.MaxLife ? m.Effects[Stat.MovementVelocityPlusPctWhenOnFullLife]
+        : 0;
+
     static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0, int extraMovementPct = 0)
     {
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
@@ -751,12 +756,12 @@ public static partial class Game
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
             Math.Max(granted.Strongest, Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow)));
-        int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
+        int lifeMovement = MonsterLifeMovementPct(m);
         int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
-        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove + extraMovementPct;
+        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lifeMovement + shockMove + extraMovementPct;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
-        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || extraMovementPct != 0 || debilitated)
+        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lifeMovement != 0 || shockMove != 0 || extraMovementPct != 0 || debilitated)
             && m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0)
             totalPct = Math.Max(0, totalPct);
         double Movement(double pct) => m.Variety is { } variety
@@ -1599,14 +1604,14 @@ public static partial class Game
         StepGroundHinderModifiersLocked(player.Area, m, now, groundHinder > 0);
         int tarSlow = Math.Max(BlockTarSlowPct(player.Area, m, now), ProjectileSession.TarGroundSlow(player.Area, m, now));
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
-        bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
+        bool lifeMovement = MonsterLifeMovementPct(m) != 0;
         bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct
             || MonsterSkills.BramblebackRunningPct(m, now) != 0;
         bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
         if (elementalIdle && groundHinder == 0 && tarSlow == 0 && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
-            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove && !temporaryMove) return;
+            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lifeMovement && !temporaryMove) return;
         if (!elementalIdle) PresentMonsterElementalAilmentsLocked(player, id, a, now);
         // Only fall back to freeze: false when freeze actually stops the monster (factor == 0), so a frozen boss
         // clamped by BossMods.ActionFloor (e.g. 0.5) still syncs -50% VirtualActionSpeedPlusPct to the client.
@@ -1622,7 +1627,7 @@ public static partial class Game
         var shockSpeeds = a.ShockSpeedModifiers(now);
         if (m.Attack?.Spell == true && shockSpeeds.Cast != 0) player.Area.SlowedAttackers.Add(id);
         SyncMonsterWalkLocked(player.Area, id, m, now, speed, vines, trap, snare, groundHinder,
-            grasping, lowLifeMove, temporaryMove, tarSlow);
+            grasping, lifeMovement, temporaryMove, tarSlow);
     }
 
     static int MonsterGroundHinder(GameArea area, SpawnedMonster monster, double now) =>
@@ -1630,7 +1635,7 @@ public static partial class Game
             Math.Max(VoidSphereHinder(area, monster, now), TornadoHinder(area, monster, now)));
 
     static void SyncMonsterWalkLocked(GameArea area, uint id, SpawnedMonster m, double now, int speed,
-        double vines, double trap, double snare, int groundHinder, double grasping, bool lowLifeMove, bool temporaryMove,
+        double vines, double trap, double snare, int groundHinder, double grasping, bool lifeMovement, bool temporaryMove,
         int tarSlow = 0)
     {
         var a = m.Ailments;
@@ -1653,7 +1658,7 @@ public static partial class Game
             a.WalkFactor = walk;
         }
         bool maimed = groundHinder != 0 || tarSlow != 0 || TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || a.ShockSpeedModifiers(now).Movement != 0
-            || lowLifeMove || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
+            || lifeMovement || temporaryMove || trap != 1 || snare != 1 || grasping != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct
