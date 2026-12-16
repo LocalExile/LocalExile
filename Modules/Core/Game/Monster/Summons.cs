@@ -1055,6 +1055,8 @@ public static partial class Game
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
         IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
+        int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
+        if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
         if (animated is not null)
         {
             fighter.Equipment = new(animated.Equipment);
@@ -1065,38 +1067,7 @@ public static partial class Game
                 && GuardianWeaponUsesBothHands(hand, catalog))
                 fighter.Equipment.Remove(PlayerInventories.Offhand1);
             visibleGear = fighter.Equipment;
-            bool inheritGloves = definition.Family == "Clone"
-                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
-                && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
-                && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
-            IEnumerable<Item> items = definition.Family == "Clone"
-                ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
-                : visibleGear.Select(slot => slot.Value);
-            fighter.Gear = new(WornItemSum(player, items));
-            if (definition.Family == "AnimatedGuardian" || inheritGloves)
-            {
-
-                foreach (var (slot, defenceItem) in visibleGear)
-                {
-                    if (inheritGloves && slot != PlayerInventories.Gloves) continue;
-                    if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
-                        or PlayerInventories.Boots or PlayerInventories.Offhand1)
-                        || catalog.ByHash(defenceItem.TypeHash) is not { } type) continue;
-                    if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
-                        AddDefence(Stat.MonsterBaseBlockPct, ItemModStats.ShieldBlock(catalog, defenceItem, type));
-                    if (catalog.Defences(type) is not { } defences) continue;
-                    var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
-                    AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
-                    AddDefence(Stat.BaseEvasionRating, evasion);
-                    AddDefence(Stat.BaseMaximumEnergyShield, shield);
-                }
-                void AddDefence(uint stat, int value)
-                {
-                    if (value > 0)
-                        fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
-                }
-            }
+            RefreshAnimatedGear(player, fighter, aim, AreaTime(player));
             if (fighter.Equipment.GetValueOrDefault((byte)2) is { } item) fighter.Weapon = WeaponIn(player, (item, ItemsFor(player).ByHash(item.TypeHash)));
         }
         bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);
@@ -1130,8 +1101,6 @@ public static partial class Game
             fighter.Abilities = GolemAbilities(player, variety, level, fighter, playerStats);
             fighter.Skills = GolemNativeSkills(player, level, fighter.Abilities);
         }
-        int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
-        if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
         var consumed = corpse;
         var limitPool = SummonLimitPool(definition);
         bool SameLimit(GolemState.Golem g) => g.Definition.Kind == definition.Family
