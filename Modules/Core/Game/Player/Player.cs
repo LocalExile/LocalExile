@@ -2615,6 +2615,7 @@ public static partial class Game
     {
         Name = "Righteous Fire",
         AppliesBurning = true,
+        RighteousFireOwner = player,
         Radius = () => rf.Radius,
         BuffRow = RighteousFireAuraBuffRow,
         Skill = rf.Skill,
