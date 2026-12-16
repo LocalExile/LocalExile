@@ -422,13 +422,15 @@ public static partial class Game
                 var limits = Charges.LimitsOf(ChargeType.Endurance, key => GolemStat(values, key), endurance, inheritedMaximum);
                 if (limits.Maximum > 0 && endurance >= limits.Maximum) AddStat(Stat.BaseImmuneToShock, 1);
             }
-            AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
-                * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
-            AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
-                * GolemStat(golem.Gear, Stat.LifeRegenPerMinutePerEnduranceCharge)));
-            if (endurance == 0)
-                AddStat(Stat.AdditionalMaximumAllResistancesPct,
-                    GolemStat(golem.Gear, Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges));
+            // Equipment also has effects at zero charges. Only expand the guardian's own gear here.
+            if (golem.Gear.Count > 0)
+            {
+                using var leagueScope = new GameEvents.ItemLeagueScope(player);
+                if (ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
+                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
+                        t => golem.CombatCharges?.Held(t) ?? 0, _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
+                        AddStat(stat, value);
+            }
         }
         if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
             AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
