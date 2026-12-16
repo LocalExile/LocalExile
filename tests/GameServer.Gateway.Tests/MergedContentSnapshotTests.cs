@@ -155,6 +155,34 @@ public sealed class MergedContentSnapshotTests : IDisposable
         Assert.Throws<InvalidDataException>(() => MergedContentLoader.Load(cache));
         File.WriteAllText(Map, $$$$"""{"schemaVersion":1,"tables":{"BuffDefinitions":{"tableSha256":"{{{{sha}}}}","relativePath":"dATa"}}}""");
         Assert.Throws<InvalidDataException>(() => MergedContentLoader.Load(cache));
+        File.WriteAllText(Path.Combine(cache, "notadir"), "x");
+        File.WriteAllText(Map, $$$$"""{"schemaVersion":1,"tables":{"BuffDefinitions":{"tableSha256":"{{{{sha}}}}","relativePath":"notadir/BuffDefinitions.datc64"}}}""");
+        Assert.Throws<InvalidDataException>(() => MergedContentLoader.Load(cache));
+    }
+
+    [Fact]
+    public void Exact_case_directory_resolves_alongside_case_variant_and_mixed_bool_int_stock_merges()
+    {
+        byte[] file = Buffs();
+        string sha = Convert.ToHexStringLower(SHA256.HashData(file));
+        string exactDir = Directory.CreateDirectory(Path.Combine(cache, "Data")).FullName;
+        File.WriteAllBytes(Path.Combine(exactDir, "BuffDefinitions.datc64"), file);
+        File.WriteAllText(Map, $$$$$$"""
+            {"schemaVersion":1,"digest":"pack","tables":{"BuffDefinitions":{"tableSha256":"{{{{{{sha}}}}}}",
+            "relativePath":"Data/BuffDefinitions.datc64","stockRowCount":2,"mergedRowCount":3,
+            "modifiedRows":[{"rowIndex":0,"columns":["IsRecovery"]}],"entries":{"buff2":{"rowIndex":2}}}}}
+            """);
+        // Stock table stores IsRecovery as INTEGER while decoded DAT yields bool (row 0 decoded first -> Kind.Boolean).
+        var stock = ClientTable.FromRows("BuffDefinitions",
+        [
+            new Dictionary<string, object?> { ["Id"] = "s0", ["IsRecovery"] = 0L },
+            new Dictionary<string, object?> { ["Id"] = "s1", ["IsRecovery"] = 1L },
+        ]);
+        using var tables = ClientTables.Use(stock);
+        var loaded = MergedContentLoader.Load(cache)!.Tables["BuffDefinitions"];
+        Assert.True(loaded[0].Bool("IsRecovery"));
+        Assert.True(loaded[1].Bool("IsRecovery"));
+        Assert.True(loaded[2].Bool("IsRecovery"));
     }
 
     [Fact]
