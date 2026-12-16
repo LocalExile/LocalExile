@@ -49,7 +49,12 @@ public static class MergedContentLoader
             if (!IsSha256Hex(info.TableSha256))
                 throw new InvalidDataException($"{name}: missing or invalid tableSha256 in content-row-map.json. Rebuild the merged cache.");
             string path = Resolve(directory, info.RelativePath ?? $"Data/{name}.datc64");
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidDataException($"{name}: unable to read merged DAT at {path}: {e.Message}", e);
+            }
             if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(info.TableSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"{name}: SHA-256 mismatch at {path}. Rebuild the merged cache.");
             try
@@ -123,11 +128,29 @@ public static class MergedContentLoader
         {
             if (part is "" or "." or ".." || part.Contains(':'))
                 throw new InvalidDataException($"Invalid merged path: {relative}");
-            var matches = Directory.EnumerateFileSystemEntries(path)
-                .Where(p => Path.GetFileName(p).Equals(part, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-            if (matches.Length != 1 || (File.GetAttributes(matches[0]) & FileAttributes.ReparsePoint) != 0)
+            if (!Directory.Exists(path) || (File.GetAttributes(path) & FileAttributes.Directory) == 0)
+                throw new InvalidDataException($"Merged path parent is not a directory: {relative}");
+            string? exact = null;
+            string? insensitive = null;
+            int insensitiveCount = 0;
+            foreach (string entry in Directory.EnumerateFileSystemEntries(path))
+            {
+                string fileName = Path.GetFileName(entry);
+                if (fileName.Equals(part, StringComparison.Ordinal))
+                {
+                    exact = entry;
+                    break;
+                }
+                if (fileName.Equals(part, StringComparison.OrdinalIgnoreCase))
+                {
+                    insensitive = entry;
+                    insensitiveCount++;
+                }
+            }
+            string? match = exact ?? (insensitiveCount == 1 ? insensitive : null);
+            if (match is null || (File.GetAttributes(match) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException($"Missing, ambiguous or linked merged path: {relative}");
-            path = matches[0];
+            path = match;
         }
         if ((File.GetAttributes(path) & FileAttributes.Directory) != 0)
             throw new InvalidDataException($"Merged path is a directory, expected a file: {relative}");

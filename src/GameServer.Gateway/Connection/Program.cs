@@ -63,7 +63,7 @@ if (args is ["crafter"])
         foreach (string line in Program.CrafterCatalog(GameData.DefaultPath)) Console.WriteLine(line);
         return 0;
     }
-    catch (Exception e) when (e is IOException or Microsoft.Data.Sqlite.SqliteException or GameServer.Storage.SqlUpdateException)
+    catch (Exception e) when (e is IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException or GameServer.Storage.SqlUpdateException)
     {
         Console.Error.WriteLine($"[gateway] {GameData.DefaultPath} can't be opened: {e.Message}");
         return 1;
