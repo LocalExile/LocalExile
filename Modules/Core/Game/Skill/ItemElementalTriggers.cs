@@ -21,6 +21,7 @@ public static partial class Game
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
+        rolled = GameEvents.WithOutgoingDamage(player, stats, target, rolled);
         (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(target, now, player.Id, stats, gem.Stats));
@@ -475,6 +476,7 @@ public static partial class Game
                     if (!spellDamage)
                     {
                         var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
+                    rolled = GameEvents.WithOutgoingDamage(player, playerStats, monster, rolled);
                         var (amount, _, resistedHit, rules) = ResolveMonsterHit(monster, rolled, false, false, now, mods,
                             PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
                             trapOrMine: false, spell: false);
