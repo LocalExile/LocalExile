@@ -490,7 +490,13 @@ public static partial class Game
 
         if (!elementalImmune)
         {
-            double fire = ailments.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
+            bool all = ailments.AllDamageCanIgnite || victim[Stat.AllDamageTakenCanIgnite] != 0;
+            double fire = MonsterIgnites.FireIgniteAllowed(Get) ? baseHit[DamageType.Fire].Min : 0;
+            if (all || MonsterIgnites.ColdIgniteAllowed(Get)) fire += baseHit[DamageType.Cold].Min;
+            if (all || MonsterIgnites.LightningIgniteAllowed(Get)) fire += baseHit[DamageType.Lightning].Min;
+            if (all || effects[Stat.BasePhysicalDamageCanIgnite] != 0) fire += physical;
+            if (all || effects[Stat.BaseChaosDamageCanIgnite] != 0 || effects[Stat.ChaosDamageCanIgniteChillAndShock] != 0)
+                fire += baseHit[DamageType.Chaos].Min;
             int IgniteStat(uint n) => n switch
             {
                 Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
@@ -556,8 +562,13 @@ public static partial class Game
         int poisonChance = ActorScale.Saturate(chance);
         if (poisonChance <= 0) return;
         double poisonBase = (limits.Allows(DamageType.Physical) ? physical : 0) + chaos;
-        if (!elementalImmune && !limits.OnlyChaos && effects[Stat.AllDamageCanPoison] != 0)
-            poisonBase += baseHit.Components.Where(c => DamageTypes.IsElemental(c.Type)).Sum(c => c.Range.Min);
+        if (!elementalImmune && !limits.OnlyChaos)
+        {
+            bool all = effects[Stat.AllDamageCanPoison] != 0;
+            if (all || effects[Stat.BaseFireDamageCanPoison] != 0) poisonBase += baseHit[DamageType.Fire].Min;
+            if (all || effects[Stat.BaseColdDamageCanPoison] != 0) poisonBase += baseHit[DamageType.Cold].Min;
+            if (all || effects[Stat.BaseLightningDamageCanPoison] != 0) poisonBase += baseHit[DamageType.Lightning].Min;
+        }
         int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
             + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
         double poisonSpeed = MonsterPoisons.Faster(Get);
