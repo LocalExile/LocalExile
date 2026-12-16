@@ -9,6 +9,7 @@ static partial class QuestobjectsRules
     sealed class DivineFontSession
     {
         public readonly Lock Gate = new();
+        public required int Tier;
         public byte RemainingUses;
         public List<DivineFontOption> Options = [];
         public List<Item> PendingResults = [];
@@ -18,12 +19,13 @@ static partial class QuestobjectsRules
         public bool HasPendingFor(InventoryItem? item) =>
             item is not null && PendingResults.Count > 0 && item.Id == PendingSourceItemId && item.Item == PendingSourceItem;
 
-        public void ConsumeUse()
+        public void ConsumeUse(Player player)
         {
             RemainingUses--;
             PendingResults = [];
             PendingSourceItemId = 0;
             PendingSourceItem = null;
+            if (RemainingUses > 0) Options = RollDivineFontOptions(player, Tier);
         }
     }
 
@@ -72,37 +74,43 @@ static partial class QuestobjectsRules
         lock (byChar)
         {
             if (byChar.TryGetValue(character, out var existing)) return existing;
-            bool hardMode = LeagueFor(player).HardMode;
-            var all = LoadDivineFontCatalog().Where(o => o.HardMode == hardMode && o.MinDifficulty <= tier).ToList();
-            if (all.Count == 0) all = [.. LoadDivineFontCatalog()];
-            var rng = AreaRng(player);
-            var picked = new List<DivineFontOption>();
-            // Always offer the signature transfigure-gem craft first when available, then tier-appropriate quality/XP crafts.
-            if (all.FirstOrDefault(o => o.Script == "change_gem_to_random_alternate_gem_of_same_colour" && o.Argument.Length == 0) is { } transSame)
-                picked.Add(transSame);
-            if (tier >= 3 && all.FirstOrDefault(o => o.Script == "change_gem_to_alternate_gem") is { } transDirect)
-                picked.Add(transDirect);
-            var qualityPool = all.Where(o => o.Script == "use_x_gemcutter" && o.MinDifficulty == tier).ToList();
-            if (qualityPool.Count == 0) qualityPool = all.Where(o => o.Script == "use_x_gemcutter").ToList();
-            if (qualityPool.Count > 0) picked.Add(qualityPool[rng.Next(qualityPool.Count)]);
-            var xpPool = all.Where(o => o.Script == "add_experience_to_gem" && o.MinDifficulty == tier).ToList();
-            if (xpPool.Count == 0) xpPool = all.Where(o => o.Script == "add_experience_to_gem").ToList();
-            if (xpPool.Count > 0) picked.Add(xpPool[rng.Next(xpPool.Count)]);
-            var sacrificePool = all.Where(o => o.Script == "sacrifice_gem_for_experience" && o.MinDifficulty == tier).ToList();
-            if (sacrificePool.Count > 0) picked.Add(sacrificePool[rng.Next(sacrificePool.Count)]);
-            // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
-            if (DivineFontOffersCorrupted(player))
-                picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
             var session = new DivineFontSession
             {
                 // The Labyrinth of Opportunity (Gift to the Goddess) adds uses.
                 RemainingUses = (byte)Math.Clamp((tier >= 4 ? 2 : 1) + DivineFontExtraUses(player)
                     + (DarkshrineActive(player, Stat.LabyrinthDarkshrineDivineFontGrantsOneAdditionalEnchantmentUseToPlayerX) ? 1 : 0), 1, byte.MaxValue),
-                Options = picked,
+                Tier = tier,
+                Options = RollDivineFontOptions(player, tier),
             };
             byChar[character] = session;
             return session;
         }
+    }
+
+    static List<DivineFontOption> RollDivineFontOptions(Player player, int tier)
+    {
+        bool hardMode = LeagueFor(player).HardMode;
+        var all = LoadDivineFontCatalog().Where(o => o.HardMode == hardMode && o.MinDifficulty <= tier).ToList();
+        if (all.Count == 0) all = [.. LoadDivineFontCatalog()];
+        var rng = AreaRng(player);
+        var picked = new List<DivineFontOption>();
+        // Always offer the signature transfigure-gem craft first when available, then tier-appropriate quality/XP crafts.
+        if (all.FirstOrDefault(o => o.Script == "change_gem_to_random_alternate_gem_of_same_colour" && o.Argument.Length == 0) is { } transSame)
+            picked.Add(transSame);
+        if (tier >= 3 && all.FirstOrDefault(o => o.Script == "change_gem_to_alternate_gem") is { } transDirect)
+            picked.Add(transDirect);
+        var qualityPool = all.Where(o => o.Script == "use_x_gemcutter" && o.MinDifficulty == tier).ToList();
+        if (qualityPool.Count == 0) qualityPool = all.Where(o => o.Script == "use_x_gemcutter").ToList();
+        if (qualityPool.Count > 0) picked.Add(qualityPool[rng.Next(qualityPool.Count)]);
+        var xpPool = all.Where(o => o.Script == "add_experience_to_gem" && o.MinDifficulty == tier).ToList();
+        if (xpPool.Count == 0) xpPool = all.Where(o => o.Script == "add_experience_to_gem").ToList();
+        if (xpPool.Count > 0) picked.Add(xpPool[rng.Next(xpPool.Count)]);
+        var sacrificePool = all.Where(o => o.Script == "sacrifice_gem_for_experience" && o.MinDifficulty == tier).ToList();
+        if (sacrificePool.Count > 0) picked.Add(sacrificePool[rng.Next(sacrificePool.Count)]);
+        // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
+        if (DivineFontOffersCorrupted(player))
+            picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
+        return picked;
     }
 
     // LabyrinthCraftOptions' corrupted gem crafts (ScriptArgument input_is_corrupted): they take a corrupted gem, which
@@ -171,14 +179,17 @@ static partial class QuestobjectsRules
     internal static Task UseDivineFontOption(Player player, ushort optionHash16)
     {
         if (TryGetDivineFontSession(player) is not { } session) return Task.CompletedTask;
-        int idx = session.Options.FindIndex(o => o.Hash16 == optionHash16);
-        return idx >= 0 ? ApplyDivineFontCraft(player, session, session.Options[idx]) : Task.CompletedTask;
+        DivineFontOption? option;
+        lock (session.Gate) option = session.Options.Find(o => o.Hash16 == optionHash16);
+        return option is not null ? ApplyDivineFontCraft(player, session, option) : Task.CompletedTask;
     }
 
     internal static Task UseDivineFontIndex(Player player, byte index)
     {
-        if (TryGetDivineFontSession(player) is not { } session || index >= session.Options.Count) return Task.CompletedTask;
-        return ApplyDivineFontCraft(player, session, session.Options[index]);
+        if (TryGetDivineFontSession(player) is not { } session) return Task.CompletedTask;
+        DivineFontOption? option;
+        lock (session.Gate) option = index < session.Options.Count ? session.Options[index] : null;
+        return option is not null ? ApplyDivineFontCraft(player, session, option) : Task.CompletedTask;
     }
 
     static async Task ApplyDivineFontCraft(Player player, DivineFontSession session, DivineFontOption option)
@@ -400,7 +411,7 @@ static partial class QuestobjectsRules
             lock (session.Gate)
             {
                 declined = session.RemainingUses > 0 && session.PendingResults.Count > 0;
-                if (declined) session.ConsumeUse();
+                if (declined) session.ConsumeUse(player);
             }
             if (!declined) return;
             await SendDivineFontOptions(player, session);
@@ -445,7 +456,7 @@ static partial class QuestobjectsRules
             var exchange = ExchangeForExperience(player, experience, () => items.Remove(row, gem.Id) is not null);
             if (!exchange.Spent) return;
             change = exchange.Change;
-            session.ConsumeUse();
+            session.ConsumeUse(player);
         }
         await SendFont(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [gem.Id], []),
             "0x00bf CraftingBench: Divine Font sacrificed gem");
@@ -471,7 +482,7 @@ static partial class QuestobjectsRules
                 return items.Change(PlayerInventories.CraftingBench, before.Id, _ => next);
             });
             if (replaced is null) return false;
-            session.ConsumeUse();
+            session.ConsumeUse(player);
         }
         await SendFont(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.CraftingBench),
             items.NextRevision(PlayerInventories.CraftingBench), [before.Id], [replaced]),
