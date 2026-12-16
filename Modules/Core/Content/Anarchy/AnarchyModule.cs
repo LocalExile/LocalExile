@@ -182,6 +182,7 @@ public sealed class AnarchyModule : IModule
         Dictionary<uint, int> effects = [];
         void Add(uint name, int value) { if (value != 0) effects[name] = effects.GetValueOrDefault(name) + value; }
         Add(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((more - 1) * 100));
+        if (bodyguard) Add(Stat.RogueExileBodyguardDamageTakenPlusPctFinal, -50);
         Add(Stat.MaximumLifePlusPct, S(Stat.MapRogueExilesMaximumLifePlusPct));
         Add(Stat.DamagePlusPct, S(Stat.MapRogueExilesDamagePlusPct));
         int speed = S(Stat.MapRogueExileAttackCastAndMovementSpeedPlusPct);
