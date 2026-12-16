@@ -937,7 +937,9 @@ public static partial class Game
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, pen),
-                        targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
+                        targetRoll.InvertsResistance(AreaRng(player),
+                            skillStats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
+                    AreaRng(player), weaponResistance: weaponResistance);
                     if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
