@@ -518,6 +518,8 @@ public static class MercenaryEquipment
             gearEvasion += itemEva;
             gearEs += itemEs;
             gearBlock += itemBlock;
+            if (worn.Slot == MercenaryGear.OffHand && bt.ClassRow == MercenaryTables.ShieldClassRow)
+                AddShieldConversions(stats, itemArm, itemEva, itemEs);
         }
         if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
         if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
@@ -861,6 +863,7 @@ public static class MercenaryEquipment
                 shieldArmour = itemArm;
                 shieldEvasion = itemEva;
                 shieldEs = itemEs;
+                AddShieldConversions(stats, itemArm, itemEva, itemEs);
             }
             gearBlock += itemBlock;
         }
@@ -1226,6 +1229,20 @@ public static class MercenaryEquipment
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
+    }
+
+    // Cerberus Limb grants flat stats based on the shield alone, before character and encounter scaling.
+    static void AddShieldConversions(Dictionary<uint, int> stats, int armour, int evasion, int energyShield)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        void Add(uint key, long value)
+        {
+            if (value != 0) stats[key] = ActorScale.Saturate(Get(key) + value);
+        }
+        var bonus = DynamicScalingStats.ShieldConversionBonuses(armour, energyShield, Get);
+        Add(Stat.BasePhysicalDamageReductionRating, (long)(evasion / 5) * Get(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield));
+        Add(Stat.BaseEvasionRating, bonus.Evasion);
+        Add(Stat.BaseMaximumEnergyShield, bonus.EnergyShield);
     }
 
     static (int Armour, int Evasion, int EnergyShield, int Block) ArmourDefences(Item item, ItemCatalog.BaseType bt)
