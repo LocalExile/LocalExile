@@ -101,7 +101,26 @@ public static partial class Game
     static bool OffHandInvertsElementalResistance(AttackHand hand, IReadOnlyDictionary<uint, int> stats) =>
         hand == AttackHand.Off && stats.GetValueOrDefault(Stat.OffHandTreatEnemyResistancesAsNegatedOnElementalDamageHit) != 0;
 
-    static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
+    public static int AttackSpeedIncrease(WeaponProfile weapons, Func<uint, int> Get)
+    {
+        long attackSpeed = (long)Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
+            + (weapons.Melee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
+            + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeAttackSpeedPlusPct) : 0)
+            + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeAttackSpeedPlusPct) : 0)
+            + (weapons.OneHand ? Get(Stat.OneHandedAttackSpeedPlusPct) : 0)
+            + (weapons.Unarmed ? Get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
+            + (weapons.Shield ? Get(Stat.AttackSpeedPlusPctWhileHoldingShield) + Get(Stat.ShieldAttackSpeedPlusPct) : 0)
+            + (weapons.DualWield ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
+            + ActorScale.Saturate(AttackFamilySpeed(weapons, Get))
+            + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
+            + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
+        int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
+        if (castSpeedAsAttack != 0)
+            attackSpeed = ActorScale.Saturate(attackSpeed + (long)castSpeedAsAttack * PanelStats.Of(Stat.CastSpeedPlusPct, Get) / 100);
+        return ActorScale.Saturate(attackSpeed);
+    }
+
+    public static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
     {
         int dualWield = !weapons.DualWield && !weapons.Unarmed ? 0
             : (weapons.DualWield && get(Stat.DualWieldInherentBonusesAreDoubled) != 0)
@@ -305,8 +324,14 @@ public static partial class Game
     internal static WeaponProfile AttackWeaponProfile(WeaponProfile equipped, SkillCatalog.Unarmed weapon)
     {
         if (!equipped.DualWield || weapon.ItemClass is null) return equipped;
-        string? family = WeaponTypeDamage.FamilyOf(weapon.ItemClass);
-        bool allMelee = WeaponIdentity.AllOneHandMelee(weapon.LocalSources);
+        return WithAttackFamily(equipped, weapon.ItemClass, weapon.LocalSources);
+    }
+
+    public static WeaponProfile WithAttackFamily(WeaponProfile equipped, string? itemClass,
+        IReadOnlyDictionary<uint, int>? local)
+    {
+        string? family = WeaponTypeDamage.FamilyOf(itemClass);
+        bool allMelee = WeaponIdentity.AllOneHandMelee(local);
         return equipped with
         {
             Axe = allMelee || family == "axe",
@@ -325,6 +350,29 @@ public static partial class Game
         + (weapons.Claw ? get(Stat.ClawAttackSpeedPlusPct) : 0)
         + (weapons.Dagger ? get(Stat.DaggerAttackSpeedPlusPct) : 0)
         + (weapons.Wand ? get(Stat.WandAttackSpeedPlusPct) : 0);
+
+    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.CriticalStrikeChancePlusPct) + get(Stat.SpellCriticalStrikeChancePlusPct)
+        + (weapons.Shield ? get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+        + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+        + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
+
+    public static long AttackCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.BaseCriticalStrikeMultiplierPlus) + get(Stat.AttackCriticalStrikeMultiplierPlus)
+        + (weapons.Melee ? (long)get(Stat.Of("melee_critical_strike_multiplier_+")) + get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.OneHandMelee ? get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.TwoHandMelee ? get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.DualWield ? get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus) : 0)
+        + AttackFamilyCriticalMultiplier(weapons, get)
+        + (weapons.Bow ? (long)get(Stat.BowCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
+        + (weapons.Staff ? (long)get(Stat.StaffCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
+        + (get(Stat.TinctureApplied) != 0 ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
+
+    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
+        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus)
+        + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
+        + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
 
     static long AttackFamilyCriticalMultiplier(WeaponProfile weapons, Func<uint, int> get) =>
         (weapons.Axe ? (long)get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
@@ -345,7 +393,7 @@ public static partial class Game
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>
-    internal static int OffHandAttackSpeedBonus(WeaponProfile weapons, Func<uint, int> get)
+    public static int OffHandAttackSpeedBonus(WeaponProfile weapons, Func<uint, int> get)
     {
         long bonus = get(Stat.BaseOffHandAttackSpeedPlusPct);
         if (!weapons.DualWield) return (int)bonus;

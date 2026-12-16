@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -145,6 +146,7 @@ public static partial class Game
     {
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         MaddeningPresenceOf.Remove(player);
+        KeepChillingAreaLightning(player, 0);
         ForgetAscendancyBuffs(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
@@ -896,6 +898,7 @@ public static partial class Game
         bool malediction = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveMalediction) != 0;
         bool blindMalediction = cursing && playerStats.GetValueOrDefault(Stat.EnemiesBlindedByYouHaveMalediction) != 0;
         int lifeReserved = cursing ? playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyLifeReservedByStatPct) : 0;
+        KeepChillingAreaLightning(player, cursing ? playerStats.GetValueOrDefault(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) : 0);
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
@@ -1470,6 +1473,30 @@ public static partial class Game
             }
         }
         return (pride, flesh);
+    }
+
+    // Algor Mortis: the players of an area whose Chilling Areas also grant increased Lightning Damage taken. A hit or a
+    // burn asks where the monster stands then, so a monster that enters or leaves a Chilling Area needs no step.
+    static readonly RuleTable<GameArea, ConcurrentDictionary<Player, int>> ChillingAreaLightning = new();
+
+    static void KeepChillingAreaLightning(Player player, int pct)
+    {
+        if (pct > 0) ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct;
+        else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.TryRemove(player, out _);
+    }
+
+    /// <summary>The increased Lightning Damage a monster takes in the Chilling Areas of Algor Mortis's wearers. It is the
+    /// same modifier from each of them, so only the strongest counts.</summary>
+    static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
+    {
+        if (monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
+            || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
+        int taken = 0;
+        foreach (var (player, pct) in players)
+            if (pct > taken && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+                && InOwnedChillingArea(player, monster, double.IsNaN(now) ? AreaTime(player) : now))
+                taken = pct;
+        return taken;
     }
 
     // The blind auras: the hostile monsters in their zones that can be blinded.

@@ -208,10 +208,15 @@ public sealed partial class MercenaryModule
     readonly record struct CompanionOffence(
         MonsterAttack Attack,
         int BaseCritPermyriad,
+        int CriticalIncrease,
+        int CriticalMultiplier,
+        int AdditionalAccuracy,
+        int AdditionalAccuracyPct,
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
-        bool IgnorePhysicalReduction,
+        IReadOnlyDictionary<uint, int>? SkillStats,
+        bool OffHand,
         bool CannotInflictAilments,
         MonsterIgnites.Settings Ignite,
         MonsterIgnites.Settings Bleed,
@@ -887,6 +892,18 @@ public sealed partial class MercenaryModule
         _ => false,
     };
 
+    static WeaponProfile AttackingProfile(MercenaryEquipment.EquippedWeapons weapons, MercenaryEquipment.WeaponHand? hand,
+        bool melee, bool bow, bool wand, bool unarmed)
+    {
+        static bool Claw(MercenaryEquipment.WeaponHand? w) => WeaponIdentity.CountsAs(w?.ItemClass, w?.LocalStats, "Claw");
+        bool oneHandMelee = hand is { IsMelee: true, IsTwoHand: false };
+        var shape = new WeaponProfile(weapons.HasShield, weapons.IsDualWielding, hand?.ItemClass is "Staff" or "Warstaff",
+            bow, Claw(weapons.MainHand) && Claw(weapons.OffHand), Unarmed: unarmed,
+            OneHand: oneHandMelee || wand, TwoHand: hand?.IsTwoHand == true, Melee: melee,
+            OneHandMelee: oneHandMelee, TwoHandMelee: hand is { IsMelee: true, IsTwoHand: true });
+        return WithAttackFamily(shape, hand?.ItemClass, hand?.LocalStats) with { Wand = wand };
+    }
+
     static CompanionOffence EvaluateCompanionOffence(
         Player player, MonsterCatalog.Variety variety, HiredMercenary merc,
         MercenaryEquipment.ComputedStats computed, MonsterKitSkill entry,
@@ -1013,6 +1030,33 @@ public sealed partial class MercenaryModule
             }
         }
 
+        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand,
+            unarmed: !isShieldAttack && hand is null && !isBow && !isWand);
+        bool attackContact = isAttack && !baseAttack.Secondary;
+        int additionalAccuracy = 0, additionalAccuracyPct = 0, resolvedAccuracy = 0;
+        if (attackContact)
+        {
+            // The snapshot already contains global equipment and aura stats. Support
+            // stats are added at contact. Only carry the skill and hand-specific delta.
+            long Specific(uint key) => key is Stat.AccuracyRating or Stat.AccuracyRatingPlusPct
+                ? skillStats.GetValueOrDefault(key) : Get(key);
+            long flat = AccuracyRating.Flat(attacking, Specific)
+                + (hand?.LocalStats?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
+            if (Get(Stat.GainAccuracyRatingEqualToIntelligence) != 0
+                || isWand && Get(Stat.GainWandAccuracyRatingEqualToIntelligence) != 0)
+                flat += Get(Stat.Intelligence);
+            if (Get(Stat.GainAccuracyRatingEqualToStrength) != 0) flat += Get(Stat.Strength);
+            if (Get(Stat.GainAccuracyRatingEqualTo2TimesStrength) != 0) flat += 2L * Get(Stat.Strength);
+            additionalAccuracy = ActorScale.Saturate(flat);
+            additionalAccuracyPct = ActorScale.Saturate(AccuracyRating.Increased(attacking, Specific));
+
+            long basisAccuracy = (long)(Monsters.BaseAccuracy(merc.Level) ?? 0) + Get(Stat.AccuracyRating)
+                + additionalAccuracy - skillStats.GetValueOrDefault(Stat.AccuracyRating);
+            long increased = (long)Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy + additionalAccuracyPct
+                - skillStats.GetValueOrDefault(Stat.AccuracyRatingPlusPct);
+            resolvedAccuracy = (int)Math.Clamp(Math.Round(basisAccuracy * Math.Max(0, 1 + increased / 100d)), 0, int.MaxValue);
+        }
+
         // 2. Flat Added Damage from gear, quivers, rings, amulets, gloves, supports, skill stats, Battlemage, and Flame Link
         var ignite = MonsterIgnites.Settings.None;
         var bleed = MonsterIgnites.Settings.None;
@@ -1030,13 +1074,6 @@ public sealed partial class MercenaryModule
             bool onFullEs = companion is not null && computed.MaxEnergyShield > 0
                 && player.Companion is { } esComp && esComp.EntityId == companion.ObjectId
                 && esComp.EnergyShieldFull?.Invoke() == true;
-
-            int baseAccuracy = Monsters.BaseAccuracy(merc.Level) ?? 0;
-            long rawAccuracy = (long)baseAccuracy + Get(Stat.AccuracyRating)
-                + (hand?.LocalStats?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
-            long accPct = Math.Max(0L, 100L + Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy);
-            int resolvedAccuracy = rawAccuracy <= 0 ? 0
-                : (int)Math.Clamp(Math.Round(rawAccuracy * (accPct / 100.0)), 0, int.MaxValue);
 
             // Maximum pools belong to the follower, independent of current life and ward.
             int AddedStat(uint key) => key switch
@@ -1089,6 +1126,10 @@ public sealed partial class MercenaryModule
                 if (wardChaos > 0) added = added.Add(DamageType.Chaos, new(wardChaos, wardChaos));
                 added = added.Scale(dmgEff);
             }
+
+            if (attackHit)
+                added = added.Add(SupportedAttackDamage.AddScaledAttackDamage(DamagePacket.Empty, AddedStat, resolvedAccuracy,
+                    isMelee && !isShieldAttack && hand is null).Scale(dmgEff));
 
             foreach (var row in AttackAddedDamageStats)
             {
@@ -1192,6 +1233,26 @@ public sealed partial class MercenaryModule
             Include(supportStats);
             Include(selfBuffStats);
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
+            var local = attackHit ? hand?.LocalStats : null;
+            var contact = target is not null && companion is not null
+                ? AllyContactDamage(player, companion, target, now, conversionStats, local, AddedStat, attackHit,
+                    attackHit && isMelee, attackHit && attacking.Claw, catalog.EffectId(effect))
+                : default;
+            if (contact.Flat is { } conditional) damage = damage.Add(conditional.Scale(dmgEff));
+            if (contact.ColdAsFire > 0) conversion.AddGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
+            TargetStateEffects against = default;
+            if (target is not null && TargetStateModifiers.HasAnyHitModifier(key => conversionStats.GetValueOrDefault(key), local))
+            {
+                var state = AllyTargetSnapshot(player, companion, target, now, isProjectile);
+                if (companion is not null && MonsterEffectiveCharges(companion, ChargeType.Power) is > 0 and var charges)
+                    conversionStats[Stat.CurrentPowerCharges] = charges;
+                var hitContext = new TargetStateContext(Spell: isSpell, Secondary: baseAttack.Secondary,
+                    Melee: attackHit && isMelee, Projectile: isProjectile, Bow: isBow, HasWeapon: attackHit && hand is not null,
+                    EffectId: catalog.EffectId(effect)) { UsesShield = isShieldAttack };
+                against = TargetStateModifiers.Evaluate(in state, hitContext, conversionStats, weaponLocal: local);
+                damage = against.AddBaseTo(damage, dmgEff);
+                conversion = against.ApplyConversionGain(conversion);
+            }
             if (unholyMight) conversion.AddGlobal(DamageType.Physical, DamageType.Chaos, 100);
             if (strikeElement is { } element)
                 conversion.AddSkill(DamageType.Physical, element, Get(Stat.ElementalStrikePhysicalDamagePctToConvert));
@@ -1232,17 +1293,39 @@ public sealed partial class MercenaryModule
                     : isShieldAttack || (useOffHand && weapons.OffHand is not null) ? "off_hand"
                     : "main_hand";
                 var context = new AilmentPanelStats.Context(ailmentHand, isSpell && !baseAttack.Secondary, isMelee)
-                    { WeaponStats = attackHit ? hand?.LocalStats : null };
-                int AilmentStat(uint key) => key == Stat.CriticalAilmentDotMultiplierPlus
-                    ? ActorScale.Saturate((long)AddedStat(key) + 50) : AddedStat(key);
-                var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
+                {
+                    WeaponStats = attackHit ? hand?.LocalStats : null,
+                    BleedIncreased = against.BleedIncreased,
+                    BleedMorePct = against.BleedMorePct,
+                    BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
+                    IgniteIncreased = against.IgniteIncreased,
+                };
+                int AilmentStat(uint key) => key switch
+                {
+                    Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate((long)AddedStat(key) + 50),
+                    Stat.DamagePlusPct => ActorScale.Saturate(AddedStat(key) + against.AilmentIncreased + contact.AilmentIncrease),
+                    Stat.PhysicalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + contact.Physical),
+                    Stat.FireDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + contact.Fire),
+                    Stat.ElementalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + against.ElementalIncreased),
+                    _ => AddedStat(key),
+                };
+                double ailmentMore = (companion is not null ? contact.AilmentMore : 1.0) * against.GeneralMoreFactor;
+                var ailmentBase = ailmentMore != 1 ? damage.Scale(ailmentMore) : damage;
+                var rows = AilmentPanelStats.Compute(context, ailmentBase, conversion, AilmentStat);
                 if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
+                {
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
+                    if (attackHit && ailmentHand == "main_hand"
+                        && hand?.LocalStats?.GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand) is > 0 and var dyadusIgnite)
+                        ignite = ignite with { Chance = (int)Math.Min(100, (long)ignite.Chance + dyadusIgnite) };
+                }
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
                 if (effect == 1087 && attackHit)
                 {
                     poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    if (companion is not null && contact.ChaosMore != 0)
+                        poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
                     {
                         Seconds = poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds),
@@ -1251,11 +1334,18 @@ public sealed partial class MercenaryModule
                     };
                 }
             }
+            // Hit-only additions must stay out of the ailment bases above.
+            damage = against.AddHitOnlyTo(damage, dmgEff);
+
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
-            if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
-                extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
+            extraInc += against.HitIncreased + contact.HitIncrease;
+            if (Get(Stat.DamageWhileNoFrenzyChargesPlusPct) is not 0 and var noFrenzyDamage
+                && (companion is null
+                    ? MonsterEffectiveCharges(computed.StatValues, default, ChargeType.Frenzy) == 0
+                    : MonsterEffectiveCharges(companion, ChargeType.Frenzy) == 0))
+                extraInc += noFrenzyDamage;
             Func<uint, int> hitStat = AddedStat;
             HitIncreases weaponIncreases = default;
             if (attackHit)
@@ -1293,7 +1383,8 @@ public sealed partial class MercenaryModule
                 extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
-            double commonMore = 1.0;
+            double commonMore = against.GeneralMoreFactor;
+            if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
 
@@ -1330,18 +1421,19 @@ public sealed partial class MercenaryModule
             if (target is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
                 commonMore = MulMore(commonMore, Get(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal));
 
-            int perAilment = Get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
-            int vsAilments = target is null || perAilment == 0 ? 0
-                : ActorScale.Saturate((long)perAilment * TargetStateSnapshot.From(target, now).ElementalAilmentCount);
-            int blindFire = Get(Stat.FireDamagePlusPctToBlindedEnemies);
+            weaponIncreases = against.CombineIncreases(weaponIncreases);
+            int blindFire = companion is null ? Get(Stat.FireDamagePlusPctToBlindedEnemies) : 0;
             var extra = weaponIncreases with
             {
-                Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental + vsAilments
+                Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental
                     + (attackHit && hand is not null ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
-                Fire = ActorScale.Saturate((long)weaponIncreases.Fire
+                Cold = ActorScale.Saturate((long)weaponIncreases.Cold + contact.ColdHit),
+                Lightning = ActorScale.Saturate((long)weaponIncreases.Lightning + contact.LightningHit),
+                ChaosMorePct = ActorScale.Saturate((long)weaponIncreases.ChaosMorePct + contact.ChaosMore),
+                Fire = ActorScale.Saturate((long)weaponIncreases.Fire + contact.Fire
                     + (target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0)),
-                Physical = ActorScale.Saturate((long)weaponIncreases.Physical
-                    + (attackHit && isMelee && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
+                Physical = ActorScale.Saturate((long)weaponIncreases.Physical + contact.Physical
+                    + (attackHit && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
             };
 
             double SkillMore(DamageTypeHistory history)
@@ -1405,13 +1497,25 @@ public sealed partial class MercenaryModule
             int weaponMs = hand?.AttackMs ?? variety.AttackMs;
             int extraMs = Get(Stat.AdditionalWeaponBaseAttackTimeMs);
             baseSec = Math.Max(0.15, (weaponMs + extraMs) / 1000.0);
-            speedInc = Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
-                + (companion is null || companion.Life == companion.MaxLife ? Get(Stat.AttackSpeedPlusPctWhenOnFullLife) : 0)
-                + (isMelee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
-                + (isBow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
-                + (isWand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
-                + (weapons.IsDualWielding ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0);
-            if (weapons.IsDualWielding) speedMore *= 1.10; // PoE inherent 10% more dual-wield attack speed
+            speedInc = AttackSpeedIncrease(attacking, Get);
+            // Undeniable uses 150 despite the legacy stat name (AccuracyAttackSpeedDelta).
+            speedInc += (long)Get(Stat.AttackSpeedPlusPctPer200AccuracyRating) * (resolvedAccuracy / 150);
+            if (companion is null || companion.Life == companion.MaxLife)
+                speedInc += Get(Stat.AttackSpeedPlusPctWhenOnFullLife);
+            if (useOffHand && weapons.OffHand is not null)
+            {
+                int WeaponStat(uint key) => key switch
+                {
+                    Stat.MainHandWeaponType => WeaponTypeStats.Of(weapons.MainHand?.ItemClass),
+                    Stat.OffHandWeaponType => WeaponTypeStats.Of(weapons.OffHand.ItemClass),
+                    WeaponIdentity.MainAllOneHandMelee => WeaponIdentity.AllOneHandMelee(weapons.MainHand?.LocalStats) ? 1 : 0,
+                    WeaponIdentity.OffAllOneHandMelee => WeaponIdentity.AllOneHandMelee(weapons.OffHand.LocalStats) ? 1 : 0,
+                    _ => Get(key),
+                };
+                speedInc += OffHandAttackSpeedBonus(attacking, WeaponStat);
+            }
+            // The companion's fallback attack uses the variety's timing without unarmed alternation.
+            if (hand is not null) speedMore *= 1 + InherentAttackSpeedMore(attacking, Get) / 100d;
             int geplSpeedMult = MercenaryTables.AttackSpeedMultiplierPct(effect, merc.Level);
             if (geplSpeedMult != 0) speedMore *= Math.Max(0.2, 1.0 + geplSpeedMult / 100.0);
             speedMore *= Math.Max(0.2, 1.0 + Get(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
@@ -1468,28 +1572,65 @@ public sealed partial class MercenaryModule
 
         int hits = Math.Max(1, baseAttack.Hits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
 
-        // Base Critical Strike Chance (permyriad)
-        int baseCrit;
-        if (isAttack && linkOff.MainHandCrit is int linkedCrit)
-            baseCrit = linkedCrit;
-        else if (isSpell)
-            baseCrit = Math.Max(0, (catalog.SpellCritChance(effect, merc.Level) ?? MonsterModEffects.DefaultBaseCriticalChance)
-                + Get(Stat.BaseSpellCriticalStrikeChance));
-        else
-            baseCrit = Math.Max(0, (hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance)
-                + (catalog.AttackCritChance(effect, merc.Level) ?? 0));
+        // Generic chance and multiplier are already on the hit snapshot. Only project
+        // the typed bonuses and the active skill's own contribution into those buckets.
+        bool spellHit = isSpell && !baseAttack.Secondary;
+        bool strikingOffHand = attackContact && !isShieldAttack && useOffHand && weapons.OffHand is not null;
+        int intrinsic = hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance;
+        if (strikingOffHand)
+            intrinsic = ActorScale.Saturate((long)intrinsic
+                + Get(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding)
+                + Get(Stat.AdditionalOffHandCriticalStrikeChancePermyriad));
+        if (attackContact && !isShieldAttack)
+        {
+            int replacement = Get(hand is null ? AttackBaseCriticalStrike.UnarmedBaseStat : AttackBaseCriticalStrike.WeaponOverrideStat);
+            if (replacement > 0) intrinsic = replacement;
+        }
+        long basis = isAttack && !isShieldAttack && !strikingOffHand && linkOff.MainHandCrit is int linkedCrit ? linkedCrit
+            : isSpell ? (long)(catalog.SpellCritChance(effect, merc.Level) ?? MonsterModEffects.DefaultBaseCriticalChance)
+                + Get(Stat.BaseSpellCriticalStrikeChance)
+            : (long)intrinsic + (catalog.AttackCritChance(effect, merc.Level) ?? 0);
+        basis += Get(AddedBaseCriticalStrike.Generic);
+        if (attackContact) basis += Get(AddedBaseCriticalStrike.Attack);
+        if (spellHit) basis += Get(AddedBaseCriticalStrike.Spell);
+        int baseCrit = (int)Math.Clamp(basis, 0, int.MaxValue);
+
+        int Typed(uint key) => key is Stat.CriticalStrikeChancePlusPct or Stat.BaseCriticalStrikeMultiplierPlus
+            ? skillStats.GetValueOrDefault(key) : Get(key);
+        long critIncrease = 0, critMultiplier = 0;
+        if (attackContact)
+        {
+            var selected = strikingOffHand ? AttackHand.Off : AttackHand.Main;
+            critIncrease = AttackBaseCriticalStrike.IncreasedSum(attacking, key => Typed(key))
+                + (long)Get(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating) * (resolvedAccuracy / 200);
+            critMultiplier = AttackCriticalMultiplierBonus(attacking, Typed)
+                + JewelRound5SkillCriticalMultiplierBonus(catalog, effect, attacking, hand is not null ? selected : AttackHand.Main, Get);
+            if (hand is not null)
+                critIncrease += JewelRound5AttackCriticalChanceBonusPct(computed.StatValues, selected);
+        }
+        else if (spellHit)
+        {
+            var held = attacking with { Bow = hand?.IsBow == true };
+            critIncrease = SpellCriticalIncrease(held, Typed);
+            critMultiplier = SpellCriticalMultiplierBonus(held, Typed);
+        }
 
         bool rt = Get(Stat.ResoluteTechnique) != 0;
-        int elePen = Get(Stat.ReduceEnemyElementalResistancePct);
-        var pen = new Penetration.PerType(
-            Fire: Get(Stat.BaseReduceEnemyFireResistancePct) + Get(Stat.ReduceEnemyFireResistancePct) + elePen,
-            Cold: Get(Stat.BaseReduceEnemyColdResistancePct) + Get(Stat.ReduceEnemyColdResistancePct) + elePen,
-            Lightning: Get(Stat.BaseReduceEnemyLightningResistancePct) + Get(Stat.ReduceEnemyLightningResistancePct) + elePen,
-            Chaos: Get(Stat.ReduceEnemyChaosResistancePct),
-            ColdVsChilled: Get(Stat.ColdPenetrationPctVsChilledEnemies));
-
-        bool ignorePhys = Get(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) is int ignPct and > 0
-            && (target is null || AreaRng(player).Next(100) < ignPct);
+        // The follower's raw stats include both spellings of each elemental roll. The player's
+        // non-base rows are panel totals, so this translation belongs only to the follower.
+        long ExtraPenetration(uint key)
+        {
+            long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0) + (selfBuffStats?.GetValueOrDefault(key) ?? 0);
+            return extra + (key switch
+            {
+                Stat.BaseReduceEnemyFireResistancePct => Get(Stat.ReduceEnemyFireResistancePct),
+                Stat.BaseReduceEnemyColdResistancePct => Get(Stat.ReduceEnemyColdResistancePct),
+                Stat.BaseReduceEnemyLightningResistancePct => Get(Stat.ReduceEnemyLightningResistancePct),
+                _ => 0,
+            });
+        }
+        var pen = Penetration.FromSources(computed.StatValues, attackContact, skillStats,
+            attackContact && !isShieldAttack ? hand?.LocalStats : null, ExtraPenetration);
 
         var scaledTrap = baseAttack.Trap is { } trap
             ? trap with
@@ -1520,10 +1661,16 @@ public sealed partial class MercenaryModule
         return new CompanionOffence(
             Attack: scaledAttack,
             BaseCritPermyriad: baseCrit,
+            CriticalIncrease: ActorScale.Saturate(critIncrease),
+            CriticalMultiplier: ActorScale.Saturate(critMultiplier),
+            AdditionalAccuracy: additionalAccuracy,
+            AdditionalAccuracyPct: additionalAccuracyPct,
             Penetration: pen,
-            CannotCrit: rt,
+            CannotCrit: rt || Get(Stat.GlobalCannotCrit) != 0 || Get(Stat.VirtualGlobalCannotCrit) != 0
+                || attackContact && Get(Stat.CannotCriticalStrikeWithAttacks) != 0,
             IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
-            IgnorePhysicalReduction: ignorePhys,
+            SkillStats: skillStats.Count > 0 ? skillStats : null,
+            OffHand: strikingOffHand,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
             Ignite: ignite,
             Bleed: bleed,
@@ -1614,6 +1761,7 @@ public sealed partial class MercenaryModule
             {
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
                         && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)
                     auraRefreshKey = comp.Mercenary.Key;
@@ -3679,17 +3827,14 @@ public sealed partial class MercenaryModule
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
 
-        // Overlay per-skill support stats, active Link crit/accuracy/ignite stats, spell crit and flat accuracy (Zealotry,
-        // Precision) onto m.Mods for ScriptedAllyHitLocked, which reads only the general increases.
-        var savedMods = m.Mods;
-        int spellCrit = offence.Attack.Spell ? comp.Computed.StatValues.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct)
-            + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0) : 0;
-        int flatAccuracy = offence.Attack.Spell ? 0 : comp.Computed.StatValues.GetValueOrDefault(Stat.AccuracyRating);
-        bool hasOverlay = (supportStats is { Count: > 0 }) || spellCrit != 0 || flatAccuracy != 0
-            || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0;
-        if (hasOverlay)
+        // Mods are stepped once per frame. A temporary assignment would be gone before
+        // the next step. Start with the current snapshot, including buffs and curses.
+        var effects = m.Effects;
+        if (supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
+            || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
+            || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
-            var merged = new Dictionary<uint, int>(comp.Computed.StatValues);
+            var merged = new Dictionary<uint, int>(effects.Stats);
             void AddStat(uint key, int delta)
             {
                 if (delta != 0) merged[key] = ActorScale.Saturate((long)merged.GetValueOrDefault(key) + delta);
@@ -3700,72 +3845,63 @@ public sealed partial class MercenaryModule
             AddStat(Stat.BaseChanceToIgnitePct, linkOff.Ignite);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
-            AddStat(Stat.CriticalStrikeChancePlusPct, spellCrit);
-            if (flatAccuracy != 0 && Monsters.BaseAccuracy(m.Level) is > 0 and var baseAccuracy)
-                AddStat(Stat.AccuracyRatingPlusPct, (int)Math.Round((double)flatAccuracy / baseAccuracy
-                    * (100 + merged.GetValueOrDefault(Stat.AccuracyRatingPlusPct))));
-            m.Mods = savedMods with { Effects = new MonsterModEffects(merged) };
+            AddStat(Stat.CriticalStrikeChancePlusPct, offence.CriticalIncrease);
+            AddStat(Stat.BaseCriticalStrikeMultiplierPlus, offence.CriticalMultiplier);
+            AddStat(Stat.AccuracyRating, offence.AdditionalAccuracy);
+            AddStat(Stat.AccuracyRatingPlusPct, offence.AdditionalAccuracyPct);
+            effects = new MonsterModEffects(merged);
         }
 
         const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
-        int powerChargeOnRareHit = m.Effects[rareHitCharge];
+        int powerChargeOnRareHit = effects[rareHitCharge];
         if (offence.Attack.Effect is int attackEffect
             && GolemData.TrySkill(SkillsFor(player), attackEffect, comp.Mercenary.Level, out var nativeSkill))
             powerChargeOnRareHit = ActorScale.Saturate((long)powerChargeOnRareHit + nativeSkill.Item2.GetValueOrDefault(rareHitCharge));
 
-        bool hit, attackDamageDealt = false;
-        byte code = 0;
-        try
-        {
-            hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
-                projectile: isProjectile,
-                baseCritPermyriad: offence.BaseCritPermyriad,
-                penetration: offence.Penetration,
-                hitCode: out byte hitCode, blocked: out _,
-                cannotCrit: offence.CannotCrit,
-                ignoreEvasion: offence.IgnoreEvasion,
-                ignorePhysicalReduction: offence.IgnorePhysicalReduction,
-                cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
-                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
-                onAttackHit: (mitigated, damage) =>
+        bool attackDamageDealt = false;
+        bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
+            projectile: isProjectile,
+            baseCritPermyriad: offence.BaseCritPermyriad,
+            penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
+            hitCode: out byte code, blocked: out _, hitEffects: effects,
+            cannotCrit: offence.CannotCrit,
+            ignoreEvasion: offence.IgnoreEvasion,
+            cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
+            weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
+            onAttackHit: (mitigated, damage) =>
+            {
+                attackDamageDealt = true;
+                long gain = (long)effects[Stat.BaseLifeGainPerTarget]
+                    + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
+                if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => effects[key]))
                 {
-                    attackDamageDealt = true;
-                    long gain = (long)m.Effects[Stat.BaseLifeGainPerTarget]
-                        + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
-                    if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
+                    uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+                    if (m.Life < lifeCap)
                     {
-                        uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
-                        if (m.Life < lifeCap)
-                        {
-                            m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
-                            if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
-                            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
-                        }
+                        m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
+                        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
                     }
-                    LeechCompanionAttackLife(comp, target, mitigated, damage, now);
-                },
-                powerChargeOnRareHit: powerChargeOnRareHit,
-                onKill: () =>
+                }
+                LeechCompanionAttackLife(comp, effects, target, mitigated, damage, now);
+            },
+            powerChargeOnRareHit: powerChargeOnRareHit,
+            onKill: () =>
+            {
+                if (effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
+                    && RandomRolls.Chance(frenzyChance, 100, rng))
+                    GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
+                if (effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
+                    && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
                 {
-                    if (m.Effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
-                        && RandomRolls.Chance(frenzyChance, 100, rng))
-                        GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
-                    if (m.Effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
-                        && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
-                    {
-                        var stats = WardBreakEffects.AdrenalineStats;
-                        ushort row = WardBreakEffects.AdrenalineDefinition, tag = player.NextBuff++;
-                        comp.ActiveSelfBuffs.Add(new(0, row, tag, stats, now + seconds));
-                        RebuildCompanionBuffStatsLocked(comp);
-                        player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
-                    }
-                });
-            code = hitCode;
-        }
-        finally
-        {
-            if (hasOverlay) m.Mods = savedMods;
-        }
+                    var stats = WardBreakEffects.AdrenalineStats;
+                    ushort row = WardBreakEffects.AdrenalineDefinition, tag = player.NextBuff++;
+                    comp.ActiveSelfBuffs.Add(new(0, row, tag, stats, now + seconds));
+                    RebuildCompanionBuffStatsLocked(comp);
+                    player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
+                }
+            },
+            skillStats: offence.SkillStats, offHand: offence.OffHand);
 
         if (hit)
         {
@@ -3775,10 +3911,10 @@ public sealed partial class MercenaryModule
             byte kind = 0x03, angle = HitAngle(to.X - at.X, to.Y - at.Y);
             ushort speed = 0, distance = 0;
             if (isProjectile && attackDamageDealt && target.Life > 0 && comp.Computed.Weapons.MainHand?.IsBow == true
-                && (m.Effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
+                && (effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
                     || offence.WeaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
                 && TargetAccuracy.InCloseRange(Dist(at, to))
-                && KnockbackOnHitLocked(player, target, m.Effects.Stats, null, now, rng,
+                && KnockbackOnHitLocked(player, target, effects.Stats, null, now, rng,
                     origin: at, attackerSize: LivingCollision.Size(m), guaranteed: true))
                 ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out speed, out distance);
             player.Minions.OutputQueue.Add(new(
@@ -3790,7 +3926,7 @@ public sealed partial class MercenaryModule
             if (!target.Dead)
             {
                 if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
-                    ApplyWitherStacksLocked(target, 1, 2.0, k => m.Effects[k], now, comp.EntityId);
+                    ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
                 if (offence.CoverInAshChancePct > 0 && rng.Next(100) < offence.CoverInAshChancePct)
                     target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + 4.0 / target.RecipientDebuffRate);
                 if (offence.CrushChancePct > 0 && rng.Next(100) < offence.CrushChancePct)
@@ -3847,15 +3983,15 @@ public sealed partial class MercenaryModule
 
     // ---- Taking Damage (Guard / Post-Mitigation / Loyal Bodyguard Diversion), Recoup & Death ----------------------------------
 
-    static void LeechCompanionAttackLife(CompanionRuntime comp, SpawnedMonster target, DamagePacket hit, int damage, double now)
+    static void LeechCompanionAttackLife(CompanionRuntime comp, MonsterModEffects effects, SpawnedMonster target, DamagePacket hit, int damage, double now)
     {
         var body = comp.Monster;
-        int rate = body.Effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
+        int rate = effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
         if (rate <= 0 || body.Life >= body.MaxLife || hit[DamageType.Physical].Min <= 0
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0
-            || body.Effects[Stat.CannotRecoverLife] != 0 || body.Effects[Stat.CannotLeech] != 0
-            || body.Effects[Stat.BaseCannotLeech] != 0 || body.Effects[Stat.CannotLeechLife] != 0
-            || body.Effects[Stat.BaseCannotLeechLife] != 0) return;
+            || effects[Stat.CannotRecoverLife] != 0 || effects[Stat.CannotLeech] != 0
+            || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotLeechLife] != 0
+            || effects[Stat.BaseCannotLeechLife] != 0) return;
         double amount = damage * (hit[DamageType.Physical].Min / hit.MinTotal) * (rate / 10_000d);
         comp.LifeLeech.Configure(now, new(1, body.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d, 1));
         comp.LifeLeech.Grant(now, amount, body.MaxLife, body.MaxLife * LeechLimits.BaseInstancePercent / 100d, attack: true);

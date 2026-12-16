@@ -4147,7 +4147,7 @@ and recompute final display aliases, rather than feeding final aliases back into
 critical-only spell chance presentation and the remaining conditional sources are still open; see §3a of the
 damage module for the actual hit implementation and evidence.
 
-`PanelStatDefaults` adds six exact native `Character.ot` values to the original actor sources before derivation:
+`PanelStatDefaults` adds eight exact native `Character.ot` values to the original actor sources before derivation:
 
 | Native stat | Inherent value |
 |---|---|
@@ -4157,6 +4157,8 @@ damage module for the actual hit implementation and evidence.
 | `ailment_damage_+%_final_per_affliction_charge` | 8 |
 | `non_damaging_ailment_effect_+%_final_per_affliction_charge` | 8 |
 | `elemental_damage_taken_goes_to_energy_shield_over_4_seconds_%_per_absorption_charge` | 12 |
+| `physical_damage_%_to_add_as_cold_per_brine_charge` | 4 |
+| `physical_damage_%_to_add_as_lightning_per_brine_charge` | 4 |
 
 Item/passive additions enter once, repeated snapshots start from the original sources, and explicit developer
 replacements, including zero, keep precedence. Native AdditionalBrand +1 and Brand Equity graph 64355 +2 give actor
@@ -4413,6 +4415,17 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   `Current_StatsKey` is `current_*_charges` itself) and swaps the buff when the flag changes. Live 2026-10-29 with the
   flags set by `/set_stat` (rows, buff swap and the swap back). Not modelled: the non-damaging ailment effect per
   Affliction Charge and the Absorption recoup (no consumer); no conversion unique is defined yet (#60).
+- **Brine Charges** (Tidebreaker; `BrineCharges`, `ChargeSession.Brine.cs`). Each Endurance Charge gain rolls
+  `chance_%_to_gain_brine_charge_instead_of_endurance_charge` once for the whole gain (multi-charge gains such as
+  Enduring Cry grant either all Brine Charges or all Endurance Charges, never a mix; "up to maximum" gains such as
+  Replica Farrul's Fur or Unflinching grant the missing Endurance Charges, at least one). Held charges live in
+  `Charges.State.Brine` beside Endurance Charges, with the same maximum and duration and no minimum. A Brine Charge gain
+  is not an Endurance Charge gain ("recently", sharing, "on reaching maximum"). Each charge held adds the two
+  `PanelStatDefaults` coefficients to `physical_damage_%_to_add_as_cold` and `physical_damage_%_to_add_as_lightning`.
+  None are gained while Endurance Charges are Brutal Charges. Stats: `current_brine_charges` and
+  `virtual_maximum_brine_charges` (BuffDefinitions 30 `Current_StatsKey` / `Maximum_StatsKey`; 3.29
+  `CharacterPanelStats` has no Brine Charge rows); HUD: BuffDefinitions 30 `brine_charge`. Rules: ReminderText 445 and
+  the poewiki pages Brine Charge and Tidebreaker.
 - **Blood Charges** (Reap; `Modules/Core/Game/Combat/Resources/BloodCharges.cs`). A player cast, including a triggered
   cast, gains one charge when it hits enemies and all of them survive. A marked enemy's death takes a charge from its
   caster. Lethal Reap hits settle once in `AreaSkillHit`. The maximum is Character.ot's

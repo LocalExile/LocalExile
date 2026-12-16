@@ -80,6 +80,8 @@ static partial class Sirus
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
                 SetDesolation(p, e, p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)));
                 var immune = PlayerImmunities(p);
+                if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
+                    p.TakingHazardFireUntil = Math.Max(p.TakingHazardFireUntil, now + seconds * 1.5);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
                 uint reservedBefore = p.PlayerReservedLife;

@@ -221,7 +221,8 @@ public static partial class Game
             var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
             ReleaseArrowRain(ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, 0,
                 transform: ctx.Options.OffenseTransform,
-                podDamageFactor: ctx.Options.ArrowRainPodDamageFactor);
+                podDamageFactor: ctx.Options.ArrowRainPodDamageFactor,
+                additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
             ctx.Options.ReleaseCompleted?.Invoke(true);
         };
     }
@@ -454,8 +455,9 @@ public static partial class Game
         ProjectileUse? Build()
         {
             var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
-            var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical,
-                from: ctx.BrandOrigin, sacrifice: sacrifice);
+            var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, weaponHand: null,
+                from: ctx.BrandOrigin, sacrifice: sacrifice,
+                additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
             if (ctx.Options.ClientDrawnVolley)
                 use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, 0, 0);
             if (ctx.AllowDead && use.CanEmit is not null)
