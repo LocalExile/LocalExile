@@ -214,6 +214,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal Dictionary<uint, uint> AilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> StalkAilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal HashSet<uint> EscapingInside { get; } = [];
+        /// <summary>Where each defender was last seen inside a started Fortress (<see cref="TeleportedOut"/>).</summary>
+        [JsonIgnore] internal Dictionary<uint, (int X, int Y)> LastInside { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
@@ -731,8 +733,9 @@ public sealed class BreachFortress
 
             if (state.Phase == PhaseDefense)
             {
-                // Death inside the Fortress fails the defence (party members outside on the map do not fail it).
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
+                // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
+                // does teleporting out of it.
+                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))) || TeleportedOut(members, state, now))
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
                     Save(instance, state);
@@ -880,6 +883,15 @@ public sealed class BreachFortress
                     state.NextSpawnAt = now + EscapeSpawnInterval;
                     await SpawnFortressWave(runner, state, atlas, escape: true);
                 }
+                // Teleporting out is no escape: it fails the Fortress.
+                if (TeleportedOut(members, state, now))
+                {
+                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
+                        "0x0163 Hive Fortress escape timer cleared");
+                    await Fail(runner, members, state, "You did not escape the collapsing Hive Fortress.");
+                    Save(instance, state);
+                    return;
+                }
                 // Track defenders inside the Fortress and verify at least one genuinely reaches the exit gate or takes the exit transition.
                 bool anyoneInsideFar = false;
                 foreach (var m in members)
@@ -950,6 +962,30 @@ public sealed class BreachFortress
             state.Gate.Release();
         }
         await BreachHive.FinishKills(runner, pendingKills);
+    }
+
+    /// <summary>How near the exit gate a defender was last seen inside when they leave by it. The tick samples a defender
+    /// walking out a few cells short of the gate; one who stands farther away left another way.</summary>
+    const double ExitGateReach = 40;
+
+    /// <summary>
+    /// True when a living defender seen inside the started Fortress is now outside it, last seen far from the exit gate:
+    /// they teleported out, which counts as a failure (a Mirage's Return to Entrance hotkey, poewiki "Mirage", Breach). A
+    /// Fortress whose exit gate did not spawn never fails this way.
+    /// </summary>
+    bool TeleportedOut(List<Player> members, FortressState state, double now)
+    {
+        if (state.WholeArea || !InSubArea(state, (state.ExitX, state.ExitY))) return false;
+        bool teleported = false;
+        foreach (var m in members)
+        {
+            var pos = m.Walk.Position(now);
+            if (InSubArea(state, pos)) state.LastInside[m.Id] = pos;
+            else if (state.LastInside.Remove(m.Id, out var last) && m.PlayerLife > 0
+                && double.Hypot(last.X - state.ExitX, last.Y - state.ExitY) > ExitGateReach)
+                teleported = true;
+        }
+        return teleported;
     }
 
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
