@@ -49,7 +49,7 @@ public static partial class Game
         MonsterCurses.Curse? best = null;
         int bestValue = 0;
         foreach (var mark in target.Curses.All.Values)
-            if (mark.Effect == "AlchemistsMark" && mark.Until > now && mark.Stats.GetValueOrDefault(stat) is var value
+            if (mark.Effect == "AlchemistsMark" && mark.IsActiveAt(now) && mark.Stats.GetValueOrDefault(stat) is var value
                 && value > bestValue)
             {
                 best = mark;

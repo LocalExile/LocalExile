@@ -4377,6 +4377,7 @@ public static partial class Game
         List<string>? described = null;
         mods = ImpurityHitMods(m, now, mods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: attack);
+        rolled = PlayerDamageTaken.ShiftMonsterHit(m.Effects, rolled);
         var elemental = ReadElementalHitResistances(m, rolled, now, pen, strike, mods);
         var mitigated = rolled.Select((type, range) =>
         {

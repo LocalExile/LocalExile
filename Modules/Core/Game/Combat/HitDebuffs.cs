@@ -831,7 +831,7 @@ public static partial class Game
             || monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }) return;
         monster.Curses.Expire(now, rewardSouls: true);
         GrantHexSoulsLocked(player, monster, now);
-        int milliseconds = monster.Curses[Stat.DebilitateSelfForXMillisecondsOnHit];
+        int milliseconds = HitCurseStat(monster, Stat.DebilitateSelfForXMillisecondsOnHit, now);
         if (milliseconds > 0)
             ApplyDebilitateLocked(player, monster.ObjectId, monster, now, milliseconds / 1000d);
     }
