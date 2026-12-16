@@ -254,6 +254,10 @@ public sealed partial class MercenaryModule
             $"0x02bc mercenary 0x{id:x} restore rolled skills ({actorSkills.Count} skills)");
     }
 
+    static int GearRewardCount(int available, IReadOnlyDictionary<uint, int> stats, Random rng) =>
+        rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? available
+            : Math.Min(available, 1 + Math.Max(0, stats.GetValueOrDefault(Stat.MapMercenaryDropAdditionalItems)));
+
     void WildKilled(KillContext kill)
     {
         var player = kill.Player;
@@ -271,8 +275,7 @@ public sealed partial class MercenaryModule
         var stats = MercenaryEquipment.MapStatsOf(player);
         var rng = AreaRng(player);
         var pool = wild.Equipment.ToList();
-        int count = rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? pool.Count
-            : Math.Min(pool.Count, 1 + Math.Max(0, stats.GetValueOrDefault(Stat.MapMercenaryDropAdditionalItems)));
+        int count = GearRewardCount(pool.Count, stats, rng);
         var won = new List<Item>();
         for (int i = 0; i < count; i++)
         {

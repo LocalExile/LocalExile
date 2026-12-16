@@ -1278,7 +1278,18 @@ public sealed partial class MercenaryModule
         {
             case DuelOfferKind.TakeGearItem:
                 if (run.GearItems.FirstOrDefault(i => i.Id == run.ChosenItemId) is { } chosen)
+                {
+                    int count = GearRewardCount(run.GearItems.Count, MercenaryEquipment.MapStatsOf(player), rng);
+                    var other = run.GearItems.Where(i => i.Id != chosen.Id).ToList();
                     await DropOrGiveReward(player, chosen.Item with { Identified = true, MercenaryLocked = false }, at, rng, "Mercenary Take Item reward");
+                    for (int i = 1; i < count; i++)
+                    {
+                        int index = rng.Next(other.Count);
+                        var extra = other[index].Item with { Identified = true, MercenaryLocked = false };
+                        other.RemoveAt(index);
+                        await DropOrGiveReward(player, extra, at, rng, "Mercenary additional equipment reward");
+                    }
+                }
                 break;
 
             case DuelOfferKind.TakeRucksack:
