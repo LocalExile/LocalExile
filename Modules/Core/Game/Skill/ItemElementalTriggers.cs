@@ -624,7 +624,8 @@ public static partial class Game
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
+                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
+                            out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
                             continue;
                         if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
                             PoisonOnHitLocked(player, bestMonster, resisted, false, critical, playerStats, gem.Stats, poison, now, rng);
