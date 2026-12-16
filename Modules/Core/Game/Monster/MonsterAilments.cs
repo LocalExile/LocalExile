@@ -740,13 +740,15 @@ public static partial class Game
     static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0, int extraMovementPct = 0)
     {
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
-        int basePct = m.Effects.MovementPct - onslaught;
+        // A granted Hinder is part of its stats: only the strongest Hinder counts, so it is compared with the others below.
+        var granted = GrantedHinder(m);
+        int basePct = m.Effects.MovementPct - onslaught + granted.Sum;
         int maimPct = EnemyMaimed(m, now) ? -30 : 0;
         if (StrongMaims.TryGetValue(m, out var maims)) maimPct = Math.Min(maimPct, -maims.Strongest(now));
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
-            Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow));
+            Math.Max(granted.Strongest, Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow)));
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
         int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
         int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove + extraMovementPct;
@@ -1586,6 +1588,7 @@ public static partial class Game
         }
         StepExtinguishedBuffLocked(player.Area, id, m, now);
         int groundHinder = MonsterGroundHinder(player.Area, m, now);
+        StepGroundHinderModifiersLocked(player.Area, m, now, groundHinder > 0);
         int tarSlow = BlockTarSlowPct(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
