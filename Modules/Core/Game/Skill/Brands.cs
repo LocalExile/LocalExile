@@ -1775,7 +1775,9 @@ public static partial class Game
         {
             if (energy <= 0) return;
             bool full = energy >= PenanceMaxEnergy;
-            int radius = BrandEffectiveRadius(player, brand, caster, extraBaseRadius: energy / 2);
+            int radius = brand.PenanceSpreads
+                ? BrandEffectiveRadius(player, brand, caster, extraBaseRadius: energy / 2)
+                : PenanceRadius(player, brand, caster, 28);
             if (brand.PenanceSpreads)
             {
                 if (PenanceSpreadEligible(player, centreId, centreMonster))
@@ -2218,6 +2220,15 @@ public static partial class Game
     }
 
     // ---- Shared Brand Spell Hit Executor --------------------------------------------------------------------------------
+
+    static int PenanceRadius(Player player, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
+        int? baseRadius, int energy = 0)
+    {
+        var stats = BrandAreaStats(player, brand, playerStats);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        int radius = baseRadius ?? SkillArea.BaseRadius(brand.EffectId, Get);
+        return Math.Max(4, SkillArea.Radius(radius + energy, Get, spell: true));
+    }
 
     static int BrandEffectiveRadius(Player player, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats, int extraBaseRadius = 0)
     {
