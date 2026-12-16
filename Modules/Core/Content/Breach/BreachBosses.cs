@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using static GameServer.Modules.Breach.BreachTables;
 
 namespace GameServer.Modules.Breach;
@@ -277,6 +279,7 @@ public sealed class BreachBosses
     public void Clear()
     {
         _pinnacle.Clear();
+        _warcryMarks.Clear();
     }
 
     PinnacleState? PinnacleOf(InstanceState instance)
@@ -664,7 +667,56 @@ public sealed class BreachBosses
         return true;
     }
 
-    public Task OnMonsterKilled(MonsterKill kill) => Task.CompletedTask;
+    const int WildWarcry = 12799;
+    const int WarcryMarkEffect = 12803;
+    const int WarcryExplosion = 12804;
+    const double WarcryMarkRadius = 45;
+    const double WarcryExplosionRadius = 40;
+
+    sealed record WarcryMark(SpawnedMonster Target, MonsterAttack Attack, double Radius);
+    readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, WarcryMark>> _warcryMarks = new();
+    static readonly MonsterKitHooks.ComboEventBinding[] WarcryContact = [new("contact", WarcryMarkEffect)];
+
+    internal static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? WarcryBindings(MonsterCatalog.Variety variety, int effect) =>
+        variety.Id == WildBossId && effect == WildWarcry ? WarcryContact : null;
+
+    internal void MarkWarcryTargets(Player player, uint bossId, SpawnedMonster boss, int effect, string eventName, double now)
+    {
+        if (effect != WildWarcry || eventName != "contact" || boss.Variety is not { Id: WildBossId } variety
+            || player.Instance is not { } instance
+            || BreachWorldHost.Current?.Unstable.Of(instance)?.Breaches.FirstOrDefault(b => b.Bosses.Contains(bossId)) is not { } breach)
+            return;
+
+        var center = boss.Walk.Position(now);
+        var attack = BossKits.AttackFor(player, variety, boss.Level, WarcryExplosion, SkillCatalog.FirstSkillId);
+        var damage = attack.Damage;
+        if (damage.IsZero && Monsters.BaseDamage(variety, boss.Level) is { } baseDamage)
+            damage = DamagePacket.Of(DamageType.Physical, baseDamage.Item1, baseDamage.Item2)
+                .Scale(GolemData.Skill(SkillsFor(player), WarcryExplosion, boss.Level).Multiplier);
+        attack = attack with { Damage = boss.Effects.Hit(damage, boss.Level), Secondary = true, AreaAtSelf = true };
+        var marks = _warcryMarks.GetOrCreateValue(instance);
+        foreach (uint id in breach.Monsters.Concat(player.Area.Monsters.Where(pair => pair.Value.SummonerId == bossId).Select(pair => pair.Key)).Distinct())
+        {
+            if (!player.Area.Monsters.TryGetValue(id, out var target) || target.Dead || target.Life == 0
+                || target.Rarity == MonsterRarity.Unique || !target.Hostile) continue;
+            var at = target.Walk.Position(now);
+            if (double.Hypot(at.X - center.X, at.Y - center.Y) <= WarcryMarkRadius * boss.Effects.AreaScaleFactor)
+                marks[id] = new(target, attack, WarcryExplosionRadius * boss.Effects.AreaScaleFactor);
+        }
+    }
+
+    public async Task OnMonsterKilled(MonsterKill kill)
+    {
+        var killer = kill.Player;
+        if (killer.Instance is not { } instance || !_warcryMarks.TryGetValue(instance, out var marks)
+            || !marks.TryRemove(kill.Monster.ObjectId, out var mark)) return;
+        var at = (kill.Monster.X, kill.Monster.Y);
+        await BreachHive.ShowArt(killer, at,
+            "Metadata/Effects/Spells/monsters_effects/Breach/WildBreachBoss/ao/warcry_explosion.ao", 0.5);
+        await Task.WhenAll(Members(killer).Select(member => ArenaHazards.Hit(member, kill.Monster.ObjectId, mark.Target, mark.Attack,
+            p => double.Hypot(p.X - at.X, p.Y - at.Y) <= mark.Radius,
+            () => ReferenceEquals(member.Instance, instance), actorSource: false)));
+    }
 
     // ---- world.db drop_boss_items integration (Vruun, It That Was Tul, It That Was Esh) ------------------------------
 
