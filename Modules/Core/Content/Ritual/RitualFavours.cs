@@ -363,6 +363,10 @@ public static class RitualFavours
         int roll = rng.Next(100);
         int level = Math.Clamp(state.Level, 1, 100);
 
+        // Mirage: each offer has this % chance to be a Faridun corpse (drawn only when the stat is set, so other pages keep their rolls).
+        if (state.FaridunRewardPct > 0 && rng.Next(100) < state.FaridunRewardPct && RollFaridunCorpse(catalog, level, rng) is { } faridun)
+            return (faridun, Band(rng, "corpse_price", 1800, 4000));
+
         // Opulent altars heavily favour currency stacks.
         if (opulent && roll < (int)K("opulent_currency_roll_pct", 65)) return RollCurrency(catalog, state, level, rng, bonusStack: true);
 
@@ -405,6 +409,29 @@ public static class RitualFavours
         if (roll < (int)K("roll_card_scarab_pct", 94))
             return RollDivCardOrScarab(drops, level, rng);
         return RollCurrency(catalog, state, level, rng, bonusStack: false);
+    }
+
+    // Imperfect/plain/Perfect corpses of the Astral Lich, Conjuror of Rot and Adherent of Zarokh (drop levels 48/68/78).
+    static readonly string[] FaridunCorpses =
+    [
+        "FaridunGolemancerLow", "FaridunGolemancerMid", "FaridunGolemancerHigh",
+        "FaridunWarlockLow", "FaridunWarlockMid", "FaridunWarlockHigh",
+        "FaridunAstralAcolyteLow", "FaridunAstralAcolyteMid", "FaridunAstralAcolyteHigh",
+    ];
+
+    /// <summary>A uniformly random Faridun corpse whose drop level fits the area (the lowest tier when none does).</summary>
+    static Item? RollFaridunCorpse(ItemCatalog catalog, int level, Random rng)
+    {
+        var fits = new List<ItemCatalog.BaseType>(FaridunCorpses.Length);
+        ItemCatalog.BaseType? lowest = null;
+        foreach (var name in FaridunCorpses)
+        {
+            if (catalog.Find("Metadata/Items/ItemisedCorpses/" + name) is not { Supported: true } t) continue;
+            if (lowest is null || t.DropLevel < lowest.DropLevel) lowest = t;
+            if (t.DropLevel <= level) fits.Add(t);
+        }
+        var pick = fits.Count > 0 ? fits[rng.Next(fits.Count)] : lowest;
+        return pick is null ? null : ItemCatalog.Create(pick) with { ItemLevel = (byte)level };
     }
 
     static (Item Item, int BasePrice)? RollCompactRewardItem(ItemCatalog catalog, ItemDrops drops,

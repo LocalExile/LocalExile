@@ -142,6 +142,7 @@ public sealed class RitualEncounter
         public int VesselDropChancePct;      // map_ritual_%_chance_to_drop_vessel_from_final_encounter
         public bool SpawnWisp;               // ritual_altars_spawn_wisp (ScarabRitual2)
         public int ExtraCorpses;             // map_ritual_x_additional_itemised_corpses_encountered (ScarabRitual4)
+        public int FaridunRewardPct;         // map_ritual_faridun_%_chance_faridun_reward (Mirage)
         public bool OpenedWithBloodVessel;
         public int VesselCount;
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
@@ -400,6 +401,7 @@ public sealed class RitualEncounter
             VesselDropChancePct = S(Stat.MapRitualPctChanceToDropVesselFromFinalEncounter),
             SpawnWisp = S(Stat.RitualAltarsSpawnWisp) > 0,
             ExtraCorpses = Math.Max(0, S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered)),
+            FaridunRewardPct = Math.Clamp(S(Stat.MapRitualFaridunPctChanceFaridunReward), 0, 100),
             OpenedWithBloodVessel = vessels.Count > 0,
             VesselCount = vessels.Count,
             Area = player.Area,
