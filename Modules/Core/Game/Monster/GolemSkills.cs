@@ -1220,7 +1220,10 @@ public static partial class Game
                     };
                 }
                 string ailmentHand = secondary ? "secondary" : hand;
-                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !spell && !secondary && projectile is null),
+                // The default attack supports both delivery modes, including when a melee hand swings it.
+                bool projectileAttack = !spell && !secondary && !melee && projectileSkill;
+                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !secondary && melee)
+                    { WeaponStats = secondary ? null : weaponLocal },
                     (contactDamage ?? rawDamage).Scale(more), iceCone ? coneConversion! : conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, ailmentHand, AilmentStat),
                     mods.Stats, raw, spell && !secondary, ailmentHand, includeActorBaseArea: true);
@@ -1228,12 +1231,14 @@ public static partial class Game
                 ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
                     CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
                 var bleed = spell || secondary ? MonsterIgnites.Settings.None
-                    : BleedSettings(rows, ailmentHand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
+                    : BleedSettings(rows, ailmentHand, AilmentStat, weaponLocal, melee,
+                        strikingWeapon?.Bow ?? (projectile is not null), projectileAttack);
                 double bleedMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionBleedingDamagePlusPctFinal) / 100d) * zombiePhysicalMore;
                 bleed = bleed with { Min = bleed.Min * bleedMore, Max = bleed.Max * bleedMore,
                     CriticalMin = bleed.CriticalMin * bleedMore, CriticalMax = bleed.CriticalMax * bleedMore };
-                var poison = PoisonSettingsFrom(rows, ailmentHand, AilmentStat, secondary ? null : weaponLocal);
-                int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + (secondary ? 0 : poison.WeaponChance
+                var poison = PoisonSettingsFrom(rows, ailmentHand, AilmentStat, secondary ? null : weaponLocal,
+                    projectileAttack, melee: melee && !secondary, weaponClass: secondary ? null : strikingWeapon?.ItemClass);
+                int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + (secondary ? 0 : poison.WeaponChance + poison.ProjectileChance
                     + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct));
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, lifeLeech, shieldLeech)
