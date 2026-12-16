@@ -7,6 +7,12 @@ public static class PlayerHitMitigation
 {
     public const uint ArmourAppliesToChaos = Stat.BaseArmourAppliesToChaosDamage;
 
+    public static long BlockLuck(Func<uint, int> get, bool spell, bool blockedRecently) =>
+        (long)get(Stat.BaseBlockLuck)
+        + get(spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck)
+        + get(spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck)
+        + (blockedRecently && get(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) != 0 ? 1 : 0);
+
     public const uint ArmourPercentToElemental = Stat.ArmourPctAppliesToFireColdLightningDamage,
         ArmourPercentToChaos = Stat.BaseArmourPctAppliesToChaosDamage;
 

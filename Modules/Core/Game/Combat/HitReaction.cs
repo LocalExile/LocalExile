@@ -151,7 +151,7 @@ public static class HitReaction
             }
             // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
             // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.
-            if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.Stacks == 1 && m.Bleeds.Burning)
+            if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.StackLimitAt(now) == 1 && m.Bleeds.Burning)
             {
                 Game.SettleBleeding(m, now);
                 if (m.Bleeds.HasActiveUpTo(hit.AggravateBleedsUpTo)

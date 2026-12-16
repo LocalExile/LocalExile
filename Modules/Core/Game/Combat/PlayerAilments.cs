@@ -259,10 +259,12 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(from);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // Lethe Shade: "Take 50% less Damage over Time if you've started taking Damage over Time in the past second".
-        // A damaging ailment's latest application is its onset; while one landed within the last second, all the
-        // damaging-ailment DoT the player takes is halved (a new application refreshes the window).
-        double dotStart = Math.Max(Math.Max(player.IncomingAilments.LatestStart, player.ElementalAilments.LatestIgniteStart), PlayerDecayStarted(player));
         var immunities = PlayerImmunities(player, stats);
+        bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
+        var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
+        bool poisonCanDamage = chaosShifted ? chaosProfile.Factor > 0 : !immunities.Contains(DamageType.Chaos);
+        double ailmentStart = player.IncomingAilments.LatestDamageStart(poisonCanDamage);
+        double dotStart = Math.Max(Math.Max(ailmentStart, player.ElementalAilments.LatestIgniteStart), PlayerDecayStarted(player));
         if (Blood.TryGetValue(player, out var blood)) dotStart = Math.Max(dotStart, blood.Started);
         int auraDamage = AdvanceEssenceAuraLocked(player, from, until, stats, immunities.Contains(DamageType.Chaos), dotStart);
         dotStart = Math.Max(dotStart, PlayerEssenceAuraStarted(player));
@@ -334,15 +336,14 @@ public static partial class Game
                     igniteBoundaries, BlindTaken);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
-                    IncomingResourceDefences.LessTakenPct(player.Pools, Get));
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+                    reductionPct: ChargeEffects.Reduction(Get).Elemental);
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
             }
         }
         bool physShifted = HasOverTimeShift(DamageType.Physical, Get, out var physUnitShift);
-        bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
         var physProfile = physShifted ? OverTimeShiftProfile(player, physUnitShift, Get, immunities) : default;
-        var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
             Func<uint, double, double>? sourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
@@ -379,11 +380,10 @@ public static partial class Game
             }
             int chaosDotRes = Resistance(player, chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
             int poisonRes = chaosDotRes, poisonMaxRes = MaxResistance(player, chaos);
-            bool poisonImmune = immunities.Contains(chaos);
+            bool poisonImmune = !poisonCanDamage;
             Func<int, double, int> routePoison = (poisonDmg, poisonAt) => DamagePlayerChaosOverTime(player, poisonDmg, poisonAt, stats);
             if (chaosShifted)
             {
-                poisonImmune = chaosProfile.Factor <= 0;
                 double baseChaosNoRes = BaseOverTimeFactor(chaos, Get, player.InCausticCloud);
                 if (!poisonImmune && baseChaosNoRes > 0)
                 {
@@ -822,10 +822,12 @@ public static partial class Game
     static double BaseOverTimeFactor(DamageType type, Func<uint, int> get, bool inCausticCloud)
     {
         long inc = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
-            + TypedDotIncreasedPct(type, get, inCausticCloud);
+            + TypedDotIncreasedPct(type, get, inCausticCloud) + IncomingResourceDefences.IncreasedWhileLeeching(get);
         double factor = Math.Max(0, 1 + inc / 100.0);
         if (type == DamageType.Physical)
             factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);
+        else if (DamageTypes.IsElemental(type))
+            factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Elemental, 0, 100) / 100.0);
         if (type is DamageType.Physical or DamageType.Chaos)
             factor *= Math.Max(0, 1 + get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
         return factor;
@@ -946,6 +948,7 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         var shifted = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, rawDamage, rawDamage), Get);
         int less = IncomingResourceDefences.LessTakenPct(player.Pools, Get);
+        var reduction = ChargeEffects.Reduction(Get);
         double interval = until - from;
         long totalMitigated = 0, lifeDamage = 0;
         foreach (var (type, range) in shifted.Components)
@@ -962,7 +965,12 @@ public static partial class Game
             part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
-                reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
+                reductionPct: type switch
+                {
+                    DamageType.Physical => reduction.Physical,
+                    DamageType.Fire or DamageType.Cold or DamageType.Lightning => reduction.Elemental,
+                    _ => 0,
+                },
                 finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
             if (whole <= 0) continue;
             totalMitigated += whole;

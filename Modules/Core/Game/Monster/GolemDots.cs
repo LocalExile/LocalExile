@@ -215,7 +215,7 @@ public static partial class Game
         double bleedTakenAsFire = Math.Clamp(m.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
         if (bleedTakenAsFire > 0)
         {
-            bool moving = m.Bleeds.Stacks == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
+            bool moving = m.Bleeds.StackLimitAt(to) == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
                 && (BleedCountsAsMoving(m, to) || IsEnsnared(m, to));
             double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
             bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
@@ -454,7 +454,6 @@ public static partial class Game
             double bleedCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
                 bleedDamage * bleedCrit, bleedDamage * bleedCrit, bleedSeconds);
-            target.Bleeds.Stacks = settings.Stacks;
             bool immune = CannotGainBleeding(victim);
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
