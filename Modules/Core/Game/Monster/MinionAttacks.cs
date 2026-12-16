@@ -598,7 +598,26 @@ public static partial class Game
             }
         }
         else if (m.TemporarilyAllied && !t.Dead && damage > 0)
-            t.Ailments.Inflict(mitigated, false, AilmentThresholdOf(t), now, stat => MonsterHitAilmentStat(effects, stat), stat => t.Effects[stat], random);
+        {
+            // Conversion changes allegiance, but the ally still uses its own skill and monster modifiers.
+            var settings = MergeMonsterModAilments(a.Ailments, m);
+            Func<uint, int> sourceStat = settings.SourceStat;
+            int Get(uint key) => key switch
+            {
+                Stat.ChanceToFreezePct => settings.FreezeChance,
+                Stat.ChanceToShockPct => settings.ShockChance,
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.NeverChill when settings.NeverChill => 1,
+                Stat.NeverShock when settings.NeverShock => 1,
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
+                _ => PanelStats.Of(key, sourceStat),
+            };
+            t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
+            AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);
+        }
         return new(hit, damage, HitCode(mitigated), critical, knockedBack, stun);
     }
 
