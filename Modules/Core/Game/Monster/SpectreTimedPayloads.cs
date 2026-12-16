@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int SpectreCausticTrap = 2146;
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
@@ -32,6 +33,19 @@ public static partial class Game
     static bool ReleaseSpectreTimedPayloadLocked(Player player, GolemState.Golem spectre, GolemState.Action action, double now)
     {
         int effect = action.Ability.Effect;
+        if (effect == SpectreCausticTrap)
+        {
+            var ability = action.Ability;
+            double seconds = GolemStat(ability.Stats, Stat.BaseSkillEffectDuration) / 1000d;
+            System.Diagnostics.Debug.Assert(seconds > 0 && GolemStat(ability.Stats, Stat.BaseTrapDuration) > 0);
+            if (seconds <= 0) return true;
+            var attack = ability.Attack with { Effect = effect };
+            var ground = new MonsterGroundSpec("CausticCloud", GolemStat(ability.Stats, Stat.GroundCausticArtVariation),
+                new Dictionary<uint, int>(), ability.Radius, seconds, ClientDrawn: true);
+            ProjectilesFor(player).Enqueue(() => ThrowMonsterTraps(player, spectre.Id, spectre.Monster,
+                attack, attack with { Ground = ground }, action.Aim, (spectre, ability)));
+            return true;
+        }
         if (effect is AstralProjectileCast or DruidicFlaskCast)
         {
             int impactEffect = effect == AstralProjectileCast ? AstralProjectileImpact : DruidicFlaskImpact;
