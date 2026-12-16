@@ -185,6 +185,45 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
+        internal void ReleaseSpectreCannonBarrage(GolemState.Golem spectre, GolemState.Ability impact,
+            (int X, int Y) aim, double now)
+        {
+            const string art = "Metadata/Effects/Spells/monsters_effects/League_Heist/bosses/admiralDarnaw/cannonball_once.ao";
+            // GeometryTrigger[394] fields 3, 4 and 7, with the GroundMarker[4886] animated contact at 1.2 s.
+            const int count = 20;
+            const double window = 6, spread = 40, contact = 1.2;
+            long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
+            var rng = AreaRng(Player);
+            for (int i = 0; i < count; i++)
+            {
+                double angle = rng.NextDouble() * Math.Tau, distance = i == 0 ? 0 : spread * Math.Sqrt(rng.NextDouble());
+                var at = (aim.X + (int)Math.Round(distance * Math.Cos(angle)),
+                    aim.Y + (int)Math.Round(distance * Math.Sin(angle)));
+                var centre = Player.Layout.Near(at);
+                Runtime.Schedule(start + ProjectileRuntime.Time(i * window / count), () =>
+                {
+                    if (!SpectreStrikeCurrent(spectre)) return;
+                    Effect(centre.X, centre.Y, art, ProjectileRuntime.Time(contact + .7), impact.Radius);
+                    Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(contact),
+                        () => HitSpectreStrike(spectre, impact, centre));
+                });
+            }
+        }
+
+        bool SpectreStrikeCurrent(GolemState.Golem spectre) =>
+            Active && GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
+
+        void HitSpectreStrike(GolemState.Golem spectre, GolemState.Ability impact, (int X, int Y) at)
+        {
+            if (!SpectreStrikeCurrent(spectre)) return;
+            bool hit = false;
+            double now = ProjectileWorldTime(Player);
+            foreach (var (id, target) in Player.Area.MonstersNear(at, impact.Radius + 8).ToArray())
+                if (Dist(target.Walk.Position(now), at) <= impact.Radius + LivingCollision.Size(target))
+                    hit |= GolemHitLocked(Player, spectre, impact, id, target, now);
+            if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+        }
+
         internal void ReleaseSpectreTidalWave(GolemState.Golem spectre, GolemState.Ability impact,
             (int X, int Y) aim, double now)
         {

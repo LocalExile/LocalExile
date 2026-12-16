@@ -1160,6 +1160,7 @@ public static partial class Game
         if (effect == NavalGeyserImpact) radius += 10;
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : effect == 1074 ? ShockNovaRadius : effect == SpectreLightningWarp ? 16
+            : effect == NavalCannonImpact ? 20
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));

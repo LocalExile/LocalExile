@@ -226,9 +226,8 @@ public static partial class Game
             return true;
         }
         if (action.Ability.Effect != NavalCannonFire) return false;
-        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact
-            && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
-            GolemLaunch(player, fighter, MinionEchoImpact(fighter, action, impact with { Projectile = payload }), action.Aim, now);
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact)
+            ProjectilesFor(player).ReleaseSpectreCannonBarrage(fighter, MinionEchoImpact(fighter, action, impact), action.Aim, now);
         return true;
     }
 
