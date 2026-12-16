@@ -135,6 +135,7 @@ public static partial class Game
         if (player.PlayerLife == 0 || chance <= 0 || player.Minions.Random.Next(100) >= chance) return;
         double duration = GolemStat(fighter.Own, Stat.PuppetMasterBaseDurationMs) / 1000d;
         if (duration <= 0) return;
+        duration /= RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         bool starting = now >= player.Summons.FeedingFrenzyUntil;
         player.Summons.FeedingFrenzyUntil = now + duration;
         player.Area.Buffs.Set(player.Id, new(FeedingFrenzyBuffRow, player.Id, fighter.Source, U68: Buff.Seconds(duration)));
