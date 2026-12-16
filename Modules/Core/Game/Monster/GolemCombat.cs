@@ -2003,6 +2003,8 @@ public static partial class Game
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
         if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
+        if (a.Effect == 5123 && profile.Lobbed)
+            profile = profile with { GroundChains = Math.Clamp(GolemStat(a.Stats, Stat.NumberOfChains), 0, 32) };
         if (a.Effect == SpectreHydraForkArrow) profile = HydraForkArrow(profile, distance);
         if (a.Effect == SpectreSpectralThrow)
         {
