@@ -135,8 +135,14 @@ public static partial class Game
         }
     }
 
-    /// <summary>Each tick: traps land and arm, leave when their time is up or their owner is gone, and go off when the
-    /// player or one of their minions stands within the trigger radius.</summary>
+    // Player traps all go off at their end; a monster's does only with traps_explode_on_timeout.
+    static bool MonsterTrapExplodesOnTimeout(Player player, MonsterPlacedObjects.Trap trap) =>
+        trap.Friendly is null && trap.Payload.Effect is int effect
+        && GolemData.Skill(SkillsFor(player), effect, trap.Monster.Level).Stats.GetValueOrDefault(Stat.TrapsExplodeOnTimeout) != 0;
+
+    /// <summary>Each tick: traps land and arm, go off when the player or one of their minions stands within the trigger
+    /// radius, and leave when their owner is gone or their time is up, which sets off the skills with
+    /// traps_explode_on_timeout where they lie.</summary>
     static async Task MonsterTrapsTick(Player player)
     {
         if (player.MonsterPlaced.Traps.Count > 0) await TickTraps(player, player.MonsterPlaced);
@@ -166,7 +172,10 @@ public static partial class Game
                     && (JeineiCloneArrows.IsTrap(trap.Monster.Variety, trap.Payload.Effect)
                         || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0);
                 // A spent trap draws its ground, which outlives its owner (Game.HostileGrounds).
-                if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until)
+                // With nobody in the area to take it, a trap at its end only leaves.
+                var timeoutTarget = now >= trap.Until && !trap.Spent && owner && !removeOnDeath && MonsterTrapExplodesOnTimeout(player, trap)
+                    ? entrants.MinBy(peer => Dist(peer.Walk.Position(now), trap.At)) : null;
+                if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until && timeoutTarget is null)
                 {
                     placed.Traps.Remove(trap.Id);
                     bytes.Remove(trap.Id);
@@ -195,7 +204,8 @@ public static partial class Game
                     friendlyFired.Add(trap);
                     continue;
                 }
-                var target = entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
+                var target = timeoutTarget
+                    ?? entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
                 GolemState.Golem? minion = null;
                 ActiveCompanion? companion = null;
                 if (target is null)

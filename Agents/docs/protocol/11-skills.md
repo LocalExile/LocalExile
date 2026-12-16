@@ -3096,6 +3096,8 @@ It aims at the nearest enemy within 60 cells, or with none any way (seen on the 
 A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down around that enemy, or on the object.
 An attack thrown as a trap or mine is paced by the throw, not by the weapon's attack time.
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
+A monster's trap goes off at its end only when its skill has `traps_explode_on_timeout` (Rima's Ice Nova and Ice Storm traps,
+Shade of a Shadow's fire, ice and lightning traps, Olmec's caustic bomb); any other one leaves.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
 Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell
