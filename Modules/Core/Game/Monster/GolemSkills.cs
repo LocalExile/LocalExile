@@ -725,6 +725,8 @@ public static partial class Game
                 && NamedProjectile(catalog, "Metadata/Projectiles/HydraBarrage") is { } barrage)
                 projectile = barrage with { Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles))
                     + Raw(Stat.NumberOfAdditionalProjectiles)) };
+            if (effect == SpectreTarMortar)
+                projectile = NamedProjectile(catalog, "Metadata/Projectiles/TarMortar", lobbed: true);
             if (effect != CannibalMoltenStrike)
                 projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
             if (effect == SpectreSpiderMortar && projectile is not null)

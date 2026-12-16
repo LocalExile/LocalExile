@@ -2070,7 +2070,7 @@ public static partial class Game
             magmaMore = Math.Max(0, 1 + Get(Stat.ActiveSkillProjectileDamagePlusPctFinal) / 100d);
             System.Diagnostics.Debug.Assert(landings.Count == projectileSpeeds.Length && distance > 0);
         }
-        if (p.Lobbed && (SpectreShoulderMortar(a.Effect) || a.Effect == SpectreSpiderMortar) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
+        if (p.Lobbed && (SpectreShoulderMortar(a.Effect) || a.Effect is SpectreSpiderMortar or SpectreTarMortar) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
         {
             var random = AreaRng(player);
             var targets = new ProjectileVector[profile.Count];
@@ -2123,6 +2123,21 @@ public static partial class Game
             Quiet = true, Presentation = presentation,
             OnLanding = summonsOnLanding ? at => QueueSpectreChildrenLocked(player, g, a.Effect, at) : null,
         };
+        if (a.Effect == SpectreTarMortar && GroundKindOf("Tar") is { ArtCells: > 0 } tar)
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => mods[key], Own);
+            var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+            offense = offense with
+            {
+                OnLanding = cell =>
+                {
+                    PlaceTarGroundLocked(player, stats, AreaTime(player), (int)Math.Round(tar.ArtCells), (int)Math.Round(seconds * 1000),
+                        BlockTarSlowMovementPct, cell, g.Id);
+                    session.Enqueue(() => PublishMinionOutcomes(player));
+                },
+            };
+        }
         if (spiral)
         {
             int total = Math.Clamp(profile.Count, 2, 256);

@@ -37,7 +37,7 @@ public static partial class Game
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalTidalWave or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or SpectreTarMortar;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -133,6 +133,8 @@ public static partial class Game
             return false;
         return true;
     }
+
+    const int SpectreTarMortar = 5211;
 
     const int SpectrePhaseRun = 1099;
     static readonly object SpectrePhaseRunSource = new();
