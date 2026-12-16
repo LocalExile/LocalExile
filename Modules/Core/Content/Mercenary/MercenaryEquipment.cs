@@ -1322,16 +1322,6 @@ public static class MercenaryEquipment
             maxLife = (uint)Math.Clamp((long)Math.Floor(computedLife), 1L, int.MaxValue);
         }
 
-        AddMaximumLifeStat(Stat.SpellDamagePlusPctPer100MaxLife, Stat.SpellDamagePlusPct);
-        AddMaximumLifeStat(Stat.SpellCriticalStrikeChancePlusPctPer100MaxLife, Stat.SpellCriticalStrikeChancePlusPct);
-        void AddMaximumLifeStat(uint input, uint output)
-        {
-            int coefficient = stats.GetValueOrDefault(input);
-            if (coefficient != 0)
-                stats[output] = ActorScale.Saturate((long)stats.GetValueOrDefault(output)
-                    + MaximumPoolItemSources.Amount(coefficient, maxLife));
-        }
-
         const int DefaultMonsterBaseMana = 200; // Metadata/Monsters/Monster.ot: base_maximum_mana = 200
         bool noMana = stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0
             || stats.GetValueOrDefault(Stat.NoMana) != 0
@@ -1343,6 +1333,8 @@ public static class MercenaryEquipment
                     * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MaximumManaPlusPct) / 100.0)),
                 0L, int.MaxValue);
 
+        // CompanionRegenerationPerMinute handles shield thresholds on each tick.
+        MaximumPoolItemSources.Apply(new PlainStatMap(stats), Program.Stats, maxLife, (uint)maxMana);
         // Scale from the wearer's final pools, including any keystone overrides.
         void AddBonus(uint key, long amount)
         {
