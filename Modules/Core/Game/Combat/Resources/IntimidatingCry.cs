@@ -23,6 +23,8 @@ public static partial class Game
     {
         public bool Consumed;
         internal uint LifeCost;
+        internal (int X, int Y) At;
+        internal int Radius;
     }
     sealed record CryGift(InstancePresence Instance, double Until, int Movement);
     sealed class CryRuntime
@@ -176,8 +178,9 @@ public static partial class Game
         int radius = SkillRadius(player, WarcryRadius, gem.Stats, spell: false, source.Effect, stats);
         ApplyIntimidatingCryLocked(player, gem.Stats, stats, now, applyMovementBuff: true, skillId: source.Id, radiusOverride: radius);
         Console.WriteLine($"[gateway] Cat Stealth loss triggers Intimidating Cry skill=0x{source.Id:x4} source={grant.Host} t={now:0.000000}");
-        var at = player.Walk.Position(now);
-        return InstanceProtocol.InstantAction(player.Id, source.Id, at.X, at.Y,
+        loss.At = player.Walk.Position(now);
+        loss.Radius = radius;
+        return InstanceProtocol.InstantAction(player.Id, source.Id, loss.At.X, loss.At.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
     }
@@ -553,8 +556,7 @@ public static partial class Game
             {
                 await SendSkillCost(player, loss.LifeCost, "triggered Intimidating Cry cost");
                 await SendChargeStats(player, "Intimidating Cry");
-                var at = player.Walk.Position(AreaTime(player));
-                await WarcryReleased(player, at, WarcryRadius, loss.Epoch);
+                await WarcryReleased(player, loss.At, loss.Radius, loss.Epoch, "IntimidatingCry");
             }
         }
         state = CryOf(player);
