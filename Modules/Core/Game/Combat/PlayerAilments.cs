@@ -186,9 +186,36 @@ public static partial class Game
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
             player.RecentEvents.Record(StatConditions.BeenIgnited, now);
         if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > previousShock)
+        {
             player.RecentEvents.Record(StatConditions.BeenShocked, now);
+            ReflectShockLocked(player, now, key => sources.GetValueOrDefault(key));
+        }
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
+    }
+
+    /// <summary>The shock the player just got, reflected with the magnitude and the time it has on them: to the enemies
+    /// around them (reflect_shocks_to_enemies_in_radius, Esh's Visage) and to the monster that applied it
+    /// (reflect_shocks, "Shock Reflection"). The enemy's own modifiers apply to it and the player's do not, as for an
+    /// ailment a Mirrored monster reflects. Under the Monsters lock.</summary>
+    internal static void ReflectShockLocked(Player player, double now, Func<uint, int> get)
+    {
+        int radius = get(Stat.ReflectShocksToEnemiesInRadius);
+        bool toAttacker = get(Stat.ReflectShocks) != 0;
+        if (radius <= 0 && !toAttacker) return;
+        var (magnitude, until, source) = player.ElementalAilments.LatestShock;
+        if (until <= now) return;
+        HashSet<SpawnedMonster> enemies = radius > 0 ? [.. BlockAilmentTargets(player, now, radius)] : [];
+        if (toAttacker && source is uint id && player.Area.Monsters.TryGetValue(id, out var attacker)
+            && attacker is { Hostile: true, Life: > 0, Dead: false, EntranceGrace: false, Invulnerable: false })
+            enemies.Add(attacker);
+        foreach (var enemy in enemies)
+            if (enemy.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, until - now, now, _ => 0,
+                key => enemy.Effects[key], stated: (int)Math.Round(magnitude)) is { } shock)
+            {
+                InflictedLocked(player, enemy, shock);
+                player.ProjectileRuntime?.GalvanicOnShock(enemy, now);
+            }
     }
 
     static void ApplyCappedPlayerAilments(Player player, double now, bool capDamaging, bool capNonDamaging,

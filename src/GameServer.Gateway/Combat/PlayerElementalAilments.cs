@@ -67,6 +67,9 @@ public sealed class PlayerElementalAilments
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
     double latestShockStart = double.NegativeInfinity;
+    // The last shock that landed, as it landed, and the monster whose hit put it there.
+    (double Magnitude, double Until, uint? Source) latestShock = (0, double.NegativeInfinity, null);
+    public (double Magnitude, double Until, uint? Source) LatestShock { get { lock (effects) return latestShock; } }
     public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
     public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
@@ -588,7 +591,11 @@ public sealed class PlayerElementalAilments
         if (get(prevention) is > 0 and var milliseconds)
             protectedUntil[(int)kind] = now + milliseconds / 1000d;
         if (kind == Kind.Ignite) latestIgniteStart = now;
-        else if (kind == Kind.Shock) latestShockStart = now;
+        else if (kind == Kind.Shock)
+        {
+            latestShockStart = now;
+            latestShock = (magnitude, now + seconds / expiryRate, source);
+        }
         Changed?.Invoke();
     }
 
@@ -630,22 +637,30 @@ public sealed class PlayerElementalAilments
     public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew) =>
         HoldNonDamaging(Kind.Chill, holder, baseMagnitude, until, now, get, allowNew);
 
-    public void HoldNonDamaging(Kind kind, uint holder, double baseMagnitude, double until, double now,
+    /// <summary>Holds a Chill or a Shock until its external condition ends. True when this call started it.</summary>
+    public bool HoldNonDamaging(Kind kind, uint holder, double baseMagnitude, double until, double now,
         Func<uint, int> get, bool allowNew = true)
     {
         if (kind is not (Kind.Chill or Kind.Shock)) throw new ArgumentOutOfRangeException(nameof(kind));
+        bool started;
         lock (effects)
         {
+            bool held = effects.Exists(effect => effect.Kind == kind && effect.Holder == holder
+                && effect.From <= now && effect.Until > now);
             double magnitude = until <= now || Immune(kind, get) || IsProtected(kind, now) ? 0
                 : Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
                     Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100d)));
-            if (!UpdateHoldLocked(kind, holder, magnitude, until, now, allowNew)) return;
+            if (!UpdateHoldLocked(kind, holder, magnitude, until, now, allowNew)) return false;
+            started = !held && magnitude >= 5;
+            if (started && kind == Kind.Shock) latestShock = (magnitude, until, null);
         }
         Changed?.Invoke();
+        return started;
     }
 
-    /// <summary>Holds a Shock from an external source (such as Vessel of Vinktar) until its condition ends.</summary>
-    public void HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
+    /// <summary>Holds a Shock from an external source (such as Vessel of Vinktar) until its condition ends. True when
+    /// this call started it, false while it only goes on or ends.</summary>
+    public bool HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
         HoldNonDamaging(Kind.Shock, holder, baseMagnitude, until, now, get, allowNew: true);
 
     bool UpdateHoldLocked(Kind kind, uint holder, double magnitude, double until, double now, bool allowNew)
