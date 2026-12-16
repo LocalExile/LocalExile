@@ -1834,6 +1834,7 @@ public sealed class ItemDrops
                 var row = poolRows[i];
                 if (!row.Enabled || row.WeightOrChance <= 0) continue;
                 if (row.UberOnly && !isUber) continue;
+                if (isUber && row.PoolGroup == "independent" && ForbiddenJewels.Is(row.ItemId)) continue;
                 if (row.PoolGroup == "optional_fragment")
                 {
                     fragmentRoll ??= random.NextDouble();

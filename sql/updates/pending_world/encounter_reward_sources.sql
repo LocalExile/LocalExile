@@ -14,3 +14,8 @@ WHERE boss_id IN ('Metadata/Monsters/MavenBoss/TheMaven', 'Metadata/Monsters/Mav
 UPDATE drop_currency_sources SET enabled = 0
 WHERE currency_id = 'Metadata/Items/Currency/CurrencyUpgradeInfluenceMod'
   AND source_kind = 'boss' AND source_id = 'Maven';
+
+UPDATE drop_boss_pools SET enabled = 1
+WHERE pool_group = 'independent' AND (boss_id, item_id) IN (VALUES
+ ('Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss', 'Forbidden Flame'),
+ ('Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss', 'Forbidden Flesh'));
