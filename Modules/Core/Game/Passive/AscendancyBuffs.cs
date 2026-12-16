@@ -530,6 +530,33 @@ public static partial class Game
     readonly record struct AllyPassiveAuras(bool HasTailwind, int TailwindActionSpeedMinusPct,
         int ImpaleMinPhys, int ImpaleMaxPhys, int ReplenishingLifeRegenPerMin, int ImpaledArmour);
 
+    static int MasterOfMetalSharedArmour(Player source, double now, IReadOnlyDictionary<uint, int>? stats, bool allowPassiveFallback)
+    {
+        if (!source.RecentEvents.Happened(ImpaledRecentEvent, now)) return 0;
+        const uint stat = Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently;
+        int armour = stats?.GetValueOrDefault(stat) ?? 0;
+        if (armour > 0 || !allowPassiveFallback || LeagueFor(source).HardMode) return armour;
+        var tree = PassivesFor(source);
+        foreach (ushort id in source.Character.MainAscendancy.Allocated)
+            if (tree.Find(id) is { } node)
+                foreach (var (key, value) in node.Stats)
+                    if (key == stat) armour = Math.Max(armour, value);
+        if (ForbiddenPassives.GrantedFor(source) is ushort forbidden && tree.Find(forbidden) is { } granted)
+            foreach (var (key, value) in granted.Stats)
+                if (key == stat) armour = Math.Max(armour, value);
+        return armour;
+    }
+
+    static int MasterOfMetalNearbyArmour(Player player, (int X, int Y) at, double now)
+    {
+        int armour = 0;
+        foreach (var source in AreaPlayers(player))
+            if (source.PlayerLife > 0 && Dist(at, source.Walk.Position(now)) <= MasterOfMetalArmourRadius)
+                armour = Math.Max(armour, MasterOfMetalSharedArmour(source, now, source.StatSourcesCache?.Sources,
+                    PlayerPassiveBuffAuras(source).Any(aura => aura.Template == MasterOfMetalTemplate)));
+        return armour;
+    }
+
     static AllyPassiveAuras CollectAllyPassiveAuras(Player player, double now, IReadOnlyDictionary<uint, int>? selfSources,
         (int X, int Y)? recipient = null)
     {
@@ -545,7 +572,6 @@ public static partial class Game
             if (source.PlayerLife == 0) return;
             bool relevant = HasRelevantPassiveBuffs(source);
             double dist = isSelf ? 0 : Dist(here, source.Walk.Position(now));
-            bool hardMode = LeagueFor(source).HardMode;
             bool hasMasterOfMetal = false;
             if (relevant)
             {
@@ -574,25 +600,9 @@ public static partial class Game
                     }
                 }
             }
-            if ((isSelf || dist <= MasterOfMetalArmourRadius) && source.RecentEvents.Happened(ImpaledRecentEvent, now))
-            {
-                var srcStats = isSelf ? selfSources : source.StatSourcesCache?.Sources;
-                int armour = srcStats?.GetValueOrDefault(Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently) ?? 0;
-                // When StatConditions folds this stat for the Champion himself, his cached sources no longer carry
-                // the conditional key; read the passive node directly so nearby party allies still receive the aura.
-                if (armour <= 0 && !isSelf && hasMasterOfMetal && !hardMode)
-                {
-                    var tree = PassivesFor(source);
-                    foreach (ushort nodeId in source.Character.MainAscendancy.Allocated)
-                        if (tree.Find(nodeId) is { } node)
-                            foreach (var (k, v) in node.Stats)
-                                if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
-                    if (ForbiddenPassives.GrantedFor(source) is ushort fg && tree.Find(fg) is { } fnode)
-                        foreach (var (k, v) in fnode.Stats)
-                            if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
-                }
-                if (armour > 0) impaledArmour = Math.Max(impaledArmour, armour);
-            }
+            if (isSelf || dist <= MasterOfMetalArmourRadius)
+                impaledArmour = Math.Max(impaledArmour, MasterOfMetalSharedArmour(source, now,
+                    isSelf ? selfSources : source.StatSourcesCache?.Sources, !isSelf && hasMasterOfMetal));
         }
 
         var pos = recipient ?? player.Walk.Position(now);

@@ -368,6 +368,7 @@ public static partial class Game
             Add(Stat.AttackAndCastSpeedPlusPct, SpectreOverchargeSpeedPct);
         }
         at = body?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
+        Add(Stat.BasePhysicalDamageReductionRating, MasterOfMetalNearbyArmour(player, at, auraTime));
         if (!immuneToAllyBuffs && player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
