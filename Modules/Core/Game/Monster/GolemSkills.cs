@@ -943,6 +943,7 @@ public static partial class Game
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             double? contactFraction = dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
+            if (TentacleSnipeParent(effect)) contactFraction = catalog.MonsterContact(variety.Id, "Snipe", MonsterActionSequence)?.ContactFraction ?? .233;
             if (effect == SpectreSolarCannon) contactFraction = 1.4269 / 2.5;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
@@ -970,6 +971,8 @@ public static partial class Game
             }
             if (effect == SpectreUnrighteousFire)
                 attack = attack with { Range = radius, Ranged = false };
+            if (TentacleSnipeParent(effect))
+                attack = attack with { Range = Math.Max(35, variety.AttackRange), Ranged = true };
             if (SpectreFireSpray(effect))
             {
                 int shots = FireSprayShots(raw);

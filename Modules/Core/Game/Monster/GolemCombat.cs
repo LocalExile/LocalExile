@@ -1597,10 +1597,11 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? originOverride = null)
     {
         if (a.Projectile is not { } p) return;
-        var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
+        var session = ProjectilesFor(player);
+        var from = ProjectileSession.Vector(originOverride ?? g.Monster.Walk.Position(now));
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         double distance = Math.Max(1, (to - from).Length);
         var owner = session.ActorKey(g.Id, g.Monster);

@@ -36,6 +36,42 @@ public static partial class Game
             });
         }
 
+        internal void ReleaseTentacleSnipe(GolemState.Golem fighter, GolemState.Action action, double now)
+        {
+            if (fighter.Monster.Variety is not { } variety
+                || SkillsFor(Player).MonsterContactPool(variety.Id, "Snipe")?.FirstOrDefault() is not { LengthMs: > 0 } clip
+                || NamedProjectile(SkillsFor(Player), "Metadata/Projectiles/FemaleDemonRangedGeometryProjectile") is not { } shot)
+                return;
+            bool ahead = action.Ability.Effect == TentacleSnipeAhead;
+            var events = MonsterCombos.DedupeEvents(clip.Events).Where(e => e.Name is "proj_left" or "proj_right").ToArray();
+            System.Diagnostics.Debug.Assert(events.Length == 10);
+            if (events.Length == 0) return;
+            var first = events.Min(e => e.Ms);
+            double remainder = Math.Max(0, fighter.Monster.BusyUntil - now);
+            foreach (var tick in events)
+            {
+                bool left = tick.Name == "proj_left";
+                int effect = (ahead ? 1842 : 1840) + (left ? 0 : 1);
+                double delay = remainder * Math.Max(0, tick.Ms - first) / Math.Max(1, clip.LengthMs - first);
+                Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now + delay)), () =>
+                {
+                    if (!SpectreStrikeCurrent(fighter) || fighter.Monster.ActionGeneration != action.Generation
+                        || fighter.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } payload) return;
+                    double at = ProjectileWorldTime(Player);
+                    if (MonsterActionFactor(fighter.Monster, at) <= 0) return;
+                    var from = fighter.Monster.Walk.Position(at);
+                    var aim = action.Victim is { Dead: false } victim ? victim.Walk.Position(at) : action.Aim;
+                    double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+                    var origin = MonsterCombos.ComputeEventOrigin(from, tick.Point, facing);
+                    // GeometryProjectiles[19/20] rotate the forward version by opposite 20-degree offsets.
+                    double angle = facing + (ahead ? (left ? 20 : -20) * Math.PI / 180 : 0);
+                    var destination = (origin.X + (int)Math.Round(40 * Math.Cos(angle)),
+                        origin.Y + (int)Math.Round(40 * Math.Sin(angle)));
+                    GolemLaunch(Player, fighter, payload with { Projectile = shot }, destination, at, originOverride: origin);
+                });
+            }
+        }
+
         bool SpectreStrikeCurrent(GolemState.Golem spectre) =>
             Active && GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
 
