@@ -74,7 +74,11 @@ public static partial class Game
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
         if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
             hit = hit.Scale(Math.Max(0, 1 + final / 100d));
-        return MonsterModHit(source, hit.Roll(random), target.Life, target.MaxLife, random, out critical,
+        int lightningExtraRolls = source.Effects[Stat.ExtraDamageRollsWithLightningDamage];
+        var rolled = lightningExtraRolls != 0
+            ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(hit, random)
+            : hit.Roll(random);
+        return MonsterModHit(source, rolled, target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));

@@ -227,8 +227,13 @@ public static partial class Game
         if (spectre.Monster.Effects[Stat.PhysicalImmunity] != 0
             || spectre.Abilities.FirstOrDefault(a => a.Effect == WarlordImmortalCall && GolemReady(spectre, a, now)) is not { } ic)
             return false;
-        bool hasEndurance = spectre.CombatCharges?.Held(ChargeType.Endurance) > 0;
-        if (!hasEndurance && spectre.Monster.Life >= spectre.Monster.MaxLife) return false;
+        bool hasRemovableEndurance = !spectre.ChargesFollowOwner
+            && spectre.CombatCharges is { } charges
+            && charges.Held(ChargeType.Endurance) is > 0 and var held
+            && held > Charges.LimitsOf(ChargeType.Endurance, key => spectre.Monster.Effects[key], held,
+                PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                    ? ChargeMaxima.Of(ChargeType.Endurance, key => PlayerStat(player, key)) : null).Minimum;
+        if (!hasRemovableEndurance && spectre.Monster.Life >= spectre.Monster.MaxLife) return false;
         GolemReserveLocked(player, spectre, ic, 0, null, here, now);
         return true;
     }
@@ -246,13 +251,18 @@ public static partial class Game
             var limits = Charges.LimitsOf(ChargeType.Endurance, name => fighter.Monster.Effects[name], held, maximum);
             var (before, after) = charges.Lose(ChargeType.Endurance, held, limits);
             consumed = Math.Max(0, before - after);
-            PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
-                after > 0 ? charges.ExpiresAt(ChargeType.Endurance) : 0, now);
-            if (consumed > 0)
-                RecoverMinionLifeLocked(player, fighter, (long)consumed
-                    * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
-            if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
-                fighter.CombatCharges = null;
+            if (after != before)
+            {
+                PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
+                    after <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(ChargeType.Endurance), now);
+                if (consumed > 0)
+                    RecoverMinionLifeLocked(player, fighter, (long)consumed
+                        * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+                if (after == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
+                    && charges.Held(ChargeType.Power) == 0
+                    && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
+                    fighter.CombatCharges = null;
+            }
         }
         long baseMs = GolemStat(ic.Stats, Stat.BaseSkillEffectDuration)
             + (long)consumed * GolemStat(ic.Stats, Stat.BaseBuffDurationMsPlusPerRemovableEnduranceCharge);
@@ -265,6 +275,7 @@ public static partial class Game
 
     static void ReleaseThunderbirdScreechLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
     {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
         var screech = fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechExposureImpact)
             ?? fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechImpact);
         if (screech is null) return;
