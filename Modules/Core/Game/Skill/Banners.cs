@@ -341,6 +341,7 @@ public static partial class Game
                 var stats = CharacterPlayerStats(player);
                 int Own(uint id) => gem.Stats.GetValueOrDefault(id);
                 int Combined(uint id) => ActorScale.Saturate((long)Own(id) + stats.GetValueOrDefault(id));
+                if (ClampValour(player, state, MaximumValour(stats)) < 1) return (false, false);
                 double now = AreaTime(player), valour = Math.Floor(state.Valour);
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                     id => stats.GetValueOrDefault(id), Own, DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Banner);
@@ -453,11 +454,17 @@ public static partial class Game
                 if (player.PlayerLife == 0 || now >= entry.Until
                     || !GemSourceLifetimeCurrentLocked(player, entry.Banner.Skill, entry.Banner.Gem.Effect, entry.Banner.Source))
                     ClearBannerLinger(player, state, row);
-            if (state.Valour > 0 && (player.PlayerLife == 0 || !HasBannerSource(player)))
-            {
-                state.Valour = 0;
-                ShowValour(player, state);
-            }
+            if (state.Valour > 0)
+                ClampValour(player, state, player.PlayerLife == 0 || !HasBannerSource(player)
+                    ? 0 : MaximumValour(CharacterPlayerStats(player)));
         }
+    }
+
+    static double ClampValour(Player player, BannerState state, long maximum)
+    {
+        if (state.Valour <= maximum) return state.Valour;
+        state.Valour = maximum;
+        ShowValour(player, state);
+        return state.Valour;
     }
 }
