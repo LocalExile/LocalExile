@@ -1060,6 +1060,25 @@ public static partial class Game
                     null, g.Id, g.Monster, WorldId: g.Id));
             }
         }
+        if (a.Effect == 1566 && g.Definition.Kind == "Spectre")
+        {
+            if (action.Victim is not { Hostile: true, Dead: false, Life: > 0 } flickerTarget
+                || !ReferenceEquals(flickerTarget, player.Area.Monsters.GetValueOrDefault(action.Target))) return;
+            var targetAt = flickerTarget.Walk.Position(now);
+            int targetRadius = LivingCollision.Size(flickerTarget);
+            int size = Math.Max(0, LivingCollision.Size(g.Monster));
+            if (Dist(at, targetAt) > a.Attack.Range + targetRadius
+                || !MinionHasClearShot(player, at, targetAt, targetRadius)) return;
+            var landing = PickFlickerLanding(at, targetAt, targetRadius, at, (x, y) =>
+                player.Layout.WalkableFor(x, y, size) && player.Barrier?.Contains((x, y)) != true
+                && Dist((x, y), targetAt) <= a.Attack.Range + targetRadius
+                && MinionHasClearShot(player, (x, y), targetAt, targetRadius), AreaRng(player));
+            if (landing == at) return;
+            g.Monster.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, landing.X, landing.Y),
+                null, g.Id, g.Monster, WorldId: g.Id));
+            at = landing;
+        }
         if (a.Effect == SpectreColdFlameDash && g.Definition.Kind == "Spectre")
         {
             centre = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, at, action.Aim,
