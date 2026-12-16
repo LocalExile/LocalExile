@@ -5,8 +5,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const ushort InfernalBlowDebuffRow = 1128;
-    const int InfernalBlowChargeLimit = 6;
+    public const ushort InfernalBlowDebuffRow = 1128;
+    public const int InfernalBlowChargeLimit = 6;
     const string InfernalBlowChargeArt = "Metadata/Effects/Spells/infernal_blow/new_explosion_big.ao";
     const string InfernalBlowCorpseArt = "Metadata/Effects/Spells/infernal_blow/new_explosion_small_blood.ao";
 
@@ -195,7 +195,7 @@ public static partial class Game
                     DetonateInfernalBlow(item.Mark, this, item.Mark.First, death: true));
         }
 
-        internal void ShowInfernalBlowExplosion((int X, int Y) at, int radius, bool corpse)
+        public void ShowInfernalBlowExplosion((int X, int Y) at, int radius, bool corpse)
         {
             if (Player.Connection.Connected && TakeExplosionArt(Player, ProjectileWorldTime(Player)))
                 Effect(at.X, at.Y, corpse ? InfernalBlowCorpseArt : InfernalBlowChargeArt,

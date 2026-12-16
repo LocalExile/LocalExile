@@ -67,12 +67,25 @@ public static partial class Game
     static int DetonateCalledImpales(ProjectileSession session, SupportedGem source, IReadOnlyDictionary<uint, int> stats)
     {
         var player = session.Player;
+        double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+        var area = SkillAreaStats(player, source.Stats, source.Effect, stats);
+        return DetonateCalledImpales(session, player.Walk.Position(now), stats, area.GetValueOrDefault, playerKill: true);
+    }
+
+    public static bool CompanionCanCallSteel(Player player, SpawnedMonster source, (int X, int Y) center, double now)
+    {
+        int radius = SkillArea.Radius(SteelCollectionRadius, key => source.Effects[key], spell: false);
+        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden
+            && m.Impale.LiveStacks(now) > 0 && Dist(m.Walk.Position(now), center) <= radius);
+    }
+
+    public static int DetonateCalledImpales(ProjectileSession session, (int X, int Y) center,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int> AreaStat, bool playerKill)
+    {
+        var player = session.Player;
         long at = session.Runtime.Now;
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
-        var center = player.Walk.Position(now);
         int increase = stats.GetValueOrDefault(Stat.SteelStealAreaOfEffectPlusPct);
-        var area = SkillAreaStats(player, source.Stats, source.Effect, stats);
-        int AreaStat(uint key) => area.GetValueOrDefault(key);
         int BlastStat(uint key) => key == SkillArea.Increase
             ? ActorScale.Saturate((long)AreaStat(key) + increase) : AreaStat(key);
         int collection = SkillArea.Radius(SteelCollectionRadius, AreaStat, spell: false);
@@ -98,13 +111,14 @@ public static partial class Game
             {
                 if (enemy.Dead || enemy.Life == 0 || enemy.Invulnerable || Dist(position, origin) > blast) continue;
                 int damage = MonsterImpaleDamage(enemy, reflected, now);
-                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: origin,
+                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage,
+                    playerStats: playerKill ? stats : null, allyAt: origin,
                     singleType: DamageType.Physical) is not { } hit)
                     continue;
                 uint id = enemy.ObjectId;
                 session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life), "Call of Steel reflected impale damage");
                 if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-                if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player));
+                if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill: playerKill);
             }
         return removed;
     }

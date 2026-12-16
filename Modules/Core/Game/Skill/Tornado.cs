@@ -29,8 +29,10 @@ public static partial class Game
             family: TriggerSourceFamily.ItemGrant);
     }
 
-    static DamageType? TornadoElement(Player player, SupportedGem source) =>
-        source.Stats.GetValueOrDefault(Stat.ElementalStrikePhysicalDamagePctToConvert) <= 0
+    static DamageType? TornadoElement(Player player, SupportedGem source) => TornadoElement(player, source.Stats);
+
+    public static DamageType? TornadoElement(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.ElementalStrikePhysicalDamagePctToConvert) <= 0
             ? null : AreaRng(player).Next(3) switch { 0 => DamageType.Fire, 1 => DamageType.Cold, _ => DamageType.Lightning };
 
     static SupportedGem TornadoDamageSource(SupportedGem source, DamageType? element)
@@ -51,13 +53,13 @@ public static partial class Game
         };
     }
 
-    sealed class TornadoOrb(uint id, int family, MonsterCatalog.Variety variety, ProjectileVector at, ProjectileVector direction,
+    sealed class TornadoOrb(uint id, (uint Owner, bool Transfigured) family, MonsterCatalog.Variety variety, ProjectileVector at, ProjectileVector direction,
         long created, long chaseAt, long endsAt, long pulseEvery, int radius, double speed, int hitLimit, int absorb,
         DamageType? element, HinderModifiers modifiers, Func<bool> current, Action<(int X, int Y), int> hit)
     {
         public uint Id { get; } = id;
         public long CreatedAt { get; } = created;
-        public int Family { get; } = family;
+        public (uint Owner, bool Transfigured) Family { get; } = family;
         public MonsterCatalog.Variety Variety { get; } = variety;
         public ProjectileVector At = at;
         public ProjectileVector Destination = at;
@@ -126,33 +128,39 @@ public static partial class Game
         readonly HashSet<uint> endingTornadoes = [];
 
         internal void ReleaseTornado(int effect, int level, SupportedGem source, DamageType? element,
-            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit)
+            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit) =>
+            ReleaseTornado(Player.Id, effect, level, source.Stats, CharacterPlayerStats(Player), element, from, aim, current, hit);
+
+        public void ReleaseTornado(uint ownerId, int effect, int level, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, DamageType? element, (int X, int Y) from, (int X, int Y) aim,
+            Func<bool> current, Action<(int X, int Y), int> hit, bool playerCaster = true)
         {
             if (Monsters.Find(TornadoBody) is not { Supported: true, StateMachine: not null } variety) return;
-            var own = source.Stats;
             int Own(uint stat) => own.GetValueOrDefault(stat);
             int limit = Own(Stat.NumberOfTornadosAllowed);
             int interval = Own(Stat.TornadoBaseDamageIntervalMs);
             if (limit <= 0 || interval <= 0) return;
-            var stats = CharacterPlayerStats(Player);
-            double Seconds(uint stat) => SkillDurationModifiers.Seconds(Own(stat), stats.GetValueOrDefault, Own, DurationKinds(Player, effect));
+            double Seconds(uint stat) => SkillDurationModifiers.Seconds(Own(stat), caster.GetValueOrDefault, Own, DurationKinds(Player, effect));
             double first = Seconds(Stat.BaseSkillEffectDuration);
             bool transfigured = element is not null;
             double primary = transfigured ? 0 : first * Math.Max(0, 1 + Own(Stat.TornadoOnlyPrimaryDurationPlusPct) / 100d);
             double secondary = transfigured ? first : Seconds(Stat.BaseSecondarySkillEffectDuration);
             if (primary + secondary <= 0) return;
-            int family = transfigured ? 1 : 0;
+            var family = (ownerId, transfigured);
             while (tornadoes.Values.Count(t => t.Family == family) >= limit)
                 RemoveTornado(tornadoes.Values.Where(t => t.Family == family)
                     .MinBy(t => (t.CreatedAt, t.Id))!, replaced: true);
 
             var direction = from == aim ? new ProjectileVector(1, 0) : (Vector(aim) - Vector(from)).Unit;
             long now = Runtime.Now;
+            int radius = playerCaster
+                ? SkillRadius(Player, TornadoRadius, own, spell: true, effect, caster)
+                : NonPlayerSkillRadius(Player, TornadoRadius, own, spell: true, effect, caster);
             var tornado = new TornadoOrb(Player.TakeObjectId(), family, variety, Vector(from), direction,
                 now, now + ProjectileRuntime.Time(primary), now + ProjectileRuntime.Time(primary + secondary),
-                ProjectileRuntime.Time(interval / 1000d), SkillRadius(Player, TornadoRadius, own, spell: true, effect),
+                ProjectileRuntime.Time(interval / 1000d), radius,
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
-                Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, HinderModifiers.Of(stats, own), current, hit);
+                Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, HinderModifiers.Of(caster, own), current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
                 { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);
@@ -165,7 +173,7 @@ public static partial class Game
                 var position = RoundCell(tornado.Position(Runtime.Now));
                 var body = new MonsterObject(position.X, position.Y, 1, variety.ComponentsOrBase,
                     StateMachine: TornadoStates(tornado, phase: tornado.ChaseAt <= Runtime.Now ? 1 : 0),
-                    Stats: [(Stat.IsTornadoOwnerId, (int)Player.Id), (Stat.HideMiniLifeBar, 1)])
+                    Stats: [(Stat.IsTornadoOwnerId, (int)ownerId), (Stat.HideMiniLifeBar, 1)])
                 { Blocking = false, Chain = variety.Chain, LifeData = variety.LifeData };
                 return InstanceEntities.CreateObject(tornado.Id,
                     InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, actorLevel)), body.Blob());

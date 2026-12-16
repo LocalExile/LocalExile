@@ -9,7 +9,7 @@ public static partial class Game
     }
 
     // NewSunder (ActionTypes row 464) gives the wave and its victim-centred shockwaves separate contacts.
-    sealed class SunderWave
+    public sealed class SunderWave
     {
         internal const ushort Action = 0x5fdd;
         const int FirstImpactDistance = 7, WaveBaseRadius = 9, ShockwaveBaseRadius = 12;
@@ -35,12 +35,12 @@ public static partial class Game
         int segments, headingSegments, redirects;
 
         internal bool IsShockwave { get; private set; }
-        internal double ShockwaveMore { get; }
-        internal double DueAt => dueAt;
+        public double ShockwaveMore { get; }
+        public double DueAt => dueAt;
         internal (int X, int Y) Centre => centre;
-        internal bool HasWaveSegments => headingSegments < maxSegments && !Superseded;
+        public bool HasWaveSegments => headingSegments < maxSegments && !Superseded;
 
-        internal SunderWave(Player player, (int X, int Y) from, (int X, int Y) aim,
+        public SunderWave(Player player, (int X, int Y) from, (int X, int Y) aim,
             IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> areaStats,
             double radiusFactor, int epoch, uint excluded, uint? onlyTarget, ISet<uint>? once,
             Func<uint, (int X, int Y), bool>? filter, bool mirage = false)
@@ -89,7 +89,7 @@ public static partial class Game
         bool Active => CurrentGameWork && session.Active && player.ProjectileActive(epoch) && player.PlayerLife > 0;
         bool Superseded => generation is int use && use != session.SunderWaveGeneration && segments >= minimumSegments;
 
-        internal void RecordEmitter(uint id, (int X, int Y) at) => emitters.Add((id, at));
+        public void RecordEmitter(uint id, (int X, int Y) at) => emitters.Add((id, at));
 
         internal async Task<bool> AppendContacts(List<(uint Id, SpawnedMonster M)> targets)
         {
@@ -117,7 +117,7 @@ public static partial class Game
             return false;
         }
 
-        internal bool AppendWaveSegment(List<(uint Id, SpawnedMonster M)> targets)
+        public bool AppendWaveSegment(List<(uint Id, SpawnedMonster M)> targets, bool triggerOwnerSpikes = true)
         {
             if (!HasWaveSegments || segments > 0 && !TryAdvance()) return false;
             int radius = Math.Max(0, (int)Math.Floor((WaveBaseRadius + baseRadiusPlus + segments * radiusGrowth) * waveScale));
@@ -125,12 +125,12 @@ public static partial class Game
             headingSegments++;
             dueAt += interval;
             IsShockwave = false;
-            TriggerEarthshatterSpikesLocked(player, centre, radius, ProjectileWorldTime(player));
+            if (triggerOwnerSpikes) TriggerEarthshatterSpikesLocked(player, centre, radius, ProjectileWorldTime(player));
             Collect(targets, centre, radius);
             return true;
         }
 
-        internal void AppendShockwaves(List<(uint Id, SpawnedMonster M)> targets)
+        public void AppendShockwaves(List<(uint Id, SpawnedMonster M)> targets)
         {
             if (emitters.Count == 0) return;
             IsShockwave = true;
