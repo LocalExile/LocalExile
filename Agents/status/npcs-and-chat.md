@@ -13,7 +13,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ordinary vendors rotate saved stock on level-up. Kirac shares stock by account and league and restocks on tier gains.
   Hideout Lilly serves new characters. Campaign Lilly saves her account unlock after her introduction
   ([17](../docs/protocol/17-npcs.md)).
-- Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
+- Gold gambling at the gamble NPCs (black-market window, retail tabs, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
 - `/played` saves online character time across area changes, relog and module reload: [10](../docs/protocol/10-chat-and-commands.md).
   Retail commands `/remaining`, `/deaths`, `/kills`, `/age`, `/itemlevel`, `/whois`, `/ladder`, `/invite`, `/afk`,
   `/dnd`, `/autoreply`, `/atlaspassives` and `/oosme`, plus area-wide level-up announcements, are implemented.
