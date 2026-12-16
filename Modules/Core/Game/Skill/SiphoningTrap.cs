@@ -50,20 +50,26 @@ public static partial class Game
                     + $"radius={radius} duration={placed.EffectDurationSeconds:0.###} dps={dps:0.###}");
         }
 
-        static List<KeyValuePair<uint, SpawnedMonster>> SiphoningTargets(GameArea area, DamageGround field, double at)
+        static List<KeyValuePair<uint, SpawnedMonster>> SelectSiphoningTargets(GameArea area, DamageGround field, double at)
         {
             var links = field.Siphoning!;
             var trap = links.Trap;
             var owner = field.Source.Player;
-            double left = field.End / (double)ProjectileRuntime.QuantaPerSecond - at;
-            var nearest = area.MonstersNear(trap.At, field.Radius)
+            return area.MonstersNear(trap.At, field.Radius)
                 .Where(entry => DamageGroundTarget(entry.Value) && !entry.Value.Asleep && !entry.Value.WorldHidden)
                 .Select(entry => (Entry: entry, Position: entry.Value.Walk.Position(at)))
                 .Where(target => GroundCoversPoint(field, Vector(target.Position), field.Radius)
                     && MeleeArcSight(owner, trap.At, target.Position))
                 .OrderBy(target => Dist(target.Position, trap.At)).ThenBy(target => target.Entry.Key)
                 .Take(links.Limit).Select(target => target.Entry).ToList();
+        }
 
+        static void ApplySiphoningTargets(GameArea area, DamageGround field, double at,
+            List<KeyValuePair<uint, SpawnedMonster>> nearest)
+        {
+            var links = field.Siphoning!;
+            var trap = links.Trap;
+            double left = field.End / (double)ProjectileRuntime.QuantaPerSecond - at;
             if (left > 0)
             {
                 foreach (var (id, old) in links.Targets)
@@ -81,7 +87,6 @@ public static partial class Game
                 foreach (var (id, monster) in nearest) links.Targets[id] = monster;
                 SetSiphoningRegeneration(area, field, nearest.Count, left);
             }
-            return nearest;
         }
 
         static void SetSiphoningRegeneration(GameArea area, DamageGround field, int targets, double left)

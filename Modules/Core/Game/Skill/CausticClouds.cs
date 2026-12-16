@@ -568,6 +568,24 @@ public static partial class Game
             double at = to / (double)ProjectileRuntime.QuantaPerSecond;
             double seconds = (to - from) / (double)ProjectileRuntime.QuantaPerSecond;
             var exposures = new SortedDictionary<uint, GroundExposure>();
+            var siphoningTargets = new Dictionary<DamageGround, List<KeyValuePair<uint, SpawnedMonster>>>();
+            var claimed = new HashSet<(Player Owner, uint Target)>();
+            for (int index = state.Grounds.Count - 1; index >= 0; index--)
+            {
+                var field = state.Grounds[index];
+                if (field.Siphoning is null || !ActiveDamageGround(field) || from < field.Start || from >= field.End) continue;
+                var targets = SelectSiphoningTargets(area, field, at);
+                var owner = field.Source.Player;
+                if (targets.Any(target => claimed.Contains((owner, target.Key))))
+                {
+                    state.Grounds.RemoveAt(index);
+                    field.Registered = false;
+                    RemoveDamageGround(area, field);
+                    continue;
+                }
+                foreach (var target in targets) claimed.Add((owner, target.Key));
+                siphoningTargets.Add(field, targets);
+            }
             foreach (var ground in state.Grounds)
             {
                 if (ground.TarSlow > 0 || ground.OilSlow > 0 || !ActiveDamageGround(ground) || from < ground.Start) continue;
@@ -593,7 +611,8 @@ public static partial class Game
                                 (float)seconds, InstanceProtocol.FollowTerrain));
                     }
                 }
-                var linked = ground.Siphoning is not null ? SiphoningTargets(area, ground, at) : null;
+                var linked = siphoningTargets.GetValueOrDefault(ground);
+                if (linked is not null) ApplySiphoningTargets(area, ground, at, linked);
                 double chillLeft = (ground.End - to) / (double)ProjectileRuntime.QuantaPerSecond;
                 if (linked is null) chillLeft = Math.Min(.2, chillLeft);
                 double radius = GroundRadiusAt(ground, to);
