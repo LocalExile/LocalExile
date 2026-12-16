@@ -954,6 +954,13 @@ public static partial class Game
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (effect == ZarokhNova) range = Math.Max(Raw(Stat.LeapSlamMinimumDistance),
                 variety.AggroRange * (1 + Raw(Stat.SpellMaximumActionDistancePlusPct) / 100d));
+            if (effect == SpectreSpectralThrow && projectile is { } thrownWeapon)
+            {
+                double throwSpeed = ProjectileSpeed.CellsPerSecond(thrownWeapon.Speed,
+                    key => key == Stat.ProjectileSpeedPlusPct ? mods[key] + mods[Stat.BaseProjectileSpeedPlusPct] : 0,
+                    key => Raw(key) + (key == Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal ? mods[key] : 0));
+                range = SpectralThrowLegs.Leash(throwSpeed, ToruulDeceleration(Raw(Stat.SpectralThrowDecelerationOverride)));
+            }
             if (SpectreIncaLaser(effect)) range = 105;
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
@@ -1147,6 +1154,8 @@ public static partial class Game
             count: BossKits.SkillProjectileCount(raw)),
         2378 => new("Metadata/Projectiles/FireElementalSpray", 750, false, 2),
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
+        SpectreSpectralThrow when NamedProjectile(skills, "Metadata/Projectiles/ThrownWeapon") is { } thrown
+            => thrown with { AnimationKey = "SpectralThrow" },
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
         1858 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile"),
         6525 or 6526 or 6527 => NamedProjectile(skills, "Metadata/Projectiles/BetrayalSecretPoliceDagger"),

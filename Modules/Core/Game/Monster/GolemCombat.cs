@@ -27,6 +27,7 @@ public static partial class Game
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
     const int SpectreHydraBarrage = 6040;
+    const int SpectreSpectralThrow = 2927;
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -1855,6 +1856,23 @@ public static partial class Game
         }
         if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
         if (a.Effect == SpectreHydraForkArrow) profile = HydraForkArrow(profile, distance);
+        if (a.Effect == SpectreSpectralThrow)
+        {
+            double deceleration = ToruulDeceleration(GolemStat(a.Stats, Stat.SpectralThrowDecelerationOverride));
+            int repeatMs = GolemStat(a.Stats, Stat.SpectralThrowForgetHitListTimeOverride);
+            profile = profile with
+            {
+                Legs = _ => new SpectralThrowLegs(speed, deceleration, returnAtWall: true),
+                LegLeash = SpectralThrowLegs.Leash(speed, deceleration),
+                Pierce = -1,
+                Returns = true,
+                ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
+                HitRule = repeatMs > 0
+                    ? new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
+                    : new(ProjectileHitScope.Projectile),
+            };
+            System.Diagnostics.Debug.Assert(profile.LegLeash > 0 && !profile.Lobbed);
+        }
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
