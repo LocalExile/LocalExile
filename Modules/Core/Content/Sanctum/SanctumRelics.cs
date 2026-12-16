@@ -171,6 +171,7 @@ public static class SanctumRelics
                 case Stat.SanctumStartingShield: b.StartingInspiration += v0; continue;
                 case Stat.SanctumGainMaxResolveOnBossKill: b.MaxResolveOnBossKill += v0; continue;
                 case Stat.SanctumGainMaxResolveOnFountainUse: b.MaxResolveOnFountainUse += v0; continue;
+                case Stat.MapSanctumAvoidResolveDamageFromProjectileHitsPlusPct: b.ProjectileResolveAvoidancePct += v0; continue;
             }
 
             if (id.Contains("StartingGold", StringComparison.OrdinalIgnoreCase) || id.Contains("AureusAtStart", StringComparison.OrdinalIgnoreCase))

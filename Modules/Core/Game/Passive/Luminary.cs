@@ -587,7 +587,8 @@ public static partial class Game
         bool projectileContact = false)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
-            || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0)
+            || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
+            || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
