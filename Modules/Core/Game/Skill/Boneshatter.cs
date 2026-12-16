@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 static partial class Game
 {
-    const ushort TraumaBuffRow = 1873;
+    internal const ushort TraumaBuffRow = 1873;
     static readonly RuleTable<Player, TraumaState> TraumaStates = new();
 
     sealed class TraumaState(GameArea area, int epoch)

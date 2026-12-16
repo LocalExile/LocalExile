@@ -72,6 +72,7 @@ public sealed partial class MercenaryModule
         public PendingCompanionAttack? BladefallSource;
         public double NextBladefallVolley;
         public readonly SoulEaterState Souls = new(nonPlayer: true);
+        public readonly PriorityQueue<double, double> Trauma = new();
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -677,6 +678,11 @@ public sealed partial class MercenaryModule
             aegisOwner.PhysicalAegis.Retire();
             PresentCompanionAegis(player, aegisOwner, comp.LastTick);
         }
+        if (comp.Trauma.Count > 0)
+        {
+            comp.Trauma.Clear();
+            PresentCompanionTrauma(player, comp, comp.LastTick);
+        }
         comp.ActiveSelfBuffs.Clear();
         foreach (var (row, source, _) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
         comp.AuraIcons = [];
@@ -986,7 +992,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null, int ownerMeleeMore = 0)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null, int ownerMeleeMore = 0, int trauma = 0)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -1459,7 +1465,9 @@ public sealed partial class MercenaryModule
                 extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
-            double commonMore = against.GeneralMoreFactor;
+            long traumaMore = (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma)
+                + Math.Min(200, (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTraumaCapped));
+            double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
@@ -1818,6 +1826,9 @@ public sealed partial class MercenaryModule
             SyncCompanionSoulsLocked(player, comp, now);
             if (player.Companion is { } aegisHandle && aegisHandle.EntityId == comp.EntityId && aegisHandle.PhysicalAegis.Advance(now))
                 PresentCompanionAegis(player, aegisHandle, now);
+            int traumaBefore = comp.Trauma.Count;
+            while (comp.Trauma.TryPeek(out double expires, out _) && expires <= now) comp.Trauma.Dequeue();
+            if (traumaBefore != comp.Trauma.Count) PresentCompanionTrauma(player, comp, now);
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
@@ -3167,6 +3178,8 @@ public sealed partial class MercenaryModule
             if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
         }
 
+        if (anyHit && !attack.Spell && !attack.Ranged && !attack.Secondary)
+            GainCompanionTraumaLocked(player, comp, effect, now);
         // Chaining skills without projectile (e.g., Arc): chain to nearby distinct hostiles
         var catalog = SkillsFor(player);
         if (anyHit && !strikeFollowUp && !catalog.IsMelee(effect) && !catalog.IsProjectile(effect)
@@ -4048,6 +4061,41 @@ public sealed partial class MercenaryModule
         else buffs.Clear(id, PhysicalAegisPersistBuffRow, id);
     }
 
+    static void PresentCompanionTrauma(Player player, CompanionRuntime comp, double now)
+    {
+        int count = comp.Trauma.Count;
+        player.Area.Stats.Set(comp.EntityId, Stat.CurrentTrauma, count);
+        if (count > 0)
+            player.Area.Buffs.Set(comp.EntityId, new(TraumaBuffRow, comp.EntityId,
+                U68: Buff.Seconds(comp.Trauma.UnorderedItems.Max(item => item.Priority) - now),
+                Stacks: (ushort)Math.Min(ushort.MaxValue, count)));
+        else player.Area.Buffs.Clear(comp.EntityId, TraumaBuffRow, comp.EntityId);
+    }
+
+    void GainCompanionTraumaLocked(Player player, CompanionRuntime comp, int effect, double now)
+    {
+        var m = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is not { } stats) return;
+        int duration = stats.GetValueOrDefault(Stat.BoneshatterTraumaBaseDurationMs);
+        int damage = stats.GetValueOrDefault(Stat.TraumaStrikeSelfDamagePerTrauma);
+        if (duration <= 0 || damage <= 0) return;
+        double seconds = SkillDurationModifiers.Seconds(duration, key => m.Effects[key], stats.GetValueOrDefault);
+        if (seconds <= 0) return;
+        double expires = now + seconds;
+        comp.Trauma.Enqueue(expires, expires);
+        PresentCompanionTrauma(player, comp, now);
+        int basis = ActorScale.Saturate((long)damage * comp.Trauma.Count);
+        int Get(uint key) => m.Effects[key];
+        int armour = (int)Math.Clamp(CompanionArmour(m.Effects, comp.ShieldPool.Current == 0), 0, int.MaxValue);
+        int reduction = Get(Stat.NoPhysicalDamageReduction) != 0 ? 0 : m.Effects.PhysicalReduction - CrushReduction(m, now);
+        int value = PlayerHitMitigation.AfterResistance(DamageType.Physical, basis, reduction, 0, armour,
+            PlayerHitMitigation.ArmourPercent(DamageType.Physical, Get, false), Get(Stat.KeystoneSacredBastion) != 0, 0);
+        value = (int)Math.Clamp(Math.Round(value * Math.Max(0, 1 + Get(Stat.PhysicalDamageTakenPlusPct) / 100d)), 0, int.MaxValue);
+        if (player.Companion is { } handle && handle.EntityId == comp.EntityId)
+            value = handle.PhysicalAegis.Absorb(value, now);
+        if (value > 0) ApplyCompanionDamageLocked(player, comp, value, now, fromHit: true);
+    }
+
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
         => comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack ?? fallback;
 
@@ -4256,7 +4304,7 @@ public sealed partial class MercenaryModule
                     ownerMeleeMore = summon.OwnerMeleeDamageMore;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster, ownerMeleeMore);
+            comp.ShieldPool.Current > 0, comp.Monster, ownerMeleeMore, comp.Trauma.Count);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
