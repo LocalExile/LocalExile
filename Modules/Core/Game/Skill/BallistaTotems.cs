@@ -56,6 +56,10 @@ public static partial class Game
         return (int)Math.Clamp(limit, 0, int.MaxValue);
     }
 
+    static double TotemDamageMorePerAllowance(Player player, int effect, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> stats, int perTotem) => perTotem == 0 ? 1
+        : Math.Max(0, 1 + perTotem * (double)TotemAllowance(player, effect, own, stats) / 100);
+
     /// <summary>The distance a totem plants from its caster: 20 cells before totem_placement_range_+%. The observed
     /// 25 cells on the official servers were one character's, whose own stats carry +25% (19 of 19 readable captures),
     /// so 25 is the distance WITH the modifier and the base is 20; until now the measured 25 was multiplied by the

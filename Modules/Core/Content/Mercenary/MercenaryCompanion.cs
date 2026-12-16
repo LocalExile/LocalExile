@@ -193,6 +193,39 @@ public sealed partial class MercenaryModule
             }
         }
     }
+    static MercenaryEquipment.Wearer ReadCompanionWearer(Player player, CompanionRuntime comp, double now,
+        MercenaryEquipment.Wearer watch = ~MercenaryEquipment.Wearer.None)
+    {
+        const MercenaryEquipment.Wearer FortMask =
+            MercenaryEquipment.Wearer.Fortified | MercenaryEquipment.Wearer.MaximumFortification;
+        var state = MercenaryEquipment.ReadWearer(comp.Monster, now, watch & ~FortMask);
+        if ((watch & FortMask) != 0)
+        {
+            var stacks = CompanionFortificationAtLocked(player, comp.Monster, now);
+            if (stacks.Current > 0)
+            {
+                state |= MercenaryEquipment.Wearer.Fortified;
+                if (stacks.Maximum > 0 && stacks.Current >= stacks.Maximum)
+                    state |= MercenaryEquipment.Wearer.MaximumFortification;
+            }
+        }
+        if ((watch & MercenaryEquipment.Wearer.Leech) == 0) return state & watch;
+        var active = comp.HitRecovery.ActiveLeech(now);
+        if (active.Life) state |= MercenaryEquipment.Wearer.LifeLeech;
+        if (active.EnergyShield || comp.SoulrendLeech?.Active(now) == true)
+            state |= MercenaryEquipment.Wearer.ShieldLeech;
+        return state & watch;
+    }
+
+    static Dictionary<uint, int> BuildCompanionOnslaughtBuffStats(MonsterModEffects effects)
+    {
+        var stats = new Dictionary<uint, int>();
+        MercenaryEquipment.ApplyMercenaryOnslaught(stats, effects[Stat.OnslaughtEffectPlusPct],
+            effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
+        MercenaryEquipment.ApplyOnslaughtEquipment(stats, key => effects[key]);
+        return stats;
+    }
+
     const ushort CompanionOnslaughtRow = 215;
     const int CompanionOnslaughtKey = int.MaxValue;
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
@@ -2173,7 +2206,7 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
                     || comp.Computed.WatchedWearer != MercenaryEquipment.Wearer.None
-                        && MercenaryEquipment.ReadWearer(m, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
+                        && ReadCompanionWearer(player, comp, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
                     || comp.Computed.EventsChanged(comp.HitRecovery.Recent, now)
                     || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
@@ -3388,6 +3421,19 @@ public sealed partial class MercenaryModule
         int gen = ++m.ActionGeneration;
         m.BusyUntil = now + duration;
         m.LastTarget = null;
+        // A skill use is one event, even if it misses or releases multiple projectiles.
+        var recent = comp.HitRecovery.Recent;
+        var catalog = SkillsFor(player);
+        if (catalog.HasType(skill.Effect, "Fire")) recent.Record(StatConditions.UsedFireSkill, now);
+        if (catalog.HasType(skill.Effect, "Cold")) recent.Record(StatConditions.UsedColdSkill, now);
+        if (catalog.IsWarcry(skill.Effect)) recent.RecordAmount(StatConditions.UsedWarcry, now);
+        if (catalog.IsVaal(skill.Effect)) recent.Record(StatConditions.UsedVaalSkill, now);
+        if (catalog.IsMovement(skill.Effect))
+        {
+            recent.Record(StatConditions.UsedMovementSkill, now);
+            string? effectId = catalog.EffectId(skill.Effect);
+            if (effectId == "DashMercenary" || IsDashEffect(effectId)) recent.Record(StatConditions.UsedDash, now);
+        }
         comp.LastUsedAt[skill.Effect] = now;
         comp.Charges.SkillStarted(player, comp.EntityId, m, skill.Effect, attack,
             m.Effects[Stat.GainPowerChargeOnCurseCastPct] != 0
@@ -6773,9 +6819,7 @@ public sealed partial class MercenaryModule
                 || (index >= 0 && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] == 0)))
             {
                 double seconds = onslaughtMs / 1000d;
-                var stats = new Dictionary<uint, int>();
-                MercenaryEquipment.ApplyMercenaryOnslaught(stats, m.Effects[Stat.OnslaughtEffectPlusPct],
-                    m.Effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
+                var stats = BuildCompanionOnslaughtBuffStats(m.Effects);
                 ushort tag = index < 0 ? player.NextBuff++ : comp.ActiveSelfBuffs[index].Tag;
                 var buff = new ActiveSelfBuff(CompanionOnslaughtKey, CompanionOnslaughtRow, tag,
                     stats, now + seconds);

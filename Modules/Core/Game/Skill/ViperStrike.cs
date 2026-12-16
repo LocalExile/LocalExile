@@ -10,6 +10,7 @@ public static partial class Game
     static void GrantTimedUnholyMightLocked(Player player, double now, double seconds)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        seconds /= RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         if (TimedUnholyMights.TryGetValue(player, out var old) && ReferenceEquals(old.Area, player.Area)
             && old.Epoch == player.ProjectileEpoch && old.Until >= now + seconds) return;
         TimedUnholyMights.AddOrUpdate(player, new(player.Area, player.ProjectileEpoch, now + seconds));

@@ -741,7 +741,7 @@ public static partial class Game
         monster.IntimidatedUntil > now && IntimidateDamageReduction.TryGetValue(monster, out var effect)
             ? 1 - effect.Strongest(now) / 100d : 1;
 
-    internal static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
+    public static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0,
         double seconds = HinderSeconds, int chaosTaken = 0)
     {
         if (monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0 || seconds <= 0) return;

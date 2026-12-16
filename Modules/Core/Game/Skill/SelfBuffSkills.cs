@@ -122,6 +122,9 @@ public static partial class Game
         public double Until, Seconds, TriggerUntil;
         public double LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
         public readonly Dictionary<uint, int> Stats = [];
+
+        public void Restart(double now, IReadOnlyDictionary<uint, int> stats) =>
+            Until = now + Seconds / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
     }
     sealed class SelfBuffSet
     {
@@ -256,7 +259,7 @@ public static partial class Game
         double now = AreaTime(player);
         buff.Skill = skillId;
         buff.Seconds = seconds;
-        buff.Until = now + seconds;
+        buff.Restart(now, playerStats);
         buff.Stats.Clear();
         buff.Stats[Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct);
         buff.Stats[Stat.StealthPlusPct] = Own(Stat.StealthPlusPct);
@@ -321,7 +324,7 @@ public static partial class Game
         buff.Level = gem.Level;
         buff.Skill = skillId;
         buff.Seconds = seconds;
-        buff.Until = AreaTime(player) + seconds;
+        buff.Restart(AreaTime(player), playerStats);
         buff.Stats.Clear();
         buff.Stats[Stat.AttackSpeedPlusPct] = Scaled(Stat.AttackSpeedPlusPctGrantedFromSkill);
         buff.Stats[Stat.LifeLeechFromPhysicalAttackDamagePermyriad] = Scaled(Stat.LifeLeechFromPhysicalAttackDamagePermyriad);
@@ -407,7 +410,7 @@ public static partial class Game
         if (!SelfBuffs.TryGetValue(player, out var set) || set.BloodRage is not { } rage) return;
         double now = AreaTime(player);
         if (now >= rage.Until) return;
-        rage.Until = now + rage.Seconds;
+        rage.Restart(now, PlayerStatValues(player));
         if (!player.Connection.Connected) return;
         // Per kill: the stats are the same while it runs, so only the buff's timer is shown again (no stat build).
         _ = ShowSelfBuff(player, rage, BloodRageBuffRow, "Blood Rage refreshed by a kill",

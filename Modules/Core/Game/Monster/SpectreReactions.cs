@@ -48,6 +48,7 @@ public static partial class Game
     }
 
     const int EldritchEyeShockExplosion = 7606;
+    const int BloodDemonCorruptExplosion = 7607;
 
     static void SpectreDamagedLocked(Player player, GolemState.Golem spectre, double now, Random random)
     {
@@ -75,6 +76,25 @@ public static partial class Game
         double more = DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
         spectre.Hazards.Add(new(cloud.Effect, at, now + seconds, cloud.Radius, dps * more, DamageType.Chaos,
             UnitDamagePerSecond: unscaledDps * more, NormalDamageIncrease: increase) { LastAt = now, Object = objectId });
+    }
+
+    static void SpectreBloodExplosionLocked(Player player, GolemState.Golem spectre, GolemState.Ability hit,
+        uint targetId, SpawnedMonster target, double now)
+    {
+        if (target.Dead || target.Life == 0 || target.Invulnerable || hit.Effect == BloodDemonCorruptExplosion
+            || spectre.Monster.Variety?.Row is not (10203 or 10204)
+            || spectre.Abilities.FirstOrDefault(a => a.Effect == BloodDemonCorruptExplosion) is not { Radius: > 0 } burst
+            || burst.Attack.Damage[DamageType.Physical].Max <= 0 || !GolemReady(spectre, burst, now)) return;
+        // shortcut: turn the outstanding blood damage into one hit until the native detonation coefficient is known.
+        double bloodDamage = ConsumeOwnedMonsterCorruptedBloodLocked(player, targetId, target, now);
+        if (bloodDamage <= 0) return;
+
+        GolemStartCooldown(spectre, burst, now);
+        var centre = target.Walk.Position(now);
+        foreach (var (id, enemy) in player.Area.MonstersNear(centre, burst.Radius + 8).ToArray())
+            if (Dist(enemy.Walk.Position(now), centre) <= burst.Radius + LivingCollision.Size(enemy))
+                ResolveGolemHitLocked(player, spectre, burst, id, enemy, now, 1, projectile: false,
+                    consumedCorruptedBlood: bloodDamage);
     }
 
     static void SpectreShockExplosionLocked(Player player, GolemState.Golem spectre, GolemState.Ability hit,

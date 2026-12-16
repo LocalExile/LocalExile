@@ -138,12 +138,21 @@ public static partial class Game
         && ReferenceEquals(source.Area, player.Area) && source.TargetId == id && LiveMinionTaunt(source, now)
             ? source.Fighter : null;
 
+    static void RetimeMinionTaunt(Player player, uint id, SpawnedMonster target, double now, double oldRate, double rate)
+    {
+        if (ActiveMinionTaunter(player, id, target, now) is not { } fighter) return;
+        double until = RecipientEffectTime.RetimedDeadline(fighter.Taunts[id], now, oldRate, rate);
+        System.Diagnostics.Debug.Assert(until >= now);
+        fighter.Taunts[id] = until;
+    }
+
     internal static void FeedingFrenzyOnHitLocked(Player player, GolemState.Golem fighter, double now)
     {
         int chance = GolemStat(fighter.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct);
         if (player.PlayerLife == 0 || chance <= 0 || player.Minions.Random.Next(100) >= chance) return;
         double duration = GolemStat(fighter.Own, Stat.PuppetMasterBaseDurationMs) / 1000d;
         if (duration <= 0) return;
+        duration /= RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         bool starting = now >= player.Summons.FeedingFrenzyUntil;
         player.Summons.FeedingFrenzyUntil = now + duration;
         player.Area.Buffs.Set(player.Id, new(FeedingFrenzyBuffRow, player.Id, fighter.Source, U68: Buff.Seconds(duration)));

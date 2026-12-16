@@ -1465,6 +1465,18 @@ public static partial class Game
         foreach (var (node, chosen) in player.Character.TattooKeystones)
             if (Program.Passives.Find(node) is not { IsKeystone: true } && Program.Passives.Find(chosen) is { IsKeystone: true })
                 count++;
+        if (player.Character.ClusterPassives.Count == 0) return count;
+        var tree = PassivesFor(player);
+        foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
+                || !(tree.JewelNodeForSlot(jewel.X) is { } socket && player.Character.Passives.Contains(socket)
+                    || ClusterSlotOpen(player, jewel.X))
+                || ClusterJewelStats.Keystone(jewel.Item, tree) is null) continue;
+            foreach (ushort id in player.Character.ClusterPassives)
+                if (layout.ByOffset.GetValueOrDefault(id - layout.Base) == ClusterJewelLayout.Kind.Keystone)
+                    count++;
+        }
         return count;
     }
 
@@ -1930,7 +1942,7 @@ public static partial class Game
         if (totem && Get(Stat.SupportAncestorSlamTotemDamagePlusPctFinal) is int earthbreakerMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + earthbreakerMore / 100d));
         if (totem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int totemMore and not 0)
-            raw = raw.Scale(Math.Max(0, 1 + totemMore * (double)TotemAllowance(player, gem.Effect, own: gem.Stats, stats) / 100));
+            raw = raw.Scale(TotemDamageMorePerAllowance(player, gem.Effect, gem.Stats, stats, totemMore));
         // Phase Run's damage buff: more physical damage for the player's own melee attacks (a totem's are not its own).
         if (attack && !totem && types.Contains(19) && Get(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal) is int phase and not 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Physical,
@@ -2030,11 +2042,12 @@ public static partial class Game
             : inputs;
 
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
-        DamageRange addedPhysical, long additionalIncreased = 0)
+        DamageRange addedPhysical, long additionalIncreased = 0, TargetContact contact = default)
     {
         var raw = addedPhysical.IsZero ? inputs.Raw : inputs.Raw.Add(DamageType.Physical,
             addedPhysical.Scale(inputs.AddedDamageEffectiveness));
-        var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, inputs.Get), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
+        int HitStat(uint key) => TargetHitStat(key, inputs.Get(key), contact);
+        var hit = PlayerHitDamage.Resolve(raw, WeaponAttributeDamage.Read(inputs.Armed, HitStat), inputs.Conversion, spell: !inputs.Attack && !inputs.Secondary,
             melee: inputs.Melee, area: inputs.Area, projectile: inputs.Projectile,
             supportModifiers: inputs.Modifiers, skillTypes: inputs.Types,
             wieldingBow: inputs.WieldingBow, wieldingWand: inputs.WieldingWand, retaliation: inputs.Attack && inputs.Types.Contains(120),
@@ -2052,6 +2065,7 @@ public static partial class Game
         double intensityMore = SupportedHitIntensityMore(inputs);
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);
+        hit = contact.ApplyTypedMore(hit);
         return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.Caster).Hit(hit) : hit;
     }
 
@@ -2096,6 +2110,7 @@ public static partial class Game
             Dead = inputs.Dead,
             AilmentSourceType = inputs.AilmentSourceType,
             Prismatic = inputs.Types.Contains(101),
+            TriggeredSpell = !inputs.Attack && !inputs.Secondary && inputs.Types.Contains(36),
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
