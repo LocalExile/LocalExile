@@ -132,28 +132,38 @@ public static partial class Game
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,
         bool toMaximum = false, bool shared = false)
     {
-        if (PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        if (amount <= 0 || PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
         ExpireMinionChargesLocked(owner, fighter, now);
+        var monster = fighter.Monster;
+        int Get(uint key) => monster.Effects[key];
+        if (ChargeTriggers.CannotGain(type, Get)) return;
         var charges = fighter.CombatCharges ??= new();
         int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
-        var limits = Charges.LimitsOf(type, name => fighter.Monster.Effects[name], charges.Held(type), maximum);
-        var (before, count) = charges.Gain(type, amount, now, limits, toMaximum);
-        if (count == 0) return;
-        if (!shared)
-            ShareNearbyActorCharge(owner.Area, fighter.Monster.Walk.Position(now), type, Math.Max(1, count - before), now);
-        if (fighter.Definition.Kind == "AnimatedGuardian" && type == ChargeType.Power
-            && before < limits.Maximum && count == limits.Maximum)
+        var limits = Charges.LimitsOf(type, Get, charges.Held(type), maximum);
+        if (limits.Maximum <= 0) return;
+        if (!toMaximum && Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance)
+            toMaximum = ChargeGains.Rolls(chance, AreaRng(owner));
+        // Duration per Frenzy Charge uses the count left by this gain, including a roll to maximum.
+        if (type == ChargeType.Frenzy && Get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
         {
-            var monster = fighter.Monster;
-            var effects = monster.Effects;
-            if (effects[Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges] != 0)
-                (_, count) = charges.Lose(type, int.MaxValue, limits);
-            if (effects[Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges] != 0)
-                monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now,
-                    static _ => 0, key => effects[key]);
+            int after = toMaximum ? limits.Maximum
+                : (int)Math.Min(limits.Maximum, (long)charges.Effective(type, limits) + amount);
+            limits = Charges.LimitsOf(type, Get, after, limits.Maximum);
         }
+        var (before, count) = charges.Gain(type, Math.Min(amount, limits.Maximum), now, limits, toMaximum);
+        if (!shared)
+            ShareNearbyActorCharge(owner.Area, monster.Walk.Position(now), type, Math.Max(1, count - before), now);
+        bool reached = before < limits.Maximum && count == limits.Maximum;
+        if (reached && (type == ChargeType.Power && Get(Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges) != 0
+            || type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0))
+            (_, count) = charges.Lose(type, int.MaxValue, limits);
         PublishMinionChargeLocked(owner, fighter, type, count, charges.ExpiresAt(type), now);
+        if (!reached || type != ChargeType.Power) return;
+        if (Get(Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges) != 0)
+            monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
+        if (Get(Stat.GainFrenzyChargeOnReachingMaximumPowerCharges) != 0)
+            GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
     }
 
     static void SyncInheritedMinionChargesLocked(Player player, GolemState.Golem fighter,
