@@ -453,6 +453,12 @@ public static partial class Game
     /// Champion First to Strike, Last to Fall low-life Adrenaline.</summary>
     public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, uint? lifeBefore = null)
     {
+        LoseGaleForceOnHitLocked(player, now, stats);
+        CheckLowLifeAdrenalineLocked(player, now, stats, lifeBefore);
+    }
+
+    static void LoseGaleForceOnHitLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
         if (stats.GetValueOrDefault(Stat.LoseAllGaleForceWhenHit) != 0
             && AscendancyBuffStates.TryGetValue(player, out var state) && state.GaleForceExpiries.Count > 0)
         {
@@ -460,7 +466,6 @@ public static partial class Game
             PresentGaleForceLocked(player, state, now);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-        CheckLowLifeAdrenalineLocked(player, now, stats, lifeBefore);
     }
 
     /// <summary>Champion First to Strike, Last to Fall: when reaching Low Life without Adrenaline, grants Adrenaline
