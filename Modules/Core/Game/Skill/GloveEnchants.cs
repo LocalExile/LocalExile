@@ -242,16 +242,20 @@ public static partial class Game
         bool isAttack = SkillsFor(player).IsAttack(gem.Effect);
 
         TriggeredAttackHit? attack = null;
-        DamagePacket packet;
+        DamagePacket packet, basePacket;
+        DamageConversion conversion;
         if (isAttack)
         {
             if (SupportedHitInputsFor(player, skillId, area: true, capturedGem: gem) is not { } inputs) return;
+            basePacket = inputs.Raw;
+            conversion = inputs.Conversion;
             attack = TriggeredAttackHit.Of(inputs);
             packet = attack.Value.Hit;
         }
         else
         {
-            var basePacket = DamagePacket.Empty;
+            basePacket = DamagePacket.Empty;
+            conversion = DamageStats.Conversion(combined, Stats, attack: null);
             void AddSpell(DamageType type, uint minStat, uint maxStat)
             {
                 int min = gem.Stats.GetValueOrDefault(minStat);
@@ -270,7 +274,7 @@ public static partial class Game
                 .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
                 .Select(s => (s.Key, s.Value)).ToList();
             packet = new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(
-                PlayerHitDamage.Resolve(basePacket, Get, DamageStats.Conversion(combined, Stats, attack: null),
+                PlayerHitDamage.Resolve(basePacket, Get, conversion,
                     spell: true, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
                     supportModifiers: modifiers, skillTypes: Supports.Of(gem.Effect)?.Types.ToHashSet() ?? []));
         }
@@ -289,6 +293,12 @@ public static partial class Game
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
         var leech = HitLeechSources(playerStats, isAttack, gem.Stats, local, melee: weapon?.Melee == true);
+        string hand = isAttack ? "main_hand" : "spell";
+        var context = new AilmentPanelStats.Context(hand, Spell: !isAttack) { WeaponStats = weapon?.LocalSources };
+        var ignite = WithIgniteSpread(
+            IgniteWithTargetCondition(AilmentPanelStats.Ignite(context, basePacket, conversion, Get, additionalIncreased: 0),
+                context, basePacket, conversion, Get, Get, 0, player: player),
+            playerStats, gem.Stats, spell: !isAttack, hand);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
@@ -301,6 +311,9 @@ public static partial class Game
                 baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage, out bool critical, out var resisted, out _, out _,
                 leech) is not { } accepted)
                 continue;
+            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts && ignite.Max > 0)
+                foreach (var record in IgniteOnHitLocked(player, id, monster, ignite, critical, now) ?? [])
+                    player.Minions.OutputQueue.Add(new(record, $"{effectId} ignite", id, monster));
             var stun = OwnerStun(player, gem.Effect, monster, damage, resisted, melee: false,
                 spell: !isAttack, critical, playerStats, gem.Stats, lifeBefore, localStunReduction: 0, weaponClass: "");
             if (accepted.StageStarts)
