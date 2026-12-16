@@ -109,7 +109,7 @@ public static partial class Game
             bytes.World(totem.Id, InstanceProtocol.ActionEnded(totem.Id));
             totem.DecoyActionInterrupted = false;
         }
-        if (now < totem.DecoyStunnedUntil) return;
+        if (now < totem.StunnedUntil) return;
         if (totem.TauntAt is double contact)
         {
             if (now < contact) return;
@@ -592,10 +592,10 @@ public static partial class Game
         if (totem.Life > 0 && attacker.Hostile && !defences.ElementalAilmentImmune)
             totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
                 key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
-        if (totem.DecoyRadius > 0 && totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
+        if (totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
             && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
-            StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
+            StunTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
         if (attacker.Hostile && totem.MercenaryOwner is null) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
@@ -614,6 +614,7 @@ public static partial class Game
     }
 
     static void StunDecoyTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
+    static void StunTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
         MonsterAttack attack, long damage, DamagePacket resisted, bool hadEnergyShield, double now, Random random)
     {
         var stun = MinionIncomingStun(attacker, attack, damage, resisted) with
@@ -625,7 +626,8 @@ public static partial class Game
             || chance < 100 && random.NextDouble() * 100 >= chance) return;
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;
-        totem.DecoyStunnedUntil = Math.Max(totem.DecoyStunnedUntil, now + seconds);
+        totem.StunnedUntil = Math.Max(totem.StunnedUntil, now + seconds);
+        totem.CastInterruption++;
         if (totem.TauntAt is null) return;
         totem.TauntAt = null;
         totem.DecoyActionInterrupted = true;

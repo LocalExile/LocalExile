@@ -443,7 +443,7 @@ public static partial class Game
                 continue;
             }
             var movement = totem.Movement;
-            if (player.Paused || now < totem.NextCast) continue;
+            if (player.Paused || now < totem.NextCast || now < totem.StunnedUntil) continue;
             // A lockstep client's totem exists from the end of the frame its create is written in: no order before that.
             if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(totem.Id).IsReady) continue;
             if (movement is not null)
@@ -1083,10 +1083,11 @@ public static partial class Game
             bool rain = totem.Ballista && BallistaRain(player, gem.Effect);
             if (arc || nova || shockNova || cascade || curse is not null)
             {
+                int interruption = totem.CastInterruption;
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
-                    if (!Current()) return;
+                    if (!Current() || interruption != totem.CastInterruption) return;
                     if (curse is not null)
                     {
                         if (curse.Mark && player.Area.Monsters.GetValueOrDefault(target.Id) != target.Monster) return;
