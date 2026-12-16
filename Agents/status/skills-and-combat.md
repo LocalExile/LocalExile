@@ -231,6 +231,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
+  Monster hits use the same defences for damage, shield bypass and ailment thresholds.
+
 - Mercenary duels and hired companions use equipment conditions and attribute bonuses. Server tests cover
   charge changes on combat events, timed recovery from hits and kills, and equipment effects that expire
   when the hireling stops moving or loses an ailment. Party transitions still need a live check.
