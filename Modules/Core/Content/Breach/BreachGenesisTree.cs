@@ -138,22 +138,54 @@ public static partial class BreachGenesisTree
 
     /// <summary>A Foulborn copy of a dropped unique with <paramref name="count"/> of its originals replaced
     /// (<see cref="MutatedUniqueCatalog.Mutate"/>), or null when it has no Foulborn version.</summary>
-    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng) =>
-        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng) : null;
+    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng, bool mirage = false) =>
+        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng, mirage) : null;
+
+    /// <summary>The Afarud and Restored Maraketh uniques whose Foulborn versions (the <c>MutatedUniqueUnique…</c> rows
+    /// 39564–39586) come only from Breach encounters in a Mirage (poewiki: Foulborn unique item, "List of Mirage Foulborn
+    /// unique modifiers": "only obtainable from Breach encounters in a Mirage, not from the Genesis Tree").</summary>
+    static readonly HashSet<string> MirageFoulbornNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Khatal's Weeping", "Khatal's Geyser", "The Desecrated Chalice", "The Sacred Chalice",
+        "Saresh's Darkness", "Solerai's Radiance", "The Bane of Hope", "The Flame of Hope",
+    };
 
     /// <summary><paramref name="count"/> of the unique's paired originals replaced by their Foulborn mods, marked Foulborn;
-    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item.</summary>
-    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng) =>
-        MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
+    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item, or when it is one of the
+    /// Mirage's Foulborn uniques outside a Mirage's Breach.</summary>
+    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng, bool mirage = false) =>
+        (mirage || !MirageFoulbornNames.Contains(uniqueName))
+        && MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
             ? MarkFoulbornItem is { } mark ? mark(mutated) : mutated
             : null;
 
     /// <summary>A Foulborn Breach unique: one of the Breach uniques that has a Foulborn version, by its drop weight (any
     /// weight when none has one), with one original replaced; null when none can be made.</summary>
-    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng)
+    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(BreachSpecialUniqueNames, player, level, rng, mirage: false);
+
+    /// <summary>One of the Mirage's Foulborn Afarud and Restored Maraketh uniques, by drop weight; null when none can be
+    /// made.</summary>
+    internal static Item? MirageFoulbornUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(MirageFoulbornNames, player, level, rng, mirage: true);
+
+    /// <summary>The chance a completed Breach in a Mirage drops a Foulborn Afarud or Restored Maraketh unique (poewiki:
+    /// they "can drop after completing Breach encounters"; the chance is not published: our estimate).</summary>
+    static readonly LootConstant MirageFoulbornChance = new("breach.mirage_foulborn_chance", 0.25);
+
+    /// <summary>A Mirage's Breach completion reward: by <see cref="MirageFoulbornChance"/>, one Foulborn Afarud or
+    /// Restored Maraketh unique on the ground at <paramref name="at"/> for <paramref name="member"/>.</summary>
+    internal static async Task DropMirageFoulborn(Player member, BreachAtlas atlas, (int X, int Y) at, int level, Random rng, string log)
+    {
+        if (!atlas.FaridunSpecialModifiers || rng.NextDouble() >= MirageFoulbornChance.Value) return;
+        if (MirageFoulbornUnique(member, level, rng) is { } unique)
+            await BreachTables.DropGroundItem(member, at, unique, log);
+    }
+
+    static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
-        var pool = BreachSpecialUniqueNames
+        var pool = names
             .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
         if (pool.Count == 0) return null;
@@ -166,7 +198,7 @@ public static partial class BreachGenesisTree
             pick -= Math.Max(0, weight);
         }
         return uniques.Create(chosen, rng) is { } item
-            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng)
+            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng, mirage)
             : null;
     }
 

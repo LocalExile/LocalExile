@@ -980,6 +980,7 @@ public sealed class BreachFortress
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
             await DropLegacyBreachstone(m, at, rng, "Hive Fortress legacy breachstone");
+            await BreachGenesisTree.DropMirageFoulborn(m, atlas, at, level, rng, "Mirage Hive Fortress Foulborn unique");
         }
         Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }

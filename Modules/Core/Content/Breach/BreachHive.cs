@@ -1771,6 +1771,7 @@ public sealed class BreachHive
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
             await DropLegacyBreachstone(m, (hive.CentreX, hive.CentreY), rng, "Breach Hive legacy breachstone");
+            await BreachGenesisTree.DropMirageFoulborn(m, atlas, (hive.CentreX, hive.CentreY), level, rng, "Mirage Breach Hive Foulborn unique");
             await PlayerOf(m).Tell("Breach Hive Successfully Destroyed!");
         }
         Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners}) indirect={hive.IndirectKills}");
