@@ -4068,6 +4068,8 @@ public sealed partial class MercenaryModule
 
         if (hit)
         {
+            if (offence.Attack.Effect == 11078 && !target.Dead)
+                QueueCompanionHolyArmamentLocked(player, comp, target, now);
             if (offence.Attack.Effect == 1339 && !target.Dead)
                 MarkCompanionDominationLocked(player, comp, targetId, target, now);
             if (!immolationExplosion && offence.Attack.Effect == 9574)
@@ -4837,6 +4839,25 @@ public sealed partial class MercenaryModule
                 comp.WeaponFighters[id] = fighter;
             });
         if (spawned != 0) await PublishMinionOutcomes(player);
+    }
+
+    static void QueueCompanionHolyArmamentLocked(Player player, CompanionRuntime comp, SpawnedMonster target, double now)
+    {
+        if (comp.Computed.Weapons.MainHand is not { IsMelee: true } hand || hand.LocalDamage.IsZero
+            || NativeMonsterSkillStats(SkillsFor(player), 11078, comp.Monster.Level) is not { } stats
+            || stats.GetValueOrDefault(Stat.HolyStrikeAnimatesOwnersMainHandWeapon) == 0) return;
+        const string path = "Metadata/Monsters/AnimatedItem/HolyStrikeAnimatedWeapon";
+        const int effect = 11080;
+        if (Monsters.Find(path) is not { Supported: true } variety) return;
+        var native = BossKits.AttackFor(player, variety, comp.Monster.Level, effect, 0x4000);
+        var attack = native with { Effect = effect, Damage = hand.LocalDamage, Range = Math.Max(native.Range, hand.Range) };
+        var session = ProjectilesFor(player);
+        var at = target.Walk.Position(now);
+        double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        int limit = Math.Max(1, stats.GetValueOrDefault(Stat.BaseHolyStrikeMaximumNumberOfAnimatedWeapons));
+        if (session.Active)
+            session.EnqueueLater(() => SpawnCompanionWeaponFighter(player, comp, path, attack, at, seconds, limit,
+                weaponOnly: true, initialTarget: target));
     }
 
 }
