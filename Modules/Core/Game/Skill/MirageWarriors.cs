@@ -725,6 +725,8 @@ public static partial class Game
             var skillStats = admittedGem.Stats;
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
+            int? offCritical = w.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+                ? HandWeaponCritical(player, AttackHand.Off) : null;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
             // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
             int exertingWarcries = w.VaalDouble || w.Repeating ? 0
@@ -771,6 +773,12 @@ public static partial class Game
             }
 
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
+            if (IsBladestorm(SkillsFor(player).EffectId(gem.Effect)))
+                CreateBladestormLocked(player, gem, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
+                    warriorPos, aim, SupportedAttackSeconds(player, skillId, w.Hand), 0xffff, now,
+                    radiusMore: 1, damageMore: factor, ruthless: RuthlessUse.None, cryExerted: false,
+                    rallyingDamage: null, otherWarcries: 0, critical: criticalRoll, proxyId: w.Id);
+
             bool hasProjectiles = wildStrikeFollowup is not null
                 || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
             bool frostBlades = IsFrostBlades(gem.Effect);

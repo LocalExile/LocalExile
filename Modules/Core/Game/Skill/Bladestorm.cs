@@ -11,7 +11,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, (int X, int Y) aim,
         double interval, ushort sequence, double now, double radiusMore, double damageMore, RuthlessUse ruthless,
-        bool? cryExerted, int? rallyingDamage, int otherWarcries, SkillCriticalRoll critical)
+        bool? cryExerted, int? rallyingDamage, int otherWarcries, SkillCriticalRoll critical, uint? proxyId = null)
     {
         var stats = CharacterPlayerStats(player);
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
@@ -30,6 +30,7 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.BladestormStormDamagePlusPctFinal) / 100d) * damageMore;
         var attack = CaptureExertedAreaAttack(player, gem.Id, admitted with { Stats = stormStats }, hand, weapon, offCritical,
             more, more, sand ? "sand storm" : "blood storm", cryExerted == true, otherWarcries, rallyingDamage, critical);
+        if (proxyId is uint actor) attack = attack with { ProxyActor = (actor, at), MirageProxy = true };
         var session = ProjectilesFor(player);
         session.PlaceBladestorm(gem, attack, at, aim, sand, limit, radius, sequence, now, interval, duration, ruthless,
             cryExerted, rallyingDamage, Own(Stat.BladestormMovementSpeedPlusPctWhileInSandstorm), sand ? BlindEffectLess(stats) : 0,
@@ -83,7 +84,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         sealed record Bladestorm(Visual Visual, ProjectileVector Origin, ProjectileVector Destination, long Start,
-            long TravelTime, long Expires, int Radius, bool Sand, int OwnerBonus, int BlindLess)
+            long TravelTime, long Expires, int Radius, bool Sand, int OwnerBonus, int BlindLess, int Effect, uint? ProxyId)
         {
             public (int X, int Y) Position(long at)
             {
@@ -107,7 +108,9 @@ public static partial class Game
             int blindLess, int otherWarcries = 0, int sandstormSpeedPct = 0)
         {
             bladestorms ??= [];
-            while (bladestorms.Count >= limit) RemoveBladestorm(bladestorms[0]);
+            uint? proxyId = attack.ProxyActor?.Id;
+            while (bladestorms.Count(s => s.ProxyId == proxyId) >= limit)
+                RemoveBladestorm(bladestorms.First(s => s.ProxyId == proxyId));
             // The Sand storm actors in MonsterVarieties move at 16 cells per second.
             double sandPace = 16 * Math.Max(0, 1 + sandstormSpeedPct / 100d);
             var destination = origin;
@@ -128,7 +131,7 @@ public static partial class Game
             long expires = start + ProjectileRuntime.Time(duration);
             long travelTime = sandPace > 0 && destination != origin ? ProjectileRuntime.Time(Dist(origin, destination) / sandPace) : 0;
             var storm = new Bladestorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
-                radius, sand, moveIncreased, blindLess);
+                radius, sand, moveIncreased, blindLess, gem.Effect, proxyId);
             bladestorms.Add(storm);
             if (sand) nextSandBlindUpdate = 0;
             const string artRoot = "Metadata/Effects/Spells/blood_sand_storm/";
@@ -202,7 +205,7 @@ public static partial class Game
             foreach (var storm in bladestorms)
             {
                 hasSand |= storm.Sand;
-                if (Dist(ownerAt, storm.Position(at)) > storm.Radius) continue;
+                if (storm.ProxyId is not null || Dist(ownerAt, storm.Position(at)) > storm.Radius) continue;
                 if (storm.Sand) moveIncreased = Math.Max(moveIncreased, storm.OwnerBonus);
                 else blood = true;
             }
