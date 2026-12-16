@@ -699,7 +699,8 @@ public static partial class Game
         if (life > 0) life = ManaRecoveryRules.AdjustTotalLifeCost(life, Read, channelled);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
-        int rageEfficiency = skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0;
+        int rageEfficiency = Read(Stat.BaseRageCostEfficiencyPlusPct)
+            + (skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0);
         rage = ManaRecoveryRules.ResourceCost(ChainbreakerRageCost(Read), rageEfficiency);
         if (focusedPercent != 100)
         {
