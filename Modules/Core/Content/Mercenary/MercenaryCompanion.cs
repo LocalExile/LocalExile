@@ -759,7 +759,7 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
-        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "VaalVitalityMercenary"))
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "CGEOilGroundSlowMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
             int index = baseKit.FindIndex(k => k.Effect == effect);
@@ -2850,7 +2850,7 @@ public sealed partial class MercenaryModule
             }
             else
             {
-                aim = SkillsFor(player).EffectId(skill.Effect) == "TemporalAnomalyMercenary" ? targetAt : here;
+                aim = SkillsFor(player).EffectId(skill.Effect) is "TemporalAnomalyMercenary" or "CGEOilGroundSlowMercenary" ? targetAt : here;
                 actionTargetId = SkillCatalog.ActionTypeId(skill.Effect) == "FireShield" ? comp.EntityId : null;
             }
             if (guardRecipient is not null)
@@ -2974,6 +2974,19 @@ public sealed partial class MercenaryModule
             {
                 comp.BladefallSource = pending;
                 comp.NextBladefallVolley = now;
+            }
+            else if (SkillsFor(player).EffectId(effect) == "CGEOilGroundSlowMercenary"
+                && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } oil)
+            {
+                int Own(uint key) => oil.GetValueOrDefault(key);
+                var art = GroundKindOf("Oil", Own(Stat.GroundOilArtVariation));
+                int radius = SkillArea.Radius(art is { ArtCells: > 0 } ? (int)Math.Round(art.ArtCells) : 10,
+                    key => ActorScale.Add(key, m.Effects[key], Own(key)), spell: true);
+                double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => m.Effects[key], Own);
+                var session = ProjectilesFor(player);
+                session.PlaceDamageGround(ProjectileSession.Vector(pending.Aim), radius, duration, DamageType.Physical,
+                    0, ProjectileRuntime.Time(now), Own(Stat.GroundOilArtVariation),
+                    oilSlow: -Own(Stat.BaseMovementVelocityPlusPct));
             }
             else ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
             return false;
