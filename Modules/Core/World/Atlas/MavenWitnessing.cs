@@ -989,19 +989,28 @@ public static class MavenWitnessing
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
+    internal static async Task ConsumeFearedWitnesses(Player player, MapDevice.OpenMap map)
+    {
+        if (map.Area.Id != MavenHubAreaId || MapBossFights.Current.InvitationOf(map.ItemRow) is not { Id: "Void5" } fight)
+            return;
+        RemoveWitnessedAreas(WorldOf(PlayerOf(player)).AccountData, fight.WitnessAreaHashes);
+        if (fight.ReadyLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(fight.ReadyLeagueFlag))
+            await SetLeagueQuestFlags(player, [fight.ReadyLeagueFlag], on: false);
+    }
+
     static async Task ApplyCrucibleBaseCompletion(Player peer, MapBossFights.Invitation? fight)
     {
         var data = WorldOf(PlayerOf(peer)).AccountData;
         var lqfs = peer.Character.LeagueQuestFlags;
 
         // Clear witnessed areas consumed by this fight.
-        if (fight is { IsVoid: true })
+        if (fight is { IsVoid: true, Id: not "Void5" })
         {
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
             if (fight.ReadyLeagueFlag > 0 && lqfs.Contains(fight.ReadyLeagueFlag))
                 await SetLeagueQuestFlags(peer, [fight.ReadyLeagueFlag], on: false);
         }
-        else
+        else if (fight?.IsVoid != true)
         {
             var atlasWitnessed = WitnessedAreas(data)
                 .Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })

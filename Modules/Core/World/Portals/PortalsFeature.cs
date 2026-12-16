@@ -651,6 +651,7 @@ static class PortalsFeature
             pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
             portalVariation: opening.PortalVariation, contentData: opening.ContentData),
             MapDeviceTypeOf(player, device.Value.Id));
+        foreach (var activated in request.OnActivated) await activated(player, open);
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
         else
