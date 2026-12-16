@@ -851,7 +851,7 @@ public static class MercenaryEquipment
             // EvaluateCompanionOffence checks the no-frenzy damage bonus at attack time.
             int Source(uint key) => key == Stat.DamageWhileNoFrenzyChargesPlusPct ? 0 : stats.GetValueOrDefault(key);
             foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
-                ChargeScaling.Rules, includePhysicalReduction: false))
+                ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false))
                 stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + bonus);
         }
         ApplyEquippedAttributes(stats, mercLevel, conditions);

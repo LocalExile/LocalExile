@@ -436,7 +436,7 @@ public static partial class Game
                 ApplyMaximumChargeGear(golem.Gear, values, Held, Maximum, guardian: true);
                 if (ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
                     foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
-                        Held, static _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
+                        Held, static _ => false, ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false))
                         AddStat(stat, value);
             }
         }
