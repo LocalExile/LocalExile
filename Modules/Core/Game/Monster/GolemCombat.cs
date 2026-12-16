@@ -250,7 +250,8 @@ public static partial class Game
             GolemReserveLocked(player, g, aura, 0, null, here, now);
             return;
         }
-        if (g.Definition.Kind == "Spectre" && (TryReserveSpectreInfernomageBuffLocked(player, g, here, now)
+        if (g.Definition.Kind == "Spectre" && (TryReserveSpectreMoltenShell(player, g, here, now)
+            || TryReserveSpectreInfernomageBuffLocked(player, g, here, now)
             || TryReserveTurtleBoonLocked(player, g, here, owner, now))) return;
         if (ReaperConsumeLocked(player, g, now)) return;
         if (g.Definition.Id == "SummonReaperAltY")
