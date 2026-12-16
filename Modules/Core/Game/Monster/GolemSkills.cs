@@ -705,6 +705,7 @@ public static partial class Game
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
             projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (SpectreExplosiveArrow(effect)) projectile ??= NamedProjectile(catalog, FuseArrowProjectile);
             if (effect == SpectreSlaveNet) projectile ??= BossKits.ArtShot(catalog, effect, level);
             // MinerThrowFire uses the lantern's target-location projectile without a SkillArtVariations entry.
             if (effect is 4375 or 4377)
@@ -885,7 +886,8 @@ public static partial class Game
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
-            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
+            var areaTypes = SpectreExplosiveArrow(effect) ? new HashSet<int>(types) { 7 } : null;
+            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited, bool areaHit = false)
             {
                 var modified = DamagePacket.Empty;
                 var versusIgnited = DamagePacket.Empty;
@@ -897,7 +899,7 @@ public static partial class Game
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
-                        + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
+                        + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
                     if (projectileSkill)
                         increase += mods[Stat.ProjectileDamagePlusPct]
@@ -908,7 +910,7 @@ public static partial class Game
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
                     if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
-                    var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, types);
+                    var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, areaHit ? areaTypes! : types);
                     double physicalMore = (path.History & DamageTypeHistory.Physical) != 0
                         ? Math.Max(0, 1 + Own(Stat.ActiveSkillMinionPhysicalDamagePlusPctFinal) / 100.0) * zombiePhysicalMore : 1;
                     double auraMore = spell ? Math.Max(0, 1 + mods[Stat.SpellDamageAuraSpellDamagePlusPctFinal] / 100.0) : 1;
@@ -1056,9 +1058,17 @@ public static partial class Game
                 profile = profile with { AgainstAbyssal = Alternative(abyssalIncrease,
                     ResolveDamage(rawDamage, abyssalIncrease).Item2, ignited) };
             }
+            if (SpectreExplosiveArrow(effect))
+            {
+                var fire = DamagePacket.Empty.Add(DamageType.Fire, new(Raw(Stat.MinimumFireDamagePerFuseArrowOrb),
+                    Raw(Stat.MaximumFireDamagePerFuseArrowOrb)));
+                var blast = ability with { Attack = attack with { Damage = ResolveDamage(fire, 0, areaHit: true).Hit, Secondary = true } };
+                MinionHitProfiles.Add(blast, BuildHitProfile(0, contactDamage: fire));
+                profile = profile with { ContactArea = blast };
+            }
             MinionHitProfiles.Add(ability, profile);
 
-            MinionHitProfile BuildHitProfile(int extraDamage)
+            MinionHitProfile BuildHitProfile(int extraDamage, DamagePacket? contactDamage = null)
             {
                 int AilmentStat(uint name)
                 {
@@ -1072,7 +1082,7 @@ public static partial class Game
                     };
                 }
                 var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null),
-                    rawDamage.Scale(more), conversion, AilmentStat);
+                    (contactDamage ?? rawDamage).Scale(more), conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
                 double elementalMore = MinionElementalArmyMore(golem.Own);
@@ -1090,7 +1100,7 @@ public static partial class Game
                     penetration, lifeLeech, shieldLeech)
                 {
                     AddedPhysicalAgainstBleeding = againstBleeding,
-                    HitWithAddedDamage = canAddDamage ? WithAddedDamage : null,
+                    HitWithAddedDamage = canAddDamage && contactDamage is null ? WithAddedDamage : null,
                 };
 
                 DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease, DamageRange lightning)

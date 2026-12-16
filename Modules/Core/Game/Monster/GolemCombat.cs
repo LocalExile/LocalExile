@@ -1056,7 +1056,7 @@ public static partial class Game
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
         bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
-        bool piercedTarget = false, bool committedCast = false)
+        bool piercedTarget = false, bool committedCast = false, bool fuseBlast = false)
     {
         blocked = false;
         SupportedGem? releasedByShattering = null;
@@ -1094,6 +1094,9 @@ public static partial class Game
         if (a.RandomAddedElement is { } randomAddedElement)
             current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
                 randomAddedElement: randomAddedElement).Single(ability => ability.Effect == a.Effect);
+        if (fuseBlast && MinionHitProfiles.TryGetValue(current, out var areaProfile)
+            && areaProfile.ContactArea is { } contactArea)
+            current = contactArea;
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
             && baseProfile.AgainstAbyssal is { } againstAbyssal && IsAbyssalMonster(target))
             current = againstAbyssal;
@@ -1669,6 +1672,7 @@ public static partial class Game
             Lobbed = p.Lobbed,
             Count = nova ? 14 : Math.Max(1, p.Count),
             SpreadRadians = nova ? Math.PI * 2 : p.SpreadRadians,
+            StopOnEnemy = SpectreExplosiveArrow(a.Effect),
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
             ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
@@ -1762,6 +1766,27 @@ public static partial class Game
             Quiet = true, Presentation = presentation,
             OnLanding = summonsOnLanding ? at => QueueSpectreChildrenLocked(player, g, a.Effect, at) : null,
         };
+        if (SpectreExplosiveArrow(a.Effect))
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => mods[key], Own);
+            double areaScale = SkillArea.Modifier(key => mods[key] + Own(key), spell: false);
+            double perArrow = Own(Stat.FuseArrowExplosionRadiusPlusPerFuseArrowOrb);
+            ObjectProjectileOffense Blast(int count) => new(a.Id, (s, contact) =>
+            {
+                if (!player.Area.Monsters.TryGetValue(contact.Target.Id, out var victim)) return ProjectileHitResult.Miss;
+                double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+                bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, count * contact.Multiplier,
+                    false, false, out _, fuseBlast: true);
+                if (hit) s.Enqueue(() => PublishMinionOutcomes(player));
+                return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            }) { Quiet = true };
+            System.Diagnostics.Debug.Assert(seconds > 0 && perArrow > 0);
+            offense = offense with { OnEnd = end => session.AddSpectreExplosiveFuse(end,
+                Math.Max(1, ProjectileRuntime.Time(seconds)), (use, centre, count) =>
+                    session.ImpactSpectreExplosiveFuse(use with { Payload = Blast(count) }, centre,
+                        Math.Max(1, Math.Floor((15 + perArrow * (count - 1)) * areaScale)))) };
+        }
         if (a.Effect is 4375 or 4377 or SpectreSlaveNet)
         {
             var kind = ActionClasses.OfEffect(a.Effect);
