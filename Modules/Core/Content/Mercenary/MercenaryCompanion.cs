@@ -2995,6 +2995,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 10403)
+        {
+            ReleaseCompanionPurifyingFlameLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 12127)
         {
             ReleaseCompanionTornadoLocked(player, comp, pending, now);
@@ -5081,6 +5087,25 @@ public sealed partial class MercenaryModule
                     ProjectileWorldTime(player), false, sequence: pending.Sequence, lineOfSight: true, strikeElement: element);
                 session.Enqueue(() => PublishMinionOutcomes(player));
             });
+    }
+
+    static void ReleaseCompanionPurifyingFlameLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var session = ProjectilesFor(player);
+        var origin = actor.Walk.Position(now);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        SchedulePurifyingFlame(player, session, effect, stats, actor.Effects.Stats, origin, pending.Aim, Current,
+            (radius, filter, more, onHit) =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, pending.Aim, radius,
+                    ProjectileWorldTime(player), false, damageScale: more, sequence: pending.Sequence,
+                    contactFilter: filter, onHit: onHit);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            }, placeGround: (radius, duration, when) => PlaceCompanionConsecratedGroundLocked(player, pending.Aim, duration, when, radius));
     }
 
 }

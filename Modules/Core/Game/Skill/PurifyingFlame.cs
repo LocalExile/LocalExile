@@ -13,11 +13,12 @@ public static partial class Game
     const int PurifyingFlameGroundRadius = 10;
     const double PurifyingFlameWaveDelay = .25;
 
-    delegate void PurifyingFlameHit(int radius, Func<uint, (int X, int Y), bool> covers, double more, Action<uint>? onHit);
+    public delegate void PurifyingFlameHit(int radius, Func<uint, (int X, int Y), bool> covers, double more, Action<uint>? onHit);
 
-    static void SchedulePurifyingFlame(Player player, ProjectileSession session, int effect,
+    public static void SchedulePurifyingFlame(Player player, ProjectileSession session, int effect,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
-        Func<bool> current, PurifyingFlameHit hit, int repeat = 0)
+        Func<bool> current, PurifyingFlameHit hit, int repeat = 0,
+        Action<int, double, double>? placeGround = null)
     {
         var areaStats = SkillAreaStats(player, own, effect, caster);
         double now = ProjectileWorldTime(player);
@@ -41,7 +42,9 @@ public static partial class Game
 
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
-        if (ground > 0 && duration > 0)
+        if (ground > 0 && duration > 0 && placeGround is not null)
+            placeGround(ground, duration, now);
+        else if (ground > 0 && duration > 0)
         {
             var created = CreateOwnConsecratedGroundLocked(player, aim, ground, now + duration, caster);
             int taken = created.Kind == FlaskGrounds.Kind.ConsecratedGround
