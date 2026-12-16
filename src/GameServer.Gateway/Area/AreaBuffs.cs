@@ -93,18 +93,27 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    static bool ValidDuration(Buff buff) => buff.U68 is not uint bits
+        || BitConverter.UInt32BitsToSingle(bits) is > 0 and < float.PositiveInfinity;
+
+    bool Reserved(Key key) => pending.TryGetValue(key, out var staged) ? staged is not null : written.ContainsKey(key);
+
+    bool Fits(uint entity, int additional)
+    {
+        const int capacity = MonsterElementalAilments.FirstInstance - 1;
+        int count = (writtenByEntity.GetValueOrDefault(entity)?.Count ?? 0) + additional;
+        if (pendingByEntity.TryGetValue(entity, out var staged) && count + staged.Count > capacity)
+            foreach (var key in staged)
+            {
+                if (written.ContainsKey(key)) count--;
+                if (pending[key] is not null) count++;
+            }
+        return count <= capacity;
+    }
+
     bool Stage(Key key, Buff? buff)
     {
-        // Written instances remain reserved until Publish processes their removals.
-        if (buff is not null && !written.ContainsKey(key) && pending.GetValueOrDefault(key) is null)
-        {
-            const int capacity = MonsterElementalAilments.FirstInstance - 1;
-            int reserved = writtenByEntity.GetValueOrDefault(key.Entity)?.Count ?? 0;
-            if (pendingByEntity.TryGetValue(key.Entity, out var staged) && reserved + staged.Count >= capacity)
-                foreach (var other in staged)
-                    if (pending[other] is not null && !written.ContainsKey(other)) reserved++;
-            if (reserved >= capacity) return false;
-        }
+        if (buff is not null && (!ValidDuration(buff) || (!Reserved(key) && !Fits(key.Entity, 1)))) return false;
 
         if (rowObservers is not null && rowObservers.TryGetValue(key.Entity, out var changes)
             && (Current(key) is null) != (buff is null))
@@ -326,14 +335,18 @@ public sealed class AreaBuffs(GameArea area)
     public void Replace(uint entity, Func<Buff, bool> group, IEnumerable<Buff> buffs)
     {
         var now = buffs.ToDictionary(b => KeyOf(entity, b));
+        if (now.Values.Any(buff => !ValidDuration(buff))) return;
         lock (gate)
         {
+            HashSet<Key> removals = [];
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
                 foreach (var key in wKeys)
-                    if (group(written[key].Buff) && !now.ContainsKey(key)) Stage(key, null);
+                    if (!pending.ContainsKey(key) && group(written[key].Buff) && !now.ContainsKey(key)) removals.Add(key);
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
-                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) Stage(key, null);
+                    if (pending[key] is { } buff && group(buff) && !now.ContainsKey(key)) removals.Add(key);
+            if (!Fits(entity, now.Keys.Count(key => !Reserved(key)) - removals.Count)) return;
+            foreach (var key in removals) Stage(key, null);
             foreach (var (key, buff) in now)
                 if (Current(key) is not { } current || !current.SameBesidesDuration(buff)) Stage(key, buff);
         }
@@ -413,20 +426,24 @@ public sealed class AreaBuffs(GameArea area)
                         Interlocked.Increment(ref changes.Revision);
                     area.Delta.Add(expired.Key.Entity, InstanceEntities.RemoveBuff(expired.Key.Entity, expired.Instance));
                 }
+                // A staged addition can spend a slot released later in pending order.
                 foreach (var (key, buff) in pending)
                 {
+                    if (buff is not null && buff.Row != 0 && BuffRows.Of(buff.Row) is null)
+                    {
+                        if (rowObservers?.TryGetValue(key.Entity, out var changes) == true)
+                            Interlocked.Increment(ref changes.Revision);
+                        pending[key] = null;
+                    }
+                    if (!written.TryGetValue(key, out var old) || (pending[key] is not null && old.Ends > now)) continue;
+                    RemoveWrittenLocked(key);
+                    area.Delta.Add(key.Entity, InstanceEntities.RemoveBuff(key.Entity, old.Instance));
+                }
+                foreach (var (key, buff) in pending)
+                {
+                    if (buff is null) continue;
                     uint entity = key.Entity;
                     bool had = written.TryGetValue(key, out var was);
-                    bool rejected = buff is not null && buff.Row != 0 && BuffRows.Of(buff.Row) is null;
-                    if (buff is null || rejected)
-                    {
-                        if (rejected && rowObservers?.TryGetValue(entity, out var changes) == true)
-                            Interlocked.Increment(ref changes.Revision);
-                        if (!had) continue;
-                        RemoveWrittenLocked(key);
-                        area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
-                        continue;
-                    }
                     bool timed = buff.U68 is not null;
                     if (had && !timed && was.Buff.Same(buff))
                     {
@@ -437,17 +454,8 @@ public sealed class AreaBuffs(GameArea area)
                     // Client 0x141e14d80: bit 6 (replace=true) rebuilds the existing buff instance in place (0x141e09e20),
                     // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
                     // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.
-                    bool replace = false;
                     bool valuesChanged = had && !(was.Buff.Values ?? []).SequenceEqual(buff.Values ?? []);
-                    if (had && (timed || was.Buff.U68 is not null || valuesChanged) && !buff.KeepInstance)
-                    {
-                        if (was.Ends > now) replace = true;
-                        else
-                        {
-                            area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
-                            had = false;
-                        }
-                    }
+                    bool replace = had && (timed || was.Buff.U68 is not null || valuesChanged) && !buff.KeepInstance;
                     ushort instance = had ? was.Instance : Take(entity);
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;

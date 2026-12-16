@@ -676,7 +676,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(stats);
-        stats = SnapshotTemporaryStats(stats);
         var graph = Graph;
         lock (graph)
         {
@@ -684,7 +683,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                 && current != expectedVersion.Value) return null;
             long version = ++temporaryStatsVersion;
             temporaryStatVersions[key] = version;
-            if (temporaryStats.TryGetValue(key, out var existing) && ReferenceEquals(existing, stats))
+            // Direct callers use dictionary identity for cleanup. A resubmitted mutable source may have changed.
+            if (temporaryStats.TryGetValue(key, out var existing) && ReferenceEquals(existing, stats)
+                && stats is System.Collections.Immutable.ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>)
                 return version;
             temporaryStats[key] = stats;
             Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.SetItem(key, stats));
