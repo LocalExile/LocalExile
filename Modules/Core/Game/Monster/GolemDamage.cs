@@ -286,6 +286,8 @@ public static partial class Game
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
         long suppressionChance = spellHit ? effects[Stat.BaseSpellSuppressionChancePct] : 0;
+        bool suppressedRecently = now - g.SuppressedAt <= RecentEvents.WindowSeconds;
+        if (spellHit && suppressedRecently) suppressionChance += effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently];
         if (spellHit && Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
             suppressionChance += SpellDefences(player, currentPlayer, now).Suppression;
         if (spellHit && acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed
@@ -464,7 +466,11 @@ public static partial class Game
         {
             suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random);
             if (suppressed)
-                prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
+            {
+                int first = suppressedRecently ? 0 : effects[Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently];
+                prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed] + first, 0, 100);
+                g.SuppressedAt = now;
+            }
         }
         if (suppressed && actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source)
             && effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var debilitateMs)

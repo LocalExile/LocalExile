@@ -51,6 +51,7 @@ public sealed class GolemState
         public double ItemShockedGroundReadyAt;
         public double LastShockedEnemyAt = double.NegativeInfinity;
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
+        public double SuppressedAt = double.NegativeInfinity;
         public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];
         public bool AnimatedLingeringBlade;
