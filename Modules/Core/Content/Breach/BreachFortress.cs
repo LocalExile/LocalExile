@@ -162,6 +162,7 @@ public sealed class BreachFortress
         public double DecoyUntil { get; set; }
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
+        [JsonIgnore] internal TotemState.Totem? DecoyTarget;
         public double AuraUntil { get; set; }
         public double NextAuraTickAt { get; set; }
         public double WaveStartedAt { get; set; }
@@ -758,6 +759,8 @@ public sealed class BreachFortress
                         dirty = true;
                     }
                 }
+                BreachHive.UpdateAilithDecoy(runner, state.Monsters, (state.DecoyX, state.DecoyY),
+                    state.DecoyUntil, now, ref state.DecoyTarget);
                 if (now < state.BombardUntil && now >= state.NextMeteorAt)
                 {
                     state.NextMeteorAt = now + BreachHive.MeteorInterval;

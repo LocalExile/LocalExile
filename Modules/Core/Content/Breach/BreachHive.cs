@@ -179,6 +179,7 @@ public sealed class BreachHive
         public double DecoyUntil { get; set; }
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
+        [JsonIgnore] internal TotemState.Totem? DecoyTarget;
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
         public double NextAilithHitAt { get; set; }
@@ -837,6 +838,8 @@ public sealed class BreachHive
                     }
                 }
 
+                UpdateAilithDecoy(runner, hive.Monsters, (hive.DecoyX, hive.DecoyY), hive.DecoyUntil, now, ref hive.DecoyTarget);
+
                 // Clear Ailith shield when expired
                 if (hive.ShieldUntil > 0 && now >= hive.ShieldUntil)
                 {
@@ -902,7 +905,7 @@ public sealed class BreachHive
                     hive.NextAilithHitAt = now + AilithCheckInterval;
                     bool shielded = hive.ShieldUntil > now;
                     bool decoyActive = hive.DecoyUntil > now;
-                    var defendTarget = decoyActive ? (hive.DecoyX, hive.DecoyY) : (hive.AilithX, hive.AilithY);
+                    var defendTarget = (hive.AilithX, hive.AilithY);
                     int attackers = 0;
                     foreach (uint id in hive.Monsters)
                     {
@@ -1227,6 +1230,23 @@ public sealed class BreachHive
     const string FlameWallArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/HiveEncounter/ChayulaSkills/PurpleFlameWall/flamewall.ao";
     const string FreezePulseArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/FreezePulse/freeze_pulse.ao";
     internal const int AilithHealSegments = 6;
+    internal static void UpdateAilithDecoy(Player runner, IReadOnlyList<uint> monsters,
+        (int X, int Y) at, double until, double now, ref TotemState.Totem? decoy)
+    {
+        if (until <= now) return;
+        if (decoy is null || decoy.Until != until)
+        {
+            if (decoy is not null) decoy.Until = now;
+            decoy = new(runner.TakeObjectId(), 0, at, 1, until, null)
+            {
+                EncounterDecoy = true,
+                BodySize = 2,
+                DecoyRadius = 30,
+            };
+        }
+        TauntToEncounterDecoy(runner, decoy, monsters, now);
+    }
+
     const string DecoyArt = "Metadata/NPC/League/Chayula/ChayulaFarmerClone.ao";
     const string HealArt = "Metadata/Effects/Spells/NPC/League/Chayula/ao/beamcontact.ao";
     const string ShieldArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/AilithShield/ailithshield_01.ao";
