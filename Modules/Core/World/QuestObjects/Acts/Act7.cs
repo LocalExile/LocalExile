@@ -117,7 +117,9 @@ sealed class Act7 : Act
             new Quest("a7q3")
             {
                 On.Npc(SinsLevel1, Act7Objects.SilkSins, "a7q1-UsedKey", shownBy: "a7q3-SpawnSilk"),
-                On.Drops(MaligarosSanctum, Act7Monsters.BlackDeath, Act7Items.BlackVenom),
+                // Black Death dies at the first intermission (MaligaroSanctumEncounter), so her venom would let the player
+                // leave before the real kill; it drops at Maligaro's final death instead.
+                On.Drops(MaligarosSanctum, Act7Monsters.Maligaro, Act7Items.BlackVenom),
                 On.Near(SinsLevel1, Act7Objects.SinsBarrier, "a7q2-SeenSinsBlock"),
                 On.Object(SinsLevel1, Act7Objects.SinsBarrier, "a7q2-ClearedSinBlock"),
                 On.NearWith(SinsLevel1, Act7Objects.SinsBarrier, ["a7q1-HaveKey"], "a7q2-ClearedSinBlock"),
