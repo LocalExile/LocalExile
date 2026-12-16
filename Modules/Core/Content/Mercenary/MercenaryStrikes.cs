@@ -64,7 +64,6 @@ public sealed partial class MercenaryModule
                 return true;
             case "molten_strike" or "vaal_molten_strike":
                 if (BossKits.ArtShot(catalog, effect, level) is { } ball)
-                    // shortcut: Vaal's ground chains are left out; add them with Vaal skill use.
                     Volley(ball with
                     {
                         Lobbed = true, SpreadRadians = Math.Tau,

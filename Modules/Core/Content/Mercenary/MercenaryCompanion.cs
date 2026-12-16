@@ -5231,6 +5231,12 @@ public sealed partial class MercenaryModule
             ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
                 with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
+        if (effect == 3730 && scaledProj.Lobbed && Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0)
+            profile = profile with
+            {
+                GroundChains = profile.CannotChain ? 0 : Math.Max(0, profile.Chain + Get(Stat.MoltenStrikeChainCountPlus)),
+                Chain = 0, GroundBounceKeepsRange = true,
+            };
         if (effect == 10865)
             profile = profile with { Range = Math.Max(1, attack.Range), HitRule = new(ProjectileHitScope.Projectile), ContactArea = null };
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
