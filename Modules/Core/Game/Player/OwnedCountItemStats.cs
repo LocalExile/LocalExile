@@ -9,6 +9,9 @@ public static class OwnedCountItemStats
         (Stat.XArmourPerActiveTotem, Totems, [Stat.BasePhysicalDamageReductionRating]),
         (Stat.MovementVelocityPlusPctPerTotem, Totems, [Stat.BaseMovementVelocityPlusPct]),
         (Stat.DamagePlusPctForEachTrapAndMineActive, TrapsAndMines, [Stat.DamagePlusPct]),
+        (Stat.MinionAttackAndCastSpeedPlusPctPerActiveSkeleton, Skeletons, [Stat.MinionAttackAndCastSpeedPlusPct]),
+        (Stat.MinionDurationPlusPctPerActiveZombie, Zombies, [Stat.BaseMinionDurationPlusPct]),
+        (Stat.MinionDamagePlusPctPerActiveSpectre, Spectres, [Stat.MinionDamagePlusPct]),
         (Stat.AdditionalAttackBlockPctPerSummonedSkeleton, Skeletons, [Stat.AdditionalBlockPct]),
         (Stat.AttackAndCastSpeedPlusPctPerSummonedRagingSpirit, RagingSpirits, [Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct]),
         (Stat.LifeRegenerationRatePerMinutePctPerRaisedZombie, Zombies, [Stat.LifeRegenerationRatePerMinutePct]),
@@ -35,7 +38,7 @@ public static class OwnedCountItemStats
                 || !player.Area.Monsters.TryGetValue(minion.Id, out var held) || !ReferenceEquals(held, minion.Monster)) continue;
             string? key = minion.Kind switch
             {
-                "Skeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
+                "Skeleton" or "VaalSkeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
                 "Phantasm" => Phantasms, _ => null,
             };
             if (key is not null) measured[key]++;
