@@ -108,11 +108,32 @@ public static partial class Game
             };
             fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
         }
+        // Count only gear this fighter actually inherits, including the item granting the modifier.
+        var equipped = items as IReadOnlyList<Item> ?? items.ToArray();
+        int corrupted = 0, elder = 0, shaper = 0;
+        foreach (var item in equipped)
+        {
+            if (item.Corrupted) corrupted++;
+            if ((item.Influences & ItemInfluence.Elder) != 0) elder++;
+            if ((item.Influences & ItemInfluence.Shaper) != 0) shaper++;
+        }
+        void PerItem(uint stat, uint target, int count)
+        {
+            if (count > 0 && fighter.Gear.TryGetValue(stat, out int value) && value != 0)
+                fighter.Gear[target] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(target) + (long)value * count);
+        }
+        PerItem(Stat.MaximumLifePlusPctPerEquippedCorruptedItem, Stat.MaximumLifePlusPct, corrupted);
+        PerItem(Stat.MaximumEsPlusPctPerEquippedCorruptedItem, Stat.MaximumEnergyShieldPlusPct, corrupted);
+        PerItem(Stat.AllResistancesPctPerEquippedCorruptedItem, Stat.ResistAllPct, corrupted);
+        PerItem(Stat.MaximumLifePerEquippedElderItem, Stat.BaseMaximumLife, elder);
+        PerItem(Stat.NonDamagingAilmentEffectPlusPctPerEquippedElderItem, Stat.NonDamagingAilmentEffectPlusPct, elder);
+        PerItem(Stat.AilmentDotMultiplierPlusPerEquippedElderItem, Stat.AilmentDotMultiplierPlus, elder);
+        PerItem(Stat.ElementalDamagePctToAddAsChaosPerShaperItemEquipped, Stat.ElementalDamagePctToAddAsChaos, shaper);
         // The guardian's local helmet aura is already shared through SyncGuardianItemAuras.
-        EmptySocketPools.ApplyItemSocketScaling([.. items], catalog.Mods, fighter.Gear, includeLocal: false);
+        EmptySocketPools.ApplyItemSocketScaling(equipped, catalog.Mods, fighter.Gear, includeLocal: false);
         // Saemus' Gift stores a local coefficient. Read the already scaled quiver, not the owner's attributes.
         if (fighter.Definition.Kind == "Clone")
-            foreach (var item in items)
+            foreach (var item in equipped)
                 if (catalog.ByHash(item.TypeHash)?.Class == "Quiver")
                 {
                     const uint key = Stat.LightningDamagePlusPctPer10Intelligence;
