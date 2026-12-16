@@ -120,6 +120,7 @@ public static class RitualOmens
 
     public static async Task<Item?> OnCurrencyCrafting(Player player, Item target, uint currencyTypeHash, Random random)
     {
+
         // Compatibility for callers of the standalone hook. Ordinary currency use commits the cost with the orb.
         if (PrepareCraft(player, target, currencyTypeHash, random) is not { } craft
             || ItemsFor(player).ByHash(craft.Cost.Item.TypeHash) is not { } omen) return null;
@@ -374,6 +375,7 @@ public static class RitualOmens
         else if (await TryConsumeOmen(player, Brilliance))
         {
             st.NextStatExpiry = st.BrillianceUntil = now + 60;
+            player.Area.Buffs.Set(player.Id, new(2298, player.Id, U68: Buff.Seconds(duration)));
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
     }
