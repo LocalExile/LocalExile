@@ -1947,9 +1947,8 @@ public static partial class Game
         SpectreShockExplosionLocked(player, g, a, target, to, now);
         if (!target.Dead)
         {
-            if (damage > 0 && (Golem(Stat.FireExposureOnHitMagnitude) < 0 || Golem(Stat.ColdExposureOnHitMagnitude) < 0
-                || Golem(Stat.LightningExposureOnHitMagnitude) < 0))
-                ExposureOnHitLocked(target, Golem, mitigated, now, random);
+            if (damage > 0)
+                ExposureOnHitLocked(target, Golem, mitigated, now, random, null, recordPlayerEvent: false);
             if (damage > 0 && mitigated.MinTotal > 0)
                 AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now,
                     Golem, random, attack: attackHit, source: g.Id);

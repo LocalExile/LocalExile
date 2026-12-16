@@ -61,7 +61,7 @@ public static partial class Game
             highest = amount;
         }
         if (element >= 0 && RandomRolls.Chance(chance, 100, random))
-            Expose(target, element, DefaultExposure, now);
+            Expose(target, element, DefaultExposure, now, recordPlayerEvent: false);
     }
 
     static int RecentMinionSkillIgnites(GolemState.Golem minion, int effect, double now)

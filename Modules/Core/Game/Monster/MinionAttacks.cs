@@ -571,7 +571,11 @@ public static partial class Game
                         origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => ailmentHit.Adjust(stat, PanelStats.Of(stat, Raw));
-                if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                if (damage > 0)
+                {
+                    MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                    ExposureOnHitLocked(t, Get, mitigated, now, random, null, recordPlayerEvent: false);
+                }
                 double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
                     ? SkillArea.Modifier(Raw, a.Spell) : 1;
                 int blindChilled = Get(Stat.BlindChilledEnemiesOnHitPct);
@@ -618,6 +622,7 @@ public static partial class Game
                 Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                 _ => PanelStats.Of(key, sourceStat),
             };
+            ExposureOnHitLocked(t, sourceStat, mitigated, now, random, null, recordPlayerEvent: false);
             AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, sourceStat, random, id);
             t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
             AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);

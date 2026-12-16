@@ -328,11 +328,6 @@ public static partial class Game
                     if (gain > 0) RecoverCompanionOnStun(player, sourceId, source, gain, now);
                 } };
             }
-            if (hit.Life > 0 && damage > 0)
-                ExposureOnHitLocked(target, skillStats is null
-                    ? key => effects[key]
-                    : key => ActorScale.Saturate((long)effects[key] + skillStats.GetValueOrDefault(key)),
-                    mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
@@ -355,6 +350,7 @@ public static partial class Game
         {
             int Contact(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0)
                 + (weaponLocal?.GetValueOrDefault(key) ?? 0));
+            ExposureOnHitLocked(target, Contact, mitigated, now, random, null, recordPlayerEvent: false);
             AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random, sourceId);
         }
         if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
