@@ -526,7 +526,7 @@ public static class MercenaryEquipment
                 (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + DuelEncounterLifeMorePct) / 100);
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
-        ApplyEquippedAttributes(stats, level, loadout.Conditions);
+        ApplyEquippedAttributes(stats, level, loadout.Conditions, loadout.Hands);
 
         // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%),
         // plus monster_no_additional_player_scaling = 1 so party member count does not inflate mercenary life.
@@ -693,7 +693,8 @@ public static class MercenaryEquipment
 
     // Rebuild once from this companion's raw sources. The owner can have a different level,
     // different attributes and different keystones. Suppression only removes inherent grants.
-    static void ApplyEquippedAttributes(Dictionary<uint, int> stats, byte level, IReadOnlyDictionary<string, bool> conditions)
+    static void ApplyEquippedAttributes(Dictionary<uint, int> stats, byte level,
+        IReadOnlyDictionary<string, bool> conditions, ConditionalHandSlots hands)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         void Add(uint key, long value)
@@ -758,6 +759,34 @@ public static class MercenaryEquipment
             Add(Stat.BaseResistAllElementsPct, nomadRes);
         AttributeOffenceSources.Apply(stats, Program.Stats, str, dex, intel);
         ApplyEldritchCombatSourceBonuses(stats, str, dex, conditions);
+
+        // A divisor belongs to one weapon. Summing both copies first would halve the bonus.
+        void AddFromHand(Item? source, uint key, uint target)
+        {
+            if (source is null || !stats.ContainsKey(key)) return;
+            int divisor = ItemModStats.Sum([source], Program.Items.Mods).GetValueOrDefault(key);
+            if (divisor > 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target)
+                    + Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / divisor);
+        }
+        AddFromHand(hands.Main, Stat.DamagePlus1PctPerXStrengthWhenInMainHand, Stat.DamagePlusPct);
+        AddFromHand(hands.Off, Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, Stat.PhysicalDamageReductionRatingPlusPct);
+        AddFromHand(hands.Main, Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, Stat.MaximumManaPlusPct);
+        AddFromHand(hands.Off, Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, Stat.MaximumEnergyShieldPlusPct);
+
+        // Level-based item bonuses use the mercenary's level, even in a lower-level area.
+        void AddPerLevel(uint source, uint target)
+        {
+            if (stats.TryGetValue(source, out int coefficient) && coefficient != 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + (long)coefficient * level);
+        }
+        AddPerLevel(Stat.AttackDamagePlusPctPerLevel, Stat.AttackDamagePlusPct);
+        AddPerLevel(Stat.SpellDamagePlusPctPerLevel, Stat.SpellDamagePlusPct);
+        AddPerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
+        AddPerLevel(Stat.ChaosDamagePlusPctPerLevel, Stat.ChaosDamagePlusPct);
+        AddPerLevel(Stat.CriticalStrikeChancePlusPctPerLevel, Stat.CriticalStrikeChancePlusPct);
+        AddPerLevel(Stat.EnergyShieldPerLevel, Stat.BaseMaximumEnergyShield);
+        AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
     }
 
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
@@ -940,39 +969,11 @@ public static class MercenaryEquipment
         }
         if (CountsAsMax(ChargeType.Power) && Maximum(ChargeType.Power) is > 0 and var countedPower)
             stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
-        ApplyEquippedAttributes(stats, mercLevel, conditions);
+        ApplyEquippedAttributes(stats, mercLevel, conditions, hands);
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
         var bonuses = LuminaryBonusesOf(player);
         var clientStats = new Dictionary<uint, int>();
-
-        // A divisor belongs to one weapon. Summing both copies first would halve the bonus.
-        void AddFromHand(Item? source, uint key, uint target)
-        {
-            if (source is null || !stats.ContainsKey(key)) return;
-            int divisor = ItemModStats.Sum([source], Program.Items.Mods).GetValueOrDefault(key);
-            if (divisor > 0)
-                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target)
-                    + Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / divisor);
-        }
-        AddFromHand(hands.Main, Stat.DamagePlus1PctPerXStrengthWhenInMainHand, Stat.DamagePlusPct);
-        AddFromHand(hands.Off, Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, Stat.PhysicalDamageReductionRatingPlusPct);
-        AddFromHand(hands.Main, Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, Stat.MaximumManaPlusPct);
-        AddFromHand(hands.Off, Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, Stat.MaximumEnergyShieldPlusPct);
-
-        // Level-based item bonuses use the hireling's level, even in a lower-level area.
-        void AddPerLevel(uint source, uint target)
-        {
-            if (stats.TryGetValue(source, out int coefficient) && coefficient != 0)
-                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + (long)coefficient * mercLevel);
-        }
-        AddPerLevel(Stat.AttackDamagePlusPctPerLevel, Stat.AttackDamagePlusPct);
-        AddPerLevel(Stat.SpellDamagePlusPctPerLevel, Stat.SpellDamagePlusPct);
-        AddPerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
-        AddPerLevel(Stat.ChaosDamagePlusPctPerLevel, Stat.ChaosDamagePlusPct);
-        AddPerLevel(Stat.CriticalStrikeChancePlusPctPerLevel, Stat.CriticalStrikeChancePlusPct);
-        AddPerLevel(Stat.EnergyShieldPerLevel, Stat.BaseMaximumEnergyShield);
-        AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
 
         // Permanent mercenary Luminary scaling & client mirror stats (temporary mercenaries never receive Luminary bonuses)
         if (isPermanent)
