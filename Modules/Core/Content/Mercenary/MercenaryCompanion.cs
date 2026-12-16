@@ -866,11 +866,13 @@ public sealed partial class MercenaryModule
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // These skills are driven by dedicated companion handlers even when they have no generic hit or self-buff.
-        foreach (int effect in combatEffects.Where(e => e is 3290 or 3300 or 3255 or 4343 or 5542 or 5852 or 10471))
+        foreach (int effect in combatEffects.Where(e => e is 3290 or 3300 or 5504 or 3255 or 4343 or 5542 or 5852 or 10471))
         {
             if (baseKit.Any(k => k.Effect == effect)) continue;
             var native = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count));
             double cooldown = skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d;
+            if (effect == 5504)
+                native = native with { Summon = MonsterTotemOf(skills, effect, merc.Level), Use = null };
             baseKit.Add(new(effect, native with { Effect = effect, Spell = true, Range = Math.Max(30, native.Range) }, cooldown));
         }
 
@@ -2446,13 +2448,16 @@ public sealed partial class MercenaryModule
             }
             if (now < s.NextActAt || s.OwnerActivationRange > 0
                 && Dist(s.At, comp.Monster.Walk.Position(now)) > s.OwnerActivationRange) continue;
-            s.NextActAt = now + Math.Max(0.4, s.BodyAttack.Seconds);
+            s.NextActAt = now + Math.Max(s.SourceEffect == 5504 ? .05 : .4, s.BodyAttack.Seconds);
 
             var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
             if (tgt is not { } enemy) continue;
             if (Dist(s.At, enemy.At) > Math.Max(45, s.BodyAttack.Range) + LivingCollision.Size(enemy.Monster)) continue;
 
-            if (s.BodyAttack.Projectile is { } proj)
+            if (s.SourceEffect == 5504 && s.FiringTotem is { } wither)
+            {
+                PulseCompanionWitherTotemLocked(player, comp, wither, s.BodyAttack, enemy.At, now);
+            }
             else if (s.FiringTotem is { } totem && s.BodyAttack.Projectile is { } totemShot)
             {
                 ushort sequence = totem.NextSequence();
@@ -5435,6 +5440,30 @@ public sealed partial class MercenaryModule
                 });
             await PublishMinionOutcomes(player);
         });
+    }
+
+    static void PulseCompanionWitherTotemLocked(Player player, CompanionRuntime comp, SpawnedMonster body,
+        MonsterAttack attack, (int X, int Y) centre, double now)
+    {
+        const int effect = 5504;
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, effect, body.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), support?.GetValueOrDefault(key) ?? 0);
+        int Get(uint key) => ActorScale.Add(key, body.Effects[key], Own(key));
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => body.Effects[key], Own);
+        double wither = WitherDurationSeconds(
+            SkillDurationModifiers.Seconds(Own(Stat.ActiveSkillWitheredBaseDurationMs), key => body.Effects[key], Own), Get);
+        int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
+        if (slow == 0 && NativeMonsterSkillStats(catalog, catalog.EffectRow(WitherEffect), body.Level) is { } ordinary)
+            slow = Math.Max(0, -ordinary.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+        int radius = SkillArea.Radius(SkillArea.BaseRadius(WitherEffect, Get), Get, spell: true);
+        var from = body.Walk.Position(now);
+        if (!MeleeArcSight(player, from, centre)) return;
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(body.ObjectId, from.X, from.Y,
+            centre.X, centre.Y, attack.SkillId, body.NextSequence(), player.MonsterOrderFlags),
+            null, body.ObjectId, body, WorldId: body.ObjectId));
+        ApplyWitherPulseLocked(player, body.ObjectId, centre, radius, wither, hinder, slow, Get, now);
     }
 
     static void ReleaseCompanionBaneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
