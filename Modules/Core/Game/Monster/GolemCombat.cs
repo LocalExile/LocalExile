@@ -1003,6 +1003,19 @@ public static partial class Game
             or AscendedAbsolutionPrimary or AscendedAbsolutionZanaPrimary ? action.Aim : at;
         if (a.Effect is 9927 or 9928 && GolemStat(g.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
             centre = action.Victim?.Walk.Position(now) ?? action.Aim;
+        if (a.Effect == 847 && g.Definition.Kind == "Spectre")
+        {
+            int radius = Math.Max(0, LivingCollision.Size(g.Monster));
+            centre = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, at, action.Aim,
+                SkillsFor(player).BehaviourVariation(a.Effect), radius);
+            area = true;
+            if (centre != at)
+            {
+                g.Monster.Walk.Teleport(centre.X, centre.Y, now);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, centre.X, centre.Y),
+                    null, g.Id, g.Monster, WorldId: g.Id));
+            }
+        }
         if (a.Effect == 869)
         {
             var end = action.Aim;
