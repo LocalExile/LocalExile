@@ -1358,8 +1358,11 @@ public static partial class Game
         int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
             && MinionShieldLeeching(g, now) ? shockEffect : 0;
         var abilityStats = a.Stats;
-        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key)
-            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0);
+        int localMaim = attackHit && g.Definition.Kind == "Clone"
+            ? g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalMaimOnHitPct) ?? 0 : 0;
+        int GolemRaw(uint key) => ActorScale.Saturate((long)monsterEffects[key] + GolemStat(abilityStats, key)
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0)
+            + (key == Stat.LocalMaimOnHitPct ? localMaim : 0));
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
