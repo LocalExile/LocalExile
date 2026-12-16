@@ -87,14 +87,30 @@ public static partial class Game
         return redirected;
     }
 
-    static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now, int extraPermyriad, bool instant)
+    // Capture target states and remaining life before the hit can kill or inflict an ailment.
+    static (double Life, double Shield) MinionHitLeech(LeechSources? sources, SpawnedMonster target, double now,
+        DamagePacket taken, int damage, bool critical, int mark)
+    {
+        if (damage <= 0 || taken.MinTotal <= 0) return default;
+        if (sources is null) return (damage * (mark / 10000d), 0);
+        var bonus = sources.TargetBonuses(target, now);
+        long life = bonus.Life + mark;
+        if (critical) life += (long)sources.LifeLeechOnAttackCritical + sources.LifeLeechOnCritical;
+        if (life == 0 && bonus.EnergyShield == 0 && sources.ShieldLeechOnFireHit == 0
+            && sources.ElementalLifeLeechVsAilments == 0 && sources.OverkillLifePct == 0
+            && ReferenceEquals(sources.Life, DamagePacket.Empty) && ReferenceEquals(sources.EnergyShield, DamagePacket.Empty))
+            return default;
+        var amounts = sources.TargetAmounts(target, now, taken, damage, life, 0, bonus.EnergyShield);
+        double recovered = critical && sources.NoLifeLeechOnCritical ? 0 : amounts.Life + sources.OverkillLife(damage, target.Life);
+        return (recovered, amounts.EnergyShield);
+    }
+
+    static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target,
+        double amount, double now, bool instant)
     {
         var monster = minion.Monster;
-        if ((ReferenceEquals(coefficients, DamagePacket.Empty) && extraPermyriad <= 0)
-            || monster.Life >= monster.MaxLife && !KeepsMinionLifeLeech(monster)
+        if (monster.Life >= monster.MaxLife && !KeepsMinionLifeLeech(monster)
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
-        double amount = MinionLeechAmount(coefficients, mitigated, damage) + damage * (extraPermyriad / 10_000d);
         amount *= LeechFactor(target.Effects[Stat.ResistLifeLeechPct]);
         if (amount <= 0) return;
         var rules = MonsterLeechFor(monster);
@@ -115,10 +131,6 @@ public static partial class Game
         ConfigureMinionLifeLeech(player, minion, leech.Timed, rules, now);
         leech.Timed.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
     }
-
-    static double MinionLeechAmount(DamagePacket coefficients, DamagePacket mitigated, int damage) =>
-        mitigated.MinTotal > 0 ? mitigated.Components.Sum(part => part.Range.Min * coefficients[part.Type].Min)
-            * damage / mitigated.MinTotal / 10_000d : 0;
 
     static bool KeepsMinionLifeLeech(SpawnedMonster monster) =>
         monster.Effects[Stat.LifeLeechDoesNotStopAtFullLife] != 0
@@ -144,13 +156,11 @@ public static partial class Game
         return active != 1 && MinionShieldLeeching(minion, now) ? full * active : full;
     }
 
-    static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now, bool attack)
+    static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, double amount, double now, bool attack)
     {
-        if (ReferenceEquals(coefficients, DamagePacket.Empty) || minion.MaximumShield == 0
+        if (minion.MaximumShield == 0
             || minion.ShieldPool.Full && !KeepsMinionShieldLeech(minion) && !(attack && KeepsMinionAttackShieldLeech(minion))
             || target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
-        double amount = MinionLeechAmount(coefficients, mitigated, damage);
         amount *= LeechFactor(target.Effects[Stat.ResistEnergyShieldLeechPct]);
         if (amount <= 0) return;
         var rules = MonsterLeechFor(minion.Monster, minion.MaximumShield);

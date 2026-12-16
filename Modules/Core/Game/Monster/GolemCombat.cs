@@ -1627,7 +1627,13 @@ public static partial class Game
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         bool targetWasFullLife = MonsterOnFullLife(target);
-        var ailmentHit = MinionAilmentConditions(player, target, now, !a.Attack.Spell && !a.Attack.Secondary,
+        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
+        var recovery = profile?.Recovery;
+        var leech = MinionHitLeech(recovery, target, now, mitigated, damage, critical,
+            curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0);
+        if (leech.Life > 0 && effects[Stat.CannotLeechWhenOnLowLife] != 0 && MonsterOnLowLife(g.Monster)) leech.Life = 0;
+        var ailmentHit = MinionAilmentConditions(player, target, now, attackHit,
             a.Attack.Spell, critical, targetWasFullLife, chaosDamage,
             key => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)), weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
@@ -1636,12 +1642,9 @@ public static partial class Game
         if (!critical) g.LastNonCriticalHitAt = now;
         else if (!a.Attack.Secondary && effects[Stat.OnslaughtOnCritDurationMs] is > 0 and var onslaught)
             GainMinionOnslaughtLocked(player, g, now, onslaught / 1000d);
-        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
         if (!a.Attack.Secondary)
             MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
-        var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
-        var recovery = profile?.Recovery;
         if (damage > 0)
             MinionGainsOnHitLocked(player, g, recovery, id, target, now,
                 curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
@@ -1649,13 +1652,9 @@ public static partial class Game
             GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
         if (damage > 0)
         {
-            int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
-                && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
-                ? (curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0)
-                    + (target.MaimedUntil > now ? effects[Stat.LifeLeechFromAttackDamagePermyriadVsMaimedEnemies] : 0) : 0;
-            bool instantLeech = attackHit && g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalLifeLeechIsInstant) > 0;
-            GrantMinionLifeLeech(player, g, target, recovery?.Life ?? DamagePacket.Empty, mitigated, damage, now, markLeech, instantLeech);
-            if (recovery is not null) GrantMinionShieldLeech(g, target, recovery.EnergyShield, mitigated, damage, now, attackHit);
+            if (leech.Life > 0)
+                GrantMinionLifeLeech(player, g, target, leech.Life, now, recovery?.WeaponLifeLeechInstant == true);
+            if (leech.Shield > 0) GrantMinionShieldLeech(g, target, leech.Shield, now, attackHit);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
