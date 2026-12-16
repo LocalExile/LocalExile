@@ -5,26 +5,44 @@
 /// </summary>
 public sealed class Zone
 {
+    EntityId? follows;
+    Func<EntityId, int?> reach = null!;
+    Action<EntityId>? entered;
+    Action<EntityId>? left;
+
     /// <summary>The entity that owns the zone (for automatic cleanup when that entity leaves the area).</summary>
     public EntityId? Owner { get; init; }
-    /// <summary>The entity the zone is centred on; null for a zone at <see cref="At"/>.</summary>
-    public EntityId? Follows { get; init; }
+    /// <summary>The entity the zone is centred on; null for a zone at <see cref="At"/>. Stays init-only for compiled mods;
+    /// use <see cref="SetRules"/> to retarget a live zone.</summary>
+    public EntityId? Follows { get => follows; init => follows = value; }
     /// <summary>The zone's centre when it follows no entity, or when that entity has no position this frame.</summary>
     public (int X, int Y) At { get; set; }
     /// <summary>The radius in cells, read on each membership update (it may change with stats).</summary>
     public required Func<int> Radius { get; init; }
     /// <summary>Whether the zone reaches an entity, and how far its body adds to the radius: null for one it never
     /// reaches (a friend of a hostile aura, a corpse).</summary>
-    public required Func<EntityId, int?> Reach { get; init; }
+    public required Func<EntityId, int?> Reach { get => reach; init => reach = value; }
     /// <summary>An entity came inside (in the area's frame, under the area's lock).</summary>
-    public Action<EntityId>? Entered { get; init; }
+    public Action<EntityId>? Entered { get => entered; init => entered = value; }
     /// <summary>An entity left, died or was removed.</summary>
-    public Action<EntityId>? Left { get; init; }
+    public Action<EntityId>? Left { get => left; init => left = value; }
+
+    /// <summary>Updates a retained zone's targeting and callbacks while keeping its init-only setters binary-compatible.</summary>
+    public void SetRules(EntityId? follows, Func<EntityId, int?> reach, Action<EntityId>? entered, Action<EntityId>? left)
+    {
+        this.follows = follows;
+        if (this.reach != reach) center = null;
+        this.reach = reach;
+        this.entered = entered;
+        this.left = left;
+    }
 
     internal readonly HashSet<EntityId> inside = [];
     internal (int X, int Y)? center;
     internal int radius = -1;
     internal object? source;
+    internal AreaZones? registered;
+    internal long registration;
 
     /// <summary>The entities inside since the last membership update.</summary>
     public IReadOnlyCollection<EntityId> Inside => inside;
@@ -41,15 +59,25 @@ public sealed class AreaZones(AreaGrid grid)
 {
     readonly List<Zone> zones = [];
     readonly List<EntityId> near = [];
+    readonly List<EntityId> insideSnapshot = [];
     public AreaGrid Grid => grid;
-    bool added;
+    bool added, updating;
+    long nextRegistration;
     long gridRevision;
 
+    /// <summary>Recheck membership after a change of team or another eligibility change without movement.</summary>
+    public void Invalidate() => added = true;
+
     public int Count => zones.Count;
+    public bool Contains(Zone zone) => ReferenceEquals(zone.registered, this);
 
     /// <summary>Adds a zone; its first members come at the next movement update.</summary>
     public Zone Add(Zone zone, object? source = null)
     {
+        if (Contains(zone)) return zone;
+        zone.registered?.Remove(zone);
+        zone.registered = this;
+        zone.registration = nextRegistration++;
         zone.source = source;
         zones.Add(zone);
         added = true;
@@ -59,11 +87,27 @@ public sealed class AreaZones(AreaGrid grid)
     /// <summary>Removes a zone without telling its owner who left: the owner ends what it gave them itself.</summary>
     public void Remove(Zone zone)
     {
-        zones.Remove(zone);
+        if (zones.Remove(zone)) Detach(zone);
+    }
+
+    static void Detach(Zone zone)
+    {
+        zone.registered = null;
+        zone.source = null;
+        zone.center = null;
+        zone.radius = -1;
         zone.inside.Clear();
     }
 
-    internal void Drop(object source) => zones.RemoveAll(z => ReferenceEquals(z.source, source));
+    internal void Drop(object source)
+    {
+        for (int i = zones.Count - 1; i >= 0; i--)
+            if (ReferenceEquals(zones[i].source, source))
+            {
+                Detach(zones[i]);
+                zones.RemoveAt(i);
+            }
+    }
 
     /// <summary>Removes every zone owned by or following <paramref name="owner"/> (e.g. a departed player).</summary>
     internal void DropOwner(EntityId owner)
@@ -72,7 +116,7 @@ public sealed class AreaZones(AreaGrid grid)
         {
             var zone = zones[i];
             if (zone.Owner != owner && zone.Follows != owner) continue;
-            zone.inside.Clear();
+            Detach(zone);
             zones.RemoveAt(i);
         }
     }
@@ -81,6 +125,17 @@ public sealed class AreaZones(AreaGrid grid)
     /// Entrants come in id order.</summary>
     public void Update(bool moved)
     {
+        if (updating) { added = true; return; }
+        updating = true;
+        try { Refresh(moved); }
+        finally { updating = false; }
+    }
+
+    void Refresh(bool moved)
+    {
+        // A callback can remove this zone or another one in the snapshot, even re-registering the same object.
+        long limit = nextRegistration;
+        bool Current(Zone zone) => Contains(zone) && zone.registration < limit;
         // A spawn or removal can update the grid before the movement pass reports any changes.
         long revision = grid.Revision;
         bool any = added || moved || revision != gridRevision;
@@ -88,25 +143,45 @@ public sealed class AreaZones(AreaGrid grid)
         added = false;
         foreach (var zone in zones.ToArray())
         {
+            if (!Current(zone)) continue;
             var center = zone.Follows is { } follows && grid.TryGet(follows, out var at, out _) ? at : zone.At;
             int radius = zone.Radius();
+            if (!Current(zone)) continue;
             if (!any && center == zone.center && radius == zone.radius) continue;
             zone.center = center;
             zone.radius = radius;
             List<EntityId>? left = null;
-            foreach (var id in zone.inside)
-                if (!Reaches(zone, id, center, radius)) (left ??= []).Add(id);
+            if (zone.inside.Count > 0)
+            {
+                insideSnapshot.Clear();
+                foreach (var id in zone.inside) insideSnapshot.Add(id);
+                for (int i = 0; i < insideSnapshot.Count; i++)
+                {
+                    if (!Current(zone)) break;
+                    var id = insideSnapshot[i];
+                    if (!Reaches(zone, id, center, radius)) (left ??= []).Add(id);
+                }
+            }
             if (left is not null)
-                foreach (var id in left) { zone.inside.Remove(id); zone.Left?.Invoke(id); }
+                foreach (var id in left)
+                {
+                    if (!Current(zone)) break;
+                    zone.inside.Remove(id);
+                    zone.Left?.Invoke(id);
+                }
+            if (!Current(zone)) continue;
             near.Clear();
             grid.Near(center, radius, near);
             near.Sort();
             foreach (var id in near)
-                if (!zone.inside.Contains(id) && Reaches(zone, id, center, radius))
+            {
+                if (!Current(zone)) break;
+                if (!zone.inside.Contains(id) && Reaches(zone, id, center, radius) && Current(zone))
                 {
                     zone.inside.Add(id);
                     zone.Entered?.Invoke(id);
                 }
+            }
         }
     }
 

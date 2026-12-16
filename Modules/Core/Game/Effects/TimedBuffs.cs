@@ -31,6 +31,20 @@ public static partial class Game
     // A running buff is sent again only when its end moves by at least this, as the kill Onslaught's is.
     const double TimedBuffRepresentSeconds = 1;
 
+    // Several independent rule IDs can publish the same source and row. Keep it until the last one ends.
+    static void RefreshTimedRow(Player player, TimedBuffSet set, ushort row, double now)
+    {
+        if (row == NoBuffRow) return;
+        double until = now;
+        lock (set)
+        {
+            foreach (var active in set.ById.Values)
+                if (active.Spec.Row == row && active.Applied && active.Until > until) until = active.Until;
+        }
+        if (until > now) player.Area.Buffs.Set(player.Id, new(row, player.Id, U68: Buff.Seconds(until - now)));
+        else player.Area.Buffs.Clear(player.Id, row, player.Id);
+    }
+
     /// <summary>A buff with the values of one of the client's BuffTemplates rows ("SentinelAdrenaline": Adrenaline
     /// with 100% more damage, 25% speeds, 10% physical damage reduction).</summary>
     public static BuffSpec BuffFromTemplate(string template)
@@ -110,17 +124,24 @@ public static partial class Game
         var set = TimedBuffs.GetOrCreateValue(player);
         bool statsDirty;
         bool present;
+        ushort retired = NoBuffRow;
         lock (set)
         {
             if (!set.ById.TryGetValue(spec.Id, out var buff)) set.ById[spec.Id] = buff = new();
             if (now + seconds <= buff.Until) return false;
             bool running = now < buff.Until;
             statsDirty = !running || !ReferenceEquals(buff.Spec, spec) || buff.Effect != effect;
+            if (buff.Applied && buff.Spec.Row != spec.Row)
+            {
+                retired = buff.Spec.Row;
+                buff.SentUntil = double.NegativeInfinity;
+            }
             buff.Spec = spec;
             buff.Effect = effect;
             buff.Until = now + seconds;
             present = !running || buff.Until - buff.SentUntil >= TimedBuffRepresentSeconds;
         }
+        RefreshTimedRow(player, set, retired, now);
         // Its stats start to count, or change, with this gain: the sources step reads them again.
         if (statsDirty) MarkPlayerStats(player, PlayerStatStep.Sources);
         // The client is told when the buff starts or its end moved enough; a gain on every hit otherwise costs nothing.
@@ -149,7 +170,7 @@ public static partial class Game
                     (ended ??= []).Add((id, buff.Spec.Row));
                     continue;
                 }
-                if (buff.Applied && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
+                if (buff.Applied && now < buff.SentUntil && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
                 bool started = !buff.Applied;
                 buff.SentUntil = buff.Until;
                 (updates ??= []).Add((id, buff.Spec.Row, started, buff.Until - now));
@@ -162,7 +183,7 @@ public static partial class Game
         {
             foreach (var (id, row) in ended)
             {
-                if (row != NoBuffRow) player.Area.Buffs.Clear(player.Id, row, player.Id);
+                RefreshTimedRow(player, set, row, now);
                 Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
             }
             MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -172,7 +193,7 @@ public static partial class Game
             foreach (var (id, row, started, remaining) in updates)
             {
                 if (started) Console.WriteLine($"[gateway] buff {id} started (timed buff)");
-                if (row != NoBuffRow) player.Area.Buffs.Set(player.Id, new(row, player.Id, U68: Buff.Seconds(remaining)));
+                RefreshTimedRow(player, set, row, now);
                 // Its end is a change of state nothing else announces: the presentations run again then.
                 PresentIn(player, remaining);
             }
@@ -249,7 +270,7 @@ public static partial class Game
         {
             if (!set.ById.Remove(buffId, out removed)) return false;
         }
-        if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id);
+        RefreshTimedRow(player, set, removed.Spec.Row, AreaTime(player));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
     }
