@@ -225,7 +225,8 @@ public static partial class Game
         // Previously generated copies do not carry the missing explicit row. Their native unique name still identifies them.
         const uint zanaName = 2258649698;
         var items = ItemsOf(player);
-        return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2);
+        return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2)
+            || (OldRing(PlayerInventories.Ring3) && Ring3Enabled(player, items.EquipmentSnapshot()));
 
         bool OldRing(byte row) => items.Items(row).Any(entry => entry.Item.Rarity == ItemRarity.Unique
             && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
