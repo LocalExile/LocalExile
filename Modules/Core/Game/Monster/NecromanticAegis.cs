@@ -10,10 +10,19 @@ public static partial class Game
         => GolemStat(owner, Stat.MinionsGetShieldStatsInsteadOfYou) != 0
             && ActiveOffHand(player) is { Type: { Class: "Shield" } type } shield ? (shield.Item, type) : null;
 
-    static void AddNecromanticShieldStats(Player player, IReadOnlyDictionary<uint, int> owner, Dictionary<uint, int> recipient)
+    static void AddNecromanticShieldStats(Player player, GolemState.Golem minion,
+        IReadOnlyDictionary<uint, int> owner, Dictionary<uint, int> recipient)
     {
         if (NecromanticShieldStats(player, owner) is not { } projected) return;
         foreach (var (key, value) in projected) AddProjectedShieldStat(recipient, key, value);
+        // The shield is shared. Ahn's Heritage and Malachai's Loop depend on the recipient's
+        // charges, including when it has no charge state yet. Never cache those totals on the item.
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
+        if (ChargeEffects.HasAny(projected, ChargeScaling.RuleStats))
+            foreach (var (key, value) in ChargeEffects.Expand(key => projected.GetValueOrDefault(key),
+                type => minion.CombatCharges?.Held(type) ?? 0, static _ => false,
+                ChargeScaling.Rules, includePhysicalReduction: false))
+                AddProjectedShieldStat(recipient, key, value);
     }
 
     static IReadOnlyDictionary<uint, int>? NecromanticShieldStats(Player player, IReadOnlyDictionary<uint, int> owner)
