@@ -38,6 +38,7 @@ public static partial class Game
         new(GearCondition.Frozen, Stat.PhysicalDamagePlusPctWhileFrozen, Stat.PhysicalDamagePlusPct),
         new(GearCondition.Cursed, Stat.MovementVelocityPlusPctWhileCursed, Stat.BaseMovementVelocityPlusPct),
         new(GearCondition.Cursed, Stat.AdditionalSpellBlockPctWhileCursed, Stat.BaseSpellBlockPct),
+        new(GearCondition.Cursed, Stat.AdditionalBlockPctWhileNotCursed, Stat.MonsterBaseBlockPct, Absent: true),
         new(GearCondition.Killed, Stat.MovementSpeedPlusPctIfEnemyKilledRecently, Stat.BaseMovementVelocityPlusPct),
         new(GearCondition.Critical, Stat.SpellDamagePlusPctIfHaveCritRecently, Stat.SpellDamagePlusPct),
         new(GearCondition.Killed, Stat.AttackSpeedPlusPctIfEnemyKilledRecently, Stat.AttackSpeedPlusPct),
@@ -108,7 +109,7 @@ public static partial class Game
         if (blocked && (effects[Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently] > 0
             || MinionRegeneration.TryGetValue(fighter, out var active) && active.Block is not null))
             (MinionRegeneration.GetOrCreateValue(fighter).Block ??= new()).Begin(now, RecentEvents.WindowSeconds, 1);
-        if (GearConditions(fighter)?.Needs(GearCondition.Defence) != true) return;
+        if (!WatchesItemEvent(fighter, GearCondition.Defence)) return;
         var events = MinionItemEvents.GetOrCreateValue(fighter);
         events.Record(StatConditions.BeenHit, now);
         if (blocked)
@@ -133,13 +134,13 @@ public static partial class Game
             (MinionRegeneration.GetOrCreateValue(fighter).Hit ??= new()).Begin(now, RecentEvents.WindowSeconds, 1);
         if (critical && effects[Stat.LifeRegenerationRatePerMinutePctIfCritInPast8Seconds] > 0)
             (MinionRegeneration.GetOrCreateValue(fighter).Critical ??= new()).Begin(now, 8, 1);
-        if (GearConditions(fighter)?.Needs(GearCondition.Offence) == true)
+        if (WatchesItemEvent(fighter, GearCondition.Offence))
             MinionItemEvents.GetOrCreateValue(fighter).RecordHit(now, critical);
     }
 
     static void RecordMinionItemKill(GolemState.Golem fighter, double now, bool cursed)
     {
-        if (GearConditions(fighter)?.Needs(GearCondition.Kill) != true) return;
+        if (!WatchesItemEvent(fighter, GearCondition.Kill)) return;
         var events = MinionItemEvents.GetOrCreateValue(fighter);
         events.Record(StatConditions.KilledEnemy, now);
         if (cursed) events.Record(StatConditions.KilledCursedEnemy, now);
@@ -151,7 +152,7 @@ public static partial class Game
         public readonly GearEffect[] Effects;
         readonly GearCondition watch;
 
-        public MinionGearConditions(Dictionary<uint, int> gear)
+        public MinionGearConditions(IReadOnlyDictionary<uint, int> gear)
         {
             List<GearEffect>? relevant = null;
             foreach (var effect in ConditionalGearEffects)
@@ -199,8 +200,16 @@ public static partial class Game
         }
     }
 
-    static readonly RuleTable<Dictionary<uint, int>, MinionGearConditions> MinionGearDependencies = new();
+    static readonly RuleTable<IReadOnlyDictionary<uint, int>, MinionGearConditions> MinionGearDependencies = new();
 
     static MinionGearConditions? GearConditions(GolemState.Golem fighter) =>
-        fighter.Gear.Count == 0 ? null : MinionGearDependencies.GetValue(fighter.Gear, static gear => new(gear));
+        GearConditions(fighter.Gear);
+
+    static MinionGearConditions? GearConditions(IReadOnlyDictionary<uint, int>? source) =>
+        source is { Count: > 0 } ? MinionGearDependencies.GetValue(source, static gear => new(gear)) : null;
+
+    static bool WatchesItemEvent(GolemState.Golem fighter, GearCondition kind) =>
+        GearConditions(fighter)?.Needs(kind) == true ||
+        (GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0 &&
+            GearConditions(fighter.Monster.Effects.Stats)?.Needs(kind) == true);
 }
