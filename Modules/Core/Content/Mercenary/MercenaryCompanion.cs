@@ -3070,6 +3070,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 5954)
+        {
+            ReleaseCompanionDarkBargainLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 11443 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } sphere)
         {
             var session = ProjectilesFor(player);
@@ -5046,6 +5052,59 @@ public sealed partial class MercenaryModule
             ApplyCompanionAreaDamageLocked(player, comp, effect, blast, death.At, death.Mark.Radius, now, false,
                 useOverrideBase: true, excludeTarget: death.Entity, sequence: pending.Sequence, lineOfSight: true, unavoidable: true);
             session.Enqueue(() => PublishMinionOutcomes(player));
+        }
+    }
+
+    static void ReleaseCompanionDarkBargainLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 5954, ordinary = 5955;
+        var actor = comp.Monster;
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, effect, actor.Level) is not { } native) return;
+        var parent = NativeMonsterSkillStats(catalog, ordinary, actor.Level);
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => native.GetValueOrDefault(key) + (support?.GetValueOrDefault(key) ?? 0);
+        // The mercenary row uses zero here to suppress payment in the no-skeleton case.
+        int percent = Math.Max(Get(Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage),
+            parent?.GetValueOrDefault(Stat.SkeletalChainsAoePctHealthDealtAsChaosDamage) ?? 0);
+        int chains = FinalChainCount((native.ContainsKey(Stat.NumberOfChains) ? 0 : parent?.GetValueOrDefault(Stat.NumberOfChains) ?? 0)
+            + Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
+        var origin = actor.Walk.Position(now);
+        var skeletons = (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player)
+            .Where(ally => ally.Area == player.Area && ally.PlayerLife > 0 && !ally.Closed && !ally.LeavingArea)
+            .SelectMany(ally => ally.Summons.Fighters.Values.Where(golem =>
+                golem.Definition.Kind is "Skeleton" or "VaalSkeleton" && GolemCurrent(ally, golem)
+                && golem.Monster is { Dead: false, Life: > 0 }))
+            .ToDictionary(golem => golem.Id, golem => golem.Monster);
+        var blasts = DarkBargainChain([.. skeletons.Select(pair =>
+            (pair.Key, pair.Value.Walk.Position(now), pair.Value.Life, pair.Value.MaxLife))], pending.Aim, origin, percent, chains);
+        if (blasts.Count == 0) blasts.Add((origin, 0, 0));
+        var skill = UnscaledBaseAttack(comp, effect, pending.Skill.Attack);
+        int basis = skill.AreaRadius > 0 ? (int)Math.Round(skill.AreaRadius) : 20;
+        int radius = SkillArea.Radius(basis, key => ActorScale.Add(key, actor.Effects[key], Get(key)), spell: true);
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        for (int i = 0; i < blasts.Count; i++)
+        {
+            var (at, _, id) = blasts[i];
+            session.ScheduleContact(ProjectileRuntime.Time(now + i * DarkBargainChainSeconds), Current, () =>
+            {
+                int paid = 0;
+                if (id != 0)
+                {
+                    if (skeletons[id] is not { Dead: false, Life: > 0 } skeleton
+                        || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), skeleton)) return;
+                    paid = DarkBargainLifePaid(skeleton.Life, skeleton.MaxLife, percent);
+                    skeleton.Life -= (uint)paid;
+                    player.Area.Life.Set(id, AreaLife.LifePool, skeleton.Life);
+                }
+                double more = id == 0 ? Math.Max(0, 1 + Get(Stat.SkeletalChainsNoMinionsDamagePlusPctFinal) / 100d) : 1;
+                var attack = skill with { Damage = skill.Damage.Add(DamageType.Chaos, new(paid, paid)) };
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, ProjectileWorldTime(player),
+                    pending.UseOffHand, useOverrideBase: true, damageScale: more, sequence: pending.Sequence, lineOfSight: true);
+                session.RainArt(ProjectileSession.Vector(at), id == 0 ? DarkBargainPlayerAo : DarkBargainSkeletonAo, 1.5, radius);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
         }
     }
 
