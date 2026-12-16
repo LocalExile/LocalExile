@@ -551,6 +551,8 @@ public static partial class Game
         poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
         if (bleedChance <= 0 && poisonChance <= 0) return;
         var victim = DamagingAilmentDefencesAt(player, now, Player);
+        int Source(uint stat) => effects[stat];
+        double durationMultiplier = MonsterIgnites.DurationMultiplier(Source);
         // Damaging ailments roll their base independently of the hit's roll, before victim mitigation.
         var rolled = hit.Roll(player.IncomingHitRandom);
         double physical = rolled[DamageType.Physical].Min;
@@ -570,9 +572,13 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
             int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
                 + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
-            double seconds = Ailments.BleedDurationSeconds
-                * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
+            double speed = Math.Max(0, 1 + ((double)Source(Stat.FasterBleedPct)
+                + Source(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100);
+            double duration = (double)Source(Stat.BaseBleedDurationPlusPct) + Source(Stat.BleedDurationPlusPct)
+                + Source(Stat.BaseAllAilmentDurationPlusPct);
+            double seconds = speed <= 0 ? 0 : Ailments.BleedDurationSeconds
+                * Math.Max(0, 1 + duration / 100) * durationMultiplier / speed;
+            player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more * speed
                 * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
                 * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
@@ -586,9 +592,12 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
             int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
                 + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
-            double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
-                * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
+            double speed = MonsterPoisons.Faster(Source);
+            if (speed <= 0) return;
+            double seconds = MonsterPoisons.BaseSeconds(Source) * durationMultiplier / speed
+                * (skillPoisonSeconds > 0 ? skillPoisonSeconds / Ailments.PoisonDurationSeconds : 1)
+                * Math.Max(0, 1 + Source(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
+            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed
                 * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
                 * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
