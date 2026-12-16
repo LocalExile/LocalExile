@@ -349,6 +349,14 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
+            if (IsSmite(gem.Effect))
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                    factor, factor, "mirage smite") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                ReleaseSmite(player, session, skillId, gem, origin, aim, chieftain.TargetId, criticalRoll, 0xffff,
+                    repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
+                return;
+            }
 
             bool hasProjectiles = wildStrikeFollowup is not null
                 || UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
