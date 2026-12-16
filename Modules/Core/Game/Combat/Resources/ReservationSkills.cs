@@ -484,7 +484,7 @@ public static partial class Game
         var skill = SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int Get(uint n) => GolemStat(skill.Stats, n) + GolemStat(playerStats, n);
-        if (DamageStats.Prohibited(DamageType.Fire, Get)) return;
+        if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return;
         // Overkill is already final hit damage. Only burning/DoT (including typed DoT multipliers) scales this burn.
         double dps = overkill * ReservationStat(player, aura, Stat.HeraldOfAshBurningPctOverkillDamagePerMinute) / 6000.0
             * Math.Max(0, 1 + (Get(Stat.BurnDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
