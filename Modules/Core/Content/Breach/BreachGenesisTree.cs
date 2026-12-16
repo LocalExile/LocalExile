@@ -1028,7 +1028,6 @@ public static partial class BreachGenesisTree
         ItemCatalog catalog, int ilvl, IReadOnlyDictionary<uint, int> stats, bool jewelEnabled, Random rng)
     {
         double armourPct = StatVal(stats, Stat.BrequelEquipmentFruitArmourChancePlusPct);
-        double weaponPct = StatVal(stats, Stat.BrequelEquipmentFruitWeaponChancePlusPct);
         double jewelleryPct = StatVal(stats, Stat.BrequelEquipmentFruitJewelleryChancePlusPct);
         double dexFinal = StatVal(stats, Stat.BrequelEquipmentFruitDexterityRequirementChancePlusPctFinal);
         double strFinal = StatVal(stats, Stat.BrequelEquipmentFruitStrengthRequirementChancePlusPctFinal);
@@ -1039,8 +1038,8 @@ public static partial class BreachGenesisTree
 
         foreach (var t in catalog.All)
         {
-            if (!ItemDrops.Droppable(t) || !ItemDrops.EquipmentClasses.Contains(t.Class)) continue;
-            if (t.DropLevel > ilvl) continue;
+            if (!ItemDrops.Droppable(t) || t.DropLevel > ilvl
+                || !ItemDrops.EquipmentClasses.Contains(t.Class) || !(IsArmourClass(t.Class) || IsJewelleryClass(t.Class))) continue;
             if (t.Class == "Jewel" && !jewelEnabled) continue;
 
             double w = 1.0;
@@ -1049,19 +1048,12 @@ public static partial class BreachGenesisTree
 
             // Broad category multiplier.
             if (IsArmourClass(t.Class)) w *= Math.Max(0.05, (100 + armourPct) / 100.0);
-            else if (IsWeaponClass(t.Class)) w *= Math.Max(0.05, (100 + weaponPct) / 100.0);
             else if (IsJewelleryClass(t.Class)) w *= Math.Max(0.05, (100 + jewelleryPct) / 100.0);
 
             // Specific slot multiplier.
             double slotPct = t.Class switch
             {
-                "One Hand Sword" or "Thrusting One Hand Sword" or "One Hand Axe" or "One Hand Mace" or "Sceptre" or "Dagger" or "Rune Dagger" or "Claw" =>
-                    StatVal(stats, Stat.BrequelEquipmentFruit1hWeaponChancePlusPct),
-                "Two Hand Sword" or "Two Hand Axe" or "Two Hand Mace" or "Staff" or "Warstaff" =>
-                    StatVal(stats, Stat.BrequelEquipmentFruit2hWeaponChancePlusPct),
-                "Bow" or "Wand" => StatVal(stats, Stat.BrequelEquipmentFruitRangedWeaponChancePlusPct),
                 "Shield" => StatVal(stats, Stat.BrequelEquipmentFruitShieldChancePlusPct),
-                "Quiver" => StatVal(stats, Stat.BrequelEquipmentFruitQuiverChancePlusPct),
                 "Helmet" => StatVal(stats, Stat.BrequelEquipmentFruitHelmetChancePlusPct),
                 "Body Armour" => StatVal(stats, Stat.BrequelEquipmentFruitBodyArmourChancePlusPct),
                 "Boots" => StatVal(stats, Stat.BrequelEquipmentFruitBootsChancePlusPct),
