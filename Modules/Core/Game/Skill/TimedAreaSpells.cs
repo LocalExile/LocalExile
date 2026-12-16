@@ -107,7 +107,7 @@ public static partial class Game
                 }
                 if (FrostBombEffect(effect))
                 {
-                    var pattern = CaptureFrostBomb(gem.Effect, source.Stats, CharacterPlayerStats(Player).GetValueOrDefault);
+                    var pattern = CaptureFrostBomb(gem.Effect, WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat), CharacterPlayerStats(Player).GetValueOrDefault);
                     if (suspendExtraAreas is not null && !sacrifice.Triggered)
                         SuspendFrostBomb(gem, source, aim, suspendExtraAreas, pattern, more, beidatMore);
                     ReleaseFrostBomb(pattern, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
