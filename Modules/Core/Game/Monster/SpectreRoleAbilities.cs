@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -20,6 +21,8 @@ public static partial class Game
     const int WarlordImmortalCall = 311;
     const ushort ImmortalCallBuff = 108;
     static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
+    const int ThunderbirdScreechCast = 11290, ThunderbirdScreechImpact = 11241, ThunderbirdScreechExposureImpact = 11242,
+        ThunderbirdDashCast = 11292, ThunderbirdDashGt1 = 11235, ThunderbirdDashGt2 = 11237, ThunderbirdDashZap = 7123;
     const int CannibalPartnerRadius = 60;
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
@@ -28,7 +31,7 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast
+        or DemonHarpyScreechCast or RhexScreechCast or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -63,9 +66,15 @@ public static partial class Game
         if (ability.Effect is SerpentShroud or NavalCannonImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
             or DemonHarpyScreechImpact or RhexScreechImpact
+            or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
+            or ThunderbirdDashGt1 or ThunderbirdDashGt2 or ThunderbirdDashZap
             or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3
             or EyrieArcherSpawnCrystal or EyrieArcherCrystalImpact)
             return false;
+        if (ability.Effect == ThunderbirdScreechCast)
+            return distance <= 32;
+        if (ability.Effect == ThunderbirdDashCast)
+            return distance <= 45;
         if (SpectreUtilityAction(ability.Effect)) return true;
         if (!HasPositiveDamage(ability.Attack.Damage)) return false;
         return Program.Skills is not { } catalog || IsSpectreEffectPlayable(catalog, fighter.Monster.Variety, ability.Effect);
@@ -170,6 +179,16 @@ public static partial class Game
             ReleaseWarlordImmortalCallLocked(player, fighter, immortalCall, now);
             return true;
         }
+        if (action.Ability.Effect == ThunderbirdScreechCast)
+        {
+            ReleaseThunderbirdScreechLocked(player, fighter, action, now);
+            return true;
+        }
+        if (action.Ability.Effect == ThunderbirdDashCast)
+        {
+            ReleaseThunderbirdDashLocked(player, fighter, action, now);
+            return true;
+        }
         if (action.Ability.Effect == SecretPoliceDaggersCast)
         {
             ReleaseSecretPoliceDaggersLocked(player, fighter, action, now);
@@ -242,6 +261,51 @@ public static partial class Game
             key => GolemStat(ic.Stats, key) + GolemStat(fighter.Own, key), DurationKinds(player, ic.Effect));
         if (seconds <= 0) return;
         AddMinionStatBuff(player, fighter, fighter, ImmortalCallBuff, fighter.Id, WarlordImmortalCallStats, seconds);
+    }
+
+    static void ReleaseThunderbirdScreechLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        var screech = fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechExposureImpact)
+            ?? fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechImpact);
+        if (screech is null) return;
+        var hit = MinionEchoImpact(fighter, action, screech);
+        double radius = Math.Max(screech.Radius, 28);
+        if (screech.Radius > 0) radius *= hit.Radius / screech.Radius;
+        var at = fighter.Monster.Walk.Position(now);
+        foreach (var (enemyId, enemy) in player.Area.MonstersNear(at, radius + 8).ToArray())
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
+                GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
+    }
+
+    static void ReleaseThunderbirdDashLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        var start = fighter.Monster.Walk.Position(now);
+        var end = start;
+        double dx = action.Aim.X - start.X, dy = action.Aim.Y - start.Y;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist > 1)
+        {
+            double maxDash = Math.Min(dist, 30);
+            var candidate = (start.X + (int)Math.Round(dx / dist * maxDash), start.Y + (int)Math.Round(dy / dist * maxDash));
+            if (GolemDashPath(player, fighter.Monster, start, candidate))
+            {
+                end = candidate;
+                fighter.Monster.Walk = player.NewMonsterWalk(fighter.Id, end.X, end.Y,
+                    fighter.Monster.Walk.Speed, LivingCollision.Size(fighter.Monster), false);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(fighter.Id, end.X, end.Y,
+                    worldZ: InstanceProtocol.FollowTerrainZ), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+            }
+        }
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdDashZap) is not { } zap) return;
+        var hit = MinionEchoImpact(fighter, action, zap);
+        double radius = Math.Max(zap.Radius, 20);
+        if (zap.Radius > 0) radius *= hit.Radius / zap.Radius;
+        foreach (var (enemyId, enemy) in player.Area.MonstersNear(end, radius + 8).ToArray())
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                && Dist(enemy.Walk.Position(now), end) <= radius + LivingCollision.Size(enemy))
+                GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
     }
 
     static void ReleaseSecretPoliceDaggersLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
