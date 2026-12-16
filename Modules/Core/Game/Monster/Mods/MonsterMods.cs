@@ -1157,7 +1157,9 @@ public static partial class Game
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
         if (effects[Stat.CannotRecoverLife] != 0) { m.Regen = 0; return; }
-        if (effects[Stat.NoLifeRegeneration] != 0) recovery = periodicRecovery = 0;
+        if (effects[Stat.NoLifeRegeneration] != 0
+            || (m.IsAlliedCompanion && effects[Stat.LifeRecoveryFromRegenerationIsNotApplied] != 0))
+            recovery = periodicRecovery = 0;
         if (effects[Stat.KeystoneVaalPact] != 0) recovery = periodicRecovery = spreadRecovery = 0;
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);

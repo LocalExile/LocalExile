@@ -2154,6 +2154,7 @@ public sealed partial class MercenaryModule
             healing += bonus.Life;
             shieldRegen += bonus.EnergyShield;
         }
+        if (Get(Stat.LifeRecoveryFromRegenerationIsNotApplied) != 0) healing = 0;
         comp.ShieldPool.Advance(now - elapsed, now, Get, alive: true, shieldCap);
         if (shieldRegen > 0) comp.ShieldPool.Gain(shieldRegen, shieldCap);
 
