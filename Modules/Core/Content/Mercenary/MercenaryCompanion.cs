@@ -3013,7 +3013,12 @@ public sealed partial class MercenaryModule
                 : (!pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
                 sequence: pending.Sequence);
-            if (attack.Ground is { } areaGround)
+            if (SkillsFor(player).EffectId(effect) == "VaalReapMercenary"
+                && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } reap)
+                PlaceCompanionBloodGroundLocked(player, comp, effect, center, attack.AreaRadius,
+                    Stat.BaseSecondarySkillEffectDuration, SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Secondary,
+                    defaultArt: 4, linger: reap.GetValueOrDefault(Stat.BloodGroundLeavingAreaLastsForMs) / 1000d);
+            else if (attack.Ground is { } areaGround)
                 AddCompanionGroundLocked(comp, effect, UnscaledBaseAttack(comp, effect, pending.Skill.Attack), center, Math.Max(attack.AreaRadius, areaGround.Radius), areaGround.Seconds, now);
             return false;
         }
