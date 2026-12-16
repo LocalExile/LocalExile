@@ -30,8 +30,9 @@ public static partial class Game
 
         int key = CooldownKey(player, source.Effect, source.Id);
         var state = CooldownStateLocked(player, key, cooldown, now);
-        if (!state.Ready || !RandomRolls.Chance(parent.Stats.GetValueOrDefault(BonespireChanceStat), 100, AreaRng(player))
-            || !state.TryUse(now, cooldown)) return;
+        if (!state.Ready || !RandomRolls.Chance(parent.Stats.GetValueOrDefault(BonespireChanceStat), 100, AreaRng(player))) return;
+        bool preventsCooldown = CooldownResetTriggered(player, source.Effect, source.Id, AreaRng(player));
+        if (!preventsCooldown && !state.TryUse(now, cooldown)) return;
 
         const string name = "Seize the Flesh";
         var damage = CaptureAreaAttack(player, source.Id, gem, AttackHand.Main, HandWeapon(player, AttackHand.Main), null, 1, 1, name);
@@ -41,7 +42,8 @@ public static partial class Game
         bool Active() => session.Active && player.PlayerLife > 0 && CurrentGameWork;
         player.CooldownSources[source.Effect] = source.Id;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;
-        state.ConfirmNativeUse(state.UseVersion, source.Id, synchronizeProgress: true);
+        if (preventsCooldown) state.SynchronizeNativeReset(source.Id, cooldown.BaseMilliseconds);
+        else state.ConfirmNativeUse(state.UseVersion, source.Id, synchronizeProgress: true);
         session.Enqueue(() => SendNativeCooldownRefresh(player));
 
         var points = BonespirePoints(player, at, radius, count, now);
