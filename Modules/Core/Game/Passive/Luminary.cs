@@ -446,7 +446,6 @@ public static partial class Game
             flat += effects[Stat.LifeRegenerationRatePerMinuteWhileOnLowLife];
             percent += effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife];
         }
-        if (effects[Stat.Strength] >= 400) percent += effects[Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength];
         if (body.Walk.Moving(now))
         {
             flat += effects[Stat.LifeRegenerationPerMinuteWhileMoving];
@@ -481,10 +480,8 @@ public static partial class Game
     {
         if (effects[Stat.YouHaveNoArmourOrEnergyShield] != 0 || effects[Stat.NoPhysicalDamageReductionRating] != 0)
             return 0;
-        int strength = Math.Max(0, effects[Stat.Strength]);
-        flat += effects[Stat.BasePhysicalDamageReductionRating] + (long)(strength / 2) * effects[Stat.XToArmourPer2Strength];
+        flat += effects[Stat.BasePhysicalDamageReductionRating];
         increased += CompanionGlobalDefences(effects) + effects[Stat.PhysicalDamageReductionRatingPlusPct]
-            + (long)(strength / 50) * effects[Stat.ArmourPlusPctPer50Str]
             + (emptyShield ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0);
         return Math.Max(0, flat) * Math.Max(0, 1 + increased / 100d)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100d)
@@ -516,8 +513,7 @@ public static partial class Game
         var effects = body.Effects;
         bool full = body.MaxLife > 0 && body.Life >= body.MaxLife;
         bool moving = body.Walk.Moving(now);
-        long increased = CompanionGlobalDefences(effects) + (Math.Max(0, effects[Stat.Intelligence]) / 10)
-            * ((long)effects[Stat.EvasionPlusPctPer10Intelligence] + effects[Stat.EvasionRatingPlusPctPer10Intelligence]);
+        long increased = CompanionGlobalDefences(effects);
         if (full) increased += effects[Stat.EvasionRatingPlusPctWhenOnFullLife];
         if (MonsterOnLowLife(body)) increased += effects[Stat.EvasionRatingPlusPctWhenOnLowLife];
         increased += moving ? effects[Stat.EvasionRatingPlusPctWhileMoving] : effects[Stat.EvasionRatingPlusPctWhileStationary];
@@ -628,8 +624,7 @@ public static partial class Game
         int attackCap = Cap(Stat.MaximumBlockPct);
         long attackBlock = (long)effects[Stat.MonsterBaseBlockPct] + effects[Stat.AdditionalBlockPct]
             + effects[Stat.AttackBlockPct]
-            + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0)
-            + (long)Math.Max(0, effects[Stat.Strength]) / 50 * effects[Stat.BlockChancePctPer50Strength];
+            + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0);
         if (effects[Stat.BlockChancePctVsCursedEnemies] != 0 && source.HasCurses && source.Curses.HasActive(now))
             attackBlock += effects[Stat.BlockChancePctVsCursedEnemies];
         if (effects[Stat.BlockChancePctVsTauntedEnemies] != 0 && TauntedForHit(player, source, now))
