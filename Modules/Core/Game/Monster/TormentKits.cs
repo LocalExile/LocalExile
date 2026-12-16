@@ -34,9 +34,16 @@ public static partial class Game
                     fresh = [new(source.Effect, attack with { SkillId = 0x4000 }, 0)];
                 fresh = BossKits.WithExtra(fresh, MonsterKits.ApplyMods(extra, mods, m.Level, 1));
             }
+            else if (fresh.Count == 0 && (MonsterKitHooks.HasAttackOverride(variety.Id, source.Effect) || MonsterKitHooks.HasKitCustomizers))
+            {
+                fresh = [new(source.Effect, attack with { SkillId = 0x4000 }, 0)];
+            }
         }
         else
             (fresh, _, _) = MonsterKits.ForOrdinary(player, variety, m.Level, source.Effect, mods, applyAuraStats: false);
+
+        if (fresh.Count > 0 && (MonsterKitHooks.HasAttackOverrides || MonsterKitHooks.HasKitCustomizers))
+            fresh = MonsterKitHooks.CustomizeKit(new(player, variety, m.Level, m.Rarity, !m.Hostile, mods), fresh);
 
         // Keep the client's skill slots and the AI's per-slot cooldowns intact.
         if (current.Length != fresh.Count) return false;

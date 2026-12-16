@@ -265,19 +265,24 @@ public static partial class Game
     // whether the monster turns its back for it (action_should_face_away_from_target). Without rig data: null, the
     // halfway release and the default point.
     public static MonsterRelease? MonsterReleaseFor(Player player, MonsterCatalog.Variety variety, int effect, int level,
-        SkillCatalog.MonsterProjectileInfo projectile, ushort sequence = MonsterActionSequence)
+        SkillCatalog.MonsterProjectileInfo projectile, ushort sequence = MonsterActionSequence) =>
+        MonsterReleaseFor(player, variety, effect, level, projectile, sequence, animationOverridden: false);
+
+    internal static MonsterRelease? MonsterReleaseFor(Player player, MonsterCatalog.Variety variety, int effect, int level,
+        SkillCatalog.MonsterProjectileInfo projectile, ushort sequence, bool animationOverridden)
     {
-        if (MonsterNativeCombatCues.BoulderRelease(variety, effect) is { } boulder) return boulder;
-        if (MonsterNativeCombatCues.PurifierRelease(variety, effect) is { } holySpray) return holySpray;
+        if (!animationOverridden && MonsterNativeCombatCues.BoulderRelease(variety, effect) is { } boulder) return boulder;
+        if (!animationOverridden && MonsterNativeCombatCues.PurifierRelease(variety, effect) is { } holySpray) return holySpray;
         var catalog = SkillsFor(player);
         var stats = catalog.EffectStats(effect, level);
         bool Has(uint name) => name is var key && stats.Any(s => s.Item1 == key && s.Item2 != 0);
         // A weapon-stanced monster (a Rogue Exile) plays its stance's clip for the skill's own row: Igna Phoenix's
         // Fireball is the Staff stance's SpellProjectileFire, not a root pool. The stance clips carry no position.
-        if (SkillAnimations.IsStanced(variety.Id) && SkillAnimations.Key(catalog, effect, DualWields(variety)) is { } key
+        if (SkillAnimations.IsStanced(variety.Id)
+            && (animationOverridden ? projectile.AnimationKey : SkillAnimations.Key(catalog, effect, DualWields(variety))) is { } key
             && SkillAnimations.StanceClip(variety.Id, SkillAnimations.StanceName(variety.Weapons), key, sequence) is { ContactFraction: double at } stanced)
             return new(stanced.Animation, at, null, Has(Stat.ActionShouldFaceAwayFromTarget));
-        var clip = (projectile.Variation == 0 ? MonsterCandidateCues.For(catalog, variety, effect, sequence)?.Clip : null)
+        var clip = (!animationOverridden && projectile.Variation == 0 ? MonsterCandidateCues.For(catalog, variety, effect, sequence)?.Clip : null)
             ?? catalog.MonsterContact(variety.Id, projectile.AnimationKey ?? "Melee", sequence, projectile.FallbackAnimationKey);
         if (clip is null) return null;
         var point = Has(Stat.ProjectileUsesContactPosition) ? clip.Point : null;
@@ -366,8 +371,25 @@ public static partial class Game
                 OnlyDamageType = element,
             };
         }
-        if (attack is { ReleaseEffect: int effect, Projectile: { } projectile } && monster.Variety is { } variety)
+        if (!string.IsNullOrEmpty(attack.AnimationKey) && monster.Variety is { } animVariety)
+        {
+            if (attack.Projectile is { } projectile)
+            {
+                var resolved = !string.Equals(projectile.AnimationKey, attack.AnimationKey, StringComparison.Ordinal)
+                    ? projectile with { AnimationKey = attack.AnimationKey } : projectile;
+                attack = attack with
+                {
+                    Release = MonsterReleaseFor(player, animVariety, attack.ReleaseEffect ?? attack.Effect ?? -1,
+                        monster.Level, resolved, sequence, animationOverridden: true),
+                };
+            }
+            else if (attack.Release is not null)
+                attack = attack with { Release = null };
+        }
+        else if (attack is { ReleaseEffect: int effect, Projectile: { } projectile } && monster.Variety is { } variety)
+        {
             attack = attack with { Release = MonsterReleaseFor(player, variety, effect, monster.Level, projectile, sequence) };
+        }
         return attack;
     }
 
@@ -1151,12 +1173,39 @@ public static partial class Game
             && (kit.Count > 0 || skill is not null || extraKit is { Count: > 0 });
         var combinedKit = BossKits.WithExtra(kit, refreshKit && extraKit is { Count: > 0 }
             ? MonsterKits.ApplyMods(extraKit, mods.Effects, level, 1) : extraKit);
-        if (!ReferenceEquals(combinedKit, kit)) fromOrdinaryKit = false;
+        bool useOrdinarySkillsCache = fromOrdinaryKit;
+        if (!ReferenceEquals(combinedKit, kit)) { fromOrdinaryKit = false; useOrdinarySkillsCache = false; }
         kit = combinedKit;
+        if (!scripted && !ownKit && scriptedSkills is null && ownedSkills is null
+            && (MonsterKitHooks.HasAttackOverrides || MonsterKitHooks.HasKitCustomizers))
+        {
+            var customizeCtx = new MonsterKitHooks.KitCustomizeContext(player, variety, level, rarity, friendly, mods.Effects);
+            if (kit.Count > 0)
+            {
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, kit);
+                if (!ReferenceEquals(customized, kit))
+                {
+                    kit = customized;
+                    useOrdinarySkillsCache = false;
+                }
+            }
+            else if (skill is not null && (MonsterKitHooks.HasAttackOverride(variety.Id, effect) || MonsterKitHooks.HasKitCustomizers))
+            {
+                IReadOnlyList<MonsterKitSkill> seed = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, seed);
+                if (!ReferenceEquals(customized, seed))
+                {
+                    kit = customized;
+                    useOrdinarySkillsCache = false;
+                }
+            }
+        }
+        if (kit.Count > 0 && kit[0].Effect == effect)
+            attack = kit[0].Attack;
         // The kit's first entry is the effect the default attack uses, given its own id in the kit: the actor needs that
         // list, not a second copy of the default attack under the hash-derived id. The stage skill stays: it is 0x0103.
         IReadOnlyList<GrantedSkill>? kitSkills = kit.Count > 0
-            ? (fromOrdinaryKit
+            ? (useOrdinarySkillsCache
                 ? MonsterKits.SkillsForOrdinary(player, variety, level, kit, mods.Effects)
                 : BossKits.SkillsOf(player, variety, level, kit, mods.Effects))
             : null;
@@ -1175,7 +1224,7 @@ public static partial class Game
         IReadOnlyList<(int Effect, ushort Id)> skillIds = skills is null ? []
             : [.. skills.Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge
                 ? (ge.Effect, s.Id) : (-1, (ushort)0)).Where(x => x.Item1 >= 0)];
-        List<(uint, int)>? stats = skill is null ? null : [.. attack.Stats()];
+        List<(uint, int)>? stats = skill is null ? null : [.. (kit.Count > 0 ? kit[0].Attack : attack).Stats()];
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
         // the life bars kept the base maximum and a unique showed full until its life fell below it (live 2026-10-21).
         foreach (var stat in MonsterModClientStats(mods.Effects, life, baseLife).Concat(extraStats ?? [])) (stats ??= []).Add(stat);
@@ -2599,6 +2648,7 @@ public static partial class Game
         if (m.ActionGeneration != action || m.SwingGeneration != action) return false;
         m.MeleeClock = null;
         if (m.Attack is not { InPlace: false, Release: null, Projectile: null, Summon: null, DualWielding: false } attack
+            || !string.IsNullOrEmpty(attack.AnimationKey)
             || m.Variety is not { } variety)
             return false;
         var catalog = SkillsFor(player);
@@ -2864,27 +2914,28 @@ public static partial class Game
             nativeClock = BeginMonsterMeleeClockLocked(player, m, action, begunSeq, begun, begun);
             if (ServerTrace.Ai) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) swings at the player from its walk-up, begun {AreaTime(player) - begun:0.000} s ago, attack time {begunSeconds:0.00} s");
             var strikeAim = a.Effect == ExileLightningStrikeEffect ? player.Walk.Position(begun) : ((int X, int Y)?)null;
+            double? begunCustomAnimContact = CustomAnimationContact(player, m, a, begunSeq);
             // A weapon-stanced monster's swing lands on its stance clip's contact, ahead of the native melee clock.
-            double? begunStance = StanceContact(player, m, a, begunSeq, "Melee");
+            double? begunStance = a.Release is null && string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, begunSeq, "Melee") : null;
             ushort? begunType = a.Effect is int begunEffect ? SkillsFor(player).ActionHash(begunEffect) : null;
             bool areaContact = begunType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction;
             var aimAtStart = areaContact ? (a.AreaAtSelf ? m.Walk : player.Walk).Position(begun) : default;
             if (AreaSetup.Runs(player) && !areaContact)
             {
-                bool useClock = nativeClock && begunStance is null;
-                double contactAt = useClock ? 0 : begun + begunSeconds * (begunStance
-                    ?? (m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5);
+                bool useClock = nativeClock && begunStance is null && begunCustomAnimContact is null;
+                double contactAt = useClock ? 0 : begun + begunSeconds * (ReleaseOrCustomContact(a, begunCustomAnimContact) ?? begunStance
+                    ?? (string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5);
                 QueueMonsterMeleeContact(player, cadence, id, m, action, begunSeq, a, useClock, contactAt, strikeAim);
                 return true;
             }
-            if (nativeClock && begunStance is null)
+            if (nativeClock && begunStance is null && begunCustomAnimContact is null)
             {
                 if (!await WaitMonsterMeleeContact(player, id, m, action)) return false;
             }
             else
             {
-                double begunContact = begunStance
-                    ?? (m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5;
+                double begunContact = ReleaseOrCustomContact(a, begunCustomAnimContact) ?? begunStance
+                    ?? (string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5;
                 if (!await WaitMonsterActionTime(player, id, m, action, begun + begunSeconds * begunContact)) return false;
             }
             if (areaContact)
@@ -3040,7 +3091,7 @@ public static partial class Game
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
             else if (a.ComboSteps is { Count: > 0 } && MonsterCandidateCues.IsDisgustVomit(m.Variety, a.Effect))
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterCandidateCues.DisgustVomitAnimation, from, aim);
-            else if (m.Variety is { } variety && MonsterCandidateCues.ForAttack(SkillsFor(player), variety, a, seq) is { } cue)
+            else if (string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety && MonsterCandidateCues.ForAttack(SkillsFor(player), variety, a, seq) is { } cue)
             {
                 if (a.Projectile is null)
                     a = a with { Release = new(cue.Clip.Animation, cue.Clip.ContactFraction!.Value, null, false), AreaHitsAllPlayers = true };
@@ -3510,22 +3561,24 @@ public static partial class Game
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
-        double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
-        if (stanceContact is null && a.Effect is int rain && MonsterBlastRain(rain) && m.Variety is { } archer
+        double? stanceContact = a.Release is null && string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, seq) : null;
+        if (stanceContact is null && string.IsNullOrEmpty(a.AnimationKey) && a.Effect is int rain && MonsterBlastRain(rain) && m.Variety is { } archer
             && SkillAnimations.Key(SkillsFor(player), rain, DualWields(archer)) is { } shotKey)
             stanceContact = SkillsFor(player).MonsterContact(archer.Id, shotKey, seq)?.ContactFraction;
+        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
+        double? releaseContact = ReleaseOrCustomContact(a, customAnimContact);
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
         if (AreaSetup.Runs(player) && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
-            bool useClock = meleeClock && stanceContact is null;
-            double contactAt = useClock ? 0 : startedAt + seconds * (a.Release?.Fraction ?? stanceContact ?? (walkUp && m.Variety is { } variety
+            bool useClock = meleeClock && stanceContact is null && customAnimContact is null;
+            double contactAt = useClock ? 0 : startedAt + seconds * (releaseContact ?? stanceContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5);
             QueueMonsterMeleeContact(player, cadence, id, m, action, seq, a, useClock, contactAt, beamAim);
             return true;
         }
-        if (meleeClock && stanceContact is null)
+        if (meleeClock && stanceContact is null && customAnimContact is null)
         {
             if (!await WaitMonsterMeleeContact(player, id, m, action)) return false;
         }
@@ -3535,7 +3588,7 @@ public static partial class Game
             // clock does not select this unused fallback or load the legacy contact corpus at its first swing.
             double? summonContact = a.Effect == CarrionQueenSpawnEffect && m.Variety is { } queen
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
-            double contact = a.Release?.Fraction ?? stanceContact ?? summonContact ?? (walkUp && m.Variety is { } variety
+            double contact = releaseContact ?? stanceContact ?? summonContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
             if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
@@ -3868,13 +3921,25 @@ public static partial class Game
             : attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
     }
 
+    static double? CustomAnimationContact(Player player, SpawnedMonster m, MonsterAttack a, ushort seq) =>
+        !string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } v
+            ? SkillsFor(player).MonsterContact(v.Id, a.AnimationKey, seq)?.ContactFraction : null;
+
+    static double? ReleaseOrCustomContact(MonsterAttack a, double? customAnimContact) =>
+        customAnimContact ?? a.Release?.Fraction;
+
     static SkillCatalog.MonsterProjectileInfo OrdinaryMonsterProjectileInfo(Player player, SpawnedMonster m, MonsterAttack a)
     {
         var skills = SkillsFor(player);
-        int count = BossKits.SkillProjectileCount(NativeMonsterSkillStats(skills, a.Effect ?? -1, m.Level))
-            + m.Mods.Effects.AdditionalProjectiles;
-        if (a.Effect is int eff && skills.MonsterProjectile(eff, includeWeaponAttacks: true) is { } native)
-            return native with { Count = count };
+        int count = Math.Max(1, BossKits.SkillProjectileCount(NativeMonsterSkillStats(skills, a.Effect ?? -1, m.Level))
+            + m.Mods.Effects.AdditionalProjectiles);
+        if (a.Effect is int eff)
+        {
+            if (skills.MonsterProjectile(eff, includeWeaponAttacks: true) is { } native)
+                return native with { Count = count };
+            if (BossKits.ArtShot(skills, eff, m.Level) is { } artShot)
+                return artShot with { Count = Math.Max(artShot.Count + m.Mods.Effects.AdditionalProjectiles, count) };
+        }
         int speed = skills.Projectile(OrdinaryRangedAttack.Arrow)?.Speed is > 0 and var s ? s : 3260;
         return new(OrdinaryRangedAttack.Arrow, speed, Lobbed: false, 1.0)
         {

@@ -349,6 +349,10 @@ public static class InstanceProtocol
         ushort flags, uint targetObjectId) =>
         [.. ActionStarted(objectId, posX, posY, targetX, targetY, skillId, sequence, flags, targetObjectId), .. ActionEnded(objectId)];
 
+    public static byte[] ActionStartedNow(uint objectId, int posX, int posY, int targetX, int targetY, ushort skillId, ushort sequence,
+        ushort flags, uint? targetObjectId = null) =>
+        [.. ActionStarted(objectId, posX, posY, targetX, targetY, skillId, sequence, flags, targetObjectId), .. ActionEnded(objectId)];
+
     public const ushort ActionTargetId = 0x1ad;
 
     /// <summary>

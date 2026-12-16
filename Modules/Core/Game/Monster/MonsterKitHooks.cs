@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -57,6 +59,47 @@ public static class MonsterKitHooks
     /// saved order, actor skill ids and continuation flags still come from the save; an entry is matched by effect.</summary>
     public delegate IReadOnlyList<MonsterKitSkill>? OwnedKitProvider(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> savedEffects);
 
+    /// <summary>Context passed to <see cref="KitCustomizer"/> when a non-scripted monster's kit is built or refreshed.</summary>
+    public readonly record struct KitCustomizeContext(
+        Player Player,
+        MonsterCatalog.Variety Variety,
+        byte Level,
+        MonsterRarity Rarity,
+        bool Friendly,
+        MonsterModEffects Modifiers);
+
+    /// <summary>Customizes a non-scripted monster's autonomous AI kit (reordering, adding, removing, or modifying
+    /// <see cref="MonsterKitSkill"/> entries) without marking the monster as scripted or disabling standard chase/attack AI.
+    /// Return the input list unchanged (or <c>null</c>) to leave the kit untouched.</summary>
+    public delegate IReadOnlyList<MonsterKitSkill>? KitCustomizer(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit);
+
+    /// <summary>Context passed to <see cref="AttackOverride"/> when a monster skill's <see cref="MonsterKitSkill"/> is built.</summary>
+    public readonly record struct AttackOverrideContext(
+        Player Player,
+        MonsterCatalog.Variety Variety,
+        byte Level,
+        MonsterRarity Rarity,
+        bool Friendly,
+        MonsterModEffects Modifiers);
+
+    /// <summary>Transforms a built <see cref="MonsterKitSkill"/> for a specific <c>(VarietyId, Effect)</c> pair
+    /// (custom poison/ailment chance and duration, cooldown, range, area radius, projectile metadata, custom <c>.act</c>
+    /// <see cref="MonsterAttack.AnimationKey"/>, or opting out of stock <see cref="MonsterSkillUse"/> side effects such as
+    /// Endurance Charges). Return the input skill unchanged (or <c>null</c>) to leave it untouched.</summary>
+    public delegate MonsterKitSkill? AttackOverride(AttackOverrideContext context, MonsterKitSkill skill);
+
+    sealed class AttackOverrideKeyComparer : IEqualityComparer<(string VarietyId, int Effect)>
+    {
+        public static readonly AttackOverrideKeyComparer Instance = new();
+        public bool Equals((string VarietyId, int Effect) x, (string VarietyId, int Effect) y) =>
+            x.Effect == y.Effect && string.Equals(x.VarietyId, y.VarietyId, StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode((string VarietyId, int Effect) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.VarietyId), obj.Effect);
+    }
+
+    static readonly ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> EmptyAttackOverrides =
+        ImmutableDictionary.Create<(string VarietyId, int Effect), ImmutableArray<AttackOverride>>(AttackOverrideKeyComparer.Instance);
+
     static readonly Lock Gate = new();
     static ImmutableArray<EffectFilter> effectFilters = [];
     static ImmutableArray<ComboBindingProvider> comboProviders = [];
@@ -65,6 +108,10 @@ public static class MonsterKitHooks
     static ImmutableArray<ContactOwner> contactOwners = [];
     static ImmutableArray<StateTransitionProvider> stateProviders = [];
     static ImmutableArray<OwnedKitProvider> ownedKitProviders = [];
+    // A kit build must see the same registrations for every slot, even during reload.
+    sealed record KitHooks(ImmutableArray<KitCustomizer> Customizers,
+        ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> Overrides);
+    static KitHooks kitHooks = new([], EmptyAttackOverrides);
     static int effectFilterVersion;
     static int comboProviderVersion;
 
@@ -75,6 +122,15 @@ public static class MonsterKitHooks
     public static bool HasContactOwners => !contactOwners.IsEmpty;
     public static bool HasStateProviders => !stateProviders.IsEmpty;
     public static bool HasOwnedKitProviders => !ownedKitProviders.IsEmpty;
+    public static bool HasKitCustomizers => !Volatile.Read(ref kitHooks).Customizers.IsEmpty;
+    public static bool HasAttackOverrides => !Volatile.Read(ref kitHooks).Overrides.IsEmpty;
+
+    public static bool HasAttackOverride(string varietyId, int effect)
+    {
+        if (string.IsNullOrEmpty(varietyId)) return false;
+        var map = Volatile.Read(ref kitHooks).Overrides;
+        return !map.IsEmpty && map.ContainsKey((varietyId, effect));
+    }
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
     public static int EffectFilterVersion => Volatile.Read(ref effectFilterVersion);
@@ -153,6 +209,43 @@ public static class MonsterKitHooks
         return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider); });
     }
 
+    /// <summary>Registers a non-scripted kit customizer that runs after stock <c>BossKits</c>/<c>MonsterKits</c>
+    /// construction without marking the monster as scripted.</summary>
+    public static IDisposable AddKitCustomizer(KitCustomizer customizer)
+    {
+        ArgumentNullException.ThrowIfNull(customizer);
+        lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Add(customizer) });
+        return new Token(() =>
+        {
+            lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Remove(customizer) });
+        });
+    }
+
+    /// <summary>Registers a per-<c>(VarietyId, Effect)</c> <see cref="MonsterKitSkill"/>/<see cref="MonsterAttack"/>
+    /// override. Multiple registrations for the same key compose in registration order.</summary>
+    public static IDisposable AddAttackOverride(string varietyId, int effect, AttackOverride transform)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(varietyId);
+        ArgumentNullException.ThrowIfNull(transform);
+        var key = (varietyId, effect);
+        lock (Gate)
+        {
+            var current = kitHooks.Overrides;
+            var list = current.TryGetValue(key, out var existing) ? existing.Add(transform) : [transform];
+            Volatile.Write(ref kitHooks, kitHooks with { Overrides = current.SetItem(key, list) });
+        }
+        return new Token(() =>
+        {
+            lock (Gate)
+            {
+                var current = kitHooks.Overrides;
+                if (!current.TryGetValue(key, out var existing)) return;
+                var updated = existing.Remove(transform);
+                Volatile.Write(ref kitHooks, kitHooks with { Overrides = updated.IsEmpty ? current.Remove(key) : current.SetItem(key, updated) });
+            }
+        });
+    }
+
     /// <summary>The first registered provider's kit for a restored own kit, or <c>null</c> when none answers.</summary>
     public static IReadOnlyList<MonsterKitSkill>? OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> savedEffects)
     {
@@ -218,6 +311,183 @@ public static class MonsterKitHooks
         return current;
     }
 
+    static readonly HashSet<string> LoggedNormalizeFailures = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConditionalWeakTable<object, object?> LoggedHookFailures = [];
+
+    static void LogHookFailureOnce(object hookKey, string message)
+    {
+        if (ServerTrace.Ai || LoggedHookFailures.TryAdd(hookKey, null))
+            Console.WriteLine(message);
+    }
+
+    static void LogNormalizeFailureOnce(string varietyId, string message)
+    {
+        if (ServerTrace.Ai)
+        {
+            Console.WriteLine(message);
+            return;
+        }
+        bool log;
+        lock (Gate)
+            log = LoggedNormalizeFailures.Count < 256 && LoggedNormalizeFailures.Add(varietyId);
+        if (log) Console.WriteLine(message);
+    }
+
+    /// <summary>Applies registered <c>(VarietyId, Effect)</c> attack overrides to a single built kit entry.</summary>
+    public static MonsterKitSkill ApplyAttackOverrides(AttackOverrideContext context, MonsterKitSkill skill) =>
+        ApplyAttackOverrides(context, skill, Volatile.Read(ref kitHooks));
+
+    static MonsterKitSkill ApplyAttackOverrides(AttackOverrideContext context, MonsterKitSkill skill, KitHooks hooks)
+    {
+        ArgumentNullException.ThrowIfNull(skill);
+        if (context.Variety is null || string.IsNullOrEmpty(context.Variety.Id)) return skill;
+        var map = hooks.Overrides;
+        if (map.IsEmpty) return skill;
+        if (!map.TryGetValue((context.Variety.Id, skill.Effect), out var list) || list.IsEmpty) return skill;
+        var current = skill;
+        for (int i = 0; i < list.Length; i++)
+        {
+            var hook = list[i];
+            try
+            {
+                if (hook(context, current) is { } next)
+                {
+                    ValidateAttackOverride(next.Attack, next.CooldownSeconds);
+                    current = next;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {skill.Effect}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        return current;
+    }
+
+    /// <summary>Applies per-skill attack overrides followed by registered <see cref="KitCustomizer"/> delegates to a
+    /// non-scripted monster's kit, normalizing actor <see cref="MonsterAttack.SkillId"/> slots when the kit changes.
+    /// Returns the original <paramref name="kit"/> reference when nothing changed.</summary>
+    public static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        var hooks = Volatile.Read(ref kitHooks);
+        var overrides = hooks.Overrides;
+        var customizers = hooks.Customizers;
+        if (overrides.IsEmpty && customizers.IsEmpty) return kit;
+
+        IReadOnlyList<MonsterKitSkill> current = kit;
+        bool changed = false;
+
+        if (!overrides.IsEmpty && current.Count > 0)
+        {
+            var overrideCtx = new AttackOverrideContext(context.Player, context.Variety, context.Level,
+                context.Rarity, context.Friendly, context.Modifiers);
+            MonsterKitSkill[]? copy = null;
+            for (int i = 0; i < current.Count; i++)
+            {
+                var entry = current[i];
+                if (entry is null) continue;
+                var updated = ApplyAttackOverrides(overrideCtx, entry, hooks);
+                if (!ReferenceEquals(updated, entry))
+                {
+                    if (copy is null)
+                    {
+                        copy = new MonsterKitSkill[current.Count];
+                        for (int j = 0; j < i; j++) copy[j] = current[j];
+                    }
+                    copy[i] = updated;
+                }
+                else if (copy is not null)
+                    copy[i] = entry;
+            }
+            if (copy is not null)
+            {
+                try
+                {
+                    current = NormalizeKitSkillIds(copy);
+                    changed = true;
+                }
+                catch (Exception ex)
+                {
+                    string varietyId = context.Variety?.Id ?? "<unknown>";
+                    LogNormalizeFailureOnce(varietyId, $"[monster-kit] AttackOverride normalization failed for '{varietyId}': {ex.GetType().Name}: {ex.Message}");
+                }
+            }
+        }
+
+        for (int i = 0; i < customizers.Length; i++)
+        {
+            var hook = customizers[i];
+            var view = current is MonsterKitSkill[] raw ? Array.AsReadOnly(raw) : current;
+            try
+            {
+                if (hook(context, view) is { } next && !ReferenceEquals(next, view))
+                {
+                    if (next.Count == 0 && current.Count > 0)
+                        throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
+                    if (next.Count > 0)
+                    {
+                        current = NormalizeKitSkillIds(next);
+                        changed = true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                string varietyId = context.Variety?.Id ?? "<unknown>";
+                LogHookFailureOnce(hook, $"[monster-kit] KitCustomizer failed for '{varietyId}': {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        return changed ? current : kit;
+    }
+
+    /// <summary>Ensures every entry in a customized kit has its slot-aligned actor <see cref="MonsterAttack.SkillId"/>
+    /// (<c>0x4000 + slot</c>), matching <c>BossKits.SkillsOf</c> and <c>MonsterKits.SkillsForOrdinary</c>.</summary>
+    public static IReadOnlyList<MonsterKitSkill> NormalizeKitSkillIds(IReadOnlyList<MonsterKitSkill> kit)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        if (kit.Count == 0) return Array.Empty<MonsterKitSkill>();
+        const int maxSlots = ushort.MaxValue - 0x4000 + 1;
+        if (kit.Count > maxSlots)
+            throw new ArgumentException($"Monster kit exceeds maximum of {maxSlots} actor skill slots.", nameof(kit));
+
+        // A read-only view may still wrap a mutable list owned by the caller.
+        var normalized = new MonsterKitSkill[kit.Count];
+        for (int i = 0; i < normalized.Length; i++)
+        {
+            var entry = kit[i];
+            if (entry is null || entry.Attack is null)
+                throw new ArgumentException($"Kit entry at slot {i} must have a non-null skill and attack.", nameof(kit));
+            ValidateSkillStats(entry.Attack, entry.CooldownSeconds, i);
+            ushort expectedId = (ushort)(0x4000 + i);
+            normalized[i] = entry.Attack.SkillId == expectedId
+                ? entry
+                : entry with { Attack = entry.Attack with { SkillId = expectedId } };
+        }
+        return Array.AsReadOnly(normalized);
+    }
+
+    static void ValidateAttackOverride(MonsterAttack? attack, double cooldownSeconds)
+    {
+        if (attack is null)
+            throw new ArgumentException("AttackOverride returned a MonsterKitSkill with null Attack.");
+        ValidateSkillStats(attack, cooldownSeconds, slot: null);
+    }
+
+    static void ValidateSkillStats(MonsterAttack attack, double cooldownSeconds, int? slot)
+    {
+        string prefix = slot is int s ? $"Kit entry at slot {s}" : "AttackOverride";
+        if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
+            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.Seconds must be finite and in [0.001, 3600].");
+        if (!double.IsFinite(attack.Range) || attack.Range < 0 || attack.Range > 10000)
+            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.Range must be finite and in [0, 10000].");
+        if (!double.IsFinite(attack.AreaRadius) || attack.AreaRadius < 0 || attack.AreaRadius > 10000)
+            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.AreaRadius must be finite and in [0, 10000].");
+        if (!double.IsFinite(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400)
+            throw new ArgumentOutOfRangeException(nameof(cooldownSeconds), $"{prefix} CooldownSeconds must be finite and in [0, 86400].");
+    }
+
     /// <summary>Clears all registered hooks when the Game module unloads.</summary>
     public static void Clear()
     {
@@ -230,6 +500,9 @@ public static class MonsterKitHooks
             contactOwners = [];
             stateProviders = [];
             ownedKitProviders = [];
+            LoggedHookFailures.Clear();
+            LoggedNormalizeFailures.Clear();
+            Volatile.Write(ref kitHooks, new([], EmptyAttackOverrides));
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
         }

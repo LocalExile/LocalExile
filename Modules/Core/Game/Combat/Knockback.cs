@@ -125,7 +125,11 @@ static partial class Game
         m.ActionGeneration++;
         // The executor/cadence release also clears SwingGeneration; a caller without an area keeps the old direct clear.
         if (area is not null) CancelMonsterAction(area, m);
-        else m.SwingGeneration = null;
+        else
+        {
+            m.SwingGeneration = null;
+            m.QueuedActionGeneration = null;
+        }
         m.BusyUntil = Math.Max(m.BusyUntil, now + KnockbackDelaySeconds);
     }
 
