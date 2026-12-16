@@ -1029,6 +1029,11 @@ public static partial class Game
     static bool HasMinionItemStats(GolemState.Golem fighter) =>
         fighter.Gear.Count > 0 || GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
 
+    // Dominating Blow retains the slain monster's affixes. A sentinel with no gear
+    // can still have on-hit charges and the recent-hit endurance generator.
+    static bool HasMinionChargeSources(GolemState.Golem fighter) =>
+        HasMinionItemStats(fighter) || fighter.InheritedMods.Mods.Count != 0;
+
     static void ApplyMinionItemCharges(Player player, GolemState.Golem fighter, ChargeEvent trigger,
         WeaponProfile weapon, double now, Random random)
     {
@@ -1062,7 +1067,7 @@ public static partial class Game
     static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now,
         Random random, bool suppressed = false)
     {
-        if (!HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         if (fighter.Monster.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] != 0)
             MinionChargeClocks.GetOrCreateValue(fighter).Hit(now);
         // Daresso's Defiance reads the effective charges before the hit takes them away.

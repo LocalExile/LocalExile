@@ -2153,7 +2153,7 @@ public static partial class Game
     static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
         GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
     {
-        if (!target.Hostile || !HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!target.Hostile || !HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
         var body = fighter.Monster;
         var effects = body.Effects;
         MinionChargeUses.TryGetValue(accepted, out var use);

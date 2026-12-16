@@ -21,7 +21,7 @@ public static partial class Game
     static bool StepMinionChargeClocks(Player player, GolemState.Golem fighter, double from, double now)
     {
         if (now <= from) return false;
-        if (!HasMinionItemStats(fighter))
+        if (!HasMinionChargeSources(fighter))
         {
             if (MinionChargeClocks.TryGetValue(fighter, out var old)) old.Timers?.Reset();
             return false;
