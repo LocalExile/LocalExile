@@ -123,11 +123,6 @@ public static partial class Game
         int minPhys = gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamage);
         int maxPhys = gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamage);
         int convertPct = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.ElementalStrikePhysicalDamagePctToConvert), 0, 100);
-        double convMin = minPhys * convertPct / 100d, convMax = maxPhys * convertPct / 100d;
-        var basePacket = DamagePacket.Of(chosenElement, convMin, convMax);
-        if (convertPct < 100)
-            basePacket = basePacket.Add(DamageType.Physical, new(minPhys - convMin, maxPhys - convMax));
-
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
