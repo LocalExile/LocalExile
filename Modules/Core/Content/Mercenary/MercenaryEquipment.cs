@@ -585,6 +585,9 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
+        if (items.Any(item => PlayerInventories.MercenarySlotAtX(item.X)?.EquipmentRow == PlayerInventories.Helmet
+            && ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods, Stat.DisableChestSlot) != 0))
+            items = [.. items.Where(item => PlayerInventories.MercenarySlotAtX(item.X)?.EquipmentRow != PlayerInventories.BodyArmour)];
         var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
         if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
             && ItemModStats.LocalValue(slot.i.Item, Program.Items.Mods, Stat.LocalRingDisableOtherRing) != 0) is >= 0 and var exclusive)
