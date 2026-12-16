@@ -53,6 +53,7 @@ public sealed partial class MercenaryModule
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
         public bool EarthquakePending;
+        public CompanionCyclone? Cyclone;
         public (MonsterAttack FirstHit, int Charges, double Expires)? Immolation;
         public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
         public readonly List<CompanionSummon> ActiveSummons = [];
@@ -196,6 +197,7 @@ public sealed partial class MercenaryModule
     }
     const int SteelskinAllyEffect = 10614;
 
+    sealed record CompanionCyclone(PendingCompanionAttack Attack, double Ends, double Interval, double WalkSpeed, double Next);
     sealed record CompanionDomination(Player Owner, CompanionRuntime Source, double Until, double SentinelSeconds, int Limit);
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, CompanionDomination>> CompanionDominations = new();
 
@@ -751,6 +753,13 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
+        if (combatEffects.Contains(2529) && !baseKit.Any(skill => skill.Effect == 2529))
+        {
+            var spin = BossKits.AttackFor(player, variety, merc.Level, 2529, (ushort)(0x4000 + baseKit.Count));
+            baseKit.Add(new(2529, spin with { Effect = 2529, AreaAtSelf = true, AreaRadius = 16,
+                Range = Math.Max(32, spin.Range), Use = null }, 0));
+        }
+
         if (combatEffects.Contains(8910) && !baseKit.Any(k => k.Effect == 8910))
         {
             var triggered = BossKits.AttackFor(player, variety, merc.Level, 8910, (ushort)(0x4000 + baseKit.Count));
@@ -1793,6 +1802,8 @@ public sealed partial class MercenaryModule
                 SyncCompanionBlasphemyAurasLocked(player, comp, now);
             }
 
+            StepCompanionCycloneLocked(player, comp, now, grace || player.PlayerLife == 0);
+
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
             if (!grace)
                 launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals, ref allyStatRefresh);
@@ -2681,7 +2692,8 @@ public sealed partial class MercenaryModule
                 || skill.Effect is 982 or 8910) continue;
             if (!IsReady(skill)) continue;
             if (!sightClear && !skill.Attack.AreaAtSelf) continue;
-            if (distance > skill.Attack.Range + targetSize + lockstepGrace) continue;
+            double reach = skill.Effect == 2529 ? Math.Max(skill.Attack.Range, 32) : skill.Attack.Range;
+            if (distance > reach + targetSize + lockstepGrace) continue;
             if (skill.MinRange > 0 && distance < skill.MinRange) continue;
 
             if (skill.Effect == MercenaryTables.MeleeFallbackEffect)
@@ -2796,7 +2808,12 @@ public sealed partial class MercenaryModule
 
         var aim = targetAt;
         uint? actionTargetId = targetId;
-        if (attack.Use is { Shape: MonsterSkillShape.Self })
+        if (skill.Effect == 2529)
+        {
+            actionTargetId = null;
+            aim = MonsterSkills.CycloneDestination(player, m, here, targetAt) ?? here;
+        }
+        else if (attack.Use is { Shape: MonsterSkillShape.Self })
         {
             if (MercenaryTables.AllyBuffOf(SkillsFor(player).EffectId(skill.Effect)) is not null)
             {
@@ -2841,8 +2858,22 @@ public sealed partial class MercenaryModule
         // A numbered action, as a monster's (Monsters: m.NextSequence()): its hits name it, so the client plays the
         // skill's own impact art on them.
         ushort sequence = m.NextSequence();
-        comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
+        var admitted = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence, guardRecipient);
+        if (skill.Effect == 2529)
+        {
+            var native = NativeMonsterSkillStats(SkillsFor(player), skill.Effect, m.Level);
+            int speedMore = native?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
+            double speed = m.Walk.Speed;
+            m.Walk.SetSpeed(speed * Math.Max(.25, 1 + speedMore / 100d), now);
+            m.Walk.Charge(aim.X, aim.Y, MonsterSkills.CycloneMaxDistance, now);
+            m.Walk.ChargesThrough = true;
+            double interval = Math.Clamp(duration * .5, .22, .5);
+            double ends = Math.Max(m.Walk.ArrivesAt, now + Math.Max(.45, interval * 2));
+            m.BusyUntil = Math.Max(m.BusyUntil, ends);
+            comp.Cyclone = new(admitted, ends, interval, speed, now + interval * .5);
+        }
+        else comp.PendingAttack = admitted;
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -4619,6 +4650,28 @@ public sealed partial class MercenaryModule
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
         player.Minions.Attacks.Remove(id);
         return true;
+    }
+
+    static void StepCompanionCycloneLocked(Player player, CompanionRuntime comp, double now, bool blocked)
+    {
+        if (comp.Cyclone is not { } cyclone) return;
+        var actor = comp.Monster;
+        bool interrupted = blocked || actor.ActionGeneration != cyclone.Attack.Generation || now < actor.FlinchUntil;
+        if (!interrupted && now >= cyclone.Next && cyclone.Next <= cyclone.Ends)
+        {
+            var attack = cyclone.Attack;
+            double radius = attack.ScaledAttack.AreaRadius > 0 ? attack.ScaledAttack.AreaRadius : 16;
+            ApplyCompanionAreaDamageLocked(player, comp, attack.Skill.Effect, attack.ScaledAttack,
+                actor.Walk.Position(now), radius, now, attack.UseOffHand, sequence: attack.Sequence, lineOfSight: true);
+            comp.Cyclone = cyclone with { Next = now + cyclone.Interval };
+        }
+        if (!interrupted && now < cyclone.Ends) return;
+        comp.Cyclone = null;
+        actor.Walk.ChargesThrough = false;
+        actor.Walk.SetSpeed(cyclone.WalkSpeed, now);
+        if (!interrupted)
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(comp.EntityId), "Mercenary Cyclone ends",
+                comp.EntityId, actor, WorldId: comp.EntityId));
     }
 
 }
