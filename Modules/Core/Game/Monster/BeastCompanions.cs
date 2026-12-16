@@ -288,11 +288,27 @@ public static partial class Game
         // The native attack durations on the monster were computed once, at spawn.
         public readonly MonsterModEffects Initial = initial;
         public (bool Owner, int Endurance, int Frenzy, int Power) Charges;
+        public int? OwnerInputs;
     }
 
     static readonly RuleTable<BeastCompanions.ActiveBeast, BeastModifiers> BeastSnapshots = new();
 
-    static void RefreshBeastModifiers(Player player, BeastCompanions.ActiveBeast active, double now)
+    static int BeastOwnerInputs(IReadOnlyDictionary<uint, int> stats, bool recent)
+    {
+        // The stat graph can mutate its dictionary in place. Avoid rebuilding the body when
+        // unrelated player stats change, and include the end of the recent summon window.
+        var hash = new HashCode();
+        hash.Add(recent && HasRecentCreationEffects(stats));
+        hash.Add(GolemStat(stats, Stat.Dexterity));
+        if (GolemStat(stats, Stat.MinionCriticalStrikeChancePlusPctPerMaximumPowerCharge) != 0)
+            hash.Add(OwnerMaximumPowerCharges(stats));
+        foreach (var (key, value) in stats)
+            if (value != 0 && Stats.Name(key).StartsWith("minion", StringComparison.Ordinal))
+                hash.Add((key, value));
+        return hash.ToHashCode();
+    }
+
+    static void RefreshBeastModifiers(Player player, BeastCompanions.ActiveBeast active, double now, bool tick = false)
     {
         ExpireBeastChargesLocked(player, active, now);
         var body = active.Monster;
@@ -304,10 +320,14 @@ public static partial class Game
             ? (follows, Count(ChargeType.Endurance), Count(ChargeType.Frenzy), Count(ChargeType.Power))
             : default;
         int herald = BeastHeraldMovement(player, stats);
-        if (snapshot.Charges == counts && active.HeraldMovementBonus == herald
-            && (!active.RecentMovementPending || now < active.SummonedAt + RecentEvents.WindowSeconds)) return;
+        bool recent = now < active.SummonedAt + RecentEvents.WindowSeconds;
+        int? inputs = tick ? BeastOwnerInputs(stats, recent) : snapshot.OwnerInputs;
+        bool changed = snapshot.OwnerInputs is int previous && inputs != previous;
+        snapshot.OwnerInputs = inputs;
+        if (!changed && snapshot.Charges == counts && active.HeraldMovementBonus == herald
+            && (!active.RecentMovementPending || recent)) return;
         snapshot.Charges = counts;
-        if (now >= active.SummonedAt + RecentEvents.WindowSeconds) active.RecentMovementPending = false;
+        if (!recent) active.RecentMovementPending = false;
         active.HeraldMovementBonus = herald;
         var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
@@ -340,7 +360,7 @@ public static partial class Game
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
-            else RefreshBeastModifiers(player, active, now);
+            else RefreshBeastModifiers(player, active, now, tick: true);
         }
 
         if (InTown(player))
@@ -403,8 +423,12 @@ public static partial class Game
                         SourceSkill = summon.SkillId, SkillStats = summon.SkillStats, Intrinsic = native.Effects,
                         SummonedAt = prepared.SummonedAt,
                         HeraldMovementBonus = BeastHeraldMovement(player, ownerStats),
-                        RecentMovementPending = ownerStats.GetValueOrDefault(Stat.MinionSummonedRecentlyMovementSpeedPlusPct) != 0,
+                        RecentMovementPending = HasRecentCreationEffects(ownerStats),
                     };
+                BeastSnapshots.Add(player.Beasts.Active, new(m.Mods.Effects)
+                {
+                    OwnerInputs = BeastOwnerInputs(ownerStats, recent: true),
+                });
             }, ownedCurrent: () => Current() && BeastPendingCurrentLocked(player, summon, rules)
                 && CanHaveOtherMinions(player) && DarkMonarchAllows("Beast", StatSourceValues(player)));
         if (Current())
