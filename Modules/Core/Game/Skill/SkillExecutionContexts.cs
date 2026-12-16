@@ -162,7 +162,7 @@ public static partial class Game
             || IsFallingStorm(player, effect) || CremationEffect(effectId)
             || DetonateDeadEffect(effectId) || VolatileDeadEffect(effectId)
             || CurseCatalog.All.ContainsKey(effectId) || IsContagionEffect(effectId)
-            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId)
+            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId) || IsBrandsurge(player, effect)
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect)
             || effectId is WitherEffect or ForceWallEffect or FlameWallEffect or FrostShieldEffect or SigilOfPowerEffect
                 or CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
@@ -221,7 +221,6 @@ public static partial class Game
         }
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
-        if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return "this clone arrow skill has no spell-totem executor";
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;

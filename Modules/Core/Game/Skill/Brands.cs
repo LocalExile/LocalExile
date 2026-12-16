@@ -180,6 +180,7 @@ public static partial class Game
         public ushort OverchargeSkillId;
         public SupportedGem? OverchargeGem;
         internal PlacedAreaHit? OverchargePlacement;
+        public TotemState.Totem? OverchargeTotem;
         public int OverchargeFasterActivationPctPerSec;
         public int OverchargeFasterDurationPctPerSec;
         public double OverchargeDamageMore = 1;
@@ -844,8 +845,28 @@ public static partial class Game
         return released;
     }
 
+    static (int X, int Y)? BrandsurgeTotemAim(Player player, (int X, int Y) origin, double range, double now)
+    {
+        if (!BrandStates.TryGetValue(player, out var state)) return null;
+        (int X, int Y)? nearest = null;
+        foreach (var brand in state.Brands)
+        {
+            if (brand.Overcharged) continue;
+            var at = BrandsurgeTarget(player, brand, now);
+            double distance = Dist(origin, at);
+            if (distance > range) continue;
+            nearest = at;
+            range = distance;
+        }
+        return nearest;
+    }
+
+    static (int X, int Y) BrandsurgeTarget(Player player, ActiveBrand brand, double now) =>
+        brand.Attached && player.Area.Monsters.TryGetValue(brand.AttachedMonsterId, out var target) && !target.Dead
+            ? target.Walk.Position(now) : brand.At;
+
     static Task ReleaseBrandsurge(Player player, ushort skillId, SupportedGem surgeGem,
-        (int X, int Y) to, Func<bool> current, (int X, int Y)? origin = null)
+        (int X, int Y) to, Func<bool> current, (int X, int Y)? origin = null, TotemState.Totem? totem = null)
     {
         return SendWorldBatch(player, [], admission =>
         {
@@ -853,14 +874,15 @@ public static partial class Game
                 || !current()) return null;
             var bytes = new WorldRecordBuilder(player, admission);
             double now = AreaTime(player);
-            ApplyBrandsurgeLocked(player, skillId, surgeGem, origin ?? player.Walk.Position(now), player.Id, to, now, bytes);
+            ApplyBrandsurgeLocked(player, skillId, surgeGem, totem?.At ?? origin ?? player.Walk.Position(now),
+                totem?.Id ?? player.Id, to, now, bytes, totem: totem);
             return bytes.Count > 0 ? bytes.Build() : null;
         });
     }
 
     static void ApplyBrandsurgeLocked(Player player, ushort skillId, SupportedGem surgeGem,
         (int X, int Y) from, uint casterId, (int X, int Y) to, double now, WorldRecordBuilder bytes,
-        PlacedAreaHit? placement = null)
+        PlacedAreaHit? placement = null, TotemState.Totem? totem = null)
     {
         if (!BrandStates.TryGetValue(player, out var state) || state.Brands.Count == 0) return;
         int fasterAct = BrandStat(surgeGem.Stats, "brand_detonate_faster_activation_%_per_second");
@@ -874,9 +896,8 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         foreach (var brand in state.Brands.ToArray())
         {
-            var at = brand.Attached && player.Area.Monsters.TryGetValue(brand.AttachedMonsterId, out var target)
-                && !target.Dead ? target.Walk.Position(now) : brand.At;
-            if (Dist(at, to) > 100) continue;
+            var at = BrandsurgeTarget(player, brand, now);
+            if (Dist(at, to) > 100 || totem is not null && brand.Overcharged) continue;
             if (!StepBrandLocked(player, session, state, brand, playerStats, now, bytes, attachOnGround: false)
                 || !state.Brands.Contains(brand)) continue;
             if (brand.Attached && double.IsFinite(brand.NextActivationAt))
@@ -892,6 +913,7 @@ public static partial class Game
             brand.OverchargeSkillId = skillId;
             brand.OverchargeGem = surgeGem;
             brand.OverchargePlacement = placement;
+            brand.OverchargeTotem = totem;
             brand.OverchargeFasterActivationPctPerSec = fasterAct;
             brand.OverchargeFasterDurationPctPerSec = fasterDur;
             brand.OverchargeDamageMore = dmgMore;
@@ -2206,7 +2228,8 @@ public static partial class Game
                 || m.OwnerId is not null || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), at) > radius) continue;
             DealBrandSpellHitLocked(player, brand.OverchargeSkillId, surgeGem, playerStats, multipliers, id, m,
-                now, brand.OverchargeDamageMore, brand.OverchargeDamageMore, label: "Brandsurge", placement: brand.OverchargePlacement);
+                now, brand.OverchargeDamageMore, brand.OverchargeDamageMore, label: "Brandsurge",
+                placement: brand.OverchargePlacement, totem: brand.OverchargeTotem);
         }
     }
 
@@ -2354,7 +2377,7 @@ public static partial class Game
             };
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
-        int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
+        int witheredElemental = playerHit ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
             PenetrationAgainst(player, monsterId, now, pen),
             hitRolls.InvertsResistance(AreaRng(player), gem.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)), AreaRng(player), trapOrMine: placement is not null,
@@ -2458,7 +2481,7 @@ public static partial class Game
         {
             CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: playerHit, stun: stun,
                 skill: gem.Stats);
-            if (placement is null && applied.Life == 0 && ConsumeDevouredCorpseLocked(player, monsterId, m, now))
+            if (playerHit && applied.Life == 0 && ConsumeDevouredCorpseLocked(player, monsterId, m, now))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(monsterId), "brand devours corpse",
                     WorldId: monsterId, RemovesObject: true));
         }
