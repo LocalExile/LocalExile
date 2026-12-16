@@ -117,7 +117,7 @@ public static partial class Game
         state.Rules = CombatLifetime;
         state.Source = source;
         state.Duration = duration;
-        state.Until = now + duration;
+        state.Until = now + duration / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         state.LifeSpent = 0;
         state.RefreshThreshold = Math.Max(0, gem.Stats.GetValueOrDefault(Stat.BloodSurgeRefreshOnTotalLifeSpent));
         PresentCorruptingFeverBuffLocked(player, state, now);
@@ -170,7 +170,7 @@ public static partial class Game
         state.LifeSpent += lifeSpent;
         if (state.LifeSpent < state.RefreshThreshold) return;
         state.LifeSpent = 0;
-        state.Until = now + state.Duration;
+        state.Until = now + state.Duration / RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         PresentCorruptingFeverBuffLocked(player, state, now);
     }
 
