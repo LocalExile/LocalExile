@@ -417,7 +417,9 @@ public static partial class MapEssences
                             area.Monoliths.Add(await SpawnEncasedPreviews(player, monolith));
                         }
                     Keep(player, area);
-                    if (count > 0) Console.WriteLine($"[map-content] essences area={player.Layout.Id} level={level}: placed {area.Monoliths.Count}/{count}");
+                    if (count > 0) Console.WriteLine($"[map-content] essences area={player.Layout.Id} level={level}: placed {area.Monoliths.Count}/{count}"
+                        + string.Concat(area.Monoliths.Select(m => $"; 0x{m.Id:x} at ({m.X}, {m.Y}) "
+                            + string.Join(",", m.Essences.Select(e => MapEssenceCatalog.Find(e)?.Item.Split('/')[^1] ?? $"#{e}")))));
                 }
             }
             bool respawned = false;
