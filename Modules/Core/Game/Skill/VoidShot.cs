@@ -152,7 +152,8 @@ public static partial class Game
             CaptureSkillCriticalRoll(player, source.Id),
             SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
                 extraBaseCrit: 0, caster: playerStats),
-            SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats, AttackHand.Main));
+            SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats, AttackHand.Main),
+            WeaponFor(player).LocalSources);
         int epoch = player.ProjectileEpoch;
         session.ReleaseNow(new(profile, actor, actor, 1, origin, destination)
         {
@@ -173,7 +174,7 @@ public static partial class Game
     }
 
     internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SupportedHitInputs Inputs,
-        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult);
+        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, IReadOnlyDictionary<uint, int>? WeaponLocal);
 
     // The hit of an attack an item triggers, from the inputs every supported attack uses: the weapon's damage before any
     // increase and the skill's own share of it and of added damage. Only a random element is rolled for each target.
@@ -215,8 +216,9 @@ public static partial class Game
         var rng = AreaRng(player);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
             elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
-        var mods = HitResistMods(playerStats, gem.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
+        var local = snapshot is null ? (weapon ?? WeaponFor(player)).LocalSources : snapshot.WeaponLocal;
+        var mods = HitResistMods(playerStats, gem.Stats, local);
+        var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
         var criticalRoll = snapshot is null ? CaptureSkillCriticalRoll(player, skillId) : snapshot.CriticalRoll;
         int critChance = snapshot?.CritChance ?? SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);

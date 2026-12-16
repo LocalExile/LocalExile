@@ -170,9 +170,9 @@ public static partial class Game
             : DamagePacket.Empty;
 
         var rng = AreaRng(player);
-        var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true);
+        var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true, area: true);
         var mods = HitResistMods(playerStats, source.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, true, source.Stats);
+        var penetration = Penetration.Of(playerStats, Stats, attack: false, source.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);

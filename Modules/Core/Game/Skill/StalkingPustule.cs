@@ -95,7 +95,7 @@ public static partial class Game
         var rng = AreaRng(player);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true, area: true);
         var mods = HitResistMods(playerStats, gem.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
+        var penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);

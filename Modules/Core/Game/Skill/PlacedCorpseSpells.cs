@@ -201,7 +201,7 @@ public static partial class Game
             double addedEffectiveness = SkillsFor(Player).DamageCoefficients(supported.Effect, supported.Level).Added / 10000d;
             var rng = AreaRng(Player);
             var hitRolls = HitRollsFor(caster).ForSkill(own.GetValueOrDefault, spell: false,
-                elementalSkill: IsElementalSkill(Player, supported.Effect));
+                elementalSkill: IsElementalSkill(Player, supported.Effect), area: true);
             var mods = HitResistMods(caster, own);
             var penetration = Penetration.Of(caster, Stats, false, own);
             var ailmentRows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, packet, conversion, Get);
@@ -227,7 +227,7 @@ public static partial class Game
                 bool critical = scavenging && CanCritTarget(monster, caster, now)
                     && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
                         own, attack: false, skillRoll: criticalRoll, playerStats: caster);
-                var rolled = contact.Roll(rng, hitRolls.DamageExtraRolls);
+                var rolled = hitRolls.RollWithExtraRolls(contact, rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {
                     rolled = hitRolls.ForCriticalStrike(critical, caster, own).ApplyDamageMultiplier(rolled, rng);
