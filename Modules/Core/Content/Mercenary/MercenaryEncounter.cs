@@ -873,8 +873,9 @@ public sealed partial class MercenaryModule
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
         byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
     {
+        var encounterEffects = rolled is { Count: > 0 } ? MercenaryTables.EncounterEffectsFromRolled(rolled) : [];
         var effects = rolled is { Count: > 0 }
-            ? MercenaryTables.EffectsFromRolled(rolled, encounter: true)
+            ? encounterEffects.Select(e => e.Effect).ToArray()
             : MercenaryTables.SkillsOf(build, level, new Random(unchecked(seed * 397 ^ build.Row)));
         var kit = BossKits.KitFromEffects(player, variety, level, effects);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
@@ -883,15 +884,28 @@ public sealed partial class MercenaryModule
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
-        if (area is null) return kit;
-        bool onslaught = area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
-        int cdr = area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct);
-        if (!onslaught && cdr == 0) return kit;
-        return [.. kit.Select(k => k with
+        bool onslaught = area?.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
+        int cdr = area?.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct) ?? 0;
+        if (!onslaught && cdr == 0 && !encounterEffects.Any(e => e.AdditionalProjectiles > 0)) return kit;
+        return [.. kit.Select(k =>
         {
-            Attack = onslaught ? k.Attack with { Seconds = k.Attack.Seconds / 1.2 } : k.Attack,
-            CooldownSeconds = cdr != 0 && k.CooldownSeconds > 0
-                ? Math.Max(0.2, k.CooldownSeconds / Math.Max(0.2, 1.0 + cdr / 100.0)) : k.CooldownSeconds,
+            var attack = k.Attack;
+            if (onslaught) attack = attack with { Seconds = attack.Seconds / 1.2 };
+            int extra = encounterEffects.FirstOrDefault(e => e.Effect == k.Effect).AdditionalProjectiles;
+            if (extra > 0 && attack.Projectile is { } projectile)
+            {
+                attack = attack with { Projectile = projectile with
+                {
+                    Count = Math.Max(1, projectile.Count) + extra,
+                    SpreadRadians = projectile.SpreadRadians == 0 ? 0.45 : projectile.SpreadRadians,
+                } };
+            }
+            return k with
+            {
+                Attack = attack,
+                CooldownSeconds = cdr != 0 && k.CooldownSeconds > 0
+                    ? Math.Max(0.2, k.CooldownSeconds / Math.Max(0.2, 1.0 + cdr / 100.0)) : k.CooldownSeconds,
+            };
         })];
     }
 
