@@ -209,7 +209,8 @@ public static partial class Game
             double delay = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => spectre.Monster.Effects[key], Own);
             var (loop, _) = StormCallArt(Own(Stat.SkillArtVariation));
             System.Diagnostics.Debug.Assert(Own(Stat.BaseSkillEffectDuration) == 1000);
-            Place(at, effect, delay, loop ?? "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao");
+            Place(at, effect, delay, loop ?? "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao",
+                duration: Math.Max(MarkerLifetime, delay + 1));
             return true;
         }
         if (effect == CannibalCremation)

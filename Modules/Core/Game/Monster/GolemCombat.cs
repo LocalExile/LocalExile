@@ -46,6 +46,7 @@ public static partial class Game
     const int SpectreSpectralThrow = 2927;
     const int SpectreColdFlameDash = 4977;
     const int SpectreIceShield = 2339;
+    static readonly object SpectreIceShieldSource = new();
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -1033,7 +1034,7 @@ public static partial class Game
             ushort row = BuffRows.Find("new_arctic_armour");
             System.Diagnostics.Debug.Assert(row != 0 && Own(Stat.ChillEnemyWhenHitDurationMs) == 500);
             if (row != 0)
-                AddMinionStatBuff(player, g, g, row, g.Id, new Dictionary<uint, int>
+                AddMinionStatBuff(player, g, SpectreIceShieldSource, row, g.Id, new Dictionary<uint, int>
                 {
                     [Stat.ChillEnemyWhenHitDurationMs] = Own(Stat.ChillEnemyWhenHitDurationMs),
                 }, seconds);
@@ -2557,6 +2558,7 @@ public static partial class Game
             {
                 OnLanding = cell =>
                 {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
                     PlaceTarGroundLocked(player, stats, AreaTime(player), (int)Math.Round(tar.ArtCells), (int)Math.Round(seconds * 1000),
                         BlockTarSlowMovementPct, cell, g.Id);
                     session.Enqueue(() => PublishMinionOutcomes(player));

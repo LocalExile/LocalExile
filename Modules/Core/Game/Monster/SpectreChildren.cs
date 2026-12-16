@@ -144,8 +144,11 @@ public static partial class Game
         var own = new Dictionary<uint, int>(beam.Stats);
         // The older monster effect omits the UI's stack cap. It shares the Scorching Ray action's standard cap.
         own.TryAdd(Stat.DisplayMaxFireBeamStacks, 8);
-        double minionMore = Math.Max(0, 1 + own.GetValueOrDefault(Stat.TotemDamagePlusPctFinalPerActiveTotem) / 100d)
-            * MapMinionDamageFactor(player) * DoedreSewers.MinionDamageFactor(player);
+        int activeTotems = Math.Max(1, player.Summons.Fighters.Values.Count(child => child.Monster.SummonerId == parent.Id
+            && child.Definition.Kind == SpectreRayTotem && !child.Monster.Dead && child.Monster.Life > 0));
+        var (_, parentMinionMore, _) = MinionHazardDamage(player, parent, now, 1, area: false);
+        double minionMore = Math.Max(0, 1 + (long)activeTotems * own.GetValueOrDefault(Stat.TotemDamagePlusPctFinalPerActiveTotem) / 100d)
+            * parentMinionMore * MapMinionDamageFactor(player) * DoedreSewers.MinionDamageFactor(player);
         PulseTotemScorchingRayLocked(player, totem.Id, origin, own, caster, aim, now, minionMore);
     }
 

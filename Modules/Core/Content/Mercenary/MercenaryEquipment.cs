@@ -1271,9 +1271,9 @@ public static class MercenaryEquipment
             TyrantResistance = HelmetAura(Stat.LocalDisplayNearbyEnemiesAllResistancesPct),
             EyeResistance = HelmetAura(Stat.LocalDisplayFireAndColdResistDebuff),
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
-                ? [.. items.Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
+                ? [.. equipment.Select(slot => slot.i).Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],
-            Consecrate = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray())
+            Consecrate = WornGrantedSkillOwner(player).For(equipment.Select(slot => ((byte)slot.i.X, slot.i)).ToArray())
                 .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,
             MaxMana = maxMana,

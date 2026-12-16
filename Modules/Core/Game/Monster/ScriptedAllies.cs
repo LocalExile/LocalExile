@@ -261,21 +261,18 @@ public static partial class Game
             impale: impale) is not { } hit) return false;
         if (player.Companion?.EntityId == sourceId)
         {
-            if (!target.Dead && damage > 0)
-                ExposureOnHitLocked(target, key => source.Effects[key], mitigated, now, random);
+            if (hit.Life > 0 && damage > 0)
+                ExposureOnHitLocked(target, key => effects[key], mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
-                    source.Effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
+                    effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
             var at = source.Walk.Position(now);
-            if (RandomRolls.Chance(source.Effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
+            if (RandomRolls.Chance(effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
                 GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
                     new(ChargeType.Frenzy, 1, "mercenary hit"), includeOwner: true, exceptFighter: sourceId);
-            if (hit.Life == 0 && RandomRolls.Chance(source.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
+            if (hit.Life == 0 && RandomRolls.Chance(effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
                 GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
                     new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
-            if (hit.Life == 0 && RandomRolls.Chance(source.Effects[Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillChancePct], 100, random))
-                ResolveOwnedKillExplosionLocked(player, targetId, target, source, now, DamageType.Chaos, 25,
-                    ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         }
         if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
@@ -309,6 +306,10 @@ public static partial class Game
             && effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source,
             slayer: sourceId, destroyCorpse: destroyCorpse);
+        if (hit.Life == 0 && target.Hostile && player.Companion?.EntityId == sourceId
+            && RandomRolls.Chance(effects[Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillChancePct], 100, random))
+            ResolveOwnedKillExplosionLocked(player, targetId, target, source, now, DamageType.Chaos, 25,
+                ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
@@ -345,7 +346,7 @@ public static partial class Game
                     : MonsterHitAilmentStat(effects, name),
                 name => target.Effects[name], random);
             if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
-            if (source.Effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
+            if (effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
                 foreach (var ailment in elementalAilments)
                     if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
                         ApplyDebilitateLocked(player, targetId, target, now, ailment.Until - now, sourceId);

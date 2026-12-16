@@ -259,7 +259,7 @@ public static partial class Game
             foreach (var (type, portion) in poisonTypes.Components)
                 if (type != DamageType.Chaos)
                     nonChaos += raw * portion.Min * MinionGroundDamageTaken(player, golem, type, to)
-                        * supportReduction * linkDamageTaken * GolemSaneDamageFactor(m.Effects, type);
+                        * companionshipReduction * GolemSaneDamageFactor(m.Effects, type);
             poison = WholePoison(chaos, ref golem.PoisonChaosCarry);
             shiftedPoison = WholePoison(nonChaos, ref golem.PoisonNonChaosCarry);
             if (chaos <= 0 && nonChaos <= 0) poisonAt = null;
