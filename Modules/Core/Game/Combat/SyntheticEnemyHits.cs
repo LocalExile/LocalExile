@@ -39,9 +39,7 @@ public static partial class Game
                 new DamageModel.ResistanceValue(Resistance(player, t), MaxResistance(player, t)), player.IncomingHitRandom, out bool ninety);
             var immune = PlayerImmunities(player, stats);
             int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
-            bool luckyBlock = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
-            bool unluckyBlock = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
-            bool blocked = block && DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, luckyBlock, unluckyBlock);
+            bool blocked = block && RollPlayerBlock(player, blockChance, stats, now, spell);
             bool ArmourRelevant(DamageType part, DamageRange range) => !immune.Contains(part)
                 && Math.Round(range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, part, stats.GetValueOrDefault) > 0;
             bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
