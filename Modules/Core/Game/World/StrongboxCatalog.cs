@@ -5,6 +5,7 @@ using GameServer.Core.Protocol.Instance;
 public static class StrongboxCatalog
 {
     public const string AtziriVessel = "VaultsOfAtziriUnique";
+    const string MaelstromCell = "DivinationCardUniqueBox";
     public static readonly string[] ObaChests = ["ObaChest1", "ObaChest2", "ObaChest3"];
     public static readonly string[] GrandmasterCaches =
     [
@@ -72,7 +73,7 @@ public static class StrongboxCatalog
         Data = loaded;
         var uniques = LoadUniques();
         UniqueData = uniques.Where(u => u.Weight > 0).ToArray();
-        FixedUniques = uniques.Where(u => FixedUniqueIds.Contains(u.Id))
+        FixedUniques = uniques.Where(u => FixedUniqueIds.Contains(u.Id) || u.Id == MaelstromCell)
             .ToDictionary(u => u.Id, StringComparer.Ordinal);
         return loaded;
     }
@@ -230,7 +231,7 @@ public static class StrongboxCatalog
         foreach (var row in ClientTables.Table("UniqueChests"))
         {
             var id = row.Text("Id") ?? "";
-            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && !FixedUniqueIds.Contains(id)
+            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && !FixedUniqueIds.Contains(id) && id != MaelstromCell
                 || row.IntOrNull("ChestsKey") is not int chest
                 || All.All(t => t.Row != chest) || row.IntOrNull("WordsKey") is not int word || (uint)word >= words.Length) continue;
             result.Add(new(row.Index, id, words[word].Text("Text") ?? "", words[word].UInt("HASH32"),
@@ -240,9 +241,16 @@ public static class StrongboxCatalog
     }
 
     /// <summary>A unique box for this area level by weight, among those whose strongbox's level range holds it.</summary>
-    public static (UniqueBox Unique, Definition Type)? RollUnique(int level, Random random)
+    public static (UniqueBox Unique, Definition Type)? RollUnique(int level, Random random) => RollUnique(level, random, null);
+
+    public static (UniqueBox Unique, Definition Type)? RollUnique(int level, Random random, string? areaId)
     {
-        var pool = Uniques.Where(u => level >= u.MinLevel)
+        IEnumerable<UniqueBox> candidates = Uniques;
+        if (areaId is "MapWorldsChimera" or "MapWorldsHydra" or "MapWorldsMinotaur" or "MapWorldsPhoenix"
+            && FindUnique(MaelstromCell) is { } cell)
+            // shortcut: the guardian-only box has no published weight, replace 10 if the native weight is known.
+            candidates = candidates.Append(cell with { Weight = 10 });
+        var pool = candidates.Where(u => level >= u.MinLevel)
             .Select(u => (Unique: u, Type: All.First(t => t.Row == u.ChestRow)))
             .Where(p => level >= p.Type.MinLevel && level <= p.Type.MaxLevel).ToArray();
         long total = pool.Sum(p => (long)p.Unique.Weight);
