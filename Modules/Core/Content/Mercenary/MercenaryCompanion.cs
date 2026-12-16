@@ -766,6 +766,8 @@ public sealed partial class MercenaryModule
             var entry = baseKit[i];
             if (entry.Effect == 5463 && entry.Attack.AreaRadius <= 0)
                 baseKit[i] = entry with { Attack = entry.Attack with { AreaRadius = SkillArea.BaseRadius("EarthquakeAltX", _ => 0) } };
+            if (entry.Effect == 9569 && entry.Attack.AreaRadius <= 0)
+                baseKit[i] = entry with { Attack = entry.Attack with { AreaRadius = GroundSlamWave.GenericAreaRadius } };
             if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
             {
                 var payload = entry.Attack.Trap ?? entry.Attack;
@@ -2886,6 +2888,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 9569)
+        {
+            ReleaseCompanionGroundSlamLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (SkillsFor(player).EffectId(effect) == "LacerateMercenary")
         {
             ReleaseCompanionLacerateLocked(player, comp, pending, now);
@@ -4440,6 +4448,48 @@ public sealed partial class MercenaryModule
                 damageScale: percent * charges / 100d, lineOfSight: true, immolationExplosion: true);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
+    }
+
+    static void ReleaseCompanionGroundSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        int radius = (int)Math.Round(pending.ScaledAttack.AreaRadius);
+        double reach = GroundSlamWave.Length(radius, Own(Stat.ActiveSkillBaseRadiusPlus));
+        if (reach <= 0) return;
+        var from = actor.Walk.Position(now);
+        var direction = GroundSlamWave.Direction(from, pending.Aim);
+        double halfAngle = GroundSlamWave.HalfAngle(Own);
+        double last = -1;
+        HashSet<uint> struck = [];
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        void Advance()
+        {
+            double when = ProjectileWorldTime(player);
+            double front = Math.Clamp((when - now) * GroundSlamWave.CellsPerSecond, 0, reach);
+            foreach (var (id, target) in player.Area.MonstersNear(from, front + 8).ToArray())
+            {
+                if (!MinionMayTarget(target) || struck.Contains(id)) continue;
+                var at = target.Walk.Position(when);
+                double distance = Dist(from, at);
+                if (distance <= last || !GroundSlamWave.Covers(direction, from, at, halfAngle, front)
+                    || !MeleeArcSight(player, from, at)) continue;
+                struck.Add(id);
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, when, pending.UseOffHand);
+                double more = GroundSlamWave.CloseHitMultiplier(distance, reach, Own(Stat.GroundslamDamageToCloseTargetsPlusPctFinal));
+                hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(more) } };
+                CommitCompanionSingleHitLocked(player, comp, id, target, hit, when, false, pending.Sequence);
+            }
+            last = front;
+            session.Enqueue(() => PublishMinionOutcomes(player));
+            if (front < reach)
+                session.ScheduleContact(ProjectileRuntime.Time(when + .025), Current, Advance);
+        }
+        session.ScheduleContact(ProjectileRuntime.Time(now), Current, Advance);
     }
 
     static void ReleaseCompanionFaithBeaconsLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
