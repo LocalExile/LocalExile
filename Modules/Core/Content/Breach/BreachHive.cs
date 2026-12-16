@@ -1918,7 +1918,11 @@ public sealed class BreachHive
     {
         // A real freeze (the client shows it and the monster stands still), through the monster's own ailment rules: its
         // immunity and freeze threshold still apply. Not the player's hit, so no freeze credit goes to the player.
-        if (freezeSeconds > 0) m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
+        if (freezeSeconds > 0)
+        {
+            m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
+            global::Game.ApplyHinderLocked(m, now, seconds: 6);
+        }
         if (slowSeconds > 0) m.BusyUntil = Math.Max(m.BusyUntil, now + slowSeconds * 0.5);
         uint dealt = (uint)Math.Min(m.Life, (uint)Math.Max(1, damage));
         m.Life -= dealt;
