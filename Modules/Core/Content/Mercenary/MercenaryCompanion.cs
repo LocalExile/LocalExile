@@ -2435,6 +2435,13 @@ public sealed partial class MercenaryModule
                 if (trap.HasVisual) comp.RetiringTrapVisuals.Add((trap.Id, now + .6 + Math.Max(0, displaySeconds)));
                 continue;
             }
+            if (trap.Effect == 2458 && payload.Projectile is null)
+            {
+                const string orbitingBall = "Metadata/Projectiles/BallLightningPlayer";
+                if (SkillsFor(player).Projectile(orbitingBall) is { } asset)
+                    payload = payload with { Projectile = new(orbitingBall, asset.Speed, false, 1) };
+            }
+            if (payload.Projectile is not null && triggerAt == trap.At) triggerAt.X++;
             if (payload.Projectile is { } trapProj)
             {
                 launchedProjectile |= LaunchCompanionProjectileLocked(player, comp, trap.Effect, payload, trapProj,
@@ -4813,6 +4820,7 @@ public sealed partial class MercenaryModule
             2262 => "IceShot",
             12349 => "VaalIceShot",
             2859 when attack.IsPlacedDeviceHit => "SpectralThrowAltY",
+            2458 when attack.IsPlacedDeviceHit => "BallLightningAltX",
             _ => null,
         };
         if (nativeProjectile is not null)
@@ -4822,6 +4830,11 @@ public sealed partial class MercenaryModule
             profile = GatewayProjectileSkillProfiles.ScaleAreas(profile, nativeProjectile, Get, spell: attack.Spell)
                 with { SkipDeniedContacts = true };
         }
+        if (nativeProjectile == "BallLightningAltX")
+            profile = profile with
+            {
+                Lobbed = false, Pierce = -1, ContactArea = null, EndArea = null, CannotReturn = true,
+            };
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau
             : count > 1 && profile.SpreadRadians <= 0 ? 0.45 : profile.SpreadRadians;
