@@ -14,7 +14,8 @@ public static partial class Game
         PowerGain = 8388608, FrenzyGain = 16777216,
         LowLife = 33554432, FullLife = 67108864,
         Leech = LifeLeech | ShieldLeech,
-        Offence = Hit | Critical, Kill = Killed | KilledCursed,
+        Critical8Seconds = 134217728,
+        Offence = Hit | Critical | Critical8Seconds, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
     }
 
@@ -69,6 +70,11 @@ public static partial class Game
         new(GearCondition.Cursed, Stat.AdditionalBlockPctWhileNotCursed, Stat.MonsterBaseBlockPct, Absent: true),
         new(GearCondition.Killed, Stat.MovementSpeedPlusPctIfEnemyKilledRecently, Stat.BaseMovementVelocityPlusPct),
         new(GearCondition.Critical, Stat.SpellDamagePlusPctIfHaveCritRecently, Stat.SpellDamagePlusPct),
+        new(GearCondition.Critical, Stat.MinimumAddedPhysicalDamageIfHaveCritRecently, Stat.GlobalMinimumAddedPhysicalDamage),
+        new(GearCondition.Critical, Stat.MaximumAddedPhysicalDamageIfHaveCritRecently, Stat.GlobalMaximumAddedPhysicalDamage),
+        new(GearCondition.Critical, Stat.EnchantmentCriticalStrikeChancePlusPctIfYouHaventCritFor4Seconds, Stat.CriticalStrikeChancePlusPct, Absent: true),
+        new(GearCondition.Critical8Seconds, Stat.SpellDamagePlusPctIfHaveCritInPast8Seconds, Stat.SpellDamagePlusPct),
+        new(GearCondition.Critical8Seconds, Stat.DotMultiplierPlusIfCritInPast8Seconds, Stat.DotMultiplierPlus),
         new(GearCondition.Killed, Stat.AttackSpeedPlusPctIfEnemyKilledRecently, Stat.AttackSpeedPlusPct),
         new(GearCondition.Killed, Stat.CriticalStrikeChancePlusPctIfEnemyKilledRecently, Stat.CriticalStrikeChancePlusPct),
         new(GearCondition.Critical, Stat.CriticalStrikeMultiplierPlusIfHaveNotDealtCriticalStrikeRecently, Stat.BaseCriticalStrikeMultiplierPlus, Absent: true),
@@ -226,6 +232,7 @@ public static partial class Game
                 Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
                 Check(GearCondition.Hit, StatConditions.HitEnemy);
                 Check(GearCondition.Critical, StatConditions.Crit);
+                Check(GearCondition.Critical8Seconds, StatConditions.Crit8Seconds);
                 Check(GearCondition.Killed, StatConditions.KilledEnemy);
                 Check(GearCondition.KilledCursed, StatConditions.KilledCursedEnemy);
                 Check(GearCondition.BeenHit, StatConditions.BeenHit);
