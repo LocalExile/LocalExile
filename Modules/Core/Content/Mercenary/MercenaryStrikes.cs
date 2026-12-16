@@ -35,8 +35,11 @@ public sealed partial class MercenaryModule
         return pool[AreaRng(player).Next(pool.Length)];
     }
 
+    static bool CompanionHasColdAilment(SpawnedMonster target, double now) =>
+        target.Ailments.Magnitude(Ailment.Chill, now) > 0 || target.Ailments.Magnitude(Ailment.Freeze, now) > 0;
+
     bool StrikeFollowUpLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
-        SpawnedMonster target, (int X, int Y) at, double now)
+        SpawnedMonster target, (int X, int Y) at, double now, bool hadColdAilment = false)
     {
         int effect = pending.Skill.Effect;
         string? active = SkillPoisonStats.ActiveSkillId(effect);
@@ -200,7 +203,7 @@ public sealed partial class MercenaryModule
             bool ailing = element switch
             {
                 0 => target.Ignites.IgnitedAt(now),
-                1 => target.Ailments.Magnitude(Ailment.Chill, now) > 0 || target.Ailments.Magnitude(Ailment.Freeze, now) > 0,
+                1 => effect == 290 ? hadColdAilment : CompanionHasColdAilment(target, now),
                 _ => target.Ailments.Magnitude(Ailment.Shock, now) > 0,
             };
             if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;

@@ -3161,10 +3161,11 @@ public sealed partial class MercenaryModule
         var struckAt = target.Walk.Position(now);
         for (int h = 0; h < hits && !target.Dead && target.Life > 0; h++)
         {
+            bool hadColdAilment = effect == 290 && CompanionHasColdAilment(target, now);
             if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
                 sequence: pending.Sequence)) continue;
             anyHit = true;
-            if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
+            if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, hadColdAilment);
         }
         if (anyHit && effect == 4722) StartCompanionStaticStrikeLocked(player, comp, pending, now);
 
