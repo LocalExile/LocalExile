@@ -40,7 +40,7 @@ public static partial class Game
     public static bool KilledByPlayerOrOwned(KillContext kill) =>
         kill.PlayerKill || OwnedKills.TryGetValue(kill.Monster, out _);
 
-    public const int GravebindRadius = 60;
+    public const int GravebindRadius = 40;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
@@ -114,7 +114,7 @@ public static partial class Game
         ReadEquippedLocalKillFlags(player).HasGravebind
         || StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
 
-    /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within 60 cells to a living owner.</summary>
+    /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within 40 cells to a living owner.</summary>
     public static bool GravebindCreditsKill(Player owner, (int X, int Y) deathAt, double now) =>
         owner.PlayerLife > 0 && !owner.Closed && !owner.LeavingArea
         && HasGravebind(owner) && Dist(owner.Walk.Position(now), deathAt) <= GravebindRadius;
