@@ -265,9 +265,7 @@ public static class StrongboxLoot
             var type = flasks[rng.Next(flasks.Length)];
             result.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)level }, type));
         }
-        var vaal = catalog.All.Where(t => t.Supported && t.DropLevel <= level
-            && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
-            && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
+        var vaal = DroppableVaalGems(catalog, level);
         for (int i = 0; i < boxStat("chest_drops_extra_vaal_gems") && vaal.Length > 0; i++)
         {
             var type = vaal[rng.Next(vaal.Length)];
