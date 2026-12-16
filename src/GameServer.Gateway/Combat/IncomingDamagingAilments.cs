@@ -331,7 +331,7 @@ public sealed class IncomingDamagingAilments
         Func<uint, double, double>? sourceFactor,
         Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
         Func<uint, double, int>? sourceIncreased,
-        Func<int, bool, double>? shiftedPhysical, Func<int, bool, double>? shiftedChaos)
+        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -355,6 +355,11 @@ public sealed class IncomingDamagingAilments
         long common = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
             + IncomingResourceDefences.IncreasedWhileLeeching(get);
         double movingBleed = 0;
+        bool unaffectedBleed = get(Stat.VirtualUnaffectedByBleeding) != 0
+            || get(Stat.BaseUnaffectedByBleeding) != 0;
+        bool unaffectedPoison = get(Stat.VirtualUnaffectedByPoison) != 0
+            || get(Stat.BaseUnaffectedByPoison) != 0;
+        Span<double> stationaryParts = stackalloc double[5], movingParts = stackalloc double[5];
         if (!immune)
         {
             // The wall-to-wall partitions make mid-interval applications and expiries explicit.
@@ -383,18 +388,49 @@ public sealed class IncomingDamagingAilments
                     if (Active(bleed.From, bleed.Until, start))
                     {
                         double dps = bleed.DamagePerSecond * SourceFactor(bleed.Source, start);
-                        strongest = Math.Max(strongest, dps * Increased(bleed.Source, start, bleedTaken, shiftedBleed, false));
-                        strongestMoving = Math.Max(strongestMoving, dps * Increased(bleed.Source, start, movingTaken, shiftedBleed, true));
+                        int extra = Extra(bleed.Source, start);
+                        if (shiftedBleed is not null)
+                        {
+                            strongest = shiftedBleed.Sample(dps, extra, start, end, false, movingSeconds, stationaryParts, strongest);
+                            strongestMoving = shiftedBleed.Sample(dps, extra, start, end, true, movingSeconds, movingParts, strongestMoving);
+                        }
+                        else
+                        {
+                            strongest = Math.Max(strongest, dps * Increased(extra, bleedTaken));
+                            strongestMoving = Math.Max(strongestMoving, dps * Increased(extra, movingTaken));
+                        }
                     }
-                if (strongest > 0 || strongestMoving > 0)
+                if (!unaffectedBleed && (strongest > 0 || strongestMoving > 0))
                 {
-                    double moved = physicalDamageTime.MovingSeconds(start, end, movingSeconds);
-                    bleedFraction += strongest * Math.Max(0, physicalDamageTime.Seconds(start, end) - moved);
-                    movingBleed += strongestMoving * moved * (get(Stat.NoExtraBleedDamageWhileMoving) == 0 ? 3 : 1);
+                    int movingFactor = get(Stat.NoExtraBleedDamageWhileMoving) == 0 ? 3 : 1;
+                    if (shiftedBleed is not null)
+                    {
+                        bleedFraction += strongest + strongestMoving * movingFactor;
+                        for (int slot = 0; slot < shiftedBleed.Shares.Length; slot++)
+                            shiftedBleed.Shares[slot] += (strongest > 0 ? stationaryParts[slot] : 0)
+                                + (strongestMoving > 0 ? movingParts[slot] * movingFactor : 0);
+                    }
+                    else
+                    {
+                        var window = chaosBleed ? default : physicalDamageTime;
+                        double moved = window.MovingSeconds(start, end, movingSeconds);
+                        bleedFraction += strongest * Math.Max(0, window.Seconds(start, end) - moved);
+                        movingBleed += strongestMoving * moved * movingFactor;
+                    }
                 }
                 foreach (var p in poisons)
-                    if (Active(p.From, p.Until, start))
-                        poisonFraction += p.DamagePerSecond * SourceFactor(p.Source, start) * Increased(p.Source, start, chaosTaken, shiftedChaos, false) * seconds;
+                    if (!unaffectedPoison && Active(p.From, p.Until, start))
+                    {
+                        double dps = p.DamagePerSecond * SourceFactor(p.Source, start);
+                        int extra = Extra(p.Source, start);
+                        if (shiftedChaos is null)
+                            poisonFraction += dps * Increased(extra, chaosTaken) * seconds;
+                        else
+                        {
+                            poisonFraction += shiftedChaos.Sample(dps, extra, start, end, false, movingSeconds, shiftedChaos.Shares);
+                            poisonFraction += shiftedChaos.Sample(dps, extra, start, end, true, movingSeconds, shiftedChaos.Shares);
+                        }
+                    }
             }
         }
         else
@@ -403,10 +439,6 @@ public sealed class IncomingDamagingAilments
             bleedFraction = poisonFraction = bleedTakenFraction = poisonTakenFraction = 0;
         }
 
-        bool unaffectedBleed = get(Stat.VirtualUnaffectedByBleeding) != 0
-            || get(Stat.BaseUnaffectedByBleeding) != 0;
-        bool unaffectedPoison = get(Stat.VirtualUnaffectedByPoison) != 0
-            || get(Stat.BaseUnaffectedByPoison) != 0;
         // Resistance and typed damage taken keep their fractions across update partitions. Round only after the
         // whole interval has reached this owner.
         bool bleedImmune = chaosBleed ? chaosImmune : physicalImmune;
@@ -505,16 +537,45 @@ public sealed class IncomingDamagingAilments
         }
         return (int)Math.Min(int.MaxValue, life);
 
-        double Increased(uint? source, double at, int typed, Func<int, bool, double>? shifted, bool moving)
-        {
-            int extra = sourceIncreased is not null && source is uint id ? sourceIncreased(id, at) : 0;
-            if (shifted is not null) return shifted(extra, moving);
-            if (sourceIncreased is null) return 1;
-            return Math.Max(0, 1 + (common + typed + extra) / 100d);
-        }
+        int Extra(uint? source, double at) =>
+            sourceIncreased is not null && source is uint id ? sourceIncreased(id, at) : 0;
+
+        double Increased(int extra, int typed) =>
+            sourceIncreased is null ? 1 : Math.Max(0, 1 + (common + typed + extra) / 100d);
 
         double SourceFactor(uint? source, double at) =>
             source is uint monster && sourceFactor is not null ? sourceFactor(monster, at) : 1;
+    }
+
+    // Per-advance destination rates. The winner of a bleed comparison keeps its own mix,
+    // whereas all poison stacks contribute. Both use the actual guard and movement overlap.
+    public sealed class ShiftedDamage(Func<int, bool, double[]> rates, Func<DamageType, DamageTakenWindow> window)
+    {
+        public double[] Shares { get; } = new double[5];
+
+        internal double Sample(double dps, int extra, double start, double end, bool moving,
+            Func<double, double, double> movement, Span<double> target, double? best = null)
+        {
+            var parts = rates(extra, moving);
+            Span<double> sample = stackalloc double[5];
+            double total = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] <= 0) { sample[i] = 0; continue; }
+                var guard = window((DamageType)i);
+                double duration = guard.MovingSeconds(start, end, movement);
+                if (!moving) duration = Math.Max(0, guard.Seconds(start, end) - duration);
+                total += sample[i] = dps * parts[i] * duration;
+            }
+            if (best is double previous)
+            {
+                if (total <= previous) return previous;
+                sample.CopyTo(target);
+            }
+            else
+                for (int i = 0; i < parts.Length; i++) target[i] += sample[i];
+            return total;
+        }
     }
 
     void AdjustBleedExpiry(double from, double until, double speedOffset, Func<double, double, double> movingSeconds)

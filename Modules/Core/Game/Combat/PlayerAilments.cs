@@ -392,31 +392,33 @@ public static partial class Game
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
             int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
-            bool bleedImmune = physShifted ? physProfile.Factor <= 0 : immunities.Contains(physical);
+            bool bleedImmune = !physShifted && immunities.Contains(physical);
             Func<uint, int> ailmentGet = Get;
             int poisonRes = Resistance(player, chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
             int poisonMaxRes = MaxResistance(player, chaos);
-            bool poisonImmune = !chaosDotCanDamage;
-            Func<int, double, int> routePoison = chaosShifted
-                ? (amount, at) => RouteShiftedAilment(player, amount, at, stats, chaosProfile.Weights!, bleed: false)
-                : (amount, at) => DamagePlayerChaosOverTime(player, amount, at, stats);
-            // Use the actual weighted multiplier. Converting it back to an integer resistance
-            // rounded small shifts away and clamped valid results to resistance limits.
-            double ShiftFactor(bool chaosSource, int extra, bool moving)
+            // Moving and blinded-source modifiers can change both the total damage and its split.
+            // Only an unshifted source can decide immunity before those intervals are known.
+            IncomingDamagingAilments.ShiftedDamage Shift(bool chaosSource) => new((extra, moving) =>
             {
                 if (extra == 0 && (!moving || Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) == 0))
-                    return chaosSource ? chaosProfile.Factor : physProfile.Factor;
+                    return chaosSource ? chaosProfile.Weights! : physProfile.Weights!;
                 return OverTimeShiftProfile(player, chaosSource ? chaosUnitShift : physUnitShift, Get,
-                    immunities, until, extra, moving).Factor;
-            }
+                    immunities, until, extra, moving).Weights;
+            }, type => GuardDamageOverTime(player, type));
+            var shiftedChaos = chaosShifted ? Shift(true) : null;
+            var shiftedPhysical = physShifted ? Shift(false) : null;
+            bool poisonImmune = !chaosShifted && !chaosDotCanDamage;
+            Func<int, double, int> routePoison = shiftedChaos is not null
+                ? (amount, at) => RouteShiftedAilment(player, amount, at, stats, shiftedChaos.Shares, bleed: false)
+                : (amount, at) => DamagePlayerChaosOverTime(player, amount, at, stats);
             if (Get(Stat.UnaffectedByDamagingAilments) != 0)
             {
                 var innerGet = ailmentGet;
                 ailmentGet = key => key is Stat.BaseUnaffectedByBleeding or Stat.BaseUnaffectedByPoison ? 1 : innerGet(key);
             }
             // Damage callbacks report each paid type once, including the unshifted case.
-            Func<int, double, int> routeBleed = physShifted
-                ? (amount, at) => RouteShiftedAilment(player, amount, at, stats, physProfile.Weights!, bleed: true)
+            Func<int, double, int> routeBleed = shiftedPhysical is not null
+                ? (amount, at) => RouteShiftedAilment(player, amount, at, stats, shiftedPhysical.Shares, bleed: true)
                 : (amount, at) => DamagePlayerNonChaosOverTime(player, physical, amount, at, ailmentGet);
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
@@ -429,8 +431,7 @@ public static partial class Game
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
                     ? MonsterPrideTakenFactorLocked(player, until) : 1,
                 damageBleed: routeBleed,
-                shiftedPhysical: physShifted ? (extra, moving) => ShiftFactor(false, extra, moving) : null,
-                shiftedChaos: chaosShifted ? (extra, moving) => ShiftFactor(true, extra, moving) : null));
+                shiftedPhysical: shiftedPhysical, shiftedChaos: shiftedChaos));
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
             !chaosDotCanDamage, letheFactor, from, chaosShifted ? immunities : null));
