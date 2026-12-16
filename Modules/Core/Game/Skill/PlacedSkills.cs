@@ -1573,6 +1573,7 @@ public static partial class Game
             || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
         bool storm = IsStormCall(effect) || IsFallingStorm(player, placed.Effect);
         bool brand = TriggerBrandSpell(player, placed.Effect);
+        bool brandsurge = IsBrandsurgeEffect(effect);
         bool frostBomb = FrostBombEffect(effect);
         bool stormOrb = OrbOfStormsEffect(effect);
         bool voidSphere = VoidSphereEffect(effect);
@@ -1614,7 +1615,7 @@ public static partial class Game
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand
+            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand || brandsurge
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall
@@ -1838,6 +1839,12 @@ public static partial class Game
                 session.SchedulePlacedDetonateDead(new(placed, releaseMore), Current);
             else if (volatileDead)
                 session.SchedulePlacedVolatileDead(new(placed, releaseMore), Current);
+            else if (brandsurge)
+            {
+                if (Current())
+                    ApplyBrandsurgeLocked(player, placed.Skill, AreaGem(gem) ?? gem, placed.At, placed.Id, aim, now,
+                        bytes, new(placed, releaseMore));
+            }
             else if (brand)
                 ResolveCastBrandLocked(player, placed.Skill, payload.Effect, placed.At, recoveryGeneration: null,
                     Current, bytes, new(placed, releaseMore), AreaGem(gem));
@@ -1998,7 +2005,7 @@ public static partial class Game
         // These releases require their current linked source; stale placements must not deal generic area damage.
         if (!currentSkill || (placed.Source is { } gemLifetime && !player.GemSourceLifetimes.IsCurrent(gemLifetime))) return;
         if (arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance
-            || manabond || zone || darkBargain || cremation || affliction || flameSurge)
+            || manabond || brandsurge || zone || darkBargain || cremation || affliction || flameSurge)
             return;
         // A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down as the player's own does, around the nearest
         // enemy within 60 cells or on the trap or mine itself, instead of one area hit with nothing drawn.
