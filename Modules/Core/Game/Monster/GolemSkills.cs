@@ -1126,6 +1126,11 @@ public static partial class Game
                 bleed = bleed with { Min = bleed.Min * bleedMore, Max = bleed.Max * bleedMore,
                     CriticalMin = bleed.CriticalMin * bleedMore, CriticalMax = bleed.CriticalMax * bleedMore };
                 var poison = PoisonSettingsFrom(rows, hand, AilmentStat, weaponLocal);
+                if (Raw(Stat.PoisonDurationIsSkillDuration) != 0 && Raw(Stat.BaseSkillEffectDuration) is > 0 and var poisonMs)
+                {
+                    double seconds = SkillDurationModifiers.Seconds(poisonMs, key => mods[key], Raw);
+                    poison = poison with { Seconds = poison.Seconds * seconds / Ailments.PoisonDurationSeconds };
+                }
                 int chance = AilmentStat(Stat.GlobalPoisonOnHit) != 0 ? 100
                     : AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + poison.WeaponChance
                         + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct);
