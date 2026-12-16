@@ -757,10 +757,18 @@ public static partial class Game
                 int fullLifeMore = skillStats.GetValueOrDefault(global::Stat.SupportDamageWhileOnFullLifePlusPctFinal);
                 if (fullLifeMore != 0 && AttackSupportOnFullLife(player))
                     bleedMore *= Math.Max(0, 1 + fullLifeMore / 100d);
-                int chilledMore = skillStats.GetValueOrDefault(global::Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
-                if (chilledMore != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, ProjectileWorldTime(player)) > 0)
-                    bleedMore *= Math.Max(0, 1 + chilledMore / 100d);
                 if (bleedMore != 1) profile = profile with { Bleed = RepeatAilment(profile.Bleed, bleedMore) };
+            }
+            int chilledMore = skillStats.GetValueOrDefault(global::Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
+            if (chilledMore != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, ProjectileWorldTime(player)) > 0)
+            {
+                double ailmentMore = Math.Max(0, 1 + chilledMore / 100d);
+                profile = profile with
+                {
+                    Ignite = RepeatAilment(profile.Ignite, ailmentMore),
+                    Poison = RepeatAilment(profile.Poison, ailmentMore),
+                    Bleed = RepeatAilment(profile.Bleed, ailmentMore),
+                };
             }
             var baseRoll = damageRoll.RollBeforeCritical(contactHit, AreaRng(player), snap.CriticalDoubleDamage,
                 out var lightningLuck, out var rollRange);
