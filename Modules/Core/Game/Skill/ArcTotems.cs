@@ -257,7 +257,10 @@ public static partial class Game
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
-                SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
+                SupportedCriticalChanceVsBlinded(player, skillId, false),
+                SupportedCriticalChanceVsGround(player, skillId, false), applyTargetStateFactors: false);
+            chance = TargetStateCriticalChance(player, m, chance, caster, skill.Stats, spell: true,
+                includeFullLifeIncrease: true, at: now, targetId: id);
             bool twiceCritical = false;
             bool crit = CanCritTarget(m, caster, now)
                 && RollCriticalStrike(player, chance, out twiceCritical, skill.Stats, attack: false,
