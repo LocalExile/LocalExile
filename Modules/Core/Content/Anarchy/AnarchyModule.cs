@@ -18,7 +18,7 @@ public sealed class AnarchyModule : IModule
     const int MostExiles = 40;
 
     /// <summary>An exile placed in this instance, for its drops.</summary>
-    sealed record Exile(uint Id, string VarietyId, bool Exceptional, bool Special);
+    sealed record Exile(uint Id, string VarietyId, bool Exceptional, bool Special, bool Bodyguard);
 
     sealed class Placed { public readonly Dictionary<uint, Exile> Exiles = []; }
     static readonly RuleTable<InstanceState, Placed> PlacedExiles = new();
@@ -200,7 +200,7 @@ public sealed class AnarchyModule : IModule
         var mods = new MonsterModSet([], [], new MonsterModEffects(effects));
         void Keep(uint id)
         {
-            lock (placed) placed.Exiles[id] = new(id, exile.Id, exceptional, special);
+            lock (placed) placed.Exiles[id] = new(id, exile.Id, exceptional, special, bodyguard);
         }
         uint id = await SpawnMonster(player, exile, level, MonsterRarity.Unique, at.X, at.Y,
             log: true, alone: true, extraMods: mods, extraStats: extraStats, bulk: bulk,
@@ -265,6 +265,8 @@ public sealed class AnarchyModule : IModule
             roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
         // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
         if (exile.Special) roll.Rarity *= 2;
+        // shortcut: bodyguard bonus quantity is estimated until retail reward weights are known.
+        if (exile.Bodyguard) roll.Quantity *= 1.5;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.
         var jewels = JewelBases(player);
