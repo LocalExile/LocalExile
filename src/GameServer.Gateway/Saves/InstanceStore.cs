@@ -274,6 +274,13 @@ public sealed partial class InstanceState
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ContentState = new(StringComparer.Ordinal);
 
     MapDevice.Run? _map;
+    int _partyAllocationMode = -1;
+
+    public byte CapturePartyAllocationMode(byte mode)
+    {
+        int existing = Interlocked.CompareExchange(ref _partyAllocationMode, mode, -1);
+        return existing < 0 ? mode : (byte)existing;
+    }
 
     /// <summary>The map this instance was opened with, or null outside a map: its level, mods and owner for population,
     /// monsters, drops and every later entry.</summary>
