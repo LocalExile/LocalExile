@@ -147,6 +147,7 @@ public static partial class Game
             }
             PerElder(Stat.MaximumLifePerEquippedElderItem, Stat.BaseMaximumLife);
             PerElder(Stat.NonDamagingAilmentEffectPlusPctPerEquippedElderItem, Stat.NonDamagingAilmentEffectPlusPct);
+            PerElder(Stat.AilmentDamagePlusPctPerEquippedElderItem, Stat.BaseAilmentDamagePlusPct);
             PerElder(Stat.AilmentDotMultiplierPlusPerEquippedElderItem, Stat.AilmentDotMultiplierPlus);
         }
         // The guardian's local helmet aura is already shared through SyncGuardianItemAuras.

@@ -500,7 +500,7 @@ public static partial class Game
                     targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
                 var blind = BlindHitInput.Capture(Get);
-                if (blindChilled != 0) blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
+                if (blindChilled != 0) blind = blind with { GlobalChance = ActorScale.Saturate((long)blind.GlobalChance + blindChilled) };
                 InflictMonsterBlind(player, targetId, t, now, blind, a.Spell, critical, random, ownerStats: null);
                 if (!coldOnly)
                 {

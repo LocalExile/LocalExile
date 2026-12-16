@@ -516,7 +516,7 @@ public static partial class Game
         }
         if (added is not null || weaponSeed is not null || ability.Effect == ElementalHitCloneShot)
             ability = BuildGolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, null, prismatic, added, weaponSeed)
-                .Single(a => a.Effect == ability.Effect);
+                .FirstOrDefault(a => a.Effect == ability.Effect) ?? ability;
         ResetMinionStuck(g);
         int generation = ++m.ActionGeneration;
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
@@ -1362,7 +1362,8 @@ public static partial class Game
             prismatic = new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning }.First(type =>
                 GolemStat(accepted.Stats, Stat.Of($"elemental_hit_cannot_roll_{type.ToString().ToLowerInvariant()}_damage")) == 0);
         return BuildGolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, playerStats, now, null,
-            prismatic, accepted.RandomAddedElement, accepted.WeaponRollSeed).Single(ability => ability.Effect == accepted.Effect);
+            prismatic, accepted.RandomAddedElement, accepted.WeaponRollSeed)
+            .FirstOrDefault(ability => ability.Effect == accepted.Effect) ?? current;
     }
 
     public static bool GolemHitLocked(Player player, GolemState.Golem g,
@@ -1535,7 +1536,8 @@ public static partial class Game
         AllyContact contact = default;
         if (profile is { CheckContact: true })
         {
-            contact = MinionDamageAtContact(player, g, a, profile, target, now, g.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
+            contact = MinionDamageAtContact(player, g, a, profile, target, now,
+                MinionEffectiveCharges(g, currentPlayer, effects.Stats, ChargeType.Frenzy));
             factor *= contact.HitMore;
             if (contact.ColdAsFire != 0) against = against with { ColdAsExtraFirePct = contact.ColdAsFire };
         }
@@ -1740,7 +1742,8 @@ public static partial class Game
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
                     GolemStat(g.Own, Stat.VoidSpawnWitheredBaseDurationMs) / 1000d, Golem), Golem, now, source: null, random);
             var blind = BlindHitInput.Capture(Golem).WithWeapon(weaponLocal);
-            if (chilled) blind = blind with { GlobalChance = blind.GlobalChance + Golem(Stat.BlindChilledEnemiesOnHitPct) };
+            if (chilled)
+                blind = blind with { GlobalChance = ActorScale.Saturate((long)blind.GlobalChance + Golem(Stat.BlindChilledEnemiesOnHitPct)) };
             InflictMonsterBlind(player, id, target, now, blind, a.Attack.Spell, critical,
                 AreaRng(player), ownerStats: null);
             // A projectile can retain an ailment profile from before the owner equipped Sidhebreath.

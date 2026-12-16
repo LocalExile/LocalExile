@@ -571,7 +571,26 @@ public sealed class MonsterIgnites
     public double IgnitedSeconds(double from, double until)
     {
         if (from >= until || active.Count == 0) return 0;
+        if (active.Count == 1)
+        {
+            var only = active[0];
+            return Math.Max(0, Math.Min(until, only.Until) - Math.Max(from, only.From));
+        }
+        bool ordered = true;
+        for (int i = 1; i < active.Count; i++)
+            if (active[i].From < active[i - 1].From) { ordered = false; break; }
         double seconds = 0;
+        if (ordered)
+        {
+            for (int i = 0; i < active.Count; i++)
+            {
+                var ignite = active[i];
+                seconds += Math.Max(0, Math.Min(until, ignite.Until) - Math.Max(from, ignite.From));
+                from = Math.Max(from, ignite.Until);
+                if (from >= until) break;
+            }
+            return seconds;
+        }
         foreach (var ignite in active.OrderBy(i => i.From))
         {
             seconds += Math.Max(0, Math.Min(until, ignite.Until) - Math.Max(from, ignite.From));

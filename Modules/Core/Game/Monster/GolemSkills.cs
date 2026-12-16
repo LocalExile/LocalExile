@@ -315,7 +315,7 @@ public static partial class Game
         }
         if (golem.Gear.Count > 0 && golem.Monster is { } full && MonsterOnFullLife(full))
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
-        if (MinionShockedRecently(golem, at))
+        if (MinionShockedRecently(golem, now))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
         if (golem.Monster is { } fighter && MonsterOnFullLife(fighter))
         {
@@ -593,10 +593,10 @@ public static partial class Game
         }
         if (values.GetValueOrDefault(Stat.MovementVelocityPlus1PctPerXEvasionRating) is > 0 and var evasionStep)
             AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
-                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster, values.GetValueOrDefault, at) / evasionStep));
+                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster, values.GetValueOrDefault, now) / evasionStep));
         if (values.GetValueOrDefault(Stat.AttackDamagePlusPctPer450Evasion) is > 0 and var attackPer450)
             AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate((long)(GolemEvasion(
-                golem.Monster?.Level ?? spawnLevel, golem.Monster, values.GetValueOrDefault, at) / 450) * attackPer450));
+                golem.Monster?.Level ?? spawnLevel, golem.Monster, values.GetValueOrDefault, now) / 450) * attackPer450));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
@@ -1642,18 +1642,26 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
+        bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
+            || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
+            || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
-            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0)
+            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0
+            || scalesFromEvasion)
             hash.Add(golem.Monster is { } full && MonsterOnFullLife(full));
+        if (scalesFromEvasion && golem.Monster is { } evader
+            && (evader.Effects[Stat.EvasionRatingPlusPctWhileMoving] != 0
+                || evader.Effects[Stat.EvasionRatingPlusPctWhileStationary] != 0
+                || GolemStat(golem.Gear, Stat.EvasionRatingPlusPctWhileMoving) != 0
+                || GolemStat(golem.Gear, Stat.EvasionRatingPlusPctWhileStationary) != 0))
+            hash.Add(evader.Walk.Moving(now));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AccuracyRatingPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.ClawDamagePlusPctWhileOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.PhysicalClawDamagePlusPctWhenOnLowLife) != 0
-            || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
-            || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
-            || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0
+            || scalesFromEvasion
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
