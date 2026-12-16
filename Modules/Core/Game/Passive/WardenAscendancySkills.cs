@@ -439,7 +439,7 @@ public static partial class Game
         state.Charges = 0;
         state.SkillId = skillId;
         state.UnboundActive = true;
-        state.UnboundUntil = now + state.DurationSeconds;
+        state.UnboundUntil = now + state.DurationSeconds / RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         HoldSkillCooldownLocked(player, skillId, SkillsFor(player).EffectRow(AilmentBearerEffect), now,
             out state.CooldownKey, out state.CooldownVersion);
         PresentUnboundBuffsLocked(player, state, now);
