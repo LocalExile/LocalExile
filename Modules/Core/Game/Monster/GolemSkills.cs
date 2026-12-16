@@ -736,6 +736,8 @@ public static partial class Game
                 projectile = projectile with { Count = Math.Max(projectile.Count, spiralCount + Raw(Stat.NumberOfAdditionalProjectiles)) };
             if (effect is not (9511 or NeedleHorrorRainOfSpines) && !spell && (variety.RangedWeapon || golem.Weapon is { Melee: false }))
                 projectile ??= new(golem.Weapon is { WieldingWand: true } ? OrdinaryRangedAttack.Wand : OrdinaryRangedAttack.Arrow, 750, false, 2);
+            if (effect == 405 && projectile is { } splitArrow)
+                projectile = splitArrow with { Count = Math.Clamp(1 + Raw(Stat.NumberOfAdditionalArrows), 1, 256) };
             bool projectileSkill = effect != CannibalMoltenStrike
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
