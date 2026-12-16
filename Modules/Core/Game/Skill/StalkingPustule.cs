@@ -105,6 +105,7 @@ public static partial class Game
         var ailmentRows = AilmentPanelStats.Compute(new("spell", Spell: true),
             basePacket, conversion, Get);
         var poison = PoisonSettingsFrom(ailmentRows, "spell", Get, player: player);
+        var leech = HitLeechSources(playerStats, attack: false, gem.Stats);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
