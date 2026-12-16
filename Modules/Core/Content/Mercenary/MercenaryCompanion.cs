@@ -3611,6 +3611,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/MagmaOrbShort", 750, true, 1);
         if (emittedProjectile is null && effect is 3160 or 3161)
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
+        if (emittedProjectile is null && effect is 688 or 6873)
+            emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, effect == 6873, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4998,7 +5000,7 @@ public sealed partial class MercenaryModule
 
         // Projectiles rows give world units per second (ProjectileSpeed: 250/23 per cell), as a minion's shot reads them.
         double speed = Math.Max(1.0, ProjectileSpeed.CellsPerSecond(scaledProj.Speed, Get, Get));
-        double maxRange = scaledProj.Lobbed ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
+        double maxRange = scaledProj.Lobbed || effect is 688 or 6873 ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
         double splashRadius = Math.Max(scaledProj.AreaRadius, off.Attack.AreaRadius);
 
         var baseProfile = new ProjectileProfile(scaledProj.Metadata)
@@ -5191,6 +5193,7 @@ public sealed partial class MercenaryModule
             {
                 if (!contact.IsArea && drain is not null && !victim.Dead && victim.Life > 0)
                     EssenceDrainOnHitLocked(contact.Target.Id, victim, drain, hitAt);
+                if (!creepingFrost && effect is not (688 or 6873) && attack.Ground is { } ground)
                 {
                     var unscaledGround = useOverrideBase ? attack : UnscaledBaseAttack(comp, effect, attack);
                     AddCompanionGroundLocked(comp, effect, unscaledGround, victim.Walk.Position(hitAt), ground.Radius, ground.Seconds, hitAt);
@@ -5213,6 +5216,29 @@ public sealed partial class MercenaryModule
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
             () => new(profile, owner, owner, 1, fromVec, toVec)
             {
+        if (effect is 688 or 6873 && skillStats is not null)
+        {
+            var own = supp is null ? skillStats : MergeSkillStats(skillStats, supp);
+            var caster = m.Effects.Stats;
+            double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault,
+                key => own.GetValueOrDefault(key) + (effect == 688 && key == Stat.SkillEffectDurationPlusPct
+                    ? Get(Stat.CausticArrowDurationPlusPct) : 0));
+            int radius = SkillArea.Radius(SkillArea.BaseRadius(effect == 688 ? "CausticArrow" : "DropArrow", Get) is var basis
+                && Get(Stat.ActiveSkillBaseAreaOfEffectRadius) > 0 ? basis : effect == 688 ? 20 : 12, Get, spell: false);
+            double dps = effect == 688 ? ChaosGroundDps(Get, own.GetValueOrDefault, Stat.CausticArrowDamagePlusPct)
+                : FireSpellGroundDps(player, own, caster, MergeSkillStats(caster, own), duration, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
+            if (duration > 0 && radius > 0 && dps > 0)
+            {
+                var art = GroundArt.Of("CausticCloud", 2);
+                offense = offense with { OnEnd = end =>
+                {
+                    if (!Current()) return;
+                    if (effect == 688) session.PlaceCausticGround(end.Position, radius, duration, dps, art);
+                    else session.PlaceDamageGround(end.Position, radius, duration, DamageType.Fire, dps, end.At,
+                        own.GetValueOrDefault(Stat.GroundFireArtVariation));
+                } };
+            }
+        }
         bool Current() => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead
             && (emitter is null || effect is not (12003 or 10882) || CompanionFiringTotemAlive(player, emitter));
         if (riteTotem is not null && riteBacklash > 0)
