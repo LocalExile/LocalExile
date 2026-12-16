@@ -33,6 +33,24 @@ public static partial class Game
     static bool ReleaseSpectreTimedPayloadLocked(Player player, GolemState.Golem spectre, GolemState.Action action, double now)
     {
         int effect = action.Ability.Effect;
+        if (effect is 5276 or 5285)
+        {
+            var ability = action.Ability;
+            int Own(uint key) => GolemStat(ability.Stats, key);
+            int count = Math.Clamp(1 + Own(Stat.NumberOfAdditionalArrows)
+                + spectre.Monster.Effects[Stat.NumberOfAdditionalArrows], 1, 16);
+            double spacing = Math.Max(0, Own(Stat.BlastRainArrowDelayMs)) / 1000d;
+            const double fallTime = .35;
+            var points = RainLandings("BlastRain", ProjectileSession.Vector(action.Aim), count,
+                Math.Max(0, ability.Radius - 1), [], AreaRng(player));
+            for (int i = 0; i < points.Count; i++)
+            {
+                var cell = ((int)Math.Round(points[i].X), (int)Math.Round(points[i].Y));
+                double due = now + fallTime + i * spacing;
+                spectre.Pulses.Add(new(ability, cell, due, 1, Once: true) { Next = due });
+            }
+            return true;
+        }
         if (effect == SpectreCausticTrap)
         {
             var ability = action.Ability;
