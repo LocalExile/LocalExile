@@ -395,7 +395,9 @@ public sealed partial class MercenaryModule
         bool full)
     {
         var currency = RucksackPool(level).Where(c => !(infamous && c.Common) && !(map && c.Id is "UpgradeToMagic" or "AddModToMagic")).ToArray();
-        var trarthan = skills.Select(s => MercenaryTables.SkillOf(s.SkillRow)?.Name).FirstOrDefault(n => n?.EndsWith(" of Trarthus") == true)
+        var trarthan = skills.Select(s => MercenaryTables.SkillOf(s.SkillRow)?.Name)
+            .Select(n => n == "Dark Bargain" ? "Dark Bargain of Trarthus" : n)
+            .FirstOrDefault(n => n?.EndsWith(" of Trarthus", StringComparison.Ordinal) == true)
             is { } name
             ? Program.Items.All.Where(t => t.Supported).SelectMany(t => Program.Items.Gem(t)?.Variants.Where(v => v.Name == name)
                 .Select(v => (Type: t, Variant: v)) ?? []).FirstOrDefault()
