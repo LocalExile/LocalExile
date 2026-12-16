@@ -1162,6 +1162,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - `CastSocketedSpellsOnShockedEnemyKillUnique__1` triggers socketed spells when killing shocked enemies.
 - Alchemist's Mark resets its per-player timers on area change; Blight replaces weakest stacks at cap; Galvanic Field
   triggers from non-hit player shock sources as well as hit shocks.
+- Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).
 - Garb of the Ephemeral's nearby-ally action-speed floor reaches players, minions and Mercenaries (not checked live).
