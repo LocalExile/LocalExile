@@ -147,10 +147,11 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
         {
             var cd = CooldownStateLocked(player, grant.Effect, plan, now);
-            if (!cd.TryUse(now, plan)) return false;
+            if (!cd.Ready) return false;
+            if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)) && !cd.TryUse(now, plan)) return false;
             player.SkillReadyAt[grant.Effect] = now + cd.RemainingSeconds;
         }
-        else
+        else if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)))
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
