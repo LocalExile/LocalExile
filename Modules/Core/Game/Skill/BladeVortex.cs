@@ -78,6 +78,9 @@ public static partial class Game
                 ReleaseBladeVortex(actor, skill, artVariation, source, pattern, RollVortexBlades(pattern), current, hit);
         }
 
+        internal bool BladeVortexAtCap(uint actor, int cap) =>
+            cap > 0 && bladeVortices.TryGetValue(actor, out var run) && run.Blades.Count >= cap;
+
         internal void ReleaseSpectreBladeVortex(GolemState.Golem fighter, GolemState.Ability ability, double now)
         {
             int Own(uint key) => ability.Stats.GetValueOrDefault(key);

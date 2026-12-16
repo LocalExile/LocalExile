@@ -1024,6 +1024,8 @@ public static partial class Game
                 attack = attack with { Range = radius, Ranged = false };
                 cd = Math.Max(cd, 4);
             }
+            if (effect == SpectreFrostBomb)
+                cd = Math.Max(cd, 3.5 / Math.Max(.01, 1 + cooldownRecovery / 100.0));
             if (effect is SpectreUnrighteousFire or SpectreBladeVortex or SpectreBlight)
                 attack = attack with { Range = radius, Ranged = false };
             if (TentacleSnipeParent(effect))

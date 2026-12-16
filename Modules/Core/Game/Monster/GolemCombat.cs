@@ -360,12 +360,13 @@ public static partial class Game
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)
                 && (a.Effect != CannibalCremation || cremationCorpse.Value is not null)
-                && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
+                && (!spectre || SpectreActionAllowed(player, g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
                     && CanHitFromHere(a, clearShot)))
             .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect is 324 or 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
-                || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0).FirstOrDefault();
+                || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0)
+            .ThenBy(a => spectre && IsSpectreBasicMelee(a.Effect)).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
         {
@@ -392,7 +393,7 @@ public static partial class Game
                 return;
             }
             double range = g.Abilities.Where(a => GolemUsable(g, a)
-                && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance))).Select(a => a.Attack.Range).DefaultIfEmpty(8).Min();
+                && (!spectre || SpectreActionAllowed(player, g, a, defensive, pairedCannibal, distance))).Select(a => a.Attack.Range).DefaultIfEmpty(8).Min();
             double desiredRatio = distance > 0 ? (clearShot ? Math.Max(0, range - 2) / distance : 0) : 0;
             double f = Math.Clamp(desiredRatio, 0, 1);
             var stepTo = ((int)Math.Round(target.At.X + (here.X - target.At.X) * f),

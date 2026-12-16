@@ -62,9 +62,25 @@ public static partial class Game
             && Dist(other.Monster.Walk.Position(now), at) <= CannibalPartnerRadius);
     }
 
-    internal static bool SpectreActionAllowed(GolemState.Golem fighter, GolemState.Ability ability, bool defensive,
+    static bool IsSpectreBasicMelee(int effect) => effect is 406 or 407 or 414 or 420 or 519 or 521 or 585;
+
+    static bool ReplacedBySpectreTwin(GolemState.Golem fighter, int effect)
+    {
+        int twin = effect switch
+        {
+            2723 => SpectreDelayedBlast,
+            5347 => SpectreBladeVortex,
+            4375 => 4377,
+            716 or 718 or 721 => SpectreUnrighteousFire,
+            _ => -1,
+        };
+        return twin >= 0 && fighter.Abilities.Any(other => other.Effect == twin);
+    }
+
+    internal static bool SpectreActionAllowed(Player player, GolemState.Golem fighter, GolemState.Ability ability, bool defensive,
         bool pairedCannibal, double distance)
     {
+        if (ReplacedBySpectreTwin(fighter, ability.Effect)) return false;
         if (ability.Effect is CannibalIceCrash or CannibalIceNova && SpectreVarietyStartsWith(fighter, FrozenCannibal)) return false;
         if (ability.Effect is CannibalMoltenStrike or CannibalCremation && SpectreVarietyStartsWith(fighter, FieryCannibal))
             return pairedCannibal;
@@ -87,6 +103,12 @@ public static partial class Game
             return distance <= 45;
         if (ability.Effect == SpectreUnrighteousFire)
             return !fighter.Hazards.Any(hazard => hazard.Effect == SpectreUnrighteousFire);
+        if (ability.Effect == SpectreBladeVortex)
+        {
+            int cap = Math.Clamp(GolemStat(ability.Stats, Stat.MaximumNumberOfSpinningBlades), 0, 256);
+            if (cap <= 0 || player.ProjectileRuntime is ProjectileSession session && session.BladeVortexAtCap(fighter.Id, cap))
+                return false;
+        }
         if (SpectreUtilityAction(ability.Effect)) return true;
         if (!HasPositiveDamage(ability.Attack.Damage)) return false;
         return Program.Skills is not { } catalog || IsSpectreEffectPlayable(catalog, fighter.Monster.Variety, ability.Effect);
