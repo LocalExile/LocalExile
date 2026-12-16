@@ -87,10 +87,27 @@ public static partial class Game
         new(GearCondition.TakenSavageHit, Stat.GainAttackSpeedPlusPctFor4SecondsIfTakenSavageHit, Stat.AttackSpeedPlusPct),
     ];
 
+    // Each window refreshes independently. Keep the elapsed part of an old window when a
+    // second hit arrives between AI steps, including when the first window already expired.
+    sealed class MinionRegenerationWindows
+    {
+        public TimedLifeRecovery? Hit, Critical, Struck, Savage, Block;
+    }
+    static readonly RuleTable<GolemState.Golem, MinionRegenerationWindows> MinionRegeneration = new();
+
     // A blocked hit still counts as contact. A savage hit requires life loss after shield absorption.
     static void RecordMinionItemDefence(GolemState.Golem fighter, double now, bool spell, bool blocked,
         bool suppressed, bool damaged, uint lostLife)
     {
+        var effects = fighter.Monster.Effects;
+        bool savage = lostLife > 0 && lostLife * 100L >= 15L * fighter.Monster.MaxLife;
+        if (effects[Stat.LifeRegenerationRatePerMinutePctIfHaveBeenHitRecently] > 0)
+            (MinionRegeneration.GetOrCreateValue(fighter).Struck ??= new()).Begin(now, RecentEvents.WindowSeconds, 1);
+        if (savage && effects[Stat.GainLifeRegenerationPctPerSecondFor1SecondIfTakenSavageHit] > 0)
+            (MinionRegeneration.GetOrCreateValue(fighter).Savage ??= new()).Begin(now, 1, 1);
+        if (blocked && (effects[Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently] > 0
+            || MinionRegeneration.TryGetValue(fighter, out var active) && active.Block is not null))
+            (MinionRegeneration.GetOrCreateValue(fighter).Block ??= new()).Begin(now, RecentEvents.WindowSeconds, 1);
         if (GearConditions(fighter)?.Needs(GearCondition.Defence) != true) return;
         var events = MinionItemEvents.GetOrCreateValue(fighter);
         events.Record(StatConditions.BeenHit, now);
@@ -103,7 +120,7 @@ public static partial class Game
         if (!damaged) return;
         events.Record(StatConditions.TakenDamage, now);
         if (spell) events.Record(StatConditions.TakenSpellDamage, now);
-        if (lostLife > 0 && lostLife * 100L >= 15L * fighter.Monster.MaxLife)
+        if (savage)
             events.Record(StatConditions.TakenSavageHit, now);
     }
 
@@ -111,6 +128,11 @@ public static partial class Game
 
     static void RecordMinionItemHit(GolemState.Golem fighter, double now, bool critical)
     {
+        var effects = fighter.Monster.Effects;
+        if (effects[Stat.EnergyShieldRegenerationRatePerMinutePctIfYouHaveHitAnEnemyRecently] > 0)
+            (MinionRegeneration.GetOrCreateValue(fighter).Hit ??= new()).Begin(now, RecentEvents.WindowSeconds, 1);
+        if (critical && effects[Stat.LifeRegenerationRatePerMinutePctIfCritInPast8Seconds] > 0)
+            (MinionRegeneration.GetOrCreateValue(fighter).Critical ??= new()).Begin(now, 8, 1);
         if (GearConditions(fighter)?.Needs(GearCondition.Offence) == true)
             MinionItemEvents.GetOrCreateValue(fighter).RecordHit(now, critical);
     }

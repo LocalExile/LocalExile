@@ -112,6 +112,14 @@ public static partial class Game
         // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
         if (InGracePeriod(player))
         {
+            if (MinionRegeneration.TryGetValue(g, out var paused))
+            {
+                paused.Hit?.Take(now);
+                paused.Struck?.Take(now);
+                paused.Critical?.Take(now);
+                paused.Savage?.Take(now);
+                paused.Block?.Take(now);
+            }
             g.LastStep = Math.Max(g.LastStep, now);
             return;
         }
@@ -189,9 +197,26 @@ public static partial class Game
         if (m.Ignites.Burning && RecoveryStat(Stat.LifeRegenerationPerMinuteWhileIgnited) is int ignitedRegen and not 0)
             flatRegen += m.Ignites.IgnitedSeconds(oldLastStep, now) * ignitedRegen / 60d;
         double proportionalRegen = ailmentRegen.LifeFraction + movingPct * movingSeconds / 6000d
-            + elapsed * (regen
-            + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0))
+            + elapsed * regen
             + Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * g.RecallRate / 6000d;
+        double shieldFromHits = 0;
+        MinionRegeneration.TryGetValue(g, out var windows);
+        if (windows is not null)
+        {
+            if (windows.Struck is { } struck)
+                proportionalRegen += struck.Take(now) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfHaveBeenHitRecently) / 6000d;
+            if (windows.Savage is { } savage)
+                proportionalRegen += savage.Take(now) * RecoveryStat(Stat.GainLifeRegenerationPctPerSecondFor1SecondIfTakenSavageHit) / 100d;
+            if (windows.Critical is { } critical)
+                proportionalRegen += critical.Take(now) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfCritInPast8Seconds) / 6000d;
+            if (windows.Hit is { } hit)
+                shieldFromHits = hit.Take(now) * g.MaximumShield * RecoveryStat(Stat.EnergyShieldRegenerationRatePerMinutePctIfYouHaveHitAnEnemyRecently) / 6000d;
+        }
+        // An offering can grant block regeneration after the block itself.
+        double blockedSeconds = windows?.Block?.Take(now) ??
+            Math.Max(0, Math.Min(now, g.BlockedAt + RecentEvents.WindowSeconds) - Math.Max(oldLastStep, g.BlockedAt));
+        if (blockedSeconds > 0)
+            proportionalRegen += blockedSeconds * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d;
         if (GolemSaneRegeneration.TryGetValue(g, out var saneRecovery))
         {
             if (RecoveryStat(SaneHitRecovery) > 0) proportionalRegen += saneRecovery.Take(now);
@@ -232,8 +257,8 @@ public static partial class Game
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
-        if (ailmentRegen.Shield > 0)
-            convertedRegen += ailmentRegen.Shield * EnergyShield.RegenerationMultiplier(RecoveryStat);
+        if (ailmentRegen.Shield + shieldFromHits > 0)
+            convertedRegen += (ailmentRegen.Shield + shieldFromHits) * EnergyShield.RegenerationMultiplier(RecoveryStat);
         if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
         {
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);

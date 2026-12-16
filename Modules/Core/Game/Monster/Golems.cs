@@ -244,6 +244,11 @@ public static partial class Game
         }
         if (MinionItemEvents.TryGetValue(oldGolem, out var events))
             MinionItemEvents.AddOrUpdate(replacement, events);
+        if (MinionRegeneration.TryGetValue(oldGolem, out var windows))
+        {
+            MinionRegeneration.Remove(oldGolem);
+            MinionRegeneration.AddOrUpdate(replacement, windows);
+        }
         replacement.BlockedAt = oldGolem.BlockedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
         replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;
