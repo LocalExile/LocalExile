@@ -964,7 +964,11 @@ public static partial class Game
             else if (id == InstanceItems.SocketGemId)
                 await SocketGem(player, InstanceItems.ReadSocketGem(bytes));
             else if (id == InstanceItems.LevelUpGemId)
-                await LevelUpGem(player, InstanceItems.ReadLevelUpGem(bytes));
+            {
+                var gem = InstanceItems.ReadLevelUpGem(bytes);
+                await LevelUpGem(player, gem);
+                await GameEvents.RunGemLevelUpClicked(player, gem);
+            }
             else if (id == InstanceItems.LevelUpAllGemsId)
                 await LevelUpAllGems(player);
             else if (id == InstanceItems.LockGemId)

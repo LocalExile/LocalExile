@@ -342,7 +342,7 @@ public static class CurrencyEffects
         !item.Components.Contains("Armour") || !item.Components.Contains("Mods")
             || (mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods)) || item.Mirrored
             || defences is not { HasVariableRange: true } ? null
-            : item with { DefenceBaseRoll = (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) };
+            : item with { DefenceBaseRoll = ItemCatalog.RollDefence(random) };
 
     static int QualityGain(Item item, Random random)
     {

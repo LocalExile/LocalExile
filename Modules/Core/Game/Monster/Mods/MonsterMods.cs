@@ -584,11 +584,14 @@ public static partial class Game
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double rechargeAge = now - player.EnergyShield.LastRechargeStartedAt;
         // A player who cannot be critically struck also takes no extra damage from a crit a path rolled anyway.
-        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 || Get(Stat.NeverTakeCriticalStrike) != 0
+        if (NoExtraDamageTakenFromCrit(Get)
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfOnlyOneNearbyEnemy) != 0 && Get(Stat.NumberOfNearbyEnemies) == 1
+            || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfThereIsAtMost1RareOrUniqueEnemyNearby) != 0
+                && AtMostOneRareEnemy(player, now)
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfEnergyShieldRechargeStartedRecently) != 0
                 && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
-                && now - player.LastCritTakenAt <= RecentEvents.WindowSeconds) return 100;
+                && player.LastCritTakenAt <= now && now - player.LastCritTakenAt < RecentEvents.WindowSeconds) return 100;
         if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesWhileAffectedByElusive) != 0
             && ElusiveFactor(player) > 0)
             return 100;
@@ -603,8 +606,12 @@ public static partial class Game
         return extra != 0 ? ActorScale.Saturate(reduction - extra) : reduction;
     }
 
+    static bool NoExtraDamageTakenFromCrit(Func<uint, int> get) =>
+        get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 || get(Stat.VirtualSelfTakeNoExtraDamageFromCriticalStrikes) != 0
+        || get(Stat.NeverTakeCriticalStrike) != 0;
+
     public static int SelfCriticalReduction(Func<uint, int> get) =>
-        get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 ? 100
+        NoExtraDamageTakenFromCrit(get) ? 100
             : ActorScale.Saturate((long)get(Stat.BaseSelfCriticalStrikeMultiplierMinusPct)
                 - (get(Stat.CurrentPowerCharges) == 0 ? get(Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct) : 0));
 

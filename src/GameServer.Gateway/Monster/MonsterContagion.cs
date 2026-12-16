@@ -53,7 +53,7 @@ public sealed class MonsterContagion
         for (int i = 0; i < instances.Count; i++)
         {
             var effect = instances[i];
-            instances[i] = effect with { Until = RecipientEffectTime.RetimedDeadline(effect.Until, now, oldRate, rate) };
+            instances[i] = effect with { Until = RecipientEffectTime.RetimedDeadline(effect.Until, Math.Max(now, effect.Start), oldRate, rate) };
         }
     }
 

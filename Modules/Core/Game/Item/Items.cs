@@ -1717,7 +1717,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
             || !GameEvents.AllowsLoot(player)) return at;
         var start = from is { } f && Dist(f, at) <= GoldPathLimit ? f : at;
-        double radius = SystemSettings.Default.GoldAutoLootRadius;
+        double radius = GameHooks.ResolveGoldAutoLootRadius(player);
         var middle = ((start.X + at.X) / 2, (start.Y + at.Y) / 2);
         List<(uint Id, WorldItemObject Gold)>? batch = null;
         (uint Id, WorldItemObject Gold) first = default;
@@ -1771,7 +1771,7 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Paused
                     || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return null;
                 var here = player.Walk.Position(AreaTime(player));
-                double radius = SystemSettings.Default.GoldAutoLootRadius;
+                double radius = GameHooks.ResolveGoldAutoLootRadius(player);
                 List<(uint Id, WorldItemObject Gold, WorldObject Target, (object? By, bool Shared) Origin, GroundAllocation? Held)>? taken = null;
                 long added = 0;
                 for (int i = 0; i < ready.Count; i++)
@@ -1877,7 +1877,7 @@ public static partial class Game
             if (how == "auto-looted")
             {
                 var here = player.Walk.Position(AreaTime(player));
-                if (DistanceToPath((ground.GridX, ground.GridY), pathFrom ?? here, here) > SystemSettings.Default.GoldAutoLootRadius) return null;
+                if (DistanceToPath((ground.GridX, ground.GridY), pathFrom ?? here, here) > GameHooks.ResolveGoldAutoLootRadius(player)) return null;
             }
             var (by, shared) = player.Instance.Ground.Origin(id);
             if (!shared && !ReferenceEquals(by, player)) return null;
@@ -2558,7 +2558,8 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: extra passive points are already at the maximum");
             return false;
         }
-        extra = (ushort)(player.Character.ExtraPassivePoints + 1);
+        int points = QuestStaticRewards.BookPoints(1);
+        extra = (ushort)Math.Min(ushort.MaxValue, player.Character.ExtraPassivePoints + points);
         // The book and the point are saved together.
         if (ItemMoves.UseForPassivePoint(items, CharacterName(player), row, item.Id, extra) is not { } taken) return false;
         player.Character.ExtraPassivePoints = extra;
@@ -2568,7 +2569,7 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendSkillBookUseEffect(player);
         await SendPassives(player);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +{points} passive point(s), {extra} extra in all");
         return true;
     }
 
