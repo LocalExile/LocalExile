@@ -386,6 +386,9 @@ public sealed class IncursionEncounter
         int maxSpots;
         if (layout.Level is not null)
         {
+            // A Mirage copy keeps its source's terrain plugin states, so the past rooms stand in its level (same layout),
+            // but Alva's mission is not copied.
+            if (IsRecreatedArea(player)) return Task.CompletedTask;
             var pastRecords = PastRecordsOf(layout);
             if (pastRecords.Count == 0) return Task.CompletedTask;
             rng = new Random(area.Seed ^ 0x496e6375);
@@ -426,7 +429,7 @@ public sealed class IncursionEncounter
     {
         if (IncursionTables.RulesetRow is not byte rules || player.Layout.Walkable is null) return [];
         bool has = LiveOf(player) is not null
-            || DeclaredPastStates(player).Count > 0
+            || DeclaredPastStates(player).Count > 0 && !IsRecreatedArea(player)
             || (player.Layout.Level is null && player.Instance?.World.Populated != true
                 && RolledFor(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), out _));
         return has ? [($"0x001f ruleset IncursionRules (row {rules})", InstanceProtocol.AddRuleset(rules))] : [];
