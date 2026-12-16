@@ -1780,14 +1780,17 @@ public static partial class Game
     static void MinionGainsOnHitLocked(Player player, GolemState.Golem minion, LeechSources? sources,
         uint id, SpawnedMonster target, double now, int curseGain)
     {
-        if (sources is null)
-        {
-            if (curseGain > 0) RecoverMinionLifeLocked(player, minion, curseGain);
-            return;
-        }
-        if (sources.GainOnHit.EnergyShield > 0 && GolemCurrent(player, minion))
+        if (sources is not null && sources.GainOnHit.EnergyShield > 0 && GolemCurrent(player, minion))
             RecoverMinionShieldLocked(player, minion, sources.GainOnHit.EnergyShield, now);
         if (minion.Monster.Life >= minion.Monster.MaxLife) return;
+        long life = MinionLifeOnHit(player, minion, sources, id, target, now, curseGain);
+        if (life > 0) RecoverMinionLifeLocked(player, minion, life);
+    }
+
+    static long MinionLifeOnHit(Player player, GolemState.Golem minion, LeechSources? sources,
+        uint id, SpawnedMonster target, double now, int curseGain)
+    {
+        if (sources is null) return curseGain;
         long gain = (long)sources.GainOnHit.Life + curseGain;
         if (sources.LifeOnBlindedHit > 0 && Blinded(player, id, now)) gain += sources.LifeOnBlindedHit;
         if (sources.LifeOnBleedingHit > 0 && target.Bleeds.IgnitedAt(now)) gain += sources.LifeOnBleedingHit;
@@ -1801,7 +1804,7 @@ public static partial class Game
             gain += sources.LifeOnLeechingHit;
         if (sources.ChanceToGain200LifeOnAttackHit > 0
             && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player))) gain += 200;
-        RecoverMinionLifeLocked(player, minion, gain);
+        return gain;
     }
 
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMinionDamage(

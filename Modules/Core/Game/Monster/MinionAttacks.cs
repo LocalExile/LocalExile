@@ -415,10 +415,29 @@ public static partial class Game
             ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, targetWasFullLife, chaosDamage,
                 key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
             : default;
+        var curseStats = beast is not null && !a.Spell && !a.Secondary && damage > 0 && t.HasCurses
+            ? t.Curses.StatsAt(now) : null;
         uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated, playerSource: m.BlightTowerDamageMore is null) is not { } hit) return null;
+        if (beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife
+            && !LifeRecovery.NonLeechBlocked(key => effects[key]))
+        {
+            long gain = MinionLifeOnHit(player, beast, profile?.Recovery, targetId, t, now,
+                curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+            if (gain > 0 && player.Beasts.Active is { } recipient && recipient.Id == id
+                && ReferenceEquals(recipient.Monster, m) && HasSourceValidBeastMinion(player))
+            {
+                uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+                if (m.Life < ceiling)
+                {
+                    m.Life = (uint)Math.Min(ceiling, m.Life + gain);
+                    if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
+                    player.Minions.OutputQueue.Add(new([], null, id, m, PlayerMinions.OutputKind.Life));
+                }
+            }
+        }
         if (leeches)
         {
             long dealt = Math.Max(0, (long)lifeBefore - t.Life)
