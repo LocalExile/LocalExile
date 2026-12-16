@@ -291,7 +291,9 @@ public sealed class RitualEncounter
         int campaignForced = RitualTables.CampaignForcedAltars(player.Layout.Id);
         if (!isMap)
         {
-            if (campaignForced > 0) return (1, campaignForced, "campaign MapActsRitualSpawn");
+            if (campaignForced > 0 && !ClientHasQuestFlag(player, "ForcedRitualUsedNorthernForest")
+                && !ClientHasQuestFlag(player, "ForcedRitualUsedDreadThicket"))
+                return (1, campaignForced, "campaign MapActsRitualSpawn");
             return (0, 0, "campaign area without Ritual");
         }
         // 3. Map roll via native ExtraTerrainFeatures.LeagueCount (handles WorldAreaLeagueChances, Atlas, Scarabs, Secular Focus).
