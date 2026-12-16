@@ -308,6 +308,36 @@ public static class DamageStats
         };
     }
 
+    // A secondary hit can be created by a spell without dealing spell damage.
+    // These restrictions only affect hits. Ailments check their own final damage type.
+    public static bool HitProhibited(DamageType type, Func<uint, int> get, bool spell, bool secondary)
+    {
+        if (Prohibited(type, get, attack: !spell && !secondary)) return true;
+        if (secondary)
+            return get(Stat.BaseDealNoSecondaryDamage) != 0 || get(Stat.DealNoSecondaryDamage) != 0
+                || get(type switch
+                {
+                    DamageType.Physical => Stat.DealNoSecondaryPhysicalDamage,
+                    DamageType.Fire => Stat.DealNoSecondaryFireDamage,
+                    DamageType.Cold => Stat.DealNoSecondaryColdDamage,
+                    DamageType.Lightning => Stat.DealNoSecondaryLightningDamage,
+                    DamageType.Chaos => Stat.DealNoSecondaryChaosDamage,
+                    _ => 0u,
+                }) != 0;
+        if (spell)
+            return get(Stat.BaseDealNoSpellDamage) != 0 || get(Stat.DealNoSpellDamage) != 0
+                || get(Stat.SpellSkillsDealNoDamage) != 0 || get(type switch
+                {
+                    DamageType.Physical => Stat.DealNoSpellPhysicalDamage,
+                    DamageType.Fire => Stat.DealNoSpellFireDamage,
+                    DamageType.Cold => Stat.DealNoSpellColdDamage,
+                    DamageType.Lightning => Stat.DealNoSpellLightningDamage,
+                    DamageType.Chaos => Stat.DealNoSpellChaosDamage,
+                    _ => 0u,
+                }) != 0;
+        return get(Stat.BaseDealNoAttackDamage) != 0 || get(Stat.DealNoAttackDamage) != 0;
+    }
+
     // Check the type dealt by the effect, even when its hit was of a different type.
     public static bool ProhibitedOverTime(DamageType type, Func<uint, int> get, bool attack = false)
     {

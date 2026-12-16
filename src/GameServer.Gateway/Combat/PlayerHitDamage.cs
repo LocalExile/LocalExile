@@ -112,8 +112,8 @@ public static class PlayerHitDamage
         foreach (var path in conversion.Trace(raw))
         {
             // Prohibitions constrain the final damage dealt, not a type the portion used to have.
-            if (DamageStats.Prohibited(path.Type, get, attack: attack)
-                || GemSupportDamage.Prohibited(path.Type, modifiers, attack)) continue;
+            if (DamageStats.HitProhibited(path.Type, get, spell, secondary)
+                || GemSupportDamage.HitProhibited(path.Type, modifiers, spell, secondary)) continue;
             double increased = common;
             if (bowAttack && (path.History & DamageTypeHistory.Physical) != 0) increased += get(Stat.PhysicalBowDamagePlusPct);
             if (bowAttack && (path.History & DamageTypeHistory.Elemental) != 0) increased += get(Stat.BowElementalDamagePlusPct);
