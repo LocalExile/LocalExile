@@ -3,8 +3,7 @@
   "version": "1.0.0",
   "kind": "feature",
   "depends": [
-    "Game",
-    "Shrines"
+    "Game"
   ],
   "assembly": "bin/mercenary.dll"
 }

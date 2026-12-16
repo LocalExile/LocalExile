@@ -79,7 +79,6 @@ public static class MercenaryEquipment
         public uint MaxWard { get; init; }
         public int MaxMana { get; init; }
         public WornGrantedSkills.Grant? Consecrate { get; init; }
-        public WornGrantedSkills.Grant? LesserShrine { get; init; }
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
         public int TyrantResistance { get; init; }
         public int EyeResistance { get; init; }
@@ -1246,7 +1245,6 @@ public static class MercenaryEquipment
         clientStats[Stat.UncappedChaosDamageResistancePct] = uncappedChaos;
         var orderedClientStats = clientStats.OrderBy(static p => p.Key).Select(static p => (p.Key, p.Value)).ToArray();
 
-        var granted = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray());
         var localGear = ItemModStats.Sum(equipped, Program.Items.Mods, local: true);
         // The local stat sum filters display values on modifiers that grant enemy auras.
         var helmet = equipment.FirstOrDefault(slot => slot.Item1 == PlayerInventories.Helmet).i?.Item;
@@ -1263,9 +1261,8 @@ public static class MercenaryEquipment
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
                 ? [.. items.Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],
-            Consecrate = granted.Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
-            LesserShrine = granted.Where(grant => grant.EffectId == "TriggeredSummonLesserShrine")
-                .Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
+            Consecrate = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray())
+                .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

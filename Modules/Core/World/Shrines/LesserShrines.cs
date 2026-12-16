@@ -208,13 +208,6 @@ public static class LesserShrines
         }
     }
 
-    public static void QueueFromKill(Player player, (int X, int Y) at, double seconds)
-    {
-        var choices = ShrineCatalog.All.Where(s => s.Lesser && !s.PvPOnly).ToArray();
-        if (seconds <= 0 || choices.Length == 0) return;
-        Pending.GetOrCreateValue(player).Add(new(at, seconds, choices[AreaRng(player).Next(choices.Length)].Id, player.Clock));
-    }
-
     public static void LeaveArea(Player player)
     {
         if (!States.TryGetValue(ItemsOf(player), out var state))
