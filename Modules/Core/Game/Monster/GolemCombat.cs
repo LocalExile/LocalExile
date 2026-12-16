@@ -70,6 +70,36 @@ public static partial class Game
             or "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/SynthesisGolemHigh")
         || ActiveMinionLink(player, g, now) is not null;
 
+    // Sample between changes. Two overlapping poisons count as one ailment but grant two stacks of shield regeneration.
+    static (double LifeFraction, double Shield) MinionAilmentRegeneration(SpawnedMonster m, double from, double now)
+    {
+        int perKind = m.Effects[Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou];
+        int frozen = m.Effects[Stat.LifeRegenerationPerMinutePctWhileFrozen];
+        int perStack = m.Effects[Stat.EnergyShieldRegenerationRatePerMinutePerPoisonStack];
+        if (from >= now || (perKind == 0 && frozen == 0 && perStack == 0)) return default;
+        var poison = perKind != 0 || perStack != 0 ? m.Poisons.ActiveSeconds(from, now) : default;
+        double seconds = perKind == 0 ? 0 : poison.Poisoned + m.Bleeds.IgnitedSeconds(from, now);
+        double frozenSeconds = 0;
+        if (perKind != 0 || frozen != 0)
+        {
+            for (double at = from; at < now;)
+            {
+                double end = Math.Min(now, m.Ailments.NextChangeAt(at));
+                if (perKind != 0)
+                {
+                    end = Math.Min(end, m.Ignites.NextChangeAt(at));
+                    end = Math.Min(end, m.RuleAilments.NextChangeAt(at, static _ => true));
+                }
+                if (end <= at) break;
+                var kinds = ElementalHitAilmentsOn(m, at);
+                seconds += System.Numerics.BitOperations.PopCount((uint)kinds) * (end - at);
+                if ((kinds & ElementalHitAilments.Freeze) != 0) frozenSeconds += end - at;
+                at = end;
+            }
+        }
+        return ((seconds * perKind + frozenSeconds * frozen) / 6000d, poison.Stacked * perStack / 60d);
+    }
+
     public static void GolemStepLocked(Player player, GolemState.Golem g, double now)
     {
         var m = g.Monster;
@@ -86,6 +116,17 @@ public static partial class Game
         // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
         if (InGracePeriod(player))
         {
+            if (MinionRegeneration.TryGetValue(g, out var paused))
+            {
+                paused.Hit?.Take(now);
+                paused.Struck?.Take(now);
+                paused.Critical?.Take(now);
+                paused.Savage?.Take(now);
+                paused.Block?.Take(now);
+                paused.Armour?.Take(now);
+                paused.LifeRecoup?.Take(now);
+                paused.ShieldRecoup?.Take(now);
+            }
             g.LastStep = Math.Max(g.LastStep, now);
             return;
         }
@@ -112,6 +153,8 @@ public static partial class Game
         UpdateMinionFlaskDespairLocked(player, g, now);
         double oldLastStep = g.LastStep;
         double elapsed = Math.Max(0, now - oldLastStep);
+        if (StepMinionChargeClocks(player, g, oldLastStep, now))
+            RefreshGolemLocked(player, g, currentPlayer, now);
         double recoveryRate = MinionLifeRecoveryMultiplier(m);
         double recovery = HolyRelicRecoveryBetween(g, oldLastStep, now)
             + AdvanceMinionRecoveryFlasksLocked(player, g, oldLastStep, now);
@@ -139,9 +182,9 @@ public static partial class Game
                 + PerChargeRegenPerMinute(inheritedShield)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
-        if (g.Definition.Kind == "AnimatedGuardian")
+        if (g.Gear.Count > 0)
         {
-            // Percentage regeneration is removed from GolemModifiers and accrued here over elapsed time.
+            // All equipped minions lose the percentage stat in GolemModifiers to avoid a second regeneration tick.
             double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
             if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
             perMinute += PerChargeRegenPerMinute(g.Gear);
@@ -156,17 +199,39 @@ public static partial class Game
             if (g.MaximumShield >= 1000) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield);
             if (g.MaximumShield >= 1500) shieldRegen += RecoveryStat(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield);
         }
-        double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
+        int movingFlat = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving);
+        int movingPct = RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving);
+        double movingSeconds = movingFlat == 0 && movingPct == 0 ? 0 : m.Walk.MovingSeconds(oldLastStep, now);
+        var ailmentRegen = MinionAilmentRegeneration(m, oldLastStep, now);
+        double flatRegen = movingFlat * movingSeconds / 60d + elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
             + shieldRegen / 60d
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
             + (MonsterOnLowLife(m) ? RecoveryStat(Stat.LifeRegenerationRatePerMinuteWhileOnLowLife) / 60d : 0)
-            + (m.Walk.Moving(now) ? RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) / 60d : 0)
             + (m.Life < m.MaxLife ? RejuvenationMinionRegeneration(player, m, now) : 0));
         if (m.Ignites.Burning && RecoveryStat(Stat.LifeRegenerationPerMinuteWhileIgnited) is int ignitedRegen and not 0)
             flatRegen += m.Ignites.IgnitedSeconds(oldLastStep, now) * ignitedRegen / 60d;
-        double proportionalRegen = elapsed * (regen
-            + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0))
+        double proportionalRegen = ailmentRegen.LifeFraction + movingPct * movingSeconds / 6000d
+            + elapsed * regen
             + Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * g.RecallRate / 6000d;
+        double shieldFromHits = 0;
+        MinionRegeneration.TryGetValue(g, out var windows);
+        if (windows is not null)
+        {
+            if (windows.Armour is { } armour) flatRegen += armour.Take(now);
+            if (windows.Struck is { } struck)
+                proportionalRegen += struck.Take(now) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfHaveBeenHitRecently) / 6000d;
+            if (windows.Savage is { } savage)
+                proportionalRegen += savage.Take(now) * RecoveryStat(Stat.GainLifeRegenerationPctPerSecondFor1SecondIfTakenSavageHit) / 100d;
+            if (windows.Critical is { } critical)
+                proportionalRegen += critical.Take(now) * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfCritInPast8Seconds) / 6000d;
+            if (windows.Hit is { } hit)
+                shieldFromHits = hit.Take(now) * g.MaximumShield * RecoveryStat(Stat.EnergyShieldRegenerationRatePerMinutePctIfYouHaveHitAnEnemyRecently) / 6000d;
+        }
+        // An offering can grant block regeneration after the block itself.
+        double blockedSeconds = windows?.Block?.Take(now) ??
+            Math.Max(0, Math.Min(now, g.BlockedAt + RecentEvents.WindowSeconds) - Math.Max(oldLastStep, g.BlockedAt));
+        if (blockedSeconds > 0)
+            proportionalRegen += blockedSeconds * RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d;
         if (GolemSaneRegeneration.TryGetValue(g, out var saneRecovery))
         {
             if (RecoveryStat(SaneHitRecovery) > 0) proportionalRegen += saneRecovery.Take(now);
@@ -175,16 +240,22 @@ public static partial class Game
         double convertedRegen = 0;
         if (PanelStats.ZealotsOath(RecoveryStat))
         {
-            if (EnergyShield.ConversionAllowed(RecoveryStat))
+            if (!PanelStats.LifeRegenerationBlocked(RecoveryStat) && EnergyShield.ConversionAllowed(RecoveryStat))
                 convertedRegen = (flatRegen + g.MaximumShield * proportionalRegen)
                     * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRegenerationRatePlusPct) / 100d)
                     * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100d);
         }
-        else if (RecoveryStat(Stat.NoLifeRegeneration) == 0)
-            recovery += flatRegen + m.MaxLife * proportionalRegen;
+        else if (!PanelStats.LifeRegenerationBlocked(RecoveryStat)
+            && RecoveryStat(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
+            recovery += (flatRegen + m.MaxLife * proportionalRegen)
+                * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
-        g.Regeneration += recovery * recoveryRate;
+        // Recoup already includes the recovery rate at the time of the hit. It is not
+        // regeneration and cannot be redirected by Zealot's Oath.
+        double recoup = windows?.LifeRecoup?.Take(now) ?? 0;
+        if (recoup > 0 && LifeRecovery.NonLeechBlocked(RecoveryStat)) recoup = 0;
+        g.Regeneration = RecoveryPool.SnapWholePoint(g.Regeneration + recovery * recoveryRate + recoup);
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
         int leechedLife = TakeMinionLifeLeech(player, g, now, recoveryRate);
         if (RecoveryStat(Stat.CannotRecoverLife) != 0) leechedLife = 0;
@@ -206,11 +277,14 @@ public static partial class Game
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
+        if (ailmentRegen.Shield + shieldFromHits > 0)
+            convertedRegen += (ailmentRegen.Shield + shieldFromHits) * EnergyShield.RegenerationMultiplier(RecoveryStat);
         if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
         {
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
             if (now >= flaskShield.Until) MinionFlaskShieldRegeneration.Remove(g);
         }
+        convertedRegen += windows?.ShieldRecoup?.Take(now) ?? 0;
         if (convertedRegen > 0 && RecoveryStat(Stat.CannotRecoverEnergyShield) == 0
             && RecoveryStat(Stat.NoEnergyShieldRecovery) == 0)
             g.ShieldPool.Gain(convertedRegen, shieldCeiling);
@@ -291,7 +365,7 @@ public static partial class Game
         double walkSpeed = GolemWalkSpeed(g, now, actionRate);
         m.Walk.SetSpeed(walkSpeed, now);
         var here = m.Walk.Position(now); var owner = player.Walk.Position(now);
-        var (aggressive, defensive) = MinionStance(g.Own, g.Player, g.Definition.IsGolem, now - g.BlockedAt is >= 0 and <= 4);
+        var (aggressive, defensive) = MinionStance(g.Own, g.Player, g.Definition.IsGolem, MinionBlockRecent(g.BlockedAt, now));
         bool follows = !player.Summons.Definitions.TryGetValue(g.Id, out var summon) || summon.Follows;
         follows |= defensive && summon?.Family != "Clone";
         bool whispers = HearsWhispers(g, now);
@@ -538,6 +612,7 @@ public static partial class Game
                 .FirstOrDefault(a => a.Effect == ability.Effect) ?? ability;
         ResetMinionStuck(g);
         int generation = ++m.ActionGeneration;
+        ability = ReserveMinionChargeUse(g, ability);
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
         m.BusyUntil = double.PositiveInfinity;
         player.Minions.OutputQueue.Add(new([], $"golem {g.Id:x} uses {ability.Id}", g.Id, m, PlayerMinions.OutputKind.GolemAction, Action: generation));
@@ -1549,6 +1624,7 @@ public static partial class Game
         if (piercedTarget && MinionHitProfiles.TryGetValue(current, out var piercingProfile)
             && piercingProfile.AgainstPierced is { } pierced)
             current = pierced;
+        var accepted = a;
         if (releasedByShattering is null && !committedCast) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
@@ -1754,6 +1830,7 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
+        if (target.Hostile) RecordMinionItemHit(g, now, critical);
         if (!critical) g.LastNonCriticalHitAt = now;
         else if (!a.Attack.Secondary && effects[Stat.OnslaughtOnCritDurationMs] is > 0 and var onslaught)
             GainMinionOnslaughtLocked(player, g, now, onslaught / 1000d);
@@ -1765,12 +1842,8 @@ public static partial class Game
                 curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
         if (attackHit && hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
             GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
-        if (damage > 0)
-        {
-            if (leech.Life > 0)
-                GrantMinionLifeLeech(player, g, target, leech.Life, now, recovery?.WeaponLifeLeechInstant == true);
-            if (leech.Shield > 0) GrantMinionShieldLeech(g, target, leech.Shield, now, attackHit);
-        }
+        if (damage > 0 && (leech.Life > 0 || leech.Shield > 0))
+            GrantMinionHitLeech(player, g, target, now, leech, recovery, attackHit, melee, critical);
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
         { CommitBossStage(player, id, target, now); hit = hit with { StageStarts = false }; }
@@ -1850,6 +1923,7 @@ public static partial class Game
             GrantMinionChargeLocked(player, g, ChargeType.Endurance, 1, now);
         RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
+        MinionItemHitChargesLocked(player, g, target, accepted, critical, a.Attack.Spell, melee, hit.Life == 0, now, random);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (melee)
             MinionBeheadOnStrikeLocked(player, g, a, target, supported.Stats, hit.Life == 0);
@@ -2026,7 +2100,7 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (against.FirePenetration != 0)
             penetration = penetration with { Fire = ActorScale.Saturate((long)penetration.Fire + against.FirePenetration) };
-        if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+        if (MinionBlockRecent(g.BlockedAt, now))
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         penetration = MinionCursedEnemyPenetration(penetration, target, now,
             GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
@@ -2059,19 +2133,59 @@ public static partial class Game
             || RandomRolls.Chance(ActorScale.Saturate((long)effects[chance] + (skill?.GetValueOrDefault(chance) ?? 0) + ownerMinionIgnore), 100, random);
     }
 
+    // A projectile can land after the next attack. Give each use its own roll state and
+    // carry it into repeat and splash copies, without changing the reusable ability template.
+    sealed class MinionChargeUse
+    {
+        public bool Hit;
+        public readonly SkillCriticalRoll Critical = new(0);
+    }
+    static readonly RuleTable<GolemState.Ability, MinionChargeUse> MinionChargeUses = new();
+
+    static GolemState.Ability ReserveMinionChargeUse(GolemState.Golem fighter, GolemState.Ability ability)
+    {
+        var effects = fighter.Monster.Effects;
+        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0)
+            return ability;
+        var reserved = ability with { };
+        if (MinionHitProfiles.TryGetValue(ability, out var profile)) MinionHitProfiles.Add(reserved, profile);
+        MinionChargeUses.Add(reserved, new());
+        return reserved;
+    }
+
+    static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
+        GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
+    {
+        if (!target.Hostile || !HasMinionItemStats(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        var body = fighter.Monster;
+        var effects = body.Effects;
+        MinionChargeUses.TryGetValue(accepted, out var use);
+        bool primary = use?.Hit != true;
+        if (use is not null) use.Hit = true;
+        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Primary: primary,
+            Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
+            Bleeding: target.Bleeds.DiedBurning || target.Bleeds.BurningAt(now),
+            Marked: target.MarkCastersAtDeath?.Contains(fighter.Id) ?? (target.HasCurses && target.Curses.HasMark(fighter.Id, now)),
+            SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
+        {
+            CriticalUse = use?.Critical,
+            NoArmour = effects[Stat.EnduranceChargeOnHitPctVsNoArmour] != 0
+                && AfterCorrosion(target, target.Effects.Armour(Monsters.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
+            NoEvasion = effects[Stat.FrenzyChargeOnHitPctVsNoEvasionRating] != 0
+                && AfterCorrosion(target, target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+            Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+            Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+            Cursed = target.CursedAtDeath || (target.HasCurses && target.Curses.HasActive(now)),
+            WitherStacks = target.Life == 0 ? target.WitherStacksAtDeath : ReadWithered(target, now).Count,
+            Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
+        };
+        ApplyMinionItemCharges(player, fighter, hit, MinionWeaponProfile(player, fighter), now, random);
+    }
+
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
-        if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
-        {
-            var effects = fighter.Monster.Effects;
-            if (effects[Stat.GainFrenzyChargeOnHitWhileBleeding] != 0 && fighter.Monster.Bleeds.BurningAt(now))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
-            if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
-            if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
-        }
         if (!ItemEffectRules.Enabled)
         {
             if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))

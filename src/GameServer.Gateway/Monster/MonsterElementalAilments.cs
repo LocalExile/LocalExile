@@ -452,7 +452,7 @@ public sealed class MonsterElementalAilments
         bool coldTakenFromChill, double freezeDamageMultiplier, HitRules rules, DamagePacket? maceChillDamage)
     {
         var added = new List<Effect>();
-        if (threshold <= 0) return added;
+        if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0) return added;
         // Elemental Overload: ailments never count as being from critical strikes. Perfect Agony: non-critical strikes
         // cannot inflict ailments, damaging or not; with Elemental Overload every hit counts as non-critical, so the two
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
@@ -501,6 +501,8 @@ public sealed class MonsterElementalAilments
             if (Quantities.HasOverrides)
                 duration = Quantities.OfDouble("freeze_duration_seconds", duration, FreezeDurationInputs,
                     [freezing, asThough, freezeDamageMultiplier, threshold]);
+            duration *= SkillFactor(attacker, Stat.ActiveSkillFreezeDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
             Add(new(Kind.Freeze, now, now + duration, 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });
         }
@@ -510,8 +512,10 @@ public sealed class MonsterElementalAilments
         if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
                 || RandomRolls.Chance(shockChance, 100, random))
             && !CannotInflict("shock", attacker))
-            Add(new(Kind.Shock, now, now + ShockBaseSeconds, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
-                EffectModifier(Kind.Shock, attacker, target), rules.Shock.MagnitudeLimit > 0 ? int.MaxValue : ShockCap(attacker),
+            Add(new(Kind.Shock, now, now + ShockBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillShockDurationPlusPctFinal)
+                * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal),
+                Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
+                HitEffectModifier(Kind.Shock, attacker, target), rules.Shock.MagnitudeLimit > 0 ? int.MaxValue : ShockCap(attacker),
                 attacker(Stat.ShockMinimumDamageTakenIncreasePct)))
                 { Spread = SpreadRadius(Kind.Shock, attacker, area) });
         // Coursing Current: "inflict the equivalent Shock on inflicting Chill with Hits" and the reverse; the same
@@ -538,7 +542,7 @@ public sealed class MonsterElementalAilments
         Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
         bool includeAllDamage, uint source, DamagePacket? maceChillDamage)
     {
-        if (threshold <= 0 || CannotInflict("chill", attacker)) return null;
+        if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0 || CannotInflict("chill", attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return null;
         double chilling = Inflicting(Kind.Chill, DamageType.Cold, damage, attacker, critical, maceChillDamage);
@@ -549,10 +553,11 @@ public sealed class MonsterElementalAilments
             if (combined <= chilling) return null; // The normal hit already evaluated the same cold share.
             chilling = combined;
         }
-        double seconds = ChillBaseSeconds * Math.Max(0, 1 + attacker(Stat.ActiveSkillChillDurationPlusPctFinal) / 100d);
+        double seconds = ChillBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillChillDurationPlusPctFinal)
+            * SkillFactor(attacker, Stat.ActiveSkillAilmentDurationPlusPctFinal);
         int minimum = Math.Max(attacker(Stat.ChillMinimumSlowPct), attacker(Stat.ChillMinimumSlowPctFromSkill));
         return Apply(new(Kind.Chill, now, now + seconds, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
-            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), minimum))
+            HitEffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), minimum))
         {
             MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
             ColdTaken = coldTakenFromChill,
@@ -844,6 +849,12 @@ public sealed class MonsterElementalAilments
         return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("ailment_shock_cap", code, ShockCapInputs, [voltaxic, bonus]), 0, int.MaxValue);
     }
 
+    static double SkillFactor(Func<uint, int> attacker, uint stat) => Math.Max(0, 1 + attacker(stat) / 100d);
+
+    static double HitEffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
+        EffectModifier(kind, attacker, target) * SkillFactor(attacker, Stat.ActiveSkillNonDamagingAilmentEffectPlusPctFinal)
+            * SkillFactor(attacker, kind == Kind.Chill ? Stat.ActiveSkillChillEffectPlusPctFinal : Stat.ActiveSkillShockEffectPlusPctFinal);
+
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target)
     {
         int attVirt = attacker(Stats[(int)kind].Effect.Value);
@@ -904,6 +915,9 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Freeze)
         {
             bool canBuildUp = rules.Freeze.BuildupDurationIncrease > 0 && rules.Freeze.BuildupSeconds > 0;
+            // Subtracting the absolute hit time from Until can move the 300 ms
+            // boundary in either direction. Keep the strict buildup rule at equality.
+            if (Math.Abs(seconds - .3) <= 1e-9) seconds = .3;
             if (!rules.Freeze.BypassHitDurationThreshold && (seconds < .3 || canBuildUp && seconds <= .3))
             {
                 if (canBuildUp && seconds >= .001)

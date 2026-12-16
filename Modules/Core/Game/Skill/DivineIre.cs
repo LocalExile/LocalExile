@@ -4,8 +4,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const int DivineIreMaxStages = 10;
-    const int DivineIreBaseRadius = 38;
+    public const int DivineIreMaxStages = 10;
+    public const int DivineIreBaseRadius = 38;
     const int DivineIreBeamLength = 110;
     const double DivineIreBaseBeamWidth = 10;
 
@@ -67,7 +67,7 @@ public static partial class Game
         && SameTriggerSource(channel.Gem, SupportedSkill(player, channel.Skill))
         && GemSkillInstanceDisabled(player, channel.Gem.Effect, channel.Skill) is null;
 
-    static bool DivineIreVisible(Player player, (int X, int Y) origin, (int X, int Y) at) =>
+    public static bool DivineIreVisible(Player player, (int X, int Y) origin, (int X, int Y) at) =>
         player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(origin, at, sight, 1);
 
     static bool DivineIreStageOnHit(Player player, SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats) =>
@@ -182,9 +182,9 @@ public static partial class Game
             });
     }
 
-    static void DivineIreReleaseShape(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+    public static void DivineIreReleaseShape(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
         IReadOnlyDictionary<uint, int> caster, (int X, int Y) origin, ProjectileVector direction, int stages, bool beamOnly,
-        Action<int, double, double, Func<(int X, int Y), bool>> contact)
+        Action<int, double, double, Func<(int X, int Y), bool>> contact, bool playerCaster = true)
     {
         int Get(uint key) => stats.GetValueOrDefault(key) + caster.GetValueOrDefault(key);
         double halfWidth = Math.Max(0, (DivineIreBaseBeamWidth + Get(Stat.DivineTempestBeamWidthPlus))
@@ -196,7 +196,9 @@ public static partial class Game
         if (beam) contact(DivineIreBeamLength + (int)Math.Ceiling(halfWidth), hit, ailment, InBeam);
         if (!beamOnly)
         {
-            int radius = SkillRadius(player, DivineIreBaseRadius, stats, spell: true, effect, caster);
+            int radius = playerCaster
+                ? SkillRadius(player, DivineIreBaseRadius, stats, spell: true, effect, caster)
+                : NonPlayerSkillRadius(player, DivineIreBaseRadius, stats, spell: true, effect, caster);
             contact(radius, beam ? 1 : hit, beam ? 1 : ailment, at => !beam || !InBeam(at));
         }
 

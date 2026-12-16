@@ -289,6 +289,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Hired followers resolve delayed slams, channelling, temporary allied fighters and hit-triggered effects.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most

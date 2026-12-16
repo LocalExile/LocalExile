@@ -132,4 +132,36 @@ public static partial class Game
         var stats = SkillAreaStats(player, own, effect, playerStats);
         return SkillArea.Radius(baseRadius, key => stats.GetValueOrDefault(key), spell);
     }
+
+    // Non-player actors (mercenaries, minions) keep base_skill_area_of_effect_+% directly in caster stats and must not
+    // inherit the player's weapons, stationary walk timer, death bonuses, or light radius.
+    public static Dictionary<uint, int> NonPlayerSkillAreaStats(Player player, IReadOnlyDictionary<uint, int> own, int effect,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        var stats = MergeSkillStats(caster, own);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var skills = SkillsFor(player);
+        bool known = effect >= 0;
+        var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
+            known && skills.IsWarcry(effect), known && skills.IsVaal(effect),
+            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0)
+        {
+            Bow = known && skills.HasType(effect, "Bow"),
+        };
+        int typed = SkillArea.TypedIncrease(Get, types);
+        if (Get(Stat.RetaliationSkillAreaOfEffectPlusPct) is int retaliationArea and not 0 && known && skills.IsRetaliation(effect))
+            typed = ActorScale.Saturate((long)typed + retaliationArea);
+        if (known && skills.HasType(effect, "Chaos") && Get(Stat.ChaosSkillsAreaOfEffectPlusPct) is int chaosArea and not 0)
+            typed = ActorScale.Saturate((long)typed + chaosArea);
+        if (typed != 0)
+            stats[SkillArea.Increase] = ActorScale.Saturate((long)stats.GetValueOrDefault(SkillArea.Increase) + typed);
+        return stats;
+    }
+
+    public static int NonPlayerSkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        var stats = NonPlayerSkillAreaStats(player, own, effect, caster);
+        return SkillArea.Radius(baseRadius, key => stats.GetValueOrDefault(key), spell);
+    }
 }

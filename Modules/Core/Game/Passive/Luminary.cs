@@ -722,7 +722,6 @@ public static partial class Game
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
-            comp.OnBlockLocked?.Invoke(attacker, source, now);
             (uint stat, string curse) = attack.Spell
                 ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
                 : projectileContact ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
@@ -733,6 +732,8 @@ public static partial class Game
                 ApplyItemCurseLocked(player, source, curse, 15, now, m.Effects.Stats, ignoresLimit: true, casterId: comp.EntityId);
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
+            comp.OnBlockLocked?.Invoke(now);
+            comp.OnBlockedHitLocked?.Invoke(attacker, source, now);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100

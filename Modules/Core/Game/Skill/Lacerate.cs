@@ -1,12 +1,12 @@
 using GameServer.Core.Accounts;
 using GameServer.Core.World;
 
-internal readonly record struct LacerateWaves((int X, int Y) Origin, double X, double Y, int Radius, int Angle, double HalfAngleCos)
+public readonly record struct LacerateWaves((int X, int Y) Origin, double X, double Y, int Radius, int Angle, double HalfAngleCos)
 {
-    internal const int BaseRadius = 38;
+    public const int BaseRadius = 38;
     static readonly (double Sin, double Cos) WaveOffset = Math.SinCos(20 * Math.PI / 180);
 
-    internal static LacerateWaves At((int X, int Y) from, (int X, int Y) aim, int radius, int angle)
+    public static LacerateWaves At((int X, int Y) from, (int X, int Y) aim, int radius, int angle)
     {
         var (x, y) = from == aim ? (0d, -1d) : GroundSlamWave.Direction(from, aim);
         // The native scan backs up by the player's one-cell body size, truncated toward zero per axis.
@@ -14,7 +14,7 @@ internal readonly record struct LacerateWaves((int X, int Y) Origin, double X, d
         return new(origin, x, y, radius, angle, Math.Cos(angle * Math.PI / 360));
     }
 
-    internal bool Covers(int phase, (int X, int Y) at, int body)
+    public bool Covers(int phase, (int X, int Y) at, int body)
     {
         if (Radius <= 0) return false;
         double x = at.X - Origin.X, y = at.Y - Origin.Y;

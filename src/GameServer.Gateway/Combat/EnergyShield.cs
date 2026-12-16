@@ -311,6 +311,7 @@ public sealed class EnergyShield
         double change = fraction + regen * elapsed / 60 + recharge * rechargeSeconds / 60;
         if (Quantities.HasOverrides)
             change = Math.Max(0, Quantities.OfDouble("energy_shield_advance_change", change, AdvanceInputs, [fraction, regen, elapsed, recharge, rechargeSeconds]));
+        change = RecoveryPool.SnapWholePoint(change);
         uint whole = (uint)Math.Clamp(Math.Floor(change), 0, uint.MaxValue);
         Current = (uint)Math.Min(ceiling, (long)Current + whole);
         fraction = Current >= ceiling ? 0 : Math.Max(0, change - whole);
