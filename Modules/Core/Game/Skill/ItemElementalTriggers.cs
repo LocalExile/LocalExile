@@ -539,6 +539,8 @@ public static partial class Game
                                 chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                     }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+                    ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
+                        playerStats, gem.Stats, takenRules, spell: true);
                 }
             }
         }
