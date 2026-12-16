@@ -5412,7 +5412,7 @@ public static partial class Game
             InflictMonsterBlind(player, id, m, now, (blindAttackerChance, StatOf(Stat.BlindEffectPlusPct), BlindSeconds(StatOf)),
                 AreaRng(player), ownerStats: stats);
         ReservationWhenHitLocked(player, id, m, blocked, now);
-        OnPlayerHitAscendancyLocked(player, now, stats);
+        OnPlayerHitAscendancyLocked(player, now, stats, (uint)lifeBefore);
         if (player.PlayerLife > 0 && StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
             ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }

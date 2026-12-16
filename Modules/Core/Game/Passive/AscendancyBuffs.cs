@@ -109,6 +109,7 @@ public static partial class Game
         public bool ShownReplenishingPresence;
         public bool LastRamakoActive;
         public bool LastSettlingAshActive;
+        public bool? ChampionWasLowLife;
         public int LastGaleForceStatCount;
         public int FanaticCharges;
         public double FanaticLastAttackAt = double.NegativeInfinity;
@@ -450,7 +451,7 @@ public static partial class Game
     /// <summary>Called when an enemy hit lands on the player (including blocked hits, excluding evaded/dodged hits):
     /// clears all Gale Force stacks for Wind Ward (<c>lose_all_gale_force_when_hit</c>) and immediately evaluates
     /// Champion First to Strike, Last to Fall low-life Adrenaline.</summary>
-    public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, uint lifeBefore)
     {
         if (stats.GetValueOrDefault(Stat.LoseAllGaleForceWhenHit) != 0
             && AscendancyBuffStates.TryGetValue(player, out var state) && state.GaleForceExpiries.Count > 0)
@@ -459,19 +460,31 @@ public static partial class Game
             PresentGaleForceLocked(player, state, now);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-        CheckLowLifeAdrenalineLocked(player, now, stats);
+        CheckLowLifeAdrenalineLocked(player, now, stats, lifeBefore);
     }
 
     /// <summary>Champion First to Strike, Last to Fall: when reaching Low Life without Adrenaline, grants Adrenaline
     /// for 20s (10s Hardmode), removes all ailments &amp; burning, and recovers 25% of Maximum Life.</summary>
-    public static bool CheckLowLifeAdrenalineLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    public static bool CheckLowLifeAdrenalineLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats,
+        uint? lifeBefore = null)
     {
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
+        if (player.Closed || player.LeavingArea) return false;
         int seconds = stats.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline);
-        if (seconds <= 0 || player.WardBreak.Adrenaline(now) || !CriticalOnLowLife(player, stats)) return false;
+        if (seconds <= 0 || player.PlayerLife == 0)
+        {
+            if (AscendancyBuffStates.TryGetValue(player, out var inactive)) inactive.ChampionWasLowLife = null;
+            return false;
+        }
+        var state = AscendancyBuffStates.GetOrCreateValue(player);
+        bool low = CriticalOnLowLife(player, stats);
+        bool wasLow = lifeBefore is uint before ? CriticalOnLowLife(before, player.PlayerMaxLife, stats)
+            : state.ChampionWasLowLife ?? low;
+        state.ChampionWasLowLife = low;
+        if (!low || wasLow || player.WardBreak.Adrenaline(now)) return false;
         if (!player.WardBreak.GrantAdrenaline(now, seconds * 1000, Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline))
             return false;
         ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
+        state.ChampionWasLowLife = CriticalOnLowLife(player, stats);
         EnsureWardBreakPools(player);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
@@ -908,9 +921,7 @@ public static partial class Game
 
         // 6. Champion First to Strike, Last to Fall low-life Adrenaline (catches DoTs / reservations / life costs).
         var cachedStats = player.StatSourcesCache?.Sources;
-        if (player.PlayerLife > 0 && cachedStats is not null
-            && cachedStats.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
-            CheckLowLifeAdrenalineLocked(player, now, cachedStats);
+        if (cachedStats is not null) CheckLowLifeAdrenalineLocked(player, now, cachedStats);
 
         // 7. Inquisitor Instruments of Zeal (Fanatic Charges -> 5s Fanaticism).
         if (player.PlayerLife == 0)
