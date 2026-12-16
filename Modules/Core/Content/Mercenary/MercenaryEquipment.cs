@@ -1072,7 +1072,14 @@ public static class MercenaryEquipment
         int incWard = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.WardPlusPct) + globalDefences + (faithguard ? incEs : 0));
         uint maxWard = WardState.Max(gearWard + stats.GetValueOrDefault(Stat.BaseWard), incWard);
         int effectiveIncEs = faithguard ? 0 : ActorScale.Saturate((long)incEs + globalDefences);
-        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + effectiveIncEs / 100.0)));
+        bool noShield = stats.GetValueOrDefault(Stat.NoEnergyShield) != 0
+            || stats.GetValueOrDefault(Stat.YouHaveNoArmourOrEnergyShield) != 0
+            || stats.GetValueOrDefault(Stat.KeystoneMiracleOfThaumaturgy) != 0
+            || stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0;
+        int fromLife = stats.GetValueOrDefault(Stat.MaximumEnergyShieldIsXPctOfMaximumLife);
+        uint maxEs = noShield ? 0
+            : fromLife > 0 ? (uint)Math.Min(int.MaxValue, (long)maxLife * fromLife / 100)
+            : (uint)Math.Clamp(Math.Round(baseEs * Math.Max(0, 1 + effectiveIncEs / 100.0)), 0, int.MaxValue);
 
         int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
