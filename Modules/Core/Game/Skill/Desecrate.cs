@@ -39,7 +39,8 @@ public static partial class Game
                 session.PlaceDesecratedGround(centre, gem, more, caster, totem);
         }
         int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
-        int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
+        int maximum = Math.Max(count, ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses)));
         byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
         int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
