@@ -3860,7 +3860,10 @@ public sealed partial class MercenaryModule
             QueueCompanionSharpshootersLocked(player, comp, pending, now);
 
         // 8. Projectiles (fire real server projectiles on ProjectileSession against hostiles!)
-        if (attack.Projectile is { } projectile)
+        var emittedProjectile = effect == 1511 ? null : attack.Projectile;
+        if (effect == 10016)
+            emittedProjectile = new("Metadata/Projectiles/LancingSteelNewProjectile", SkillsFor(player).Projectile("Metadata/Projectiles/LancingSteelNewProjectile")?.Speed ?? 1000, false, 1);
+        if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
             var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
@@ -3870,7 +3873,7 @@ public sealed partial class MercenaryModule
         }
 
         // 9. Area / Nova / Slam / Rain hits (+ Ground effect)
-        if (effect != 4722 && attack.AreaRadius > 0)
+        if (effect is not (4722 or 1511) && attack.AreaRadius > 0)
         {
             var center = attack.AreaAtSelf
                 ? m.Walk.Position(now)
@@ -3892,11 +3895,12 @@ public sealed partial class MercenaryModule
         // 10. Direct Single-Target / Chaining / Multi-hit attack or spell
         var target = pending.Target;
         // Lightning Strike's bolts leave the weapon as it swings, whether the strike lands or not (Game.LightningStrike).
-        bool swingVolley = SkillPoisonStats.ActiveSkillId(effect) == "lightning_strike"
+        bool flamebolt = effect == 1511;
+        bool swingVolley = !flamebolt && SkillPoisonStats.ActiveSkillId(effect) == "lightning_strike"
             && StrikeFollowUpLocked(player, comp, pending, target, target.Dead ? pending.Aim : target.Walk.Position(now), now);
         if (target.Dead || target.Life == 0 || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.TargetId), target))
-            return false;
+            return flamebolt && StrikeFollowUpLocked(player, comp, pending, target, pending.Aim, now);
 
         var offence = EvaluateForEffectLocked(player, comp, effect, attack, target, now, pending.UseOffHand);
         int hits = Math.Clamp(offence.Attack.Hits, 1, 4);
@@ -3906,14 +3910,16 @@ public sealed partial class MercenaryModule
         {
             bool hadColdAilment = effect == 290 && CompanionHasColdAilment(target, now);
             double previousFlinch = target.FlinchUntil;
-            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
+            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged && !flamebolt,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert)) continue;
             anyHit = true;
             if (!target.Dead && target.FlinchUntil > Math.Max(now, previousFlinch))
                 ReleaseCompanionBoneshatterPulse(player, comp, pending, target.FlinchUntil - now, struckAt, now);
-            if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, hadColdAilment);
+            if (!swingVolley && !flamebolt) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, hadColdAilment);
         }
         if (anyHit && effect == 4722) StartCompanionStaticStrikeLocked(player, comp, pending, now);
+        if (flamebolt)
+            strikeFollowUp = StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, landedMelee: anyHit);
 
         if (anyHit && !attack.Spell && !attack.Ranged && !attack.Secondary)
             GainCompanionTraumaLocked(player, comp, effect, now);
@@ -5157,7 +5163,7 @@ public sealed partial class MercenaryModule
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
         string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null,
-        ushort sequence = 0xffff, SpawnedMonster? emitter = null)
+        ushort sequence = 0xffff, SpawnedMonster? emitter = null, bool ignoreProjectileEvasion = false)
     {
         if (CompanionProjectileSessionLocked(player, now) is not { } session) return false;
 
@@ -5356,6 +5362,7 @@ public sealed partial class MercenaryModule
                 piercedTarget: !contact.IsArea && contact.PiercesTarget, explosiveBlast: explosiveBlast);
             double phaseScale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
             hitOff = ScaleCompanionOffence(hitOff, phaseScale * hitScale, phaseScale * (ailmentScale ?? hitScale));
+            if (ignoreProjectileEvasion) hitOff = hitOff with { IgnoreEvasion = true };
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
                 sequence: sequence);
             if (hit)
