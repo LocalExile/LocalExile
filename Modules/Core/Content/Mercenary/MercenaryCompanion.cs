@@ -947,41 +947,29 @@ public sealed partial class MercenaryModule
             }
 
             // 3. Damage Conversion & Gain-as-Extra (PoE conversion order: Physical -> Lightning -> Cold -> Fire -> Chaos)
-            int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
-            int randPerEle = randEleGain > 0 ? (int)Math.Round(randEleGain / 3.0) : 0;
-            var conversion = new DamageConversion()
-                .Add(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire) + Get(Stat.BasePhysicalDamagePctToConvertToFire))
-                .Add(DamageType.Physical, DamageType.Cold,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToCold) + Get(Stat.BasePhysicalDamagePctToConvertToCold))
-                .Add(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning) + Get(Stat.BasePhysicalDamagePctToConvertToLightning))
-                .Add(DamageType.Physical, DamageType.Chaos,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToChaos) + Get(Stat.BasePhysicalDamagePctToConvertToChaos))
-                .Add(DamageType.Physical, DamageType.Chaos,
-                    Get(Stat.PhysicalDamagePctToConvertToChaos) + (unholyMight ? 100 : 0))
-                .Add(DamageType.Cold, DamageType.Fire, Get(Stat.BaseColdDamagePctToConvertToFire))
-                // Wild Strike: all its physical damage becomes the element this use rolled.
-                .Add(DamageType.Physical, strikeElement ?? DamageType.Physical,
-                    strikeElement is null ? 0 : Get(Stat.ElementalStrikePhysicalDamagePctToConvert))
-                .Add(DamageType.Lightning, DamageType.Chaos, Get(Stat.SkillLightningDamagePctToConvertToChaos))
-                .AddGain(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.PhysicalDamagePctToAddAsFire) + randPerEle + (isWand ? Get(Stat.WandPhysicalDamagePctToAddAsFire) : 0))
-                .AddGain(DamageType.Physical, DamageType.Cold,
-                    Get(Stat.PhysicalDamagePctToAddAsCold) + randPerEle + (isWand ? Get(Stat.WandPhysicalDamagePctToAddAsCold) : 0))
-                .AddGain(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.PhysicalDamagePctToAddAsLightning) + randPerEle + (isWand ? Get(Stat.WandPhysicalDamagePctToAddAsLightning) : 0))
-                .AddGain(DamageType.Physical, DamageType.Chaos, Get(Stat.PhysicalDamagePctToAddAsChaos))
-                .AddGain(DamageType.Cold, DamageType.Fire, Get(Stat.ColdDamagePctToAddAsFire));
-
-            int eleAsChaos = Get(Stat.ElementalDamagePctToAddAsChaos);
-            if (eleAsChaos > 0)
+            // Skill, support and buff values stack with the equipment values. Keep skill conversion
+            // separate so only the unclaimed share is available to equipment and Unholy Might.
+            var conversionStats = new Dictionary<uint, int>(computed.StatValues);
+            void Include(IReadOnlyDictionary<uint, int>? source)
             {
-                conversion = conversion
-                    .AddGain(DamageType.Fire, DamageType.Chaos, eleAsChaos)
-                    .AddGain(DamageType.Cold, DamageType.Chaos, eleAsChaos)
-                    .AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
+                if (source is null) return;
+                foreach (var key in source.Keys) conversionStats[key] = Get(key);
             }
+            Include(skillStats);
+            Include(supportStats);
+            Include(selfBuffStats);
+            var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
+            if (unholyMight) conversion.AddGlobal(DamageType.Physical, DamageType.Chaos, 100);
+            if (strikeElement is { } element)
+                conversion.AddSkill(DamageType.Physical, element, Get(Stat.ElementalStrikePhysicalDamagePctToConvert));
+            if (isWand)
+            {
+                conversion.AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.WandPhysicalDamagePctToAddAsFire));
+                conversion.AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.WandPhysicalDamagePctToAddAsCold));
+                conversion.AddGain(DamageType.Physical, DamageType.Lightning, Get(Stat.WandPhysicalDamagePctToAddAsLightning));
+            }
+            if (target is not null && conversion.HasRandomElementGain)
+                conversion = conversion.ResolveRandomElement(AreaRng(player));
 
             if (target is not null)
             {
@@ -1007,15 +995,6 @@ public sealed partial class MercenaryModule
                 }
             }
             damage = damage.Convert(conversion);
-
-            int nonChaosAsChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
-            if (nonChaosAsChaos > 0)
-            {
-                double cMin = 0, cMax = 0;
-                foreach (var (t, r) in damage.Components)
-                    if (t != DamageType.Chaos) { cMin += r.Min * nonChaosAsChaos / 100.0; cMax += r.Max * nonChaosAsChaos / 100.0; }
-                if (cMax > 0) damage = damage.Add(DamageType.Chaos, new DamageRange(cMin, cMax));
-            }
 
             // 4. Additive Increased Damage bucket + Multiplicative More Multipliers per damage type
             bool spiritualAid = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0;
