@@ -431,12 +431,12 @@ public static partial class Game
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
     public static (double Life, double EnergyShield) CompanionRegenerationPerMinute(
-        SpawnedMonster body, uint maxShield, double now)
+        SpawnedMonster body, uint maxShield, double now, int groundRegen = 0)
     {
         var effects = body.Effects;
         long flat = effects[Stat.BaseLifeRegenerationRatePerMinute]
             + (long)body.Level * effects[Stat.LifeRegenerationRatePerMinutePerLevel];
-        long percent = effects[Stat.LifeRegenerationRatePerMinutePct]
+        long percent = (long)groundRegen + effects[Stat.LifeRegenerationRatePerMinutePct]
             + (long)(maxShield / 500) * effects[Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield];
         if (maxShield >= 500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield];
         if (maxShield >= 1000) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield];

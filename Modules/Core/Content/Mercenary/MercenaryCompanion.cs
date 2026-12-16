@@ -1233,6 +1233,10 @@ public sealed partial class MercenaryModule
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
+            int onBurning = Get(Stat.DamagePlusPctWhenOnBurningGround);
+            if (onBurning != 0 && companion is not null
+                && (MapEssences.EssenceGroundContactAt(player, companion.Walk.Position(now), now) & GroundContact.Burning) != 0)
+                extraInc += onBurning;
             if (isBow && piercedTarget && Get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0) extraInc += 50;
             if (Get(Stat.LightRadiusAdditiveModifiersApplyToDamage) != 0) extraInc += Get(Stat.LightRadiusPlusPct);
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
@@ -2117,7 +2121,19 @@ public sealed partial class MercenaryModule
         int ceiling = global::Game.CompanionRecoveryCeilingPct(m);
         uint lifeCap = (uint)((long)m.MaxLife * ceiling / 100);
         uint shieldCap = (uint)((long)comp.ShieldPool.Maximum * ceiling / 100);
-        var regen = global::Game.CompanionRegenerationPerMinute(m, comp.ShieldPool.Maximum, now);
+        int frostRegen = m.Effects[Stat.LifeRegenerationRatePerMinutePctWhenOnChilledGround];
+        int shockMove = m.Effects[Stat.MovementVelocityPlusPctWhenOnShockedGround];
+        const string movementSource = "mercenary_item_ground_movement";
+        if (frostRegen != 0 || shockMove != 0)
+        {
+            var ground = MapEssences.EssenceGroundContactAt(player, m.Walk.Position(now), now);
+            if ((ground & GroundContact.Chilled) == 0) frostRegen = 0;
+            if ((ground & GroundContact.Shocked) == 0) shockMove = 0;
+        }
+        if (shockMove == 0) m.RemoveTemporaryStats(movementSource);
+        else if (m.TemporaryStats.GetValueOrDefault(movementSource)?.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) != shockMove)
+            m.SetTemporaryStats(movementSource, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = shockMove });
+        var regen = global::Game.CompanionRegenerationPerMinute(m, comp.ShieldPool.Maximum, now, frostRegen);
         double healing = regen.Life * elapsed / 60;
 
         // Only the part of this frame past the out-of-combat delay earns the bonus.
