@@ -234,6 +234,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server checks cover minion attack range, conversion and ailment bonuses against changing targets.
   They also cover companion hits and guardian recovery from shield thresholds and overlapping ignites.
 
+- Server checks cover guardian gear changes after hits, blocks and charge gains, plus leech, recoup and
+  incoming ailments. Party play and client displays still need verification.
+
 - Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
   for equipment bonuses. Server tests cover range boundaries and attribute thresholds.
 - Server checks cover hired mercenary hit damage from attributes, weapon families and converted damage types.
