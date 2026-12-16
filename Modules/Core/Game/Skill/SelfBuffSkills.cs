@@ -265,6 +265,7 @@ public static partial class Game
         buff.Stats[Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct);
         buff.Stats[Stat.StealthPlusPct] = Own(Stat.StealthPlusPct);
         buff.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = Own(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
+        player.PhaseRunPhasingUntil = Own(Stat.PhaseThroughObjects) != 0 ? buff.Until : 0;
         if (consumed > 0) ProjectilesFor(player).PresentCharges();
         Console.WriteLine($"[gateway] {player.Connection.Remote} Phase Run: {seconds:0.###} s ({consumed} Frenzy Charges consumed), "
             + $"+{buff.Stats[Stat.BaseMovementVelocityPlusPct]}% movement speed, phasing");
