@@ -5,6 +5,7 @@ public static partial class Game
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
+    const int SpectreDelayedBlast = 2731;
     const int AstralMineMax = 3;
     const double AstralMineArm = .35, AstralMineChainDelay = .18, PustuleGrowth = .8, MarkerLifetime = 4;
     const string MineMarker = "Metadata/Effects/Spells/barrage_mine/targetzone.ao";
@@ -33,7 +34,7 @@ public static partial class Game
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
             return true;
         }
-        if (effect is not (AstralMineCast or PustuleCast)) return false;
+        if (effect is not (AstralMineCast or PustuleCast or SpectreDelayedBlast)) return false;
         if (!GolemCurrent(player, spectre)) return true;
         var markers = SpectreTimedPayloads.GetOrCreateValue(spectre);
         int group = ++markers.Group;
@@ -41,6 +42,11 @@ public static partial class Game
         if (effect == PustuleCast)
         {
             Place(at, PustuleImpact, PustuleGrowth, PustuleMarker);
+            return true;
+        }
+        if (effect == SpectreDelayedBlast && BossKits.DelayedBlastStrike is { MarkerArt: { } art } strike)
+        {
+            Place(at, effect, strike.Seconds, art);
             return true;
         }
         var origin = spectre.Monster.Walk.Position(now);

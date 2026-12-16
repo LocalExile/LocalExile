@@ -1135,6 +1135,7 @@ public static partial class Game
         bool dominanceSunder = AscendedDominanceSunder(effect);
         double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
+            : effect == SpectreDelayedBlast ? 14
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));

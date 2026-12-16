@@ -1833,11 +1833,10 @@ public static class BossKits
             };
         if (IsDelayedBlast(effectId))
         {
-            const string marker = "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao";
             return attack with
             {
                 AreaRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(14, Get, spell: true),
-                Strike = new(1.0, marker, null, 0, false),
+                Strike = DelayedBlastStrike,
                 Projectile = null,
             };
         }
@@ -2000,6 +1999,9 @@ public static class BossKits
         if (setOff) return attack with { AreaAtSelf = true };
         return catalog.HasType(effect, "Chains") || !attack.Ranged || (body && !attack.Damage.IsZero) ? attack : null;
     }
+
+    internal static readonly MonsterDelayedStrike DelayedBlastStrike = new(1,
+        "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao", null, 0, false);
 
     internal static bool IsDelayedBlast(string? effectId) => effectId is "DelayedBlastSpectre" or "BellyTotemDelayedBlast";
 
