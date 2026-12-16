@@ -3226,7 +3226,8 @@ public static partial class Game
             ShieldEnergyShieldPct: Get(Stat.ShieldMaximumEnergyShieldPlusPct),
             // Despite its name, shield_armour_+% increases all shield defences (native 0x14272b800).
             // combined_shield_defences_+% is the native derived value, not a second additive source.
-            SharedShieldDefencesPct: Get(Stat.ShieldArmourPlusPct),
+            SharedShieldDefencesPct: ActorScale.Saturate((long)Get(Stat.ShieldArmourPlusPct)
+                + Get(Stat.CombinedShieldDefencesPlusPct)),
             NoShieldDefences: Get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
                 || Get(Stat.GainNoDefencesFromEquippedShield) != 0,
             // The Armour and Energy Shield Mastery's body increase reaches here only while its named equipment
