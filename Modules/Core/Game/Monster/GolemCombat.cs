@@ -247,8 +247,14 @@ public static partial class Game
         }
         else if (!PanelStats.LifeRegenerationBlocked(RecoveryStat)
             && RecoveryStat(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
-            recovery += (flatRegen + m.MaxLife * proportionalRegen)
+        {
+            double regeneration = (flatRegen + m.MaxLife * proportionalRegen)
                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
+            recovery += regeneration;
+            if (g.MaximumShield > 0 && regeneration > 0 && EnergyShield.ConversionAllowed(RecoveryStat)
+                && MinionHasPiousGround(player, g, now))
+                convertedRegen = regeneration * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100d);
+        }
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
         // Recoup already includes the recovery rate at the time of the hit. It is not

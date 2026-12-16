@@ -355,11 +355,22 @@ public static partial class Game
         return true;
     }
 
-    static long OwnConsecratedGroundAccuracy(Player player, Func<uint, int> get) =>
-        player.FlaskGrounds.Consecrated
-            ? (long)get(Stat.YourConsecratedGroundGrantsAccuracyRatingPlusPct)
-                * Math.Max(0L, 100L + get(Stat.ConsecratedGroundEffectPlusPct)) / 100
-            : 0;
+    static bool MinionHasPiousGround(Player player, GolemState.Golem minion, double now)
+    {
+        var at = minion.Monster.Walk.Position(now);
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, player.Area)) continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+            {
+                if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround || !ground.GrantsShieldRegeneration
+                    || now >= ground.Ends || ground.SourceAlive?.Invoke(now) == false || !ground.Covers(at)) continue;
+                double linger = Math.Max(0, (long)ground.OwnerLingerMs + ground.AdditionalLingerMs) / 1000d;
+                minion.PiousGroundUntil = Math.Max(minion.PiousGroundUntil, now + linger);
+            }
+        }
+        return now <= minion.PiousGroundUntil;
+    }
 
     static int CreatedConsecratedGroundAccuracy(IReadOnlyDictionary<uint, int> stats) =>
         ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.YourConsecratedGroundGrantsAccuracyRatingPlusPct)
