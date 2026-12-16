@@ -16,6 +16,13 @@ public static partial class Game
     // shortcut: the invitation rate is unpublished, replace this estimate when a measured rate is available.
     internal static bool RollFearedBossUnique(Random rng) => rng.Next(10) == 0;
 
+    internal static ItemDrops.Drop? RollCortexReward(Player player, int level, Random rng)
+    {
+        // shortcut: this encounter-only chance is estimated, replace it when a measured rate is available.
+        if (rng.Next(20) != 0 || UniquesFor(player).NamedMap("Cortex", rng) is not { } item
+            || ItemsFor(player).ByHash(item.TypeHash) is not { } type) return null;
+        return new(item with { Identified = false, ItemLevel = (byte)Math.Clamp(level + 2, 80, 100) }, type);
+    }
 
     static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
@@ -324,6 +331,9 @@ public static partial class Game
                         if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
                             && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
                             drops.RemoveAt(i);
+                if (player.Layout.Id is "Synthesis_MapGuardian1" or "Synthesis_MapGuardian2" or "Synthesis_MapGuardian3" or "Synthesis_MapGuardian4"
+                    && IsMapBoss(player, m) && RollCortexReward(player, m.Level, rng) is { } cortex)
+                    drops.Add(cortex);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));

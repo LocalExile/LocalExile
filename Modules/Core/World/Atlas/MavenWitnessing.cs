@@ -1092,6 +1092,14 @@ public static class MavenWitnessing
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
+        if (fight?.Id == "Void3" && GameEvents.AllowsLoot(player)
+            && global::Game.RollCortexReward(player, state.AreaLevel, AreaRng(player)) is { } cortex)
+        {
+            var at = player.Layout.Near(dropAt);
+            var ground = new WorldItemObject(at.X, at.Y, cortex.Item);
+            uint id = player.Instance.Ground.Add(ground, player);
+            await global::Game.SendGroundItem(player, id, ground, "The Forgotten drops Cortex", justDropped: true);
+        }
     }
 
     internal static async Task ClaimCrucibleReward(Player player, CrucibleState state)
