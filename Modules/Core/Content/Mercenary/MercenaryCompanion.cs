@@ -906,6 +906,13 @@ public sealed partial class MercenaryModule
         for (int i = 0; i < baseKit.Count; i++)
         {
             var entry = baseKit[i];
+            if (entry.Effect == 66 && NativeMonsterSkillStats(skills, entry.Effect, merc.Level) is { } nova
+                && nova.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
+                baseKit[i] = entry = entry with { Attack = entry.Attack with
+                {
+                    AreaAtSelf = false,
+                    AreaRadius = nova.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius),
+                } };
             if (skills.EffectId(entry.Effect) == "WitheringStepMercenary"
                 && NativeMonsterSkillStats(skills, entry.Effect, merc.Level) is { } slither)
             {
@@ -3559,9 +3566,9 @@ public sealed partial class MercenaryModule
         // 9. Area / Nova / Slam / Rain hits (+ Ground effect)
         if (attack.AreaRadius > 0)
         {
-            var center = attack.AreaAtSelf
-                ? m.Walk.Position(now)
-                : (!pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim);
+            var center = attack.AreaAtSelf ? m.Walk.Position(now) : pending.Aim;
+            if (!attack.AreaAtSelf && effect != 66 && !pending.Target.Dead && MinionMayTarget(pending.Target))
+                center = pending.Target.Walk.Position(now);
             ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
             if (SkillsFor(player).EffectId(effect) == "VaalReapMercenary"
