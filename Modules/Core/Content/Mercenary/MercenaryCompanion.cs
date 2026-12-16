@@ -3203,6 +3203,19 @@ public sealed partial class MercenaryModule
         int gen = ++m.ActionGeneration;
         m.BusyUntil = now + duration;
         m.LastTarget = null;
+        // A skill use is one event, even if it misses or releases multiple projectiles.
+        var recent = comp.HitRecovery.Recent;
+        var catalog = SkillsFor(player);
+        if (catalog.HasType(skill.Effect, "Fire")) recent.Record(StatConditions.UsedFireSkill, now);
+        if (catalog.HasType(skill.Effect, "Cold")) recent.Record(StatConditions.UsedColdSkill, now);
+        if (catalog.IsWarcry(skill.Effect)) recent.Record(StatConditions.UsedWarcry, now);
+        if (catalog.IsVaal(skill.Effect)) recent.Record(StatConditions.UsedVaalSkill, now);
+        if (catalog.IsMovement(skill.Effect))
+        {
+            recent.Record(StatConditions.UsedMovementSkill, now);
+            string? effectId = catalog.EffectId(skill.Effect);
+            if (effectId == "DashMercenary" || IsDashEffect(effectId)) recent.Record(StatConditions.UsedDash, now);
+        }
         comp.LastUsedAt[skill.Effect] = now;
         if (skill.Effect == CompanionDivineRetribution) comp.DivineRetributionUntil = 0;
         if (comp.ShieldPool.Current < comp.ShieldPool.Maximum

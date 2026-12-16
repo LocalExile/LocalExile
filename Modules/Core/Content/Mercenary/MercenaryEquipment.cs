@@ -48,6 +48,8 @@ public static class MercenaryEquipment
     // Only events recorded for this actor have a known truth value. The owner is never the subject.
     static readonly HashSet<string> KnownEvents =
     [
+        StatConditions.UsedFireSkill, StatConditions.UsedColdSkill, StatConditions.UsedMovementSkill,
+        StatConditions.UsedDash, StatConditions.UsedWarcry, StatConditions.UsedVaalSkill,
         StatConditions.HitEnemy, StatConditions.HitUniqueEnemy, StatConditions.Crit, StatConditions.Crit8Seconds,
         StatConditions.NonCrit, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy, StatConditions.BeenHit,
         StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.SuppressedSpell,
