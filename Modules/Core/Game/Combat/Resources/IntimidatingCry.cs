@@ -180,6 +180,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] Cat Stealth loss triggers Intimidating Cry skill=0x{source.Id:x4} source={grant.Host} t={now:0.000000}");
         loss.At = player.Walk.Position(now);
         loss.Radius = radius;
+        ReleaseCorruptingCryLocked(player, source.Id, source.Effect, "IntimidatingCry", gem.Stats, stats, loss.At, radius, now);
         return InstanceProtocol.InstantAction(player.Id, source.Id, loss.At.X, loss.At.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
