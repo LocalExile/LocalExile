@@ -32,7 +32,12 @@ public static class ItemCrafter
     /// needs a higher item level by each mod's "level".
     /// </summary>
     public static IEnumerable<JsonObject> Catalog(ItemCatalog items, ItemRolls rolls, BenchCrafting bench, StatDescriptions descriptions,
-        string folder = "data")
+        string folder = "data") => Catalog(items, rolls, bench, descriptions, null, folder);
+
+    /// <summary>The catalog with the selectable uniques added (the "unique" lines). Passing no UniqueCatalog keeps the
+    /// older output unchanged.</summary>
+    public static IEnumerable<JsonObject> Catalog(ItemCatalog items, ItemRolls rolls, BenchCrafting bench, StatDescriptions descriptions,
+        UniqueCatalog? uniques, string folder = "data")
     {
         var classNames = LoadClassNames(folder);
         var bases = items.All.Where(t => Craftable(items, t)).ToList();
@@ -104,6 +109,58 @@ public static class ItemCrafter
             baseLines.Add(line);
         }
 
+        var uniqueLines = new List<JsonObject>();
+        if (uniques is not null)
+        {
+            foreach (var definition in uniques.All)
+            {
+                foreach (string selectable in uniques.SelectableNames(definition))
+                {
+                    if (uniques.Find(selectable) is not { } resolved) continue;
+                    var template = uniques.Create(resolved, new Random(0));
+                    if (template is null || items.ByHash(template.TypeHash) is not { } type) continue;
+                    var roll = uniques.RollsOf(template);
+                    var uniqueMods = new JsonArray();
+                    foreach (var m in template.Mods)
+                    {
+                        if (items.Mods.ByHash(m.Hash) is not { } mod) continue;
+                        mods.TryAdd(mod.Id, mod);
+                        var ranges = new JsonArray();
+                        for (int i = 0; i < mod.Stats.Count; i++)
+                        {
+                            var (min, max) = roll?.Invoke(mod, m.Section, i) ?? mod.RangeAt(i);
+                            if (min > max) (min, max) = (max, min);
+                            ranges.Add((JsonNode)new JsonArray(min, max));
+                        }
+                        uniqueMods.Add(new JsonObject
+                        {
+                            ["id"] = mod.Id,
+                            ["section"] = m.Section.ToString().ToLowerInvariant(),
+                            ["values"] = new JsonArray([.. m.Values.Select(v => JsonValue.Create(v))]),
+                            ["ranges"] = ranges,
+                        });
+                    }
+                    var states = new JsonArray();
+                    if (template.Corrupted) states.Add(JsonValue.Create("corrupted"));
+                    if (template.Mirrored) states.Add(JsonValue.Create("mirrored"));
+                    foreach (var influence in Influences)
+                        if ((template.Influences & influence) != 0) states.Add(JsonValue.Create(influence.ToString().ToLowerInvariant()));
+                    uniqueLines.Add(new JsonObject
+                    {
+                        ["type"] = "unique",
+                        ["name"] = selectable,
+                        ["base"] = type.Id,
+                        ["class"] = type.Class,
+                        ["itemLevel"] = template.ItemLevel,
+                        ["states"] = states,
+                        ["fractured"] = template.FracturedCount,
+                        ["volatile"] = CanVolatileCorrupt(items, template),
+                        ["mods"] = uniqueMods,
+                    });
+                }
+            }
+        }
+
         foreach (var c in bases.Select(t => t.Class).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             yield return new JsonObject { ["type"] = "class", ["id"] = c, ["name"] = classNames.GetValueOrDefault(c, c) };
         foreach (var p in poolLines) yield return p;
@@ -118,12 +175,14 @@ public static class ItemCrafter
                 ["level"] = m.Level,
                 ["families"] = new JsonArray([.. m.Families.Select(f => JsonValue.Create(f))]),
                 ["tags"] = new JsonArray([.. m.Tags.Order(StringComparer.Ordinal).Select(g => JsonValue.Create(g))]),
+                ["unscalable"] = m.Unscalable,
                 ["stats"] = new JsonArray([.. m.Stats.Select((s, i) => (JsonNode)new JsonObject
                 {
-                    ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max,
+                    ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max, ["scalable"] = s.Scalable,
                 })]),
             };
         foreach (var b in baseLines) yield return b;
+        foreach (var u in uniqueLines) yield return u;
         var described = new HashSet<StatDescriptions.Description>(ReferenceEqualityComparer.Instance);
         foreach (var stat in mods.Values.SelectMany(m => m.Stats).Select(s => s.Name).Concat(themeStats).Distinct(StringComparer.Ordinal))
             if (descriptions.For(stat) is { } d && described.Add(d))
@@ -198,7 +257,7 @@ public static class ItemCrafter
     /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md).</summary>
     public sealed record Spec(string Base, string? Rarity = null, int? ItemLevel = null, int? Quality = null, bool Identified = true,
         IReadOnlyList<string>? States = null, int Fractured = 0, IReadOnlyList<uint>? Name = null, string? Sockets = null,
-        IReadOnlyList<SpecMod>? Mods = null);
+        IReadOnlyList<SpecMod>? Mods = null, string? Unique = null);
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -212,41 +271,69 @@ public static class ItemCrafter
     /// A cluster jewel whose mods do not say how many passives it adds keeps the enchantments a new one has, since it
     /// is nothing without them.
     /// </summary>
-    public static Item? Build(ItemCatalog items, ItemRolls rolls, string json, int level, Random random, out string? error)
+    public static Item? Build(ItemCatalog items, ItemRolls rolls, string json, int level, Random random, out string? error) =>
+        Build(items, rolls, null, json, level, random, out error);
+
+    /// <summary>The same build with an existing UniqueCatalog for a spec that names a unique.</summary>
+    public static Item? Build(ItemCatalog items, ItemRolls rolls, UniqueCatalog? uniques, string json, int level, Random random, out string? error)
     {
         Spec? spec;
         try { spec = JsonSerializer.Deserialize<Spec>(json, SpecJson); }
         catch (JsonException e) { error = $"not an item: {e.Message}"; return null; }
-        if (spec is null || string.IsNullOrWhiteSpace(spec.Base)) { error = "which base?"; return null; }
-        if (items.Find(spec.Base) is not { } type) { error = $"No item type \"{spec.Base}\""; return null; }
-        if (!Craftable(items, type)) { error = $"{type.Name} is not a craftable item"; return null; }
-        var rarity = ItemRarity.Normal;
-        if (spec.Rarity is { } r && (!Enum.TryParse(r, true, out rarity) || !Enum.IsDefined(rarity))) { error = $"no rarity {r}"; return null; }
-        int itemLevel = Math.Clamp(spec.ItemLevel ?? level, 1, 100);
-        var (defaultSockets, defaultLinks) = items.DefaultSockets(type, itemLevel, random: random);
-        var item = ItemCatalog.Create(type, defaultSockets, defaultLinks) with
+        if (spec is null || (string.IsNullOrWhiteSpace(spec.Base) && string.IsNullOrWhiteSpace(spec.Unique))) { error = "which base?"; return null; }
+        ItemCatalog.BaseType type;
+        Item item;
+        List<ItemMod> mods;
+        if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
-            ItemLevel = (byte)itemLevel,
-            Quality = (byte)Math.Clamp(spec.Quality ?? 0, 0, 100),
-            Rarity = rarity,
-            Identified = spec.Identified,
-        };
-        var mods = new List<ItemMod>();
-        foreach (var m in spec.Mods ?? [])
-        {
-            if (items.Mods.ById(m.Id) is not { } mod) { error = $"No mod \"{m.Id}\" in Mods.dat"; return null; }
-            var section = mod.DefaultSection;
-            if (m.Section is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return null; }
-            mods.Add(mod.With(section, m.Values ?? [], random));
+            uniques ??= new UniqueCatalog(items, "data", rolls);
+            if (uniques.Find(spec.Unique) is not { } definition) { error = $"No unique \"{spec.Unique}\""; return null; }
+            if (uniques.Create(definition, random) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
+            { error = $"{spec.Unique} could not be created"; return null; }
+            type = uniqueType;
+            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? created.ItemLevel, 1, 100);
+            item = created with
+            {
+                ItemLevel = (byte)uniqueLevel,
+                Quality = (byte)Math.Clamp(spec.Quality ?? created.Quality, 0, 100),
+                Identified = spec.Identified,
+            };
+            if (spec.Mods is null) mods = [.. item.Mods];
+            else if (!TryBuildMods(items, spec.Mods, random, out mods, out error)) return null;
+            item = item with
+            {
+                Mods = mods,
+                FracturedCount = spec.Fractured > 0
+                    ? (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit))
+                    : item.FracturedCount,
+            };
         }
-        if (type.Cluster is { } cluster && !mods.Any(m => m.Hash == cluster.Passives.Hash))
-            mods.InsertRange(0, item.Mods.Where(m => m.Section == ModSection.Enchant));
-        item = item with
+        else
         {
-            Mods = mods,
-            FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
-            NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
-        };
+            if (items.Find(spec.Base!) is not { } baseType) { error = $"No item type \"{spec.Base}\""; return null; }
+            if (!Craftable(items, baseType)) { error = $"{baseType.Name} is not a craftable item"; return null; }
+            type = baseType;
+            var rarity = ItemRarity.Normal;
+            if (spec.Rarity is { } r && (!Enum.TryParse(r, true, out rarity) || !Enum.IsDefined(rarity))) { error = $"no rarity {r}"; return null; }
+            int itemLevel = Math.Clamp(spec.ItemLevel ?? level, 1, 100);
+            var (defaultSockets, defaultLinks) = items.DefaultSockets(type, itemLevel, random: random);
+            item = ItemCatalog.Create(type, defaultSockets, defaultLinks) with
+            {
+                ItemLevel = (byte)itemLevel,
+                Quality = (byte)Math.Clamp(spec.Quality ?? 0, 0, 100),
+                Rarity = rarity,
+                Identified = spec.Identified,
+            };
+            if (!TryBuildMods(items, spec.Mods, random, out mods, out error)) return null;
+            if (type.Cluster is { } cluster && !mods.Any(m => m.Hash == cluster.Passives.Hash))
+                mods.InsertRange(0, item.Mods.Where(m => m.Section == ModSection.Enchant));
+            item = item with
+            {
+                Mods = mods,
+                FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
+                NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
+            };
+        }
         foreach (string state in spec.States ?? [])
             if (On(item, state) is { } changed) item = changed;
             else { error = $"no state {state}"; return null; }
@@ -259,6 +346,37 @@ public static class ItemCrafter
         }
         error = null;
         return item;
+    }
+
+    static bool TryBuildMods(ItemCatalog items, IReadOnlyList<SpecMod>? specs, Random random, out List<ItemMod> mods, out string? error)
+    {
+        mods = [];
+        error = null;
+        foreach (var m in specs ?? [])
+        {
+            if (items.Mods.ById(m.Id) is not { } mod) { error = $"No mod \"{m.Id}\" in Mods.dat"; return false; }
+            var section = mod.DefaultSection;
+            if (m.Section is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return false; }
+            mods.Add(mod.With(section, m.Values ?? [], random));
+        }
+        return true;
+    }
+
+    /// <summary>Whether a Volatile Vaal Orb accepts this item: a unique equipment item (or one that can be modified while
+    /// corrupted, such as Hands of the High Templar), not mirrored, vestigial, unidentified, a gem, flask, tincture, map,
+    /// jewel or an unmodifiable/uncorruptible base. Shared by the orb and the catalog's "volatile" flag.</summary>
+    public static bool CanVolatileCorrupt(ItemCatalog catalog, Item item)
+    {
+        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
+        // currency (poewiki "Corrupted", "Modifying corrupted items").
+        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
+            || item.Vestigial || !item.Identified
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
+            || !item.Components.Contains("Mods")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
+            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
+            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return false;
+        return true;
     }
 
     /// <summary>The item with a state of /item_state's on (a state named twice stays on), or null for no such state.</summary>

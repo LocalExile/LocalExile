@@ -303,7 +303,7 @@ public sealed partial class Program
             if (!WorldLoader.Loaded) ClientTables.LoadAll();
             GameTables.Isolated(() => GameData.Open(worldPath));
             WorldLoader.Load();
-            return [.. ItemCrafter.Catalog(Items, Rolls, Bench, StatDescriptions.Load()).Select(l => l.ToJsonString())];
+            return [.. ItemCrafter.Catalog(Items, Rolls, Bench, StatDescriptions.Load(), new UniqueCatalog(Items, "data", Rolls)).Select(l => l.ToJsonString())];
         }
         finally
         {

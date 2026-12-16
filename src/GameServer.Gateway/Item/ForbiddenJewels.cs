@@ -44,6 +44,10 @@ public static class ForbiddenJewels
 
     public static bool IsClass(string name) => Classes.Contains(name, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The selectable name variants of a Forbidden jewel: each class, the Uber pool and Uber per class.</summary>
+    public static IReadOnlyList<string> VariantNames() =>
+        [.. Classes, "Uber", .. Classes.Select(c => "Uber " + c)];
+
     public static bool IsUberVariant(string name, out string? className)
     {
         className = null;

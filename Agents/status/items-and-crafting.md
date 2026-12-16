@@ -50,7 +50,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
   as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
-  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
+  The item crafter catalog exposes selectable uniques and their mods, and `/item_give` can create a named unique.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption"; [item crafter](../docs/dev/item-crafter.md).
 
 ## Partly working
 

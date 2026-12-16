@@ -253,6 +253,18 @@ public sealed partial class UniqueCatalog
 
     public IReadOnlyList<Definition> All => CurrentSnapshot().All;
 
+    /// <summary>The names a tool can pass to <see cref="Find"/> for this unique: its own name, each named variant of a
+    /// unique with several bases, and each class/Uber variant of a Forbidden jewel.</summary>
+    public IReadOnlyList<string> SelectableNames(Definition definition)
+    {
+        var names = new List<string> { definition.Name };
+        if (definition.Variants is { Length: > 0 } variants)
+            names.AddRange(variants.Select(v => $"{definition.Name} ({v.Name})"));
+        if (ForbiddenJewels.Is(definition.Name))
+            names.AddRange(ForbiddenJewels.VariantNames().Select(v => $"{definition.Name} ({v})"));
+        return names;
+    }
+
     /// <summary>The drop weight registered on a runtime overlay unique, or null when none was specified.</summary>
     public double? OverlayWeight(string name, bool hardMode) =>
         CurrentSnapshot().OverlayWeights.TryGetValue(NameKey(name), out var weight)

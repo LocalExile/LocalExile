@@ -196,15 +196,7 @@ public static class VaalCorruption
     /// or uncorruptible base, or no equipment (flasks, jewels, gems, maps).</summary>
     public static Item? VolatileCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog.StatRoll? uniqueRolls, Item item, Random random)
     {
-        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
-        // currency (poewiki "Corrupted", "Modifying corrupted items").
-        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
-            || item.Vestigial || !item.Identified
-            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
-            || !item.Components.Contains("Mods")
-            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
-            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
-            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return null;
+        if (!ItemCrafter.CanVolatileCorrupt(catalog, item)) return null;
         if (random.Next(100) < VolatileDestroyPct) return Destroyed;
         var rerolled = rolls.Reforge(item, random, uniqueRolls) ?? item;
         var mods = rerolled.Mods.ToArray();
