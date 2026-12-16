@@ -1060,7 +1060,14 @@ public static partial class Game
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             var hitAt = m.Walk.Position(now);
-            bool landed = GolemHitLocked(player, g, a, id, m, now);
+            bool landed;
+            if (a.Effect == VaalGargantuanWildStrike)
+            {
+                var element = SelectMonsterAttackElement(player, ref g.Monster.LastWildStrikeElement);
+                landed = ResolveGolemHitLocked(player, g, a, id, m, now, 1, projectile: false, fireOnlySplash: false, out _, wildElement: element);
+                if (landed) ReleaseSpectreWildStrike(player, g, a, id, m, at, now, element);
+            }
+            else landed = GolemHitLocked(player, g, a, id, m, now);
             if (landed && a.Effect == CannibalMoltenStrike && g.Definition.Kind == "Spectre"
                 && NamedProjectile(SkillsFor(player), CannibalMoltenChunk, lobbed: true) is { } magma)
             {
@@ -1207,7 +1214,7 @@ public static partial class Game
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
         bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
-        bool piercedTarget = false)
+        bool piercedTarget = false, DamageType? wildElement = null, bool wildFollowUp = false)
     {
         blocked = false;
         SupportedGem? releasedByShattering = null;
@@ -1245,6 +1252,9 @@ public static partial class Game
         if (a.RandomAddedElement is { } randomAddedElement)
             current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
                 randomAddedElement: randomAddedElement).Single(ability => ability.Effect == a.Effect);
+        if (wildElement is { } selected && MinionHitProfiles.TryGetValue(current, out var wild)
+            && wild.WildStrike?.TryGetValue(selected, out var variant) == true)
+            current = wildFollowUp ? variant.FollowUp : variant.Strike;
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
             && baseProfile.AgainstAbyssal is { } againstAbyssal && IsAbyssalMonster(target))
             current = againstAbyssal;
@@ -1788,6 +1798,51 @@ public static partial class Game
         int additionalChance = 0, int additionalBaseChance = 0) =>
         !GolemCannotCrit(ability, mods) && (mods.Effects[Stat.AlwaysCrit] != 0
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
+
+    static void ReleaseSpectreWildStrike(Player player, GolemState.Golem g, GolemState.Ability a,
+        uint primaryId, SpawnedMonster primary, (int X, int Y) from, double now, DamageType element)
+    {
+        var session = ProjectilesFor(player);
+        var source = session.ActorKey(g.Id, g.Monster);
+        var exclude = session.ActorKey(primaryId, primary);
+        var at = primary.Walk.Position(now);
+        var origin = ProjectileSession.Vector(at);
+        var direction = (origin - ProjectileSession.Vector(from)).Unit;
+        var stats = g.Monster.Mods.Effects;
+        int Get(uint key) => GolemStat(a.Stats, key) + stats[key];
+        var offense = new ObjectProjectileOffense(a.Id, (s, contact) =>
+        {
+            if (contact.Target == exclude || !player.Area.Monsters.TryGetValue(contact.Target.Id, out var target))
+                return ProjectileHitResult.Miss;
+            double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, target, hitAt, contact.Multiplier,
+                projectile: element == DamageType.Cold, fireOnlySplash: false, out bool blocked, wildElement: element, wildFollowUp: true);
+            if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
+            return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+        }) { Quiet = true };
+        double range = SystemSettings.Default.ProjectileMaximumRangeCells;
+        var profile = GatewayProjectileDefaults.Create(WildStrikeColdWave, Get, 80, arrows: false) with { Range = range, Chain = 0 };
+        var use = new ProjectileUse(profile, source, source, 1, origin, origin + direction * range) { Payload = offense };
+        if (element == DamageType.Lightning)
+            ReleaseWildStrikeArc(session, use, exclude, Get(Stat.NumberOfChains) + Get(Stat.AdditionalBeamOnlyChains),
+                45 * Math.Max(0, 1 + Get(Stat.ChainingRangePlusPct) / 100d));
+        else if (element == DamageType.Fire)
+        {
+            double radius = SkillArea.Radius(24, key => Get(key)
+                + (key == SkillArea.BaseIncreased ? Get(Stat.WildStrikeRadiusPlusPct) : 0), spell: false);
+            ShowReservationArtLocked(player, at, "Metadata/Effects/Spells/elemental_strike/fire/fire_explode.ao", (float)(radius / 24), .6);
+            session.Runtime.Impact(use, origin, new("WildStrikeFire", radius));
+        }
+        else if (SkillsFor(player).Projectile(WildStrikeColdWave) is { } wave)
+        {
+            double speed = ProjectileSpeed.CellsPerSecond(wave.Speed, key => stats[key], key => GolemStat(a.Stats, key));
+            var cold = GatewayProjectileModifiers.Resolve(profile with { Speed = speed, Pierce = -1,
+                SpreadRadians = Math.PI * Get(Stat.FixedProjectileSpread) / 180,
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles) + GolemStat(a.Stats, Stat.NumberOfAdditionalProjectiles)) },
+                key => stats[key], attack: true, arrows: false);
+            session.ReleaseNow(use with { Profile = cold });
+        }
+    }
 
     static void GolemLaunch(Player player, GolemState.Golem g,
         GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? releaseFrom = null)

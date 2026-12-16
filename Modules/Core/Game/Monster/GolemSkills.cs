@@ -815,53 +815,59 @@ public static partial class Game
                 int golemMin = GolemStat(playerStats, Stat.GolemAttackMinimumAddedPhysicalDamage);
                 damage = damage.Add(DamageType.Physical, new(golemMin, golemMax));
             }
-            var conversion = new DamageConversion();
-            if (randomAddedElement is { } convertedElement)
-                conversion.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
-            if (!spell && golem.Definition.Kind == "Clone" && golem.Weapon is { } cloneWeapon)
-                SupportedAttackDamage.WithWeaponGains(conversion, cloneWeapon);
-            foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
-            {
-                string slug = type.ToString().ToLowerInvariant();
-                conversion.AddSkill(DamageType.Physical, type, Raw(Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")) + Raw(Stat.Of($"skill_physical_damage_%_to_convert_to_{slug}")));
-                conversion.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
-                    + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
-                uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
-                conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
-            }
-            conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
-            conversion.AddGlobal(DamageType.Cold, DamageType.Chaos, mods[Stat.BaseColdDamagePctToConvertToChaos]);
-            conversion.AddGlobal(DamageType.Lightning, DamageType.Chaos, mods[Stat.BaseLightningDamagePctToConvertToChaos]);
-            int eleAsChaos = mods[Stat.ElementalDamagePctToAddAsChaos];
-            if (eleAsChaos != 0)
-            {
-                conversion.AddGain(DamageType.Fire, DamageType.Chaos, eleAsChaos);
-                conversion.AddGain(DamageType.Cold, DamageType.Chaos, eleAsChaos);
-                conversion.AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
-            }
-            int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage)
-                + (golem.Monster is { Walk: { } walk } && AllyOnChaoticMightProfaneGround(player, walk.Position(now), now)
-                    ? ChaoticMightPhysicalAsChaos : 0);
-            if (physicalAsChaos != 0) conversion.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
-            if (avatarOfFire)
-                foreach (var type in AvatarOfFireConversionSources)
-                    conversion.AddGlobal(type, DamageType.Fire, 50);
             int DamageStat(uint name) => avatarOfFire && name == Stat.DealNoNonFireDamage ? 1 : mods[name] + Raw(name);
-            if (effect == ElementalHitCloneShot) conversion.AddSkill(DamageType.Physical, prismatic, 100);
-            if (golem.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
-                conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.MinionBasePhysicalDamagePctToConvertToLightning));
-            conversion.AddSkill(DamageType.Cold, DamageType.Fire,
-                Raw(Stat.SkillColdDamagePctToConvertToFire) + Own(Stat.SkillColdDamagePctToConvertToFire));
-            conversion.AddGain(DamageType.Cold, DamageType.Fire, Raw(Stat.ColdDamagePctToAddAsFire) + mods[Stat.ColdDamagePctToAddAsFire]);
-            if (!spell && golem.Definition.Kind == "AnimatedGuardian")
+            var conversion = BuildConversion(null);
+            DamageConversion BuildConversion(DamageType? wild)
             {
-                conversion.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
-                conversion.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
-                conversion.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
-                if (randomAddedElement is { } element) conversion = conversion.WithRandomElement(element);
+                var recipe = new DamageConversion();
+                if (randomAddedElement is { } convertedElement)
+                    recipe.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
+                if (!spell && golem.Definition.Kind == "Clone" && golem.Weapon is { } cloneWeapon)
+                    SupportedAttackDamage.WithWeaponGains(recipe, cloneWeapon);
+                foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
+                {
+                    string slug = type.ToString().ToLowerInvariant();
+                    recipe.AddSkill(DamageType.Physical, type, Raw(Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")) + Raw(Stat.Of($"skill_physical_damage_%_to_convert_to_{slug}")));
+                    recipe.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
+                        + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
+                    uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
+                    recipe.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
+                }
+                recipe.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
+                recipe.AddGlobal(DamageType.Cold, DamageType.Chaos, mods[Stat.BaseColdDamagePctToConvertToChaos]);
+                recipe.AddGlobal(DamageType.Lightning, DamageType.Chaos, mods[Stat.BaseLightningDamagePctToConvertToChaos]);
+                int eleAsChaos = mods[Stat.ElementalDamagePctToAddAsChaos];
+                if (eleAsChaos != 0)
+                {
+                    recipe.AddGain(DamageType.Fire, DamageType.Chaos, eleAsChaos);
+                    recipe.AddGain(DamageType.Cold, DamageType.Chaos, eleAsChaos);
+                    recipe.AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
+                }
+                int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage)
+                    + (golem.Monster is { Walk: { } walk } && AllyOnChaoticMightProfaneGround(player, walk.Position(now), now)
+                        ? ChaoticMightPhysicalAsChaos : 0);
+                if (physicalAsChaos != 0) recipe.AddGain(DamageType.Physical, DamageType.Chaos, physicalAsChaos);
+                if (avatarOfFire)
+                    foreach (var type in AvatarOfFireConversionSources)
+                        recipe.AddGlobal(type, DamageType.Fire, 50);
+                if (effect == ElementalHitCloneShot) recipe.AddSkill(DamageType.Physical, prismatic, 100);
+                if (golem.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
+                    recipe.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.MinionBasePhysicalDamagePctToConvertToLightning));
+                recipe.AddSkill(DamageType.Cold, DamageType.Fire,
+                    Raw(Stat.SkillColdDamagePctToConvertToFire) + Own(Stat.SkillColdDamagePctToConvertToFire));
+                recipe.AddGain(DamageType.Cold, DamageType.Fire, Raw(Stat.ColdDamagePctToAddAsFire) + mods[Stat.ColdDamagePctToAddAsFire]);
+                if (!spell && golem.Definition.Kind == "AnimatedGuardian")
+                {
+                    recipe.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
+                    recipe.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
+                    recipe.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
+                    if (randomAddedElement is { } element) recipe = recipe.WithRandomElement(element);
+                }
+                if (golem.Definition.Kind == "HolyArmament")
+                    recipe.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
+                if (wild is { } chosen) recipe.AddSkill(DamageType.Physical, chosen, Raw(Stat.ElementalStrikePhysicalDamagePctToConvert));
+                return recipe;
             }
-            if (golem.Definition.Kind == "HolyArmament")
-                conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
             var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
             var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
@@ -895,11 +901,13 @@ public static partial class Game
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
-            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
+            var wildAreaTypes = effect == VaalGargantuanWildStrike ? new HashSet<int>(types) { 7 } : null;
+            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited,
+                DamageConversion? selected = null, bool wildArea = false)
             {
                 var modified = DamagePacket.Empty;
                 var versusIgnited = DamagePacket.Empty;
-                foreach (var path in conversion.Trace(source))
+                foreach (var path in (selected ?? conversion).Trace(source))
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
@@ -907,7 +915,7 @@ public static partial class Game
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
-                        + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
+                        + (wildArea || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
                     if (projectileSkill)
                         increase += mods[Stat.ProjectileDamagePlusPct]
@@ -918,7 +926,7 @@ public static partial class Game
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
                     if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
-                    var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, types);
+                    var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, wildArea ? wildAreaTypes! : types);
                     double physicalMore = (path.History & DamageTypeHistory.Physical) != 0
                         ? Math.Max(0, 1 + Own(Stat.ActiveSkillMinionPhysicalDamagePlusPctFinal) / 100.0) * zombiePhysicalMore : 1;
                     double auraMore = spell ? Math.Max(0, 1 + mods[Stat.SpellDamageAuraSpellDamagePlusPctFinal] / 100.0) : 1;
@@ -1058,9 +1066,31 @@ public static partial class Game
                 profile = profile with { AgainstAbyssal = Alternative(abyssalIncrease,
                     ResolveDamage(rawDamage, abyssalIncrease).Item2, ignited) };
             }
+            if (effect == VaalGargantuanWildStrike)
+            {
+                var variants = new Dictionary<DamageType, (GolemState.Ability Strike, GolemState.Ability FollowUp)>();
+                foreach (var chosen in new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning })
+                {
+                    var recipe = BuildConversion(chosen);
+                    GolemState.Ability Variant(bool followUp)
+                    {
+                        bool area = followUp && chosen == DamageType.Fire;
+                        var hit = ResolveDamage(rawDamage, 0, recipe, area).Hit;
+                        var variant = ability with { Attack = attack with
+                        {
+                            Damage = Volatility.Apply(hit, name => mods[name] + Raw(name)),
+                            Ranged = followUp || attack.Ranged,
+                        }};
+                        MinionHitProfiles.Add(variant, BuildHitProfile(0, recipe, area));
+                        return variant;
+                    }
+                    variants.Add(chosen, (Variant(false), Variant(true)));
+                }
+                profile = profile with { WildStrike = variants };
+            }
             MinionHitProfiles.Add(ability, profile);
 
-            MinionHitProfile BuildHitProfile(int extraDamage)
+            MinionHitProfile BuildHitProfile(int extraDamage, DamageConversion? selected = null, bool wildArea = false)
             {
                 int AilmentStat(uint name)
                 {
@@ -1074,7 +1104,7 @@ public static partial class Game
                     };
                 }
                 var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null),
-                    rawDamage.Scale(more), conversion, AilmentStat);
+                    rawDamage.Scale(more), selected ?? conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
                 double elementalMore = MinionElementalArmyMore(golem.Own);
@@ -1103,7 +1133,7 @@ public static partial class Game
                     if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
                     if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));
                     int increase = ActorScale.Saturate((long)extraDamage + hitIncrease);
-                    var (hit, conditionalHit) = ResolveDamage(additional, increase);
+                    var (hit, conditionalHit) = ResolveDamage(additional, increase, selected, wildArea);
                     if (increase != 0) hit = conditionalHit;
                     return spell ? hit : Volatility.Apply(hit, name => mods[name] + Raw(name));
                 }

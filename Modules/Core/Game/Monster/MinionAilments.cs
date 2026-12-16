@@ -8,6 +8,7 @@ public static partial class Game
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
         DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
     {
+        public IReadOnlyDictionary<DamageType, (GolemState.Ability Strike, GolemState.Ability FollowUp)>? WildStrike { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
         public DamageRange AddedPhysicalAgainstBleeding { get; init; }
