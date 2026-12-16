@@ -186,7 +186,7 @@ public static partial class Game
         if (next == state.Stacks) return;
         state.StacksBeforeHit = next > 0 ? state.Stacks : 0;
         state.Stacks = next;
-        state.NextGainAt = now + BarkskinGainIntervalSeconds;
+        if (attackHit) state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);

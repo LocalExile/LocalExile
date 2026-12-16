@@ -135,7 +135,8 @@ public static partial class Game
         if (until <= from) return 0;
         if (!state.Taking) { state.Started = from; state.Taking = true; }
         double lethe = Get(Stat.KeystoneLetheShade) != 0 && until - Math.Max(otherDotStart, state.Started) < 1 ? .5 : 1;
-        double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d;
+        double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d
+            * source.Monster.Ailments.ChillDamageDealtFactor(until);
         return ApplyPlayerHazard(player, split.Scale(raw * lethe), playerStats, immune, until, until - from,
             state.Carry, monsterAura: true);
     }

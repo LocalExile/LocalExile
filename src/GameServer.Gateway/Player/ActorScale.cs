@@ -12,6 +12,8 @@ public static class ActorScale
 
     static readonly string[] DeriveInputs = ["raw", "capped", "permyriad", "limit"];
 
+    public static int Add(uint key, int a, int b, int c) => Add(key, Add(key, a, b), c);
+
     public static int Derive(int raw, int capped = 0, int permyriad = 0, int limit = 100)
     {
         // Preserve SSE order: float(permyriad)/100, then raw, then capped, then signed half and truncation.

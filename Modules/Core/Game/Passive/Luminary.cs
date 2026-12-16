@@ -170,7 +170,7 @@ public static partial class Game
         if (comp.Monster.Life <= player.PlayerLife) return 0;
         int share = (int)((long)damage * pct / 100);
         if (share <= 0) return 0;
-        if (comp.ApplyDamageLocked is { } apply)
+        if (comp.DivertDamageToLifeLocked is { } apply)
             return Math.Clamp(apply(player, share, now), 0, share);
         // Fallback when no module damage handler is attached (e.g. unit tests): directly subtract from companion Life.
         int loss = (int)Math.Min(share, (long)comp.Monster.Life);
@@ -766,8 +766,11 @@ public static partial class Game
                 : m.Effects[stat]),
             cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
-            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
-                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+            .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
+                * SigilEnemyDamageFactor(player, source, now));
+        rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
+        if (source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
+            rolled = rolled.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion));
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
@@ -858,6 +861,13 @@ public static partial class Game
         nonChaosDamage -= wardNonChaos;
         chaosDamage -= absorbedWard - wardNonChaos;
         finalDamage -= absorbedWard;
+        if (finalDamage > 0 && comp.ModifyTakenHitLocked is { } modify)
+        {
+            int remaining = Math.Clamp(modify(finalDamage, now), 0, finalDamage);
+            chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
+            nonChaosDamage = remaining - chaosDamage;
+            finalDamage = remaining;
+        }
         if (finalDamage > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
         {
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);
@@ -937,9 +947,16 @@ public static partial class Game
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 _ => settings.SourceStat(stat),
             };
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            var applied = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            if (applied.Count > 0 && CompanionEvents.TryGetValue(m, out var events))
+                foreach (var ailment in applied)
+                {
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Freeze) events.Record(StatConditions.BeenFrozen, now);
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock) events.Record(StatConditions.BeenShocked, now);
+                }
         }
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+        if (!blocked && !attack.Secondary) ApplyPunishmentOnHitLocked(player, source, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
         if (!actorSource) return true;
@@ -983,7 +1000,7 @@ public static partial class Game
         long effect = 100L
             + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
             + companion.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
-        if (link is not null) effect += LinkTimingEffectIncrease(player, link, casterStats, now);
+        if (link is not null) effect += LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now);
         if (companion.IsPermanent
             && casterStats.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
             effect += AdditiveLightRadiusPct(player, casterStats);
@@ -992,7 +1009,8 @@ public static partial class Game
 
     internal static long LinkBuffEffectPercentForLink(Player player, LinkSkills.Link link, Func<uint, int> casterStat)
     {
-        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct);
+        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(player, link, casterStat, AreaTime(player));
         if (player.Companion is { IsPermanent: true } comp && comp.EntityId == link.Target
             && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
         {

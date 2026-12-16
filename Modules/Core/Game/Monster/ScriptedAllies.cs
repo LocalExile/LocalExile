@@ -3,6 +3,36 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static StunHit AllyStunModifiers(StunHit hit, MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill,
+        bool fullLife, bool critical)
+    {
+        int Get(uint key) => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0));
+        if (Get(Stat.CannotStun) != 0) return hit with { Damage = 0 };
+        long duration = (long)Get(Stat.BaseStunDurationPlusPct)
+            + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
+            + (critical ? Get(Stat.StunDurationOnCriticalStrikePlusPct) : 0);
+        return hit with
+        {
+            ThresholdReductionPct = Get(Stat.BaseStunThresholdReductionPlusPct),
+            DurationPct = ActorScale.Saturate(duration),
+            DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
+            Guaranteed = hit.Damage > 0 && (Get(Stat.AlwaysStun) > 0 || fullLife && Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0),
+            LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
+        };
+    }
+
+    static void RecoverCompanionOnStun(Player player, uint id, SpawnedMonster body, int gain, double now)
+    {
+        if (player.Companion is not { } active || !ReferenceEquals(active.Monster, body) || body.Dead || body.Life == 0
+            || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
+        uint cap = MonsterRecoveryCeiling(body, body.Life, body.MaxLife);
+        if (body.Life >= cap) return;
+        body.Life = (uint)Math.Min(cap, (long)body.Life + gain);
+        if (body.Life == body.MaxLife && CompanionDefences.TryGetValue(active, out var defence))
+            defence.Recovery.PoolsChanged(body, defence.Shield, now);
+        player.Area.Life.Set(id, AreaLife.LifePool, body.Life);
+    }
+
     public static TargetStateSnapshot AllyTargetSnapshot(Player player, SpawnedMonster? source,
         SpawnedMonster target, double now, bool projectile) =>
         TargetStateSnapshot.From(target, now, source?.ObjectId ?? 0,
@@ -221,6 +251,8 @@ public static partial class Game
         }
         else
             rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
+        var flame = source.IsAlliedCompanion && !attack.Spell && !attack.Secondary
+            ? AddHallowingFlameDamageLocked(player, target, ref rolled, now, isMinion: true) : null;
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
         DamagePacket mitigated;
         int damage;
@@ -233,7 +265,7 @@ public static partial class Game
             bool invertElemental = (attackHit && offHand && OffHandInvertsElementalResistance(AttackHand.Off, effects.Stats))
                 || rolls.InvertsResistance(random, skillStats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
             (damage, _, mitigated, taken) = ResolveMonsterHit(target, rolled, critical, attackHit, now, mods,
-                penetration, invertElemental, random, spell: attack.Spell,
+                penetration, invertElemental, random, spell: attack.Spell, trapOrMine: attack.IsPlacedDeviceHit,
                 overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, skillStats, weaponLocal, attackHit),
                 cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
                     || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
@@ -249,7 +281,8 @@ public static partial class Game
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
-        if (source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
+        bool companionHit = player.Companion?.EntityId == sourceId && ReferenceEquals(player.Companion.Monster, source);
+        if (!companionHit && source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
             threshold = ActorScale.Saturate((long)threshold + (skillStats?.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
         var stun = new StunHit(stunning, threshold,
             effects[Stat.BaseStunDurationPlusPct], Melee: melee)
@@ -257,6 +290,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
         };
+        if (companionHit)
+            stun = AllyStunModifiers(stun, effects, skillStats, MonsterLifeIsFull(target, target.Life), critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
@@ -281,9 +316,20 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (flame is not null) ConsumeHallowingFlameLocked(player, target, flame, now);
         if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (player.Companion?.EntityId == sourceId)
         {
+            if (companionHit && stun.Damage > 0 && !source.Dead && source.Life > 0)
+            {
+                int gain = stun.LifeGainedOnStun;
+                stun = stun with { OnStun = () =>
+                {
+                    if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.StunnedEnemy, now);
+                    CompanionCharges.Stunned(player, sourceId, source, effects, skillStats, melee && !projectile, random, now);
+                    if (gain > 0) RecoverCompanionOnStun(player, sourceId, source, gain, now);
+                } };
+            }
             if (hit.Life > 0 && damage > 0)
                 ExposureOnHitLocked(target, skillStats is null
                     ? key => effects[key]
@@ -293,12 +339,9 @@ public static partial class Game
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
             var at = source.Walk.Position(now);
-            if (RandomRolls.Chance(effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
-                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
-                    new(ChargeType.Frenzy, 1, "mercenary hit"), includeOwner: true, exceptFighter: sourceId);
-            if (hit.Life == 0 && RandomRolls.Chance(effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
-                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
-                    new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
+            AllyGrantsNearbyChargesLocked(player, sourceId, effects, at, now, random, kill: false, mercenary: true);
+            if (hit.Life == 0)
+                AllyGrantsNearbyChargesLocked(player, sourceId, effects, at, now, random, kill: true, mercenary: true);
         }
         if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
@@ -360,8 +403,11 @@ public static partial class Game
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
                 && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
                 && player.Companion?.EntityId == sourceId)
+            {
+                if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);
                 ApplyPolaricAshOnIgniteLocked(target, now,
                     effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
+            }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
@@ -390,6 +436,12 @@ public static partial class Game
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(effects, name),
                 name => target.Effects[name], random);
+            if (elementalAilments.Count > 0 && CompanionEvents.TryGetValue(source, out var events))
+                foreach (var ailment in elementalAilments)
+                {
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Freeze) events.Record(StatConditions.FrozeEnemy, now);
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock) events.Record(StatConditions.ShockedEnemy, now);
+                }
             if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
             if (effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
                 foreach (var ailment in elementalAilments)

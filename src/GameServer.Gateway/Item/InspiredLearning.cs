@@ -13,7 +13,8 @@ public static class InspiredLearning
         int smallNeeded = local.GetValueOrDefault(SmallPassives);
         if ((four | none | smallNeeded) == 0 || !allocated.Contains(socket)) return 0;
         int notables = 0, small = 0;
-        foreach (ushort node in tree.NodesInRadius(socket, local.GetValueOrDefault(Stat.LocalJewelEffectBaseRadius)))
+        int radius = local.GetValueOrDefault(Stat.LocalJewelEffectBaseRadius);
+        foreach (ushort node in tree.NodesInRadius(socket, radius > 0 ? RadiusJewelCatalogue.EffectRadius(radius) : 0))
             if (allocated.Contains(node) && tree.Find(node) is { IsAscendancy: false, IsStart: false, IsProxy: false,
                 IsExpansion: false, IsMastery: false, IsJewelSocket: false, IsKeystone: false } passive)
             {

@@ -113,13 +113,16 @@ public static partial class Game
         }
 
         // Clean any dead/missing dervish IDs
-        if (state is not null)
-            state.ActorIds.RemoveAll(id =>
+        if (state is not null && state.ActorIds.RemoveAll(id =>
             {
                 if (player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead) return false;
                 player.MinionOrigins.TryRemove(id, out _);
                 return true;
-            });
+            }) > 0)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.Golems);
+        }
 
         if (state is null || state.ActorIds.Count == 0)
         {
@@ -252,9 +255,21 @@ public static partial class Game
     static void DancingDervishEquipmentChanged(Player player)
     {
         InvalidatePlayerStatSources(player);
+        MarkPlayerStats(player, PlayerStatStep.Golems);
         MarkPlayerStats(player, PlayerStatStep.Auras);
         MarkPlayerStats(player, PlayerStatStep.Onslaught);
         if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0) RecomputePoolsAndSpeed(player);
+    }
+
+    static int LivingDancingDervishes(Player player)
+    {
+        if (!DancingDervishStates.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area)
+            || player.StandingRampageWorld?.Epoch != state.Epoch) return 0;
+        int count = 0;
+        foreach (uint id in state.ActorIds)
+            if (state.Area.Monsters.TryGetValue(id, out var actor) && !actor.Dead && actor.Life > 0)
+                count++;
+        return count;
     }
 
     internal static void ClearDancingDervishes(Player player)

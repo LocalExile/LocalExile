@@ -171,8 +171,13 @@ public static partial class Game
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
+        // Explicitly zero totem placement flags on proxy skills (as SpellTotems.TotemProxy does): omitting them leaves
+        // GrantedEffectStatSets.ImplicitStats intact on the client, which tries to play LayTrap on the totem body.
         var totem = TotemFlags.ToHashSet();
-        return [.. stats.Where(s => !totem.Contains(s.Item1))];
+        return [.. stats.Where(s => !totem.Contains(s.Item1)
+                && s.Item1 is not (Stat.SkillIsNonPathing or Stat.UsesNoMana or Stat.ManaCost)),
+            .. TotemFlags.Select(static flag => (flag, 0)),
+            (Stat.SkillIsNonPathing, 1), (Stat.UsesNoMana, 1), (Stat.ManaCost, 0)];
     }
 
     /// <summary>The flags that make a skill a totem's summon (SpellTotems.TotemProxy clears the same).</summary>
@@ -388,7 +393,10 @@ public static partial class Game
     {
         if (current is null || saved is null) return current;
         if (current.SharedStates.Count == saved.SharedStates.Count && current.SharedTimers == saved.SharedTimers)
-            return saved;
+            return (saved.Names is null && current.Names is not null)
+                || (saved.TimerNames is null && current.TimerNames is not null)
+                ? saved with { Names = saved.Names ?? current.Names, TimerNames = saved.TimerNames ?? current.TimerNames }
+                : saved;
         if (saved.Names is { } names)
             foreach (int index in saved.Overridden)
                 if ((uint)index < (uint)names.Count && index < saved.SharedStates.Count)
@@ -1240,6 +1248,8 @@ public static partial class Game
             visualScale *= 0.95f + (int)((id * 2654435761u) % 11u) * 0.01f;
         if (visualScale != 1) monster = monster with { Scale = visualScale };
         if (shape is not null) monster = shape(monster);
+        // A restored Reef or non-campaign Brine King snapshot can still carry the original dormant state.
+        monster = BrineKing.EnsureTargetable(player.Layout.Id, variety, monster);
         // A monster type needs a level: 0x20 registers "<Id>@<level>" (once per connection), the 0x2bb type is its hash.
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "quest phase monster type", Kind: PlayerMinions.OutputKind.MonsterType,
@@ -1352,7 +1362,7 @@ public static partial class Game
                 KingGrace = !friendly && KingInMists.IsBoss(variety),
                 FetishGrace = !friendly && KingInMists.IsFetish(variety),
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
-                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
+                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine && player.Layout.Id == BrineKing.Area ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
@@ -1394,6 +1404,8 @@ public static partial class Game
         // A kept monster that was hit: its life as a hit sets it (0x1b1).
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
+        if (!friendly && QuestKillCommitOutput is null)
+            await BrineKing.EnsureArenaMiddleAsync(player, variety, x, y);
         if (!friendly && MonsterControllers.For(variety) is { } controller
             && player.Area.Monsters.TryGetValue(id, out var boundMonster))
             await controller.Bind(player, id, boundMonster);
@@ -4883,6 +4895,18 @@ public static partial class Game
         || ActiveMinionTaunter(player, target.ObjectId, target, now) is not null
         || ActiveCompanionTaunter(player, target, now) is not null;
 
+    static int NearbyBastionBlock(Player owner, (int X, int Y) at, double now, bool spell, bool includeOwner)
+    {
+        uint stat = spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently;
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int block = 0;
+        foreach (var ally in AreaPlayers(owner))
+            if ((includeOwner || !ReferenceEquals(ally, owner)) && ally.PlayerLife > 0
+                && ally.RecentEvents.Happened(condition, now) && Dist(at, ally.Walk.Position(now)) <= 60)
+                block = Math.Max(block, ally.StatSourcesCache?.Sources.GetValueOrDefault(stat) ?? 0);
+        return block;
+    }
+
     // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
     internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
         MapMods? map, double now, bool spell, bool projectile, bool attackHit)
@@ -4891,6 +4915,13 @@ public static partial class Game
         int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
         if (projectile)
             blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+        int nearby = NearbyBastionBlock(player, player.Walk.Position(now), now, spell, includeOwner: false);
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int own = player.RecentEvents.Happened(condition, now)
+            ? StatOf(spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0;
+        if (nearby > own)
+            blockChance = (int)Math.Clamp((long)blockChance + nearby - own, 0,
+                Math.Max(0, spell ? player.Pools.SpellBlockChanceMax : player.Pools.BlockChanceMax));
         if (attackHit && !spell) blockChance = RecentFireBlock(player, stats, blockChance, now);
         if (attackHit && !spell)
         {
@@ -4914,7 +4945,8 @@ public static partial class Game
         long luck = PlayerHitMitigation.BlockLuck(stats.GetValueOrDefault, spell,
             player.RecentEvents.Happened(StatConditions.Blocked, now));
         bool forceLucky = spell ? player.ForceSpellBlockLucky : player.ForceAttackBlockLucky;
-        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
+        bool stable = stats.GetValueOrDefault(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) != 0;
+        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0, stable);
     }
 
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
@@ -5087,7 +5119,10 @@ public static partial class Game
         }
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
-        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
+        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now)
+            * Math.Max(0, 1 - MistyReflectionDamageTaken(m, now) / 100d));
+        rolled = ApplyPlaguebringerEnemyDamageLocked(player, m, rolled, now);
+        baseHit = ApplyPlaguebringerEnemyDamageLocked(player, m, baseHit, now);
         var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
         if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
             (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
@@ -5096,7 +5131,6 @@ public static partial class Game
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
-            * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
             * TauntedEnemyNonTauntTargetFactor(player, m, now);
         if (lessened != 1) baseHit = baseHit.Scale(lessened);

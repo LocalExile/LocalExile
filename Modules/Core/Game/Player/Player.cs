@@ -685,6 +685,7 @@ public static partial class Game
             }
             petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
                 || NoManaCostFor(player, Read(Stat.NoManaCost))
+            || CriticalOnLowLife(player, playerStats)
                 ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
         }
         if (nativeLife > 0 && BloodCharges.Uses(Own))

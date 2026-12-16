@@ -206,14 +206,14 @@ public static partial class Game
         }
     }
 
-    internal static double PlaguebringerEnemyDamageFactorLocked(Player player, SpawnedMonster attacker, double now)
+    internal static int PlaguebringerEnemyDamageReducedLocked(Player player, SpawnedMonster attacker, double now)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return 1.0;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return 0;
         int best = 0;
         Check(player);
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id)) Check(peer);
-        return best < 0 ? Math.Max(0, 1 + best / 100.0) : 1.0;
+        return best;
 
         void Check(Player caster)
         {
@@ -225,6 +225,25 @@ public static partial class Game
                 && NearbyNecromancerCorpses(caster, from, now) > 0)
                 best = pct;
         }
+    }
+
+    static DamagePacket ApplyPlaguebringerEnemyDamageLocked(Player player, SpawnedMonster attacker, DamagePacket hit, double now)
+    {
+        int reduced = PlaguebringerEnemyDamageReducedLocked(player, attacker, now);
+        if (reduced == 0) return hit;
+        var effects = attacker.Effects;
+        return hit.Select((type, range) =>
+        {
+            double basis = 100d + effects[Stat.DamagePlusPct] + effects[type switch
+            {
+                DamageType.Physical => Stat.PhysicalDamagePlusPct,
+                DamageType.Fire => Stat.FireDamagePlusPct,
+                DamageType.Cold => Stat.ColdDamagePlusPct,
+                DamageType.Lightning => Stat.LightningDamagePlusPct,
+                _ => Stat.ChaosDamagePlusPct,
+            }];
+            return range.Scale(basis > 0 ? Math.Max(0, basis + reduced) / basis : 0);
+        });
     }
 
     internal static bool HasPendingCorpsePactAura(Player player) =>

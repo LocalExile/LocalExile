@@ -1,6 +1,6 @@
 static partial class Game
 {
-    internal const string WitherEffect = "Wither";
+    public const string WitherEffect = "Wither";
 
     sealed class WitherChannel(ushort skill, int generation, (int X, int Y) aim)
     {
@@ -38,12 +38,18 @@ static partial class Game
             }
             : skill.Stats;
         int radius = SkillRadius(player, SkillArea.BaseRadius(WitherEffect, Own), areaOwn, spell: true, skill.Effect, caster);
+        ApplyWitherPulseLocked(player, player.Id, centre, radius, witherSeconds, hinderSeconds, slow, Get, now, totem);
+    }
+
+    public static void ApplyWitherPulseLocked(Player player, uint source, (int X, int Y) centre, int radius,
+        double witherSeconds, double hinderSeconds, int slow, Func<uint, int> Get, double now, bool totem = false)
+    {
         foreach (var (_, monster) in player.Area.MonstersNear(centre, radius))
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable
                 || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
-            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : player.Id, null, applyResistances: true, reflectTo: totem ? null : player);
+            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : source, null, applyResistances: true, reflectTo: totem || source != player.Id ? null : player);
             if (hinderSeconds <= 0 || slow == 0 || monster.Effects[Stat.ImmuneToHinder] != 0
                 || monster.Effects[Stat.YouCannotBeHindered] != 0) continue;
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);

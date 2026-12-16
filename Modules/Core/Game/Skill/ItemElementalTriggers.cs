@@ -14,13 +14,14 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted)
+        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted, LeechSources? leech = null)
     {
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
+        rolled = GameEvents.WithOutgoingDamage(player, stats, target, rolled);
         (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(target, now, player.Id, stats, gem.Stats));
@@ -28,10 +29,18 @@ public static partial class Game
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
                 CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        Action? acceptedLeech = null;
+        if (leech is { } sources && damage > 0)
+        {
+            int amount = damage;
+            bool crit = critical;
+            var components = MonsterTakenComponents(target, resisted, spell: !attack, now, takenRules);
+            acceptedLeech = () => LeechOnHitTargetLocked(player, target, components, amount, sources, id, crit);
+        }
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             cull: new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
             { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
-            critical: critical, breakdown: resisted);
+            critical: critical, breakdown: resisted, onAccepted: acceptedLeech);
         if (hit is { Life: > 0 })
             CoverInAshOnHitLocked(target, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
                 + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, stats, now)), now, random);
@@ -423,11 +432,14 @@ public static partial class Game
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireMin, extraFireMax));
         if (extraChaosMax > 0)
             basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
+        bool spellDamage = effectId != DeathWalkEffect;
+        if (spellDamage && Get(Stat.KeystoneBattlemage) != 0
+            && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
+            basePacket = basePacket.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
         if (effectId == FireBurstOnHitEffect)
             basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
         // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
-        bool spellDamage = effectId != DeathWalkEffect;
         if (!basePacket.IsZero)
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
@@ -465,6 +477,7 @@ public static partial class Game
                     poison = PoisonSettingsFrom(profile, "spell", Get, applyTriggeredSpellPoison: true, player: player);
                     if (Get(Stat.GlobalPoisonOnHit) != 0) poison = poison with { TriggeredSpellPoisonsOnHit = true };
                 }
+                var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
@@ -475,6 +488,7 @@ public static partial class Game
                     if (!spellDamage)
                     {
                         var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
+                    rolled = GameEvents.WithOutgoingDamage(player, playerStats, monster, rolled);
                         var (amount, _, resistedHit, rules) = ResolveMonsterHit(monster, rolled, false, false, now, mods,
                             PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
                             trapOrMine: false, spell: false);
@@ -499,7 +513,7 @@ public static partial class Game
                     }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                        out bool critical, out var resisted) is not { } accepted)
+                        out bool critical, out var resisted, leech) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
@@ -703,6 +717,15 @@ public static partial class Game
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
+        PlaceAlliedShockedGroundLocked(player, centre, radius, baseShock, duration, playerStats, now);
+        return true;
+    }
+
+    public static void PlaceAlliedShockedGroundLocked(Player player, (int X, int Y) centre, int radius,
+        int baseShock, double duration, IReadOnlyDictionary<uint, int> caster, double now)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active || duration <= 0 || radius <= 0) return;
         var patch = new ItemShockedGroundPatch
         {
             SourceId = (ulong)Interlocked.Increment(ref NextItemShockedGroundId),
@@ -711,7 +734,7 @@ public static partial class Game
             EndsAt = now + duration,
             BaseShockPct = baseShock,
             Epoch = player.ProjectileEpoch,
-            PlayerStats = playerStats,
+            PlayerStats = caster,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
         list.Add(patch);
@@ -729,19 +752,17 @@ public static partial class Game
             int objEpoch = player.ProjectileEpoch;
             session.Enqueue(() => SendWorldCreate(player, id,
                 () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
-                $"0x02bb {effectId} shocked ground",
+                "0x02bb allied shocked ground",
                 still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
             AfterSeconds(player, duration + 0.05, () =>
             {
                 player.UntrackProjectileObject(id);
                 if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
-                    _ = SendWorldRemoval(player, id, $"0x02bd {effectId} shocked ground end");
+                    _ = SendWorldRemoval(player, id, "0x02bd allied shocked ground end");
             });
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-
-        return true;
     }
 
     internal static void TickItemShockedGroundsLocked(Player player, double now)

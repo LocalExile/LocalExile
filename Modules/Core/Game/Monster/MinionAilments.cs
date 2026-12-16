@@ -209,17 +209,33 @@ public static partial class Game
         if (target.Ignites.TryApply(ignite, critical, now,
             AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
         {
+            if (target.Hostile && WatchesItemEvent(minion, GearCondition.IgnitedEnemy))
+                MinionItemEvents.GetOrCreateValue(minion).Record(StatConditions.IgnitedEnemy, now);
             if (controlledBlaze)
             {
                 var skills = minion.RecentSkillIgnites ??= [];
                 if (!skills.TryGetValue(effect, out var ignites)) skills.Add(effect, ignites = new());
                 ignites.Enqueue(now);
             }
+            var activeBeast = IsBeastCompanionKind(minion.Definition.Kind)
+                && player.Beasts.Active is { } beast && beast.Id == minion.Id
+                && ReferenceEquals(beast.Monster, minion.Monster) ? beast : null;
             if (attackHit && minion.Monster.Effects[Stat.GainFrenzyChargeIfAttackIgnites] != 0)
-                GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
+            {
+                if (activeBeast is not null) GrantBeastChargeLocked(player, activeBeast, ChargeType.Frenzy, 1, now);
+                else GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
+            }
             int recoverPct = minion.Monster.Effects[Stat.RecoverPctMaximumLifeOnEnemyIgnited];
             if (recoverPct > 0)
-                RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * recoverPct / 100);
+            {
+                long amount = (long)minion.Monster.MaxLife * recoverPct / 100;
+                if (activeBeast is not null)
+                {
+                    if (!LifeRecovery.NonLeechBlocked(key => minion.Monster.Effects[key]) && HasSourceValidBeastMinion(player))
+                        RecoverBeastLifeLocked(player, activeBeast, amount);
+                }
+                else RecoverMinionLifeLocked(player, minion, amount);
+            }
             player.Area.ActiveIgniteMonsters.Add(id);
             player.Area.RecentlyIgnitedMonsters.Add(id);
             ApplyIgniteFirePenaltyLocked(target, ignite, now);

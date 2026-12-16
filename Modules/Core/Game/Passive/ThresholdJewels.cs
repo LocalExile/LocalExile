@@ -66,6 +66,11 @@ public static class ThresholdJewels
                     continue;
                 }
                 int value = mod.Values[i];
+                // These two client rows carry a zero marker for the fixed "an additional Projectile" line (its stat
+                // description has no value placeholder).
+                if (value == 0 && id is Stat.LocalUniqueJewelSparkNumberOfAdditionalProjectilesWith40IntInRadius
+                    or Stat.LocalUniqueJewelEtherealKnivesNumberOfAdditionalProjectilesWith50DexInRadius)
+                    value = 1;
                 if (value == 0) continue;
                 if (id == Stat.LocalUniqueJewelWith50IntInRadiusSummonXMeleeSkeletonsAsMageSkeletons)
                 {

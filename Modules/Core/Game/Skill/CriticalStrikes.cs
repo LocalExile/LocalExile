@@ -86,6 +86,14 @@ public static partial class Game
             || WeaponIdentity.AllOneHandMelee(weapon.LocalSources)) ? bonus : 0;
     }
 
+    static int? SpellBaseCritical(Player player, int? basis, Func<uint, int> character, Func<uint, int> own)
+    {
+        const uint useMainHand = Stat.BaseSpellCriticalChanceEqualToTheCriticalStrikeChanceOfMainWeapon;
+        return basis is >= 0 && (character(useMainHand) != 0 || own(useMainHand) != 0)
+            && WeaponProfileFor(player, activeSet: true) is { Unarmed: false } mainHand
+            ? mainHand.Critical : basis;
+    }
+
     public static bool IsCriticalProhibition(uint name) => name is Stat.GlobalCannotCrit
         or Stat.VirtualGlobalCannotCrit or Stat.CannotCriticalStrikeWithAttacks
         or Stat.ResoluteTechnique or Stat.KeystonePreciseTechnique;

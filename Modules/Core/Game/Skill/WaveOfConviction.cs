@@ -27,7 +27,7 @@ public static partial class Game
             double fullReach = Math.Floor(16 + duration * (6 + 43 * (1 + radiusPct / 100d)));
             int reach = (int)Math.Min(125, fullReach);
             duration *= reach / fullReach;
-            bool returning = SkillsFor(Player).BehaviourVariation(effect) == 1;
+            bool returning = effect == 10479 || SkillsFor(Player).BehaviourVariation(effect) == 1;
             var origin = returning && caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0 ? aim : from;
             var direction = GroundSlamWave.Direction(origin, aim);
             if (direction == default) direction = (1, 0);

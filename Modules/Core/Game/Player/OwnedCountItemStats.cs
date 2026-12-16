@@ -9,6 +9,9 @@ public static class OwnedCountItemStats
         (Stat.XArmourPerActiveTotem, Totems, [Stat.BasePhysicalDamageReductionRating]),
         (Stat.MovementVelocityPlusPctPerTotem, Totems, [Stat.BaseMovementVelocityPlusPct]),
         (Stat.DamagePlusPctForEachTrapAndMineActive, TrapsAndMines, [Stat.DamagePlusPct]),
+        (Stat.MinionAttackAndCastSpeedPlusPctPerActiveSkeleton, Skeletons, [Stat.MinionAttackAndCastSpeedPlusPct]),
+        (Stat.MinionDurationPlusPctPerActiveZombie, Zombies, [Stat.BaseMinionDurationPlusPct]),
+        (Stat.MinionDamagePlusPctPerActiveSpectre, Spectres, [Stat.MinionDamagePlusPct]),
         (Stat.AdditionalAttackBlockPctPerSummonedSkeleton, Skeletons, [Stat.AdditionalBlockPct]),
         (Stat.AttackAndCastSpeedPlusPctPerSummonedRagingSpirit, RagingSpirits, [Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct]),
         (Stat.LifeRegenerationRatePerMinutePctPerRaisedZombie, Zombies, [Stat.LifeRegenerationRatePerMinutePct]),
@@ -28,18 +31,39 @@ public static class OwnedCountItemStats
         foreach (var key in Rules.Select(r => r.Count)) measured[key] = 0;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         measured[Totems] = player.Totems.Living(totemNow).Count();
-        measured[TrapsAndMines] = player.Placed.All.Count;
+        var (mines, traps) = ActivePlacements(player, minionNow);
+        measured[TrapsAndMines] = mines + traps;
+        double nextMinion = double.PositiveInfinity;
         foreach (var minion in player.Minions.All)
         {
             if (minion.Monster.Dead || minion.Monster.Life == 0 || minionNow >= minion.Until
                 || !player.Area.Monsters.TryGetValue(minion.Id, out var held) || !ReferenceEquals(held, minion.Monster)) continue;
             string? key = minion.Kind switch
             {
-                "Skeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
+                "Skeleton" or "VaalSkeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
                 "Phantasm" => Phantasms, _ => null,
             };
-            if (key is not null) measured[key]++;
+            if (key is null) continue;
+            measured[key]++;
+            nextMinion = Math.Min(nextMinion, minion.Until);
         }
+        if (double.IsFinite(nextMinion)) Game.StatsChangeAt(nextMinion, () => Game.AreaTime(player));
+    }
+
+    // Expired placements can wait for the object publication or removal pass.
+    internal static (int Mines, int Traps) ActivePlacements(Player player, double now)
+    {
+        int mines = 0, traps = 0;
+        double next = double.PositiveInfinity;
+        foreach (var placed in player.Placed.All.Values)
+        {
+            if (now >= placed.Until) continue;
+            if (placed.Mine) mines++;
+            else traps++;
+            next = Math.Min(next, placed.Until);
+        }
+        if (double.IsFinite(next)) Game.StatsChangeAt(next, () => Game.AreaTime(player));
+        return (mines, traps);
     }
 
     public static void Apply(Dictionary<uint, int> stats, StatCatalog catalog, IReadOnlyDictionary<string, long>? counts)
