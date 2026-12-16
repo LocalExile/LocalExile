@@ -24,33 +24,8 @@ public static partial class Game
         int radius = SkillRadius(player, own.GetValueOrDefault(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius), own, false, gem.Effect, playerStats);
         if (reach <= 0 || halfWidth <= 0 || radius <= 0) return;
 
-        var target = ProjectileSession.Vector(aim);
-        var direction = (target - use.Origin).Unit;
-        var across = new ProjectileVector(-direction.Y, direction.X);
-        var areas = session.ActorsNear(use.Origin, Math.Max(reach, halfWidth), session.Runtime.Now)
-            .Where(actor => actor.Team != use.Team && actor.Key != use.Owner)
-            .Select(actor => actor.Position(session.Runtime.Now))
-            .Where(point => WithinRain(point) && session.TraceTerrain(use.Origin, point) is null)
-            .OrderBy(point => (point - target).Length)
-            .Take(use.Profile.Count).ToList();
-        bool WithinRain(ProjectileVector point)
-        {
-            var delta = point - use.Origin;
-            double forward = delta.Dot(direction) / reach;
-            double side = delta.Dot(across) / halfWidth;
-            return forward >= 0 && forward * forward + side * side <= 1;
-        }
-
-        var random = AreaRng(player);
-        // Give each target a landing before dispersing the other projectiles.
-        for (int attempts = 0; areas.Count < use.Profile.Count && attempts < use.Profile.Count * 3; attempts++)
-        {
-            double angle = (random.NextDouble() - .5) * Math.PI;
-            double distance = Math.Sqrt(random.NextDouble());
-            var point = use.Origin + direction * (Math.Cos(angle) * reach * distance)
-                + across * (Math.Sin(angle) * halfWidth * distance);
-            if (session.TraceTerrain(use.Origin, point) is null) areas.Add(point);
-        }
+        var areas = KineticRainLandings(session, use.Origin, ProjectileSession.Vector(aim), reach, halfWidth,
+            use.Profile.Count, use.Team, use.Owner);
 
         ProjectileUse? anomaly = null;
         double anomalyDuration = 0;
@@ -85,7 +60,55 @@ public static partial class Game
                 }
             }
         }
+        ScheduleKineticRain(session, areas, () => session.Active && player.PlayerLife > 0, position =>
+        {
+            session.RainImpact(use, position, new(effect, radius));
+            if (anomaly is not null) session.PlantKineticAnomaly(anomaly, position, anomalyRadius, anomalyDuration, anomalyLimit);
+        });
 
+        if (areas.Count > 0 && use.Emitter.Id == player.Id && own.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
+            session.SacredWispsOnRelease(use, wisp =>
+            {
+                var offense = (ProjectileOffense)wisp.Payload!;
+                ReleaseKineticRain(session, wisp, gem, effect, aim, offense.SkillStats, offense.ActualCaster!, critical, 0xffff);
+            });
+    }
+
+    public static List<ProjectileVector> KineticRainLandings(ProjectileSession session, ProjectileVector origin,
+        ProjectileVector target, int reach, int halfWidth, int count, int team, ProjectileActorKey owner)
+    {
+        var direction = (target - origin).Unit;
+        var across = new ProjectileVector(-direction.Y, direction.X);
+        var areas = session.ActorsNear(origin, Math.Max(reach, halfWidth), session.Runtime.Now)
+            .Where(actor => actor.Team != team && actor.Key != owner)
+            .Select(actor => actor.Position(session.Runtime.Now))
+            .Where(point => WithinRain(point) && session.TraceTerrain(origin, point) is null)
+            .OrderBy(point => (point - target).Length)
+            .Take(count).ToList();
+        bool WithinRain(ProjectileVector point)
+        {
+            var delta = point - origin;
+            double forward = delta.Dot(direction) / reach;
+            double side = delta.Dot(across) / halfWidth;
+            return forward >= 0 && forward * forward + side * side <= 1;
+        }
+
+        var random = AreaRng(session.Player);
+        // Give each target a landing before dispersing the other projectiles.
+        for (int attempts = 0; areas.Count < count && attempts < count * 3; attempts++)
+        {
+            double angle = (random.NextDouble() - .5) * Math.PI;
+            double distance = Math.Sqrt(random.NextDouble());
+            var point = origin + direction * (Math.Cos(angle) * reach * distance)
+                + across * (Math.Sin(angle) * halfWidth * distance);
+            if (session.TraceTerrain(origin, point) is null) areas.Add(point);
+        }
+        return areas;
+    }
+
+    public static void ScheduleKineticRain(ProjectileSession session, IReadOnlyList<ProjectileVector> areas,
+        Func<bool> current, Action<ProjectileVector> impact)
+    {
         // Use the ground-volley scheduler's contact lead and spacing until the wand animation is measured.
         const double travel = .35, spacing = .04;
         for (int i = 0; i < areas.Count; i++)
@@ -95,22 +118,13 @@ public static partial class Game
             session.RainArt(position, KineticRainMarker, flight, clip: 0);
             session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(flight - .2), () =>
             {
-                if (session.Active && player.PlayerLife > 0) session.RainArt(position, KineticRainFall, .35, clip: 0);
+                if (current()) session.RainArt(position, KineticRainFall, .35, clip: 0);
             });
             session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(flight), () =>
             {
-                if (!session.Active || player.PlayerLife == 0) return;
-                session.RainImpact(use, position, new(effect, radius));
-                if (anomaly is not null) session.PlantKineticAnomaly(anomaly, position, anomalyRadius, anomalyDuration, anomalyLimit);
+                if (current()) impact(position);
             });
         }
-
-        if (areas.Count > 0 && use.Emitter.Id == player.Id && own.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
-            session.SacredWispsOnRelease(use, wisp =>
-            {
-                var offense = (ProjectileOffense)wisp.Payload!;
-                ReleaseKineticRain(session, wisp, gem, effect, aim, offense.SkillStats, offense.ActualCaster!, critical, 0xffff);
-            });
     }
 
     public sealed partial class ProjectileSession

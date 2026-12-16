@@ -224,6 +224,7 @@ public static class MercenaryEquipment
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
+        public WornGrantedSkills.Grant? Feast { get; init; }
         public int MaxMana { get; init; }
         public WornGrantedSkills.Grant? Consecrate { get; init; }
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
@@ -728,6 +729,7 @@ public static class MercenaryEquipment
             // The owner being fortified does not grant fortification to the companion.
             ["_while_fortified"] = false,
             ["_while_you_have_fortify"] = false,
+            ["_while_no_life_is_reserved"] = true,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
@@ -757,6 +759,14 @@ public static class MercenaryEquipment
                 or "unique_ignite_chance_%_when_in_main_hand");
         var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
         var events = ApplyItemRolls(stats, modStats, subject, recent, wearer, out var watchedWearer);
+        if (equipped.All(item => !item.Corrupted))
+        {
+            stats[Stat.MaximumLifePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MaximumLifePlusPct)
+                + stats.GetValueOrDefault(Stat.LifePlusPctWithNoCorruptedEquippedItems));
+            stats[Stat.BaseLifeRegenerationRatePerMinute] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute)
+                + stats.GetValueOrDefault(Stat.LifeRegenerationPerMinuteWithNoCorruptedEquippedItems));
+        }
         if (sources.Length > equipped.Length)
         {
             AbyssJewels.Count(sources, Program.Items, Stats, stats);
@@ -1440,8 +1450,11 @@ public static class MercenaryEquipment
         // The local stat sum filters display values on modifiers that grant enemy auras.
         var helmet = equipment.FirstOrDefault(slot => slot.Row == PlayerInventories.Helmet).Item?.Item;
         int HelmetAura(uint stat) => helmet is null ? 0 : ItemModStats.ModifierStatValue(helmet, Program.Items.Mods, stat);
+        var wornGrants = WornGrantedSkillOwner(player).For(equipment);
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
+            Feast = wornGrants.Where(grant => grant.EffectId == FeastOfFleshEffect)
+                .Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             WatchedWearer = watchedWearer,
             AppliedWearer = wearer & watchedWearer,
             WatchedEvents = events,
@@ -1456,8 +1469,8 @@ public static class MercenaryEquipment
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
                 ? [.. equipment.Select(slot => slot.Item).Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],
-            Consecrate = WornGrantedSkillOwner(player).For(equipment.Select(slot => ((byte)slot.Item.X, slot.Item)).ToArray())
-                .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
+            Consecrate = wornGrants.Where(IsConsecrateGrant)
+                .Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

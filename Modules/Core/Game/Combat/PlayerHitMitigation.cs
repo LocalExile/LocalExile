@@ -28,7 +28,7 @@ public static class PlayerHitMitigation
     public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get)
         => ArmourPercent(type, get, pools.ArmourAppliesToChaosDamage);
 
-    internal static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
+    public static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
     {
         int raw = type switch
         {
@@ -62,7 +62,7 @@ public static class PlayerHitMitigation
         return AfterResistance(type, damage, Math.Max(0, physicalReduction), elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
     }
 
-    internal static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
+    public static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
         int rating, int share, bool imbalancedGuard, int overwhelm)
     {
         int armour = rating;

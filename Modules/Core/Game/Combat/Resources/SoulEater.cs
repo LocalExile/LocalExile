@@ -41,7 +41,7 @@ public static partial class Game
         if (Stat.UsingFlask is var key) stats[key] = AnyFlaskEffect(player, stats) ? 1 : 0;
     }
 
-    static int SoulEaterMaximum(IReadOnlyDictionary<uint, int> stats)
+    public static int SoulEaterMaximum(IReadOnlyDictionary<uint, int> stats)
     {
         int bonus = Stat.SoulEaterMaximumStacksPlus is var key ? stats.GetValueOrDefault(key) : 0;
         return (int)Math.Clamp(SoulEaterState.MaximumStacks + (long)bonus, 0, ushort.MaxValue);
