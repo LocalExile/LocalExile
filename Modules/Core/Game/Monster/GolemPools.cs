@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 public static partial class Game
 {
     public static class GolemPools
@@ -21,6 +23,13 @@ public static partial class Game
         int Own(uint name) => GolemStat(golem.Own, name);
         int Player(uint name) => GolemStat(player, name);
 
+        // Pools use the summon snapshot, before any enemy debuffs or temporary exposure.
+        int Resistance(DamageType type) => MonsterResistanceIsZero(effects, type) ? 0
+            : ScaleMonsterResistance(effects, type, ActorScale.Saturate(
+                (long)HitMitigation.Resistance(monsters, variety, level, type).Value + effects.Resistance(type)));
+        int Maximum(DamageType type, uint typed) => (int)Math.Clamp(
+            (long)effects.MaximumResistance(type) + effects[typed], 0L, DamageModel.MaxResistCap);
+
         var inherited = golem.InheritedMods.Effects;
         double rawBaseLife = (golem.BaseLifeOverride ?? monsters.BaseLife(variety, level) ?? 100)
             + effects[Stat.BaseMaximumLife]
@@ -36,10 +45,8 @@ public static partial class Game
         double lifeIncreased = (long)effects[Stat.MaximumLifePlusPct] + jointPools + familyLife;
         if (Player(Stat.MinionLifeIncreasedByOvercappedFireResistance) != 0)
         {
-            const GameServer.Core.World.DamageType fire = GameServer.Core.World.DamageType.Fire;
-            long resistance = (long)HitMitigation.Resistance(monsters, variety, level, fire).Value + effects.Resistance(fire);
-            int maximum = Math.Min(GameServer.Core.World.DamageModel.MaxResistCap, effects.MaximumResistance(fire));
-            lifeIncreased += Math.Max(0, resistance - maximum);
+            int maximum = Maximum(DamageType.Fire, Stat.BaseMaximumFireDamageResistancePct);
+            lifeIncreased += Math.Max(0L, (long)Resistance(DamageType.Fire) - maximum);
         }
         double lifeMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionLifePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + Own(Stat.SupportMinionMaximumLifePlusPctFinal) / 100.0)
@@ -56,12 +63,8 @@ public static partial class Game
             * Math.Max(0, 1 + inherited[MonsterModCatalog.RarityTableLifeStat] / 100d)
             * Math.Max(0, 1 + inherited[MonsterModCatalog.MapHiddenLifeStat] / 100d);
 
-        int chaosMaximum = (int)Math.Clamp((long)MonsterModEffects.MaxResistance
-            + effects[Stat.BaseMaximumChaosDamageResistancePct], 0L, GameServer.Core.World.DamageModel.MaxResistCap);
-        int uncappedChaos = (int)Math.Clamp(
-            (long)HitMitigation.Resistance(monsters, variety, level, GameServer.Core.World.DamageType.Chaos).Value
-            + effects.Resistance(GameServer.Core.World.DamageType.Chaos), int.MinValue, int.MaxValue);
-        int chaosResistance = GameServer.Core.World.DamageModel.Capped(uncappedChaos, chaosMaximum);
+        int chaosResistance = DamageModel.Capped(Resistance(DamageType.Chaos),
+            Maximum(DamageType.Chaos, Stat.BaseMaximumChaosDamageResistancePct));
         long conversionBasis = effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] + (long)effects[
             Stat.MaximumLifePctToConvertToMaximumEnergyShieldPer1PctChaosResistance]
             * Math.Max(0, chaosResistance);
