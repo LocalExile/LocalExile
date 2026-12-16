@@ -5,22 +5,23 @@ public static partial class Game
     const ushort MonsterCastShieldAura = 227;
     const ushort MonsterCastShieldBuff = 236;
     // Match the ordinary proximity shield's existing area size (Essence of Misery).
-    const int MonsterCastShieldRadius = 22;
+    public const int MonsterCastShieldRadius = 22;
 
-    sealed class MonsterCastShield(SpawnedMonster source, double until, bool friendly)
+    sealed class MonsterCastShield(SpawnedMonster source, double until, bool friendly, int radius)
     {
         public SpawnedMonster Source { get; } = source;
         public bool Friendly { get; } = friendly;
         public double Until { get; set; } = until;
+        public int Radius { get; set; } = radius;
         public HashSet<uint> Protected { get; } = [];
     }
 
     static readonly RuleTable<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
 
-    static bool InsideMonsterCastShield((int X, int Y) at, (int X, int Y) centre)
+    static bool InsideMonsterCastShield((int X, int Y) at, (int X, int Y) centre, int radius)
     {
         double dx = at.X - centre.X, dy = at.Y - centre.Y;
-        return dx * dx + dy * dy <= MonsterCastShieldRadius * MonsterCastShieldRadius;
+        return dx * dx + dy * dy <= (double)radius * radius;
     }
 
     // A revealed monolith shell can take damage before it breaks out. It cannot join the battle yet.
@@ -31,15 +32,28 @@ public static partial class Game
         now < shield.Until && CanShareMonsterAura(shield.Source, shield.Friendly)
         && ReferenceEquals(area.Monsters.GetValueOrDefault(id), shield.Source);
 
-    internal static void StartMonsterCastProximityShieldLocked(GameArea area, uint id, SpawnedMonster source, double now, double seconds, bool friendly = false)
+    public static void StartMonsterCastProximityShieldLocked(GameArea area, uint id, SpawnedMonster source, double now, double seconds, bool friendly = false, int radius = MonsterCastShieldRadius)
     {
-        if (!CanShareMonsterAura(source, friendly) || seconds <= 0) return;
+        if (!CanShareMonsterAura(source, friendly) || seconds <= 0 || radius <= 0) return;
         var shields = MonsterCastShields.GetValue(area, _ => []);
         if (shields.TryGetValue(id, out var current) && ReferenceEquals(current.Source, source))
+        {
             current.Until = now + seconds;
+            current.Radius = radius;
+        }
         else
-            shields[id] = new(source, now + seconds, friendly);
+            shields[id] = new(source, now + seconds, friendly, radius);
         area.Buffs.Set(id, new(MonsterCastShieldAura, id, U68: double.IsPositiveInfinity(seconds) ? null : Buff.Seconds(seconds)));
+    }
+
+    public static void ClearMonsterCastProximityShieldLocked(GameArea area, uint id, SpawnedMonster source)
+    {
+        if (!MonsterCastShields.TryGetValue(area, out var shields)
+            || !shields.TryGetValue(id, out var current)
+            || !ReferenceEquals(current.Source, source))
+            return;
+        ClearCastShield(area, id, current);
+        shields.Remove(id);
     }
 
     static bool CastShieldBlocksLocked(GameArea area, (int X, int Y) from, (int X, int Y) target, double now, bool friendly)
@@ -49,7 +63,7 @@ public static partial class Game
         {
             if (shield.Friendly != friendly || !MonsterCastShieldCurrent(area, id, shield, now)) continue;
             var centre = shield.Source.Walk.Position(now);
-            if (InsideMonsterCastShield(target, centre) && !InsideMonsterCastShield(from, centre)) return true;
+            if (InsideMonsterCastShield(target, centre, shield.Radius) && !InsideMonsterCastShield(from, centre, shield.Radius)) return true;
         }
         return false;
     }
@@ -70,14 +84,14 @@ public static partial class Game
                 continue;
             }
             var centre = shield.Source.Walk.Position(now);
-            var inside = area.MonstersNear(centre, MonsterCastShieldRadius)
+            var inside = area.MonstersNear(centre, shield.Radius)
                 .Where(p => CanShareMonsterAura(p.Value, shield.Friendly)
-                    && InsideMonsterCastShield(p.Value.Walk.Position(now), centre))
+                    && InsideMonsterCastShield(p.Value.Walk.Position(now), centre, shield.Radius))
                 .Select(p => p.Key).ToHashSet();
             if (shield.Friendly)
                 foreach (var peer in players)
                     if (ReferenceEquals(peer.Area, area) && peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea
-                        && InsideMonsterCastShield(peer.Walk.Position(now), centre))
+                        && InsideMonsterCastShield(peer.Walk.Position(now), centre, shield.Radius))
                         inside.Add(peer.Id);
             foreach (uint id in shield.Protected)
                 if (!inside.Contains(id)) area.Buffs.Clear(id, MonsterCastShieldBuff, sourceId);

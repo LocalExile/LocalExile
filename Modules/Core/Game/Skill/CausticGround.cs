@@ -124,7 +124,7 @@ public static partial class Game
 
         /// <summary>A caustic ground: chaos damage over time to the hostile monsters standing on it. Caustic grounds do
         /// not stack, so a monster standing in several takes the strongest damage rate.</summary>
-        internal void PlaceCausticGround(ProjectileVector centre, double radius, double duration, double dps, GroundArt? art,
+        public void PlaceCausticGround(ProjectileVector centre, double radius, double duration, double dps, GroundArt? art,
             KillLootSupport? loot = null)
         {
             if (art is { Pieces.Length: > 0 })

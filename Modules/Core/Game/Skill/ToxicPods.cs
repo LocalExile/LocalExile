@@ -92,7 +92,7 @@ public static partial class Game
             podVictims.Clear();
         }
 
-        internal void PlaceToxicPod(ProjectileUse use, ProjectileVector centre, int radius, double duration,
+        public void PlaceToxicPod(ProjectileUse use, ProjectileVector centre, int radius, double duration,
             double dps, int slow, int cap, string? burst, double? withered = null, int witheredResistances = 0)
         {
             long previous = Runtime.Now, end = previous + Math.Max(1, ProjectileRuntime.Time(duration));
@@ -107,6 +107,12 @@ public static partial class Game
             void Tick()
             {
                 long now = Runtime.Now;
+                if (use.Payload is ObjectProjectileOffense && use.CanEmit?.Invoke() == false)
+                {
+                    foreach (var m in victims) LeavePod(pod, m);
+                    podVictims.Remove(pod);
+                    return;
+                }
                 double at = now / (double)ProjectileRuntime.QuantaPerSecond;
                 double seconds = (now - previous) / (double)ProjectileRuntime.QuantaPerSecond;
                 previous = now;
@@ -165,7 +171,8 @@ public static partial class Game
                     foreach (var m in victims) LeavePod(pod, m);
                     podVictims.Remove(pod);
                     RainArt(centre, burst, 1, radius);
-                    Runtime.Impact(use with { Payload = ((ProjectileOffense)use.Payload!) with { MirageSource = null } }, centre, new("ToxicRainBurst", radius));
+                    var burstUse = offense is null ? use : use with { Payload = offense with { MirageSource = null } };
+                    Runtime.Impact(burstUse, centre, new("ToxicRainBurst", radius));
                 }
             }
             Tick();

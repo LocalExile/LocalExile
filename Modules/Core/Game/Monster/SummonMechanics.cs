@@ -89,29 +89,35 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(GolemStat(nova.Stats, Stat.BaseSkillEffectDuration),
             _ => 0, key => GolemStat(nova.Stats, key) + GolemStat(relic.Own, key));
         if (duration <= 0) return;
-        var centre = relic.Monster.Walk.Position(now);
-        double effect = Math.Max(0, 1 + ((long)GolemStat(relic.Own, Stat.SkillBuffEffectPlusPct)
-            + GolemStat(relic.Player, Stat.HolyRelicBuffEffectPlusPct)) / 100d);
-        int Rate(uint key) => ActorScale.Saturate((long)Math.Round(GolemStat(relic.Own, key) * effect));
+        GrantHolyRelicRegenerationLocked(player, relic.Id, relic.Monster.Walk.Position(now), nova.Radius,
+            duration, relic.Own, now, GolemStat(relic.Player, Stat.HolyRelicBuffEffectPlusPct));
+    }
+
+    public static void GrantHolyRelicRegenerationLocked(Player player, uint source, (int X, int Y) centre,
+        double radius, double duration, IReadOnlyDictionary<uint, int> own, double now, int bonus = 0)
+    {
+        if (duration <= 0) return;
+        double effect = Math.Max(0, 1 + ((long)GolemStat(own, Stat.SkillBuffEffectPlusPct) + bonus) / 100d);
+        int Rate(uint key) => ActorScale.Saturate((long)Math.Round(GolemStat(own, key) * effect));
         int playerRate = Rate(Stat.HolyRelicNovaLifeRegenerationRatePerMinute);
         int minionRate = Rate(Stat.HolyRelicNovaMinionLifeRegenerationRatePerSecond);
         void Receive(Player ally, double at)
         {
             var state = ally.Summons;
             double until = at + duration;
-            if (playerRate > 0 && ally.PlayerLife > 0 && Dist(centre, ally.Walk.Position(at)) <= nova.Radius)
+            if (playerRate > 0 && ally.PlayerLife > 0 && Dist(centre, ally.Walk.Position(at)) <= radius)
             {
                 bool changed = state.HolyRegenerationPerMinute != playerRate || at >= state.HolyRegenerationUntil;
                 state.HolyRegenerationPerMinute = playerRate;
                 state.HolyRegenerationUntil = until;
                 ally.Area.Buffs.ClearRow(ally.Id, 1181);
                 state.HolyBuff = 1;
-                ally.Area.Buffs.Set(ally.Id, new(1181, relic.Id, U68: Buff.Seconds(duration)));
+                ally.Area.Buffs.Set(ally.Id, new(1181, source, U68: Buff.Seconds(duration)));
                 if (changed) ally.Minions.StatRevision++;
             }
             if (minionRate <= 0) return;
             foreach (var minion in UtilityFighters(ally))
-                if (GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= nova.Radius)
+                if (GolemCurrent(ally, minion) && Dist(centre, minion.Monster.Walk.Position(at)) <= radius)
                 {
                     minion.Regeneration += HolyRelicRecoveryBetween(minion, minion.LastStep, at);
                     minion.HolyRegenerationSince = at;
@@ -120,7 +126,7 @@ public static partial class Game
                 }
         }
         Receive(player, now);
-        foreach (var ally in player.Instance.PlayersExcept(player.Id))
+        foreach (var ally in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!ally.Closed && !ally.LeavingArea && ReferenceEquals(player.Instance, ally.Instance))
                 Receive(ally, AreaTime(ally));
     }

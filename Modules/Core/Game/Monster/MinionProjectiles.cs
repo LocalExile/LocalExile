@@ -29,6 +29,8 @@ public static partial class Game
     static bool AllyNpc(Player player, uint id, SpawnedMonster m) =>
         m.AlliedFighter && m.Variety is { } type && !player.Minions.Owns(id, m)
         && (type.Id == EinharMonsterType
+            || type.Id == "Metadata/Monsters/Mirage/RangerMirage" && m.Attack?.Effect == 12349
+                && player.Companion is { } owner && owner.EntityId == m.SummonerId
             || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
 
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)

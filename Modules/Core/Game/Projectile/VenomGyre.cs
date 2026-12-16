@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const string VenomGyreProjectile = "Metadata/Projectiles/SnappingAdder";
-    const string VenomGyreReleased = "Metadata/Projectiles/SnappingAdderReleased";
+    public const string VenomGyreReleased = "Metadata/Projectiles/SnappingAdderReleased";
     const string VaalVenomGyreEffect = "VaalVenomGyre";
 
     internal static bool VenomGyreEffect(string? effect) => effect is
