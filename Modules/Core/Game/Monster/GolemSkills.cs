@@ -1762,10 +1762,11 @@ public static partial class Game
         }
         // The active-minion counts are published numbers, not inputs of a minion's abilities: counting them would rebuild
         // every minion's abilities each time a minion appears or dies.
-        foreach (var p in playerStats.Where(p => p.Key is not (Stat.NumberOfActiveMinions or Stat.NumberOfActivePermanentMinions or Stat.NumberOfActiveZombies)
-            && ((Stats.Name(p.Key) ?? "").Contains("minion", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("golem", StringComparison.Ordinal)
-                || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
+        foreach (var p in playerStats.Where(p => Stats.Name(p.Key) is { } name
+            && !name.StartsWith("number_of_active_", StringComparison.Ordinal)
+            && (name.Contains("minion", StringComparison.Ordinal)
+                || name.Contains("golem", StringComparison.Ordinal)
+                || name.Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));

@@ -65,7 +65,7 @@ public static partial class Game
         GrantGroup(owner.Reservations.Fighters);
         if (owner.Beasts.Active is { } beast && !beast.Monster.Dead && beast.Monster.Life > 0
             && Dist(origin, beast.Monster.Walk.Position(now)) <= radius)
-            GrantBeastChargeLocked(owner, beast, type, count, now);
+            GrantBeastChargeLocked(owner, beast, type, count, now, shared: true);
     }
 
     /// <summary>Consolidated handler for <see cref="ChargeSession.ShareCharges"/> (already gated by <c>!gain.Shared</c>):
@@ -205,11 +205,14 @@ public static partial class Game
         ExpireBeastChargesLocked(owner, beast, now);
         foreach (var type in Charges.Types)
         {
+            if (session.Converted(type)) continue;
             int held = session.State.ExpiresAt(type) > now ? session.State.Held(type) : 0;
             int other = BeastCharges.TryGetValue(beast, out var charges) && charges.ExpiresAt(type) > now
                 ? charges.Held(type) : 0;
-            if (other < held)
-                GrantBeastChargeLocked(owner, beast, type, held - other, now);
+            int beastMax = BeastChargeMaximum(owner, beast.Monster.Effects, type);
+            int target = Math.Min(held, beastMax);
+            if (other < target)
+                GrantBeastChargeLocked(owner, beast, type, target - other, now, shared: true);
             else if (other > held)
                 RestoreSyncedChargeLocked(owner, type, other, charges!.ExpiresAt(type) - now, now);
         }

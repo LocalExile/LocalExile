@@ -212,7 +212,7 @@ public static partial class Game
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
         if (m.Life >= ceiling) return;
         m.Life = (uint)Math.Min(ceiling, m.Life + gain);
-        if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
+        if (m.Life == m.MaxLife && !KeepsMinionLifeLeech(m)) MonsterLifeLeeches.Remove(m);
         player.Minions.OutputQueue.Add(new([], null, beast.Id, m, PlayerMinions.OutputKind.Life));
     }
 
@@ -434,7 +434,7 @@ public static partial class Game
             HasEnergyShield = MonsterEnergyShieldOf(t).Current > 0,
         };
         if (beast is not null && supported is not null)
-            stun = AllyStunModifiers(stun, effects, supported.Stats, t.Life == t.MaxLife, critical);
+            stun = AllyStunModifiers(stun, effects, supported.Stats, MonsterLifeIsFull(t, t.Life), critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);

@@ -33,6 +33,7 @@ public static class OwnedCountItemStats
         measured[Totems] = player.Totems.Living(totemNow).Count();
         var (mines, traps) = ActivePlacements(player, minionNow);
         measured[TrapsAndMines] = mines + traps;
+        double nextMinion = double.PositiveInfinity;
         foreach (var minion in player.Minions.All)
         {
             if (minion.Monster.Dead || minion.Monster.Life == 0 || minionNow >= minion.Until
@@ -42,8 +43,11 @@ public static class OwnedCountItemStats
                 "Skeleton" or "VaalSkeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
                 "Phantasm" => Phantasms, _ => null,
             };
-            if (key is not null) measured[key]++;
+            if (key is null) continue;
+            measured[key]++;
+            nextMinion = Math.Min(nextMinion, minion.Until);
         }
+        if (double.IsFinite(nextMinion)) Game.StatsChangeAt(nextMinion, () => Game.AreaTime(player));
     }
 
     // Expired placements can wait for the object publication or removal pass.

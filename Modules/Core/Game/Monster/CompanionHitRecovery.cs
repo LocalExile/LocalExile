@@ -8,6 +8,13 @@ public static partial class Game
 
     // Charge grants (including shared charges) reach the body without the active handle.
     static readonly RuleTable<SpawnedMonster, RecentEvents> CompanionEvents = new();
+    static readonly RuleTable<SpawnedMonster, CompanionDefence> CompanionDefencesByMonster = new();
+
+    internal static void CompanionPoolsChanged(SpawnedMonster body, double now)
+    {
+        if (CompanionDefencesByMonster.TryGetValue(body, out var entry))
+            entry.Recovery.PoolsChanged(body, entry.Shield, now);
+    }
 
     // Owned by one hired mercenary. Its attacks share limits and timed recovery with its spells.
     public sealed class CompanionHitRecovery
@@ -63,8 +70,10 @@ public static partial class Game
 
         public void Bind(ActiveCompanion companion, EnergyShield shield, Func<(bool Staff, bool Shield)> equipment)
         {
-            CompanionDefences.AddOrUpdate(companion, new(this, shield, equipment));
+            var defence = new CompanionDefence(this, shield, equipment);
+            CompanionDefences.AddOrUpdate(companion, defence);
             CompanionEvents.AddOrUpdate(companion.Monster, Recent);
+            CompanionDefencesByMonster.AddOrUpdate(companion.Monster, defence);
         }
 
         internal void StartBlockRegen(double now, double amount, Func<uint, int> get) =>

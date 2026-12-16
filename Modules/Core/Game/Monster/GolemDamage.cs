@@ -1059,7 +1059,8 @@ public static partial class Game
         var (before, remaining) = charges.Lose(gain.Type, loss, limits);
         if (remaining != before)
         {
-            PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
+            PublishMinionChargeLocked(player, fighter, gain.Type, remaining,
+                remaining <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(gain.Type), now);
             MinionChargeLossLocked(player, fighter, gain.Type, before - remaining, now);
         }
     }

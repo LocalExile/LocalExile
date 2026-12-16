@@ -116,7 +116,8 @@ public static partial class Game
             ? ChargeMaxima.Of(type, key => PlayerStat(player, key))
             : ChargeMaxima.Of(type, key => effects[key]);
 
-    static void GrantBeastChargeLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int amount, double now)
+    static void GrantBeastChargeLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int amount, double now,
+        bool shared = false)
     {
         if (amount <= 0 || !HasSourceValidBeastMinion(player) || !ReferenceEquals(player.Beasts.Active, beast)
             || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
@@ -138,6 +139,8 @@ public static partial class Game
         }
         if (limits.DurationMs <= 0) return;
         var (before, count) = charges.Gain(type, Math.Min(amount, maximum), now, limits, toMaximum);
+        if (!shared)
+            ShareNearbyActorCharge(player.Area, beast.Monster.Walk.Position(now), type, Math.Max(1, count - before), now);
         bool reached = before < maximum && count == maximum;
         if (reached && (type == ChargeType.Power && Get(Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges) != 0
             || type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0))
@@ -192,7 +195,7 @@ public static partial class Game
             uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
             if (m.Life >= ceiling) continue;
             m.Life = (uint)Math.Min(ceiling, (long)m.Life + trigger.Life);
-            if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
+            if (m.Life == m.MaxLife && !KeepsMinionLifeLeech(m)) MonsterLifeLeeches.Remove(m);
             player.Minions.OutputQueue.Add(new([], null, beast.Id, m, PlayerMinions.OutputKind.Life));
         }
     }
@@ -339,17 +342,32 @@ public static partial class Game
         if (might > 0) snapshot.UnholyMightUntil = Math.Max(snapshot.UnholyMightUntil, now + might);
     }
 
-    static int BeastOwnerInputs(IReadOnlyDictionary<uint, int> stats, bool recent)
+    static int BeastOwnerInputs(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool recent)
     {
         // The stat graph can mutate its dictionary in place. Avoid rebuilding the body when
         // unrelated player stats change, and include the end of the recent summon window.
         var hash = new HashCode();
         hash.Add(recent && HasRecentCreationEffects(stats));
         hash.Add(GolemStat(stats, Stat.Dexterity));
+        hash.Add(SharedMinionStrength(stats));
+        hash.Add(MinionPhysicalFromHelmet(player, stats));
+        hash.Add(NecromanticShield(player, stats));
+        hash.Add(OwnerUsedMinionSkillRecently(player, stats, now));
+        hash.Add(MapModsOf(player));
         if (GolemStat(stats, Stat.MinionCriticalStrikeChancePlusPctPerMaximumPowerCharge) != 0)
             hash.Add(OwnerMaximumPowerCharges(stats));
+        if (GolemStat(stats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0)
+            foreach (var (stat, value) in ChargeMaxima.Compute(key => GolemStat(stats, key)))
+                hash.Add((stat, value));
+        if (GolemStat(stats, Stat.MinionsGainXPercentOfYourResistances) != 0)
+            hash.Add(GolemOwnerResistancesFor(player));
+        if (GolemStat(stats, Stat.MinionDamagePlusPctWhileAffectedByAHerald) != 0
+            || GolemStat(stats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou) != 0)
+            hash.Add(MinionHeraldCount(player, stats));
         foreach (var (key, value) in stats)
-            if (value != 0 && Stats.Name(key).StartsWith("minion", StringComparison.Ordinal))
+            if (value != 0 && Stats.Name(key) is { } name
+                && name.Contains("minion", StringComparison.Ordinal)
+                && !name.StartsWith("number_of_active_", StringComparison.Ordinal))
                 hash.Add((key, value));
         return hash.ToHashCode();
     }
@@ -387,7 +405,7 @@ public static partial class Game
             : default;
         int herald = BeastHeraldMovement(player, stats);
         bool recent = now < active.SummonedAt + RecentEvents.WindowSeconds;
-        int? inputs = tick ? BeastOwnerInputs(stats, recent) : snapshot.OwnerInputs;
+        int? inputs = tick ? BeastOwnerInputs(player, stats, now, recent) : snapshot.OwnerInputs;
         bool changed = snapshot.OwnerInputs is int previous && inputs != previous;
         snapshot.OwnerInputs = inputs;
         var buffs = (now < snapshot.OnslaughtUntil, now < snapshot.UnholyMightUntil);
@@ -402,14 +420,14 @@ public static partial class Game
         combat.SummonedAt = active.SummonedAt;
         SetBeastCombatState(player, active, combat, stats, now);
         body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
-        // Frame-owned monsters keep their previous Effects until the stats phase.
-        body.AfterStatsRebuild((_, _) =>
+        // Rebuild immediately so same-frame attacks and timing reads see the updated Effects.
+        body.RebuildStats();
+        if (!body.Dead)
         {
-            if (body.Dead) return;
             double at = Math.Max(now, AreaTime(player));
             double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
             if (speed > 0 && speed != body.Walk.Speed) body.Walk.SetSpeed(speed, at);
-        });
+        }
     }
 
     public static async Task TickBeastCompanions(Player player, double now, object? rules)
@@ -498,7 +516,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 BeastSnapshots.Add(player.Beasts.Active, new(m.Mods.Effects)
                 {
-                    OwnerInputs = BeastOwnerInputs(ownerStats, recent: true),
+                    OwnerInputs = BeastOwnerInputs(player, ownerStats, prepared.SummonedAt, recent: true),
                 });
             }, ownedCurrent: () => Current() && BeastPendingCurrentLocked(player, summon, rules)
                 && CanHaveOtherMinions(player) && DarkMonarchAllows("Beast", StatSourceValues(player)));
@@ -599,10 +617,8 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.Golems);
         }
         if (BeastCharges.Remove(active) && ReferenceEquals(active.Area, player.Instance))
-        {
-            player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Power), active.Id);
-            player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Endurance), active.Id);
-        }
+            foreach (var type in Charges.Types)
+                player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(type), active.Id);
         if (player.Minions.All.FirstOrDefault(m => m.Id == active.Id
                 && ReferenceEquals(m.Monster, active.Monster)) is { } owned)
             player.Minions.Remove(owned.Id);

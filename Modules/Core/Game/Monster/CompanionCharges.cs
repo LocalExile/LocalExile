@@ -56,6 +56,7 @@ public static partial class Game
         public void Killed(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
             IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, Random random, double now)
         {
+            if (body.Dead || body.Life == 0 || !target.Hostile) return;
             var kill = ChargeKill(target, skill, now);
             Apply(player, id, body, effects, weapon, kill, random, now);
         }
@@ -68,7 +69,7 @@ public static partial class Game
             return new(critical, spell, melee, target.Rarity, Killed: target.Life == 0,
                 Skill: skill is null ? null : skill.GetValueOrDefault, Primary: primary,
                 Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
-                Bleeding: target.Bleeds.BurningAt(now), Marked: marked,
+                Bleeding: target.Bleeds.DiedBurning || target.Bleeds.BurningAt(now), Marked: marked,
                 SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
             {
                 CriticalUse = use,
@@ -106,7 +107,7 @@ public static partial class Game
             bool channel, bool channelSpell)
         {
             var body = companion.Monster;
-            if (now <= from || body.Dead || body.Life == 0) return;
+            if (now <= from || body.Dead || body.Life == 0 || InTown(player)) return;
             var state = Clocks.GetOrCreateValue(body);
             if (!PrepareChargeClocks(player, state, body)) return;
             AdvanceChargeClocks(player, body, state, from, now, channel, channelSpell, (gain, at) =>

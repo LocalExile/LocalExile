@@ -289,7 +289,7 @@ public static partial class Game
             HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
         };
         if (companionHit)
-            stun = AllyStunModifiers(stun, effects, skillStats, target.Life == target.MaxLife, critical);
+            stun = AllyStunModifiers(stun, effects, skillStats, MonsterLifeIsFull(target, target.Life), critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);

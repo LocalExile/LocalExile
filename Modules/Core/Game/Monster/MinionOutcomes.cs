@@ -21,7 +21,7 @@ public static partial class Game
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
-            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && HasMinionItemStats(fighter))
+            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && HasMinionChargeSources(fighter))
                 stun = WithMinionItemStun(player, fighter, contact, now);
             if (hit.Life == 0)
             {

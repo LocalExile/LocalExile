@@ -53,7 +53,7 @@ public static class MercenaryEquipment
         StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.SuppressedSpell,
         StatConditions.TakenDamage, StatConditions.TakenSpellDamage, StatConditions.TakenSavageHit,
         StatConditions.GainedPowerCharge, StatConditions.GainedFrenzyCharge,
-        StatConditions.BeenFrozen, StatConditions.BeenShocked, StatConditions.FrozeEnemy,
+        StatConditions.BeenFrozen, StatConditions.BeenShocked, StatConditions.BeenIgnited, StatConditions.FrozeEnemy,
         StatConditions.ShockedEnemy, StatConditions.IgnitedEnemy, StatConditions.StunnedEnemy,
     ];
     static readonly IReadOnlySet<string> NoEvents = new HashSet<string>();
@@ -1165,6 +1165,21 @@ public static class MercenaryEquipment
         bool watchCharges = ApplyMaximumChargeGear(stats, stats, Effective, Maximum, guardian: false,
             countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
         bool brutal = Converted(ChargeType.Endurance);
+        bool affliction = Converted(ChargeType.Frenzy);
+        bool absorption = Converted(ChargeType.Power);
+        if (brutal || affliction || absorption)
+        {
+            watchCharges = true;
+            if (brutal) stats[Stat.CurrentBrutalCharges] = Held(ChargeType.Endurance);
+            if (affliction)
+            {
+                stats[Stat.CurrentAfflictionCharges] = Held(ChargeType.Frenzy);
+                stats[Stat.AilmentDamagePlusPctFinalPerAfflictionCharge] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge)
+                    + PanelStatDefaults.Default(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge));
+            }
+            if (absorption) stats[Stat.CurrentAbsorptionCharges] = Held(ChargeType.Power);
+        }
         if (brutal || ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
         {
             watchCharges = true;

@@ -713,7 +713,9 @@ public static partial class Game
         if (pending.RepeatIndex == 0)
         {
             GolemStartCooldown(g, a, now);
-            if (AllyChargeUse(player, g.Monster, a.Effect, a.Attack.Spell) is { } use)
+            bool trap = a.Attack.Trap is not null || GolemStat(a.Stats, Stat.IsTrap) > 0
+                || GolemStat(a.Stats, Stat.BaseSkillIsTrapped) > 0;
+            if (AllyChargeUse(player, g.Monster, a.Effect, a.Attack.Spell, trap: trap) is { } use)
                 ApplyMinionItemCharges(player, g, use, default, now, AreaRng(player));
         }
         if (a.Effect == SpectreSolarCannon && double.IsFinite(pending.At))
@@ -1890,9 +1892,9 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
         }, effects, a.Stats, targetWasFullLife, critical);
-        // WithMinionItemStun reads the combined gear and support chance from
+        // WithMinionItemStun reads the combined gear, inherited and support chance from
         // GolemModifiers. Keep the separate callback only for support-only actors.
-        if (melee && !HasMinionItemStats(g))
+        if (melee && !HasMinionChargeSources(g))
         {
             int gain = GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
                 : GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStunPct);
