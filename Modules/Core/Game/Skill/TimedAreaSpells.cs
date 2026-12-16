@@ -141,7 +141,8 @@ public static partial class Game
                     var element = TornadoElement(Player, source);
                     var damage = TornadoDamageSource(source, element);
                     ReleaseTornado(gem.Effect, gem.Level, source, element, origin ?? Player.Walk.Position(now), aim, Current,
-                        (centre, radius) => Hit(centre, radius, ProjectileWorldTime(Player), spellSource: damage));
+                        (centre, radius) => Hit(centre, radius, ProjectileWorldTime(Player), spellSource: damage),
+                        areaStats: WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat));
                     return;
                 }
                 if (effect == "BallLightningAltY")
