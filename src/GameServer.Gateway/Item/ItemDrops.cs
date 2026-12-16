@@ -1828,11 +1828,23 @@ public sealed class ItemDrops
                 }
             }
 
+            double? fragmentRoll = null;
             for (int i = 0; i < poolRows.Count; i++)
             {
                 var row = poolRows[i];
                 if (!row.Enabled || row.WeightOrChance <= 0) continue;
                 if (row.UberOnly && !isUber) continue;
+                if (row.PoolGroup == "optional_fragment")
+                {
+                    fragmentRoll ??= random.NextDouble();
+                    fragmentRoll -= row.WeightOrChance;
+                    if (fragmentRoll < 0)
+                    {
+                        if (MaterializeBossRow(row, dropLevel, random, isUber) is { } fragment) result.Add(fragment);
+                        fragmentRoll = double.PositiveInfinity;
+                    }
+                    continue;
+                }
                 if (row.PoolGroup is not ("independent" or "guaranteed_currency" or "uber_independent")) continue;
                 if (row.WeightOrChance < 1.0 && random.NextDouble() >= row.WeightOrChance) continue;
                 if (MaterializeBossRow(row, uniqueItemLevel, random, isUber) is { } extra)
