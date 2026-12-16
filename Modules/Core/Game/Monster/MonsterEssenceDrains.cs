@@ -58,7 +58,12 @@ static partial class Game
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
         }
-        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
+        if (fromTotem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= TotemDamageMorePerAllowance(player, effect, own, CharacterPlayerStats(player),
+                Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
+        }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
