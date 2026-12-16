@@ -210,6 +210,8 @@ public sealed partial class MercenaryModule
         int BaseCritPermyriad,
         int CriticalIncrease,
         int CriticalMultiplier,
+        int AdditionalAccuracy,
+        int AdditionalAccuracyPct,
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
@@ -985,6 +987,32 @@ public sealed partial class MercenaryModule
             }
         }
 
+        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand);
+        bool attackContact = isAttack && !baseAttack.Secondary;
+        int additionalAccuracy = 0, additionalAccuracyPct = 0, resolvedAccuracy = 0;
+        if (attackContact)
+        {
+            // The snapshot already contains global equipment and aura stats. Support
+            // stats are added at contact. Only carry the skill and hand-specific delta.
+            long Specific(uint key) => key is Stat.AccuracyRating or Stat.AccuracyRatingPlusPct
+                ? skillStats.GetValueOrDefault(key) : Get(key);
+            long flat = AccuracyRating.Flat(attacking, Specific)
+                + (hand?.LocalStats?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
+            if (Get(Stat.GainAccuracyRatingEqualToIntelligence) != 0
+                || isWand && Get(Stat.GainWandAccuracyRatingEqualToIntelligence) != 0)
+                flat += Get(Stat.Intelligence);
+            if (Get(Stat.GainAccuracyRatingEqualToStrength) != 0) flat += Get(Stat.Strength);
+            if (Get(Stat.GainAccuracyRatingEqualTo2TimesStrength) != 0) flat += 2L * Get(Stat.Strength);
+            additionalAccuracy = ActorScale.Saturate(flat);
+            additionalAccuracyPct = ActorScale.Saturate(AccuracyRating.Increased(attacking, Specific));
+
+            long basisAccuracy = (long)(Monsters.BaseAccuracy(merc.Level) ?? 0) + Get(Stat.AccuracyRating)
+                + additionalAccuracy - skillStats.GetValueOrDefault(Stat.AccuracyRating);
+            long increased = (long)Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy + additionalAccuracyPct
+                - skillStats.GetValueOrDefault(Stat.AccuracyRatingPlusPct);
+            resolvedAccuracy = (int)Math.Clamp(Math.Round(basisAccuracy * Math.Max(0, 1 + increased / 100d)), 0, int.MaxValue);
+        }
+
         // 2. Flat Added Damage from gear, quivers, rings, amulets, gloves, supports, skill stats, Battlemage, and Flame Link
         var ignite = MonsterIgnites.Settings.None;
         var bleed = MonsterIgnites.Settings.None;
@@ -1002,13 +1030,6 @@ public sealed partial class MercenaryModule
             bool onFullEs = companion is not null && computed.MaxEnergyShield > 0
                 && player.Companion is { } esComp && esComp.EntityId == companion.ObjectId
                 && esComp.EnergyShieldFull?.Invoke() == true;
-
-            int baseAccuracy = Monsters.BaseAccuracy(merc.Level) ?? 0;
-            long rawAccuracy = (long)baseAccuracy + Get(Stat.AccuracyRating)
-                + (hand?.LocalStats?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
-            long accPct = Math.Max(0L, 100L + Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy);
-            int resolvedAccuracy = rawAccuracy <= 0 ? 0
-                : (int)Math.Clamp(Math.Round(rawAccuracy * (accPct / 100.0)), 0, int.MaxValue);
 
             // Maximum pools belong to the follower, independent of current life and ward.
             int AddedStat(uint key) => key switch
@@ -1347,7 +1368,6 @@ public sealed partial class MercenaryModule
                 wieldingBow: isBow, additional: extra, typedMore: SkillMore).Round();
         }
 
-        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand);
         // 5. Attack / Cast / Trap / Warcry Speed Scaling
         double baseSec;
         double speedInc;
@@ -1453,7 +1473,6 @@ public sealed partial class MercenaryModule
 
         // Generic chance and multiplier are already on the hit snapshot. Only project
         // the typed bonuses and the active skill's own contribution into those buckets.
-        bool attackContact = isAttack && !baseAttack.Secondary;
         bool spellHit = isSpell && !baseAttack.Secondary;
         int intrinsic = hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance;
         if (attackContact && !isShieldAttack)
@@ -1542,6 +1561,8 @@ public sealed partial class MercenaryModule
             BaseCritPermyriad: baseCrit,
             CriticalIncrease: ActorScale.Saturate(critIncrease),
             CriticalMultiplier: ActorScale.Saturate(critMultiplier),
+            AdditionalAccuracy: additionalAccuracy,
+            AdditionalAccuracyPct: additionalAccuracyPct,
             Penetration: pen,
             CannotCrit: rt || Get(Stat.GlobalCannotCrit) != 0 || Get(Stat.VirtualGlobalCannotCrit) != 0
                 || attackContact && Get(Stat.CannotCriticalStrikeWithAttacks) != 0,
@@ -3702,8 +3723,7 @@ public sealed partial class MercenaryModule
         // Mods are stepped once per frame. A temporary assignment would be gone before
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
-        int localAccuracy = offence.WeaponLocal?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0;
-        if (supportStats is { Count: > 0 } || localAccuracy != 0
+        if (supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
             || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
@@ -3720,8 +3740,8 @@ public sealed partial class MercenaryModule
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
             AddStat(Stat.CriticalStrikeChancePlusPct, offence.CriticalIncrease);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, offence.CriticalMultiplier);
-            // MonsterModEffects.Accuracy already reads the global flat rating.
-            AddStat(Stat.AccuracyRating, localAccuracy);
+            AddStat(Stat.AccuracyRating, offence.AdditionalAccuracy);
+            AddStat(Stat.AccuracyRatingPlusPct, offence.AdditionalAccuracyPct);
             effects = new MonsterModEffects(merged);
         }
 
