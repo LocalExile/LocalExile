@@ -323,7 +323,7 @@ public static partial class Game
                 && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
                     && CanHitFromHere(a, clearShot)))
             .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
-            .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
+            .ThenByDescending(a => a.Effect is 324 or 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
                 || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)

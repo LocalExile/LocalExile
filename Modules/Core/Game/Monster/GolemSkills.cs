@@ -776,6 +776,8 @@ public static partial class Game
                     damage = damage.Add(DamageType.Lightning, new(0, golem.MaximumShield * lightningFromShield / 100d));
                 damage = damage.Scale(multiplier);
             }
+            if (!spell && golem.Definition.Kind == "Spectre" && effect == 324 && Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0)
+                damage = damage.Scale(2);
             if (effect is 5268 or 1119 or 1120 && damage.MaxTotal <= 0)
             {
                 var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
