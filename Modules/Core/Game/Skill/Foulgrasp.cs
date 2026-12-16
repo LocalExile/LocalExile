@@ -46,10 +46,12 @@ public static partial class Game
         if (count == 0 || spread <= 0 || radius <= 0 || duration <= 0) return false;
         var cells = FoulgraspCells(player, centre, spread, count);
         if (cells.Count == 0 || !PayMana(player, skill, out mana, out life)) return false;
-        cooldown.TryUse(now, plan);
+        bool preventsCooldown = CooldownResetTriggered(player, gem.Effect, skill, AreaRng(player));
+        if (!preventsCooldown) cooldown.TryUse(now, plan);
         player.CooldownSources[gem.Effect] = skill;
         player.SkillReadyAt[key] = now + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, skill, synchronizeProgress: true);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(skill, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, skill, synchronizeProgress: true);
 
         ushort sequence = NextLockstepSequence(player);
         if (!player.Connection.LockstepClient) sequence &= 0x7fff;

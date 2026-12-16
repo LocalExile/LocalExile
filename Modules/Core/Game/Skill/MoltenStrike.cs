@@ -437,6 +437,8 @@ public static partial class Game
                 var addedFire = ImmolateAddedFire(player, skillStats, m, now);
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
                     !hasRandomElement && addedPhysical.IsZero && addedFire.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff, addedFire), now);
+                if (EnemyOnLowLife(m))
+                    contactHit = contactHit.Scale(GladiatorLowLifeAxeHitFactor(key => playerStats.GetValueOrDefault(key)));
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,

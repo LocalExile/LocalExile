@@ -129,6 +129,8 @@ public static partial class Game
             };
         }
         var releases = new List<Action>(positions.Count);
+        var warpVolley = IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)) ? new LightningWarpVolley() : null;
+        if (warpVolley is not null) singleOptions = (singleOptions ?? DefaultTriggerPayloadOptions) with { WarpVolley = warpVolley };
         foreach (var pos in positions)
         {
             var single = PrepareTriggeredPayload(player, session, id, aim, current,

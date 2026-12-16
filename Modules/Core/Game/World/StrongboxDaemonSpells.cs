@@ -430,7 +430,7 @@ public static partial class MapStrongboxes
     {
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
         int amount = (int)Math.Clamp(packet.Roll(AreaRng(player)).MinTotal, 0, int.MaxValue);
-        if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit)) return;
+        if (amount <= 0 || player.Immune || InGracePeriod(player) || !TrySyntheticEnemyHit(player, type, amount, block: true, spell: true, suppress: true, out var hit, source: null, areaHit: true)) return;
         if (hit.Damage > 0)
         {
             var stats = CharacterPlayerStats(player);

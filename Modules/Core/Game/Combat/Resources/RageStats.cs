@@ -25,7 +25,8 @@ public static class RageStats
     {
         MinimumBonus = get(Stat.MinimumRage),
         AdditionalLossPerMinute = get(Stat.ShouldNotLoseRage) == 0 ? Math.Max(0, get(Stat.AdditionalRageLossPerMinute)) : 0,
-        ActiveDrainFractionPerUnitPerSecond = Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
+        ActiveDrainFractionPerUnitPerSecond = get(Stat.AffectedByBerserk) != 0 ? 0
+            : Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
     };
 
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)

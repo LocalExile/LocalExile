@@ -4895,6 +4895,18 @@ public static partial class Game
         || ActiveMinionTaunter(player, target.ObjectId, target, now) is not null
         || ActiveCompanionTaunter(player, target, now) is not null;
 
+    static int NearbyBastionBlock(Player owner, (int X, int Y) at, double now, bool spell, bool includeOwner)
+    {
+        uint stat = spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently;
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int block = 0;
+        foreach (var ally in AreaPlayers(owner))
+            if ((includeOwner || !ReferenceEquals(ally, owner)) && ally.PlayerLife > 0
+                && ally.RecentEvents.Happened(condition, now) && Dist(at, ally.Walk.Position(now)) <= 60)
+                block = Math.Max(block, ally.StatSourcesCache?.Sources.GetValueOrDefault(stat) ?? 0);
+        return block;
+    }
+
     // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
     internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
         MapMods? map, double now, bool spell, bool projectile, bool attackHit)
@@ -4903,6 +4915,13 @@ public static partial class Game
         int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
         if (projectile)
             blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+        int nearby = NearbyBastionBlock(player, player.Walk.Position(now), now, spell, includeOwner: false);
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int own = player.RecentEvents.Happened(condition, now)
+            ? StatOf(spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0;
+        if (nearby > own)
+            blockChance = (int)Math.Clamp((long)blockChance + nearby - own, 0,
+                Math.Max(0, spell ? player.Pools.SpellBlockChanceMax : player.Pools.BlockChanceMax));
         if (attackHit && !spell) blockChance = RecentFireBlock(player, stats, blockChance, now);
         if (attackHit && !spell)
         {
@@ -4926,7 +4945,8 @@ public static partial class Game
         long luck = PlayerHitMitigation.BlockLuck(stats.GetValueOrDefault, spell,
             player.RecentEvents.Happened(StatConditions.Blocked, now));
         bool forceLucky = spell ? player.ForceSpellBlockLucky : player.ForceAttackBlockLucky;
-        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
+        bool stable = stats.GetValueOrDefault(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) != 0;
+        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0, stable);
     }
 
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
@@ -5099,7 +5119,10 @@ public static partial class Game
         }
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
-        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
+        var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now)
+            * Math.Max(0, 1 - MistyReflectionDamageTaken(m, now) / 100d));
+        rolled = ApplyPlaguebringerEnemyDamageLocked(player, m, rolled, now);
+        baseHit = ApplyPlaguebringerEnemyDamageLocked(player, m, baseHit, now);
         var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
         if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
             (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
@@ -5108,7 +5131,6 @@ public static partial class Game
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
-            * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
             * TauntedEnemyNonTauntTargetFactor(player, m, now);
         if (lessened != 1) baseHit = baseHit.Scale(lessened);

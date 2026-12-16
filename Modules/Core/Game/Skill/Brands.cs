@@ -425,7 +425,7 @@ public static partial class Game
         int perSec = BrandStat(player, "unattached_sigil_attachment_range_+%_per_second")
             + BrandStat(own, "unattached_sigil_attachment_range_+%_per_second");
         if (perSec > 0 && detachedSeconds > 0)
-            pct += (long)Math.Floor(detachedSeconds) * perSec;
+            pct += (long)Math.Min(100, Math.Floor(detachedSeconds) * perSec);
         return Math.Max(5, BrandBaseAttachmentRangeCells * Math.Max(0.1, 1 + pct / 100.0));
     }
 
@@ -1846,8 +1846,6 @@ public static partial class Game
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             more *= Math.Max(0, 1 + berserkerMore / 100.0);
-        if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
-            more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)
@@ -2099,7 +2097,7 @@ public static partial class Game
             long brandCdMs = 0;
             void StoreBrandReadyAt(double value) => triggerState.ReadyAt[spellGem.Effect] = value;
             var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
-                options: new()
+                triggerbotsMayReplaceOrigin: true, options: new()
                 {
                     FrostblinkRecovery = bonus =>
                     {
@@ -2221,8 +2219,8 @@ public static partial class Game
     {
         var stats = BrandAreaStats(player, brand, playerStats);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
-        int radius = SkillArea.Radius(SkillArea.BaseRadius(brand.EffectId, Get), Get, spell: true);
-        return Math.Max(4, radius + extraBaseRadius);
+        int radius = SkillArea.Radius(SkillArea.BaseRadius(brand.EffectId, Get) + extraBaseRadius, Get, spell: true);
+        return Math.Max(4, radius);
     }
 
     static Dictionary<uint, int> BrandAreaStats(Player player, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats)
@@ -2291,7 +2289,9 @@ public static partial class Game
         int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
-            SpellCriticalChanceVsGround(player, Chance, blindedCrit));
+            SpellCriticalChanceVsGround(player, Chance, blindedCrit), applyTargetStateFactors: false);
+        critChance = TargetStateCriticalChance(player, m, critChance, caster, gem.Stats, spell: true,
+            includeFullLifeIncrease: true, at: now, targetId: monsterId);
         bool twiceCritical = false;
         bool critical = CanCritTarget(m, playerStats, now)
             && RollCriticalStrike(player, critChance, out twiceCritical, gem.Stats, attack: false, playerStats: playerStats);

@@ -83,6 +83,7 @@ public static partial class Game
         state.StartedAt = now;
         state.LastTickAt = now;
         state.DrainCarry = 0;
+        player.Rage.Read(now, RageStats.Inputs(player, playerStats.GetValueOrDefault) with { ActiveDrainFractionPerUnitPerSecond = 0 });
 
         HoldSkillCooldownLocked(player, skillId, gem.Effect, now, out state.CooldownKey, out state.CooldownVersion);
         var activeSkill = SkillsFor(player).ActionHash(gem.Effect) is ushort action ? (skillId, action) : ((ushort, ushort)?)null;
@@ -104,6 +105,8 @@ public static partial class Game
         ResumeSkillCooldownLocked(player, state.CooldownKey, state.CooldownVersion, now);
         state.CooldownVersion = -1;
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea)
+            player.Rage.Read(now, RageStats.Inputs(player, CharacterPlayerStats(player).GetValueOrDefault));
         if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
             var session = ProjectilesFor(player);
