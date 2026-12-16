@@ -853,7 +853,9 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             foreach (var brand in state.Brands.ToArray())
             {
-                if (Dist(brand.At, to) > 100 && Dist(brand.At, here) > 100) continue;
+                var at = brand.Attached && player.Area.Monsters.TryGetValue(brand.AttachedMonsterId, out var target)
+                    && !target.Dead ? target.Walk.Position(now) : brand.At;
+                if (Dist(at, to) > 100) continue;
                 if (!StepBrandLocked(player, session, state, brand, playerStats, now, bytes, attachOnGround: false)
                     || !state.Brands.Contains(brand)) continue;
                 if (brand.Attached && double.IsFinite(brand.NextActivationAt))
