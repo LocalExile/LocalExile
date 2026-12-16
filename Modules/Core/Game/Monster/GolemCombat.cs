@@ -1682,6 +1682,12 @@ public static partial class Game
             profile = profile with { ParallelOrigins = new(points, x / unitsPerCell,
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
+        if (MonsterBallLightningArt(a.Effect) is not null)
+        {
+            profile = BallLightningPulses("BallLightning", profile, key => GolemStat(a.Stats, key));
+            if (profile.Pulse is { } pulse) profile = profile with { Pulse = pulse with { Radius = a.Radius } };
+            System.Diagnostics.Debug.Assert(!profile.DirectDamage && profile.Pulse is not null);
+        }
         if (a.Effect == SpectreSlaveNet)
             profile = profile with { Range = distance, DirectDamage = false, EndArea = null };
         if (a.Effect == SpectreTornadoShot)

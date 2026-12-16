@@ -1149,6 +1149,7 @@ public static partial class Game
         // fireball and carry the skill's native projectile count (3 for Multi, 2 for LesserMulti, 1 for Split).
         35 or 36 or 37 or 38 or 39 or 40 => NamedProjectile(skills, "Metadata/Projectiles/FlameSentinelFireball",
             count: BossKits.SkillProjectileCount(raw)),
+        2471 or 5229 when MonsterBallLightningArt(effect) is { } art => NamedProjectile(skills, art),
         2378 => new("Metadata/Projectiles/FireElementalSpray", 750, false, 2),
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
