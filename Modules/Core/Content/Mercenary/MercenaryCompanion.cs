@@ -1438,13 +1438,22 @@ public sealed partial class MercenaryModule
                 + (catalog.AttackCritChance(effect, merc.Level) ?? 0));
 
         bool rt = Get(Stat.ResoluteTechnique) != 0;
-        int elePen = Get(Stat.ReduceEnemyElementalResistancePct);
-        var pen = new Penetration.PerType(
-            Fire: Get(Stat.BaseReduceEnemyFireResistancePct) + Get(Stat.ReduceEnemyFireResistancePct) + elePen,
-            Cold: Get(Stat.BaseReduceEnemyColdResistancePct) + Get(Stat.ReduceEnemyColdResistancePct) + elePen,
-            Lightning: Get(Stat.BaseReduceEnemyLightningResistancePct) + Get(Stat.ReduceEnemyLightningResistancePct) + elePen,
-            Chaos: Get(Stat.ReduceEnemyChaosResistancePct),
-            ColdVsChilled: Get(Stat.ColdPenetrationPctVsChilledEnemies));
+        // The follower's raw stats include both spellings of each elemental roll. The player's
+        // non-base rows are panel totals, so this translation belongs only to the follower.
+        long ExtraPenetration(uint key)
+        {
+            long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0) + (selfBuffStats?.GetValueOrDefault(key) ?? 0);
+            return extra + (key switch
+            {
+                Stat.BaseReduceEnemyFireResistancePct => Get(Stat.ReduceEnemyFireResistancePct),
+                Stat.BaseReduceEnemyColdResistancePct => Get(Stat.ReduceEnemyColdResistancePct),
+                Stat.BaseReduceEnemyLightningResistancePct => Get(Stat.ReduceEnemyLightningResistancePct),
+                _ => 0,
+            });
+        }
+        bool penetratingAttack = isAttack && !baseAttack.Secondary;
+        var pen = Penetration.FromSources(computed.StatValues, penetratingAttack, skillStats,
+            penetratingAttack && !isShieldAttack ? hand?.LocalStats : null, ExtraPenetration);
 
         bool ignorePhys = Get(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) is int ignPct and > 0
             && (target is null || AreaRng(player).Next(100) < ignPct);
@@ -3675,7 +3684,7 @@ public sealed partial class MercenaryModule
             hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, offence.Attack, now, rng,
                 projectile: isProjectile,
                 baseCritPermyriad: offence.BaseCritPermyriad,
-                penetration: offence.Penetration,
+                penetration: offence.Penetration.ResolveTarget(offence.Penetration.FireVsBlinded != 0 && Blinded(player, targetId, now)),
                 hitCode: out byte hitCode, blocked: out _,
                 cannotCrit: offence.CannotCrit,
                 ignoreEvasion: offence.IgnoreEvasion,
