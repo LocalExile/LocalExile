@@ -146,7 +146,7 @@ public static partial class Game
         .ToArray();
 
     static double IgniteReplacingScorchDamage(DamagePacket damage, bool critical, bool attack,
-        Func<uint, int> attacker, Func<uint, int> target, Random random)
+        Func<uint, int> attacker, Func<uint, int> target, Random random, int conditionalChance = 0)
     {
         if (attacker(Stat.ApplyScorchInsteadOfIgnite) == 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
@@ -155,6 +155,7 @@ public static partial class Game
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return 0;
         bool tinctured = attack && attacker(Stat.TinctureApplied) != 0;
         bool all = MonsterElementalAilments.AllDamageCan("ignite", attacker)
+            || target(Stat.AllDamageTakenCanIgnite) != 0
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = MonsterIgnites.FireIgniteAllowed(attacker);
         bool coldCanIgnite = MonsterIgnites.ColdIgniteAllowed(attacker);
@@ -174,11 +175,14 @@ public static partial class Game
         if (amount <= 0) return 0;
         long chance = (long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToFreezeShockIgnitePct)
             + attacker(Stat.ChanceToIgnitePct) + target(Stat.ChanceToBeIgnitedPct)
+            + target(Stat.ChanceToBeFrozenShockedIgnitedPct) + conditionalChance
             + (attack ? attacker(Stat.AttackIgniteChancePct) : 0)
             + (tinctured ? attacker(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0);
         bool critInflicts = critical && attacker(Stat.CriticalStrikesDoNotAlwaysIgnite) == 0
+            && attacker(Stat.CannotFreezeShockIgniteOnCritical) == 0
             && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
-        return critInflicts || attacker(Stat.AlwaysIgnite) != 0 || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
+        return critInflicts || attacker(Stat.AlwaysIgnite) != 0 || attacker(Stat.AlwaysCauseElementalStatusAilment) != 0
+            || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
             ? amount : 0;
     }
 
@@ -376,7 +380,12 @@ public static partial class Game
                     damage = ordinary;
             }
             if (replacing)
-                damage = Math.Max(damage, IgniteReplacingScorchDamage(taken, critical, attack, raw, Get, player.IncomingHitRandom));
+            {
+                int againstCursed = Source(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+                if (againstCursed != 0 && !PlayerIsCursed(player, stats, now, Get(Stat.CursedByVulnerability) != 0))
+                    againstCursed = 0;
+                damage = Math.Max(damage, IgniteReplacingScorchDamage(taken, critical, attack, raw, Get, player.IncomingHitRandom, againstCursed));
+            }
             if (damage <= 0) continue;
             double asThough = Math.Max(0, 1 + Source(Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal) / 100d);
             double threshold = player.Pools.LifeBasedHitThreshold
@@ -387,13 +396,14 @@ public static partial class Game
             int magnitude = AlternateMagnitude(a, damage * asThough, threshold, AlternateEffectModifier(a, Effect, Get));
             double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDurationPlusPctFinal) / 100d);
-            AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid, duration);
+            bool extraScorch = a.Kind == AlternateKind.Scorch && Source(Stat.CanApplyAdditionalScorch) != 0;
+            AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid, duration, extraScorch, m.ObjectId);
         }
     }
 
     // An alternate ailment on the player: its immunity, then the avoidance roll, then its duration on self.
     static void AlternateOnPlayerLocked(Player player, AlternateAilment a, double magnitude, double now, Func<uint, int> get,
-        Random random, int critAvoid = 0, double durationFactor = 1)
+        Random random, int critAvoid = 0, double durationFactor = 1, bool extraScorch = false, uint source = 0)
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
@@ -401,7 +411,7 @@ public static partial class Game
                 + get(Stat.AvoidAllElementalStatusPct) + critAvoid), 100, random))
             return;
         double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
-        if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
+        if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude, extraScorch, source) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }
 
