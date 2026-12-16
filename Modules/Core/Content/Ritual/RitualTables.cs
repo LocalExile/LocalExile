@@ -311,7 +311,12 @@ public static partial class RitualTables
     public static MonsterModSet? RuneModSet(Rune rune, int level)
     {
         var mods = rune.Mods.Count > 0 ? rune.Mods : RuneMods(rune);
-        return mods.Count == 0 ? null : MonsterModRolls.Create([.. mods], [], MonsterRarity.Normal, level);
+        var set = mods.Count == 0 ? MonsterModSet.None : MonsterModRolls.Create([.. mods], [], MonsterRarity.Normal, level);
+        var effects = set.Effects;
+        foreach (var (stat, value) in rune.BuffStats)
+            if (stat is Stat.CurseEffectOnSelfPlusPct or Stat.RandomCurseOnHitPctAgainstUncursedEnemies)
+                effects = effects.Plus(stat, value);
+        return set == MonsterModSet.None && effects == set.Effects ? null : set with { Effects = effects };
     }
 
     /// <summary>One guard pack's monsters (MonsterVarieties rows).</summary>
