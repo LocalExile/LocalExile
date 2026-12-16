@@ -4291,24 +4291,34 @@ public sealed partial class MercenaryModule
         MonsterDelayedStrike strike, double now, ref List<(uint Id, byte[] Create, byte[] Wake)>? spawns)
     {
         var aim = !pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
-        uint markerId = 0;
-        bool hasVisual = false;
-        if (strike.MarkerArt is { } art)
-        {
-            markerId = player.TakeObjectId();
-            byte[] create = InstanceEntities.CreateObject(markerId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(aim.X, aim.Y, art) { Flags0 = EffectObject.FixedRotation }.Blob());
-            byte[] wake = InstanceProtocol.EnterWakeZone(markerId);
-            (spawns ??= []).Add((markerId, create, wake));
-            hasVisual = true;
-        }
         double radius = pending.ScaledAttack.AreaRadius > 0 ? pending.ScaledAttack.AreaRadius : 16;
-        var baseAttack = UnscaledBaseAttack(comp, pending.Skill.Effect, pending.Skill.Attack) with { Strike = null };
-        comp.ActiveStrikes.Add(new CompanionDelayedStrike(markerId, hasVisual, baseAttack,
-            pending.Skill.Effect, aim, radius, now + strike.Seconds, strike.ImpactArt, strike.ImpactSeconds)
+        int effect = pending.Skill.Effect;
+        var baseAttack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Strike = null };
+        var centres = new List<(int X, int Y)> { aim };
+        if (effect == 3024 && NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is { } native)
         {
-            StrikesTogether = strike.StrikesTogether,
-        });
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? native : MergeSkillStats(native, support);
+            centres.AddRange(SpellCascadeAreas(player, effect, own, pending.From, aim, (int)Math.Round(radius)));
+        }
+        foreach (var centre in centres)
+        {
+            if (centre != aim && !player.Layout.WalkableFor(centre.X, centre.Y, 0)) continue;
+            uint markerId = 0;
+            if (strike.MarkerArt is { } art)
+            {
+                markerId = player.TakeObjectId();
+                byte[] create = InstanceEntities.CreateObject(markerId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(centre.X, centre.Y, art) { Flags0 = EffectObject.FixedRotation }.Blob());
+                byte[] wake = InstanceProtocol.EnterWakeZone(markerId);
+                (spawns ??= []).Add((markerId, create, wake));
+            }
+            comp.ActiveStrikes.Add(new CompanionDelayedStrike(markerId, markerId != 0, baseAttack,
+                effect, centre, radius, now + strike.Seconds, strike.ImpactArt, strike.ImpactSeconds)
+            {
+                StrikesTogether = strike.StrikesTogether,
+            });
+        }
     }
 
     static void PlaceCompanionBloodGroundLocked(Player player, CompanionRuntime comp, int effect,
