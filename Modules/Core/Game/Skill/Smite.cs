@@ -93,6 +93,7 @@ public static partial class Game
         }
         uint primary = LightningStrikeTarget(player, from, aim, target, now);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
+        bool primaryHit = hit;
         var (spirits, echo, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
             exertedTargets: ancestralTargets, recordLocation: repeat == 0);
         if (echo is { } previous)
@@ -105,6 +106,7 @@ public static partial class Game
                 if (!centres.Contains(at)) centres.Add(at);
             }
         }
+        var beforeSpirits = !primaryHit && ancestralTargets > 0 ? once?.ToHashSet() : null;
         if (spirits.Count > 0)
         {
             foreach (uint extra in spirits)
@@ -115,6 +117,8 @@ public static partial class Game
                     if (!centres.Contains(at)) centres.Add(at);
                 }
         }
+        if (!primaryHit && ancestralTargets > 0 && once is not null)
+            once.ExceptWith(spirits.Where(id => !beforeSpirits!.Contains(id)));
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         var (strike, spear) = SmiteArt(SkillArtVariation(player, gem.Gem));
         foreach (var at in centres)
