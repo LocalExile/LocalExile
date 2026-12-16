@@ -368,7 +368,7 @@ public static partial class Game
             if (!victim.Dead && Dist(victim.Walk.Position(now), at) <= burst.Radius && !player.Area.MonstersNear(at, burst.Radius + 8)
                 .Any(e => e.Key == id)) GolemHitLocked(player, fighter, burst, id, victim, now);
         }
-        if (hit.Attack.Spell || victim.Poisons.Stacks(now) == 0
+        if (hit.Attack.Spell && !SpectreShoulderMortar(hit.Effect) || victim.Poisons.Stacks(now) == 0
             || fighter.Abilities.FirstOrDefault(a => a.Effect == SerpentShroud) is not { } shroud
             || !GolemReady(fighter, shroud, now) || fighter.Hazards.Any(h => h.Effect == SerpentShroud && h.Until > now)) return;
         double duration = GolemStat(shroud.Stats, Stat.BaseSkillEffectDuration) / 1000d;
