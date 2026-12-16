@@ -317,7 +317,8 @@ public static partial class Game
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
         {
-            var state = conditions.Read(player, golem, now);
+            var shieldConditions = GearConditions(NecromanticShieldStats(player, playerStats));
+            var state = conditions.Read(player, golem, now, shieldConditions);
             foreach (var effect in conditions.Effects)
             {
                 bool present = (state & effect.When) != 0;
@@ -463,7 +464,7 @@ public static partial class Game
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
         IEnumerable<UtilityFlasks.Source> utility = flaskSources;
-        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now, values);
+        bool hasOnslaught = MinionHasOnslaught(player, golem, playerStats, now, values);
         if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || hasOnslaught))
         {
             if (hasOnslaught)
@@ -1716,7 +1717,7 @@ public static partial class Game
         }
         hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
-        hash.Add(MinionHasOnslaught(golem, playerStats, now));
+        hash.Add(MinionHasOnslaught(player, golem, playerStats, now));
         if (GolemStat(golem.Gear, Stat.MaximumAddedFireDamageIfBlockedRecently) != 0)
             hash.Add(MinionBlockRecent(golem.BlockedAt, now));
         hash.Add(now < golem.UnholyMightUntil);
@@ -1734,8 +1735,10 @@ public static partial class Game
         hash.Add(SkeletonShieldChaos(player, golem, playerStats));
         hash.Add(golem.SkeletonWeapon is { } weapon ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(weapon) : 0);
         hash.Add(NecromanticShield(player, playerStats));
-        if (GearConditions(NecromanticShieldStats(player, playerStats)) is { Effects.Length: > 0 } shared)
-            shared.AddToHash(ref hash, player, golem, now);
+        var shieldConditions = GearConditions(NecromanticShieldStats(player, playerStats));
+        var gearConditions = GearConditions(golem);
+        if (shieldConditions is { Effects.Length: > 0 })
+            shieldConditions.AddToHash(ref hash, player, golem, now, gearConditions);
         hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
@@ -1779,8 +1782,8 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
-        if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
-            conditions.AddToHash(ref hash, player, golem, now);
+        if (gearConditions is { Effects.Length: > 0 })
+            gearConditions.AddToHash(ref hash, player, golem, now, shieldConditions);
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;

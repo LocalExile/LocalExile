@@ -72,7 +72,8 @@ public static class MercenaryEquipment
     static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
     [
         ("_while_leeching", Wearer.Leech, false), ("_while_life_leeching", Wearer.LifeLeech, false),
-        ("_while_es_leeching", Wearer.ShieldLeech, false),
+        ("_while_es_leeching", Wearer.ShieldLeech, false), ("_while_energy_shield_leeching", Wearer.ShieldLeech, false),
+        ("_while_leeching_energy_shield", Wearer.ShieldLeech, false),
         ("_while_moving", Wearer.Moving, false), ("_while_stationary", Wearer.Moving, true),
         ("_while_not_moving", Wearer.Moving, true),
         ("_while_bleeding", Wearer.Bleeding, false), ("_while_poisoned", Wearer.Poisoned, false),
@@ -94,7 +95,7 @@ public static class MercenaryEquipment
             if (stacks.Current > 0)
             {
                 state |= Wearer.Fortified;
-                if (stacks.Current >= stacks.Maximum) state |= Wearer.MaximumFortification;
+                if (stacks.Maximum > 0 && stacks.Current >= stacks.Maximum) state |= Wearer.MaximumFortification;
             }
             state &= watch;
         }
@@ -925,10 +926,22 @@ public static class MercenaryEquipment
         {
             if (amount != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + amount);
         }
+        int combined = get(Stat.AvoidFreezeChillIgnitePctWhileHaveOnslaught);
+        // BaseAvoidChillPctWhileHaveOnslaught is already applied by ApplyMercenaryOnslaught.
+        Add(Stat.BaseAvoidChillPct, (long)get(Stat.AvoidChillPctWhileHaveOnslaught) + combined);
+        Add(Stat.BaseAvoidFreezePct, (long)get(Stat.BaseAvoidFreezePctWhileHaveOnslaught)
+            + get(Stat.AvoidFreezePctWhileHaveOnslaught) + combined);
+        Add(Stat.BaseAvoidIgnitePct, (long)get(Stat.BaseAvoidIgnitePctWhileHaveOnslaught)
+            + get(Stat.AvoidIgnitePctWhileHaveOnslaught) + combined);
+        Add(Stat.BaseAvoidShockPct, (long)get(Stat.BaseAvoidShockPctWhileHaveOnslaught)
+            + get(Stat.AvoidShockPctWhileHaveOnslaught));
         int speed = get(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
         Add(Stat.BaseMovementVelocityPlusPct, speed);
         Add(Stat.AttackAndCastSpeedPlusPct, (long)speed + get(Stat.AttackAndCastSpeedPlusPctDuringOnslaught));
         Add(Stat.AccuracyRatingPlusPct, get(Stat.AccuracyRatingPlusPctDuringOnslaught));
+        Add(Stat.CombinedArmourAndEvasionRatingPlusPct, get(Stat.ArmourAndEvasionPlusPctDuringOnslaught));
+        Add(Stat.PhysicalDamageReductionRatingPlusPct, get(Stat.ArmourPlusPctDuringOnslaught));
+        Add(Stat.AttackDamagePlusPct, get(Stat.AttackDamagePlusPctWhileOnslaughtActive));
     }
 
     internal static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats, int effectPct, int avoidChill)

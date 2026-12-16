@@ -74,6 +74,8 @@ public static class AttributeOffenceSources
         if (strength >= 200) Add(Stat.ResistAllElementsPctWith200OrMoreStrength, Stat.BaseResistAllElementsPct);
         if (dexterity >= 200) Add(Stat.ProjectileAttackDamagePlusPctWithAtLeast200Dex, Stat.ProjectileAttackDamagePlusPct);
         if (intelligence >= 200) Add(Stat.CriticalStrikeChancePlusPctWithAtLeast200Int, Stat.CriticalStrikeChancePlusPct);
+        if (dexterity > intelligence)
+            Add(Stat.CriticalStrikeMultiplierPlusIfDexterityHigherThanIntelligence, Stat.BaseCriticalStrikeMultiplierPlus);
         Add(Stat.DamagePlusPctPer5OfYourLowestAttribute, Stat.DamagePlusPct,
             Math.Min(strength, Math.Min(dexterity, intelligence)) / 5);
     }
