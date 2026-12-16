@@ -404,7 +404,7 @@ public static class MonsterKitHooks
             {
                 try
                 {
-                    current = NormalizeKitSkillIds(copy);
+                    current = Normalize(copy);
                     changed = true;
                 }
                 catch (Exception ex)
@@ -418,7 +418,12 @@ public static class MonsterKitHooks
         for (int i = 0; i < customizers.Length; i++)
         {
             var hook = customizers[i];
-            var view = current is MonsterKitSkill[] raw ? Array.AsReadOnly(raw) : current;
+            var view = current switch
+            {
+                MonsterKitSkill[] raw => Array.AsReadOnly(raw),
+                List<MonsterKitSkill> list => list.AsReadOnly(),
+                _ => current,
+            };
             try
             {
                 if (hook(context, view) is { } next && !ReferenceEquals(next, view))
@@ -427,7 +432,7 @@ public static class MonsterKitHooks
                         throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
                     if (next.Count > 0)
                     {
-                        current = NormalizeKitSkillIds(next);
+                        current = Normalize(next);
                         changed = true;
                     }
                 }
@@ -440,6 +445,16 @@ public static class MonsterKitHooks
         }
 
         return changed ? current : kit;
+
+        IReadOnlyList<MonsterKitSkill> Normalize(IReadOnlyList<MonsterKitSkill> replacement)
+        {
+            var normalized = NormalizeKitSkillIds(replacement);
+            var catalog = Game.SkillsFor(context.Player);
+            foreach (var slot in normalized)
+                if (catalog.FindByRow(slot.Attack.SkillId, slot.Effect, catalog.MaxLevelAt(slot.Effect, context.Level)) is null)
+                    throw new ArgumentException($"No actor grant for monster effect {slot.Effect}.");
+            return normalized;
+        }
     }
 
     /// <summary>Ensures every entry in a customized kit has its slot-aligned actor <see cref="MonsterAttack.SkillId"/>

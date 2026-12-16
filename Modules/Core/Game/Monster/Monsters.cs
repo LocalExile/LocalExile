@@ -1219,13 +1219,6 @@ public static partial class Game
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
         if (!friendly && mods.Mods.Count > 0) skills = WithTormentGrants(player, mods, skills);
-        // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
-        // GrantedEffects Id the client shows (AtlasBosses.ActorAction). Derived from the actor's actual skills list so
-        // scripted bosses (scriptedSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
-        // client received on the actor.
-        IReadOnlyList<(int Effect, ushort Id)> skillIds = skills is null ? []
-            : [.. skills.Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge
-                ? (ge.Effect, s.Id) : (-1, (ushort)0)).Where(x => x.Item1 >= 0)];
         List<(uint, int)>? stats = skill is null ? null : [.. (kit.Count > 0 ? kit[0].Attack : attack).Stats()];
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
         // the life bars kept the base maximum and a unique showed full until its life fell below it (live 2026-10-21).
@@ -1302,6 +1295,13 @@ public static partial class Game
         // A restored Reef or non-campaign Brine King snapshot can still carry the original dormant state.
         monster = BrineKing.EnsureTargetable(player.Layout.Id, variety, monster);
         if (monster.Skills is { Count: > byte.MaxValue }) return 0;
+        // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
+        // GrantedEffects Id the client shows (AtlasBosses.ActorAction). Derived from the actor's actual skills list so
+        // scripted bosses (scriptedSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
+        // client received on the actor.
+        IReadOnlyList<(int Effect, ushort Id)> skillIds = monster.Skills is null ? []
+            : [.. monster.Skills.Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge
+                ? (ge.Effect, s.Id) : (-1, (ushort)0)).Where(x => x.Item1 >= 0)];
         // A monster type needs a level: 0x20 registers "<Id>@<level>" (once per connection), the 0x2bb type is its hash.
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "quest phase monster type", Kind: PlayerMinions.OutputKind.MonsterType,

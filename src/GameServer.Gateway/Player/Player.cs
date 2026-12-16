@@ -641,12 +641,24 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     readonly Dictionary<string, IReadOnlyDictionary<uint, int>> temporaryStats = new(StringComparer.Ordinal);
     System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>> temporaryStatsSnapshot =
         System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>>.Empty.WithComparers(StringComparer.Ordinal);
+    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats is System.Collections.Immutable.ImmutableDictionary<uint, int> immutable
+            && ReferenceEquals(immutable.KeyComparer, EqualityComparer<uint>.Default)
+            && ReferenceEquals(immutable.ValueComparer, EqualityComparer<int>.Default)
+            || stats is System.Collections.Frozen.FrozenDictionary<uint, int> frozen
+            && ReferenceEquals(frozen.Comparer, EqualityComparer<uint>.Default))
+            return stats;
+        var copy = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<uint, int>();
+        foreach (var (id, value) in stats) copy.Add(id, value);
+        return copy.ToImmutable();
+    }
+
     public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(stats);
-        if (stats is not (System.Collections.Immutable.ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>))
-            stats = System.Collections.Immutable.ImmutableDictionary.CreateRange(stats);
+        stats = SnapshotTemporaryStats(stats);
         var graph = Graph;
         lock (graph)
         {
@@ -718,6 +730,15 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
     public GameArea? ActiveArea { get; internal set; }
+    public event Action<GameArea, uint>? LeftArea;
+    internal void OnLeftArea(GameArea area, uint id)
+    {
+        foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
+        {
+            try { action(area, id); }
+            catch (Exception ex) { Console.Error.WriteLine($"[monster] LeftArea failed: {ex}"); }
+        }
+    }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
     public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
     MonsterModEffects? effects;

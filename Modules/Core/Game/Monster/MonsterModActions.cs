@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 
@@ -8,6 +7,7 @@ public static partial class Game
     {
         internal static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<string, TemporaryStatEntry>> Entries = new();
         public required AreaTimer Timer;
+        public required Action<GameArea, uint> OnLeave;
         public Buff? Visual;
     }
 
@@ -20,6 +20,7 @@ public static partial class Game
             if (expected is not null && map.GetValueOrDefault(key) != expected) return false;
             if (map.Remove(key, out var entry))
             {
+                monster.LeftArea -= entry.OnLeave;
                 entry.Timer.Cancel();
                 if (area is not null && entry.Visual is { } visual)
                     area.Buffs.Clear(id, visual.Row, id, tag: visual.Tag);
@@ -113,8 +114,19 @@ public static partial class Game
         return true;
     }
 
-    /// <summary>Looks up the actor <c>SkillId</c> bound to <paramref name="effect"/> on <paramref name="monster"/>
-    /// (checking <see cref="SpawnedMonster.SkillIds"/> first, then <see cref="SpawnedMonster.Kit"/>).</summary>
+    internal static void ReleaseInterruptedAction(SpawnedMonster monster, double? swingEnd = null)
+    {
+        if (monster.StageRunning) return;
+        if (monster.QueuedActionGeneration == monster.ActionGeneration)
+        {
+            if (monster.BusyUntil == monster.QueuedActionUntil)
+                monster.BusyUntil = monster.BusyBeforeQueuedAction;
+        }
+        else if (swingEnd is double end && monster.SwingGeneration == monster.ActionGeneration)
+            monster.BusyUntil = end;
+    }
+
+    /// <summary>Looks up the actor skill ID published for <paramref name="effect"/>.</summary>
     public static bool TryGetMonsterSkillId(SpawnedMonster monster, int effect, out ushort skillId)
     {
         ArgumentNullException.ThrowIfNull(monster);
@@ -123,13 +135,6 @@ public static partial class Game
             if (ids[i].Effect == effect && ids[i].Id != 0)
             {
                 skillId = ids[i].Id;
-                return true;
-            }
-        var kit = monster.Kit;
-        for (int i = 0; i < kit.Count; i++)
-            if (kit[i].Effect == effect && kit[i].Attack.SkillId != 0)
-            {
-                skillId = kit[i].Attack.SkillId;
                 return true;
             }
         skillId = 0;
@@ -153,7 +158,7 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(monster);
         if (durationSeconds is double d && (!double.IsFinite(d) || d <= 0))
             throw new ArgumentOutOfRangeException(nameof(durationSeconds), "Duration must be a positive finite number.");
-        if (!TryGetMonsterSkillId(monster, effect, out ushort skillId))
+        if (!TryGetMonsterSkillId(monster, effect, out _))
             return false;
 
         double duration = durationSeconds ?? ResolveKitDuration(monster, effect) ?? monster.Attack?.Seconds ?? 1.0;
@@ -170,12 +175,10 @@ public static partial class Game
             double now = AreaTime(viewer);
             double sendNow = LockstepOrderStart(viewer, now);
             double factor = MonsterActionFactor(monster, sendNow);
-            if (factor <= 0)
+            if (factor <= 0 || !TryGetMonsterSkillId(monster, effect, out ushort skillId))
                 return null;
             double scaledDuration = Math.Clamp(duration / factor, 0.1, 60.0);
-            if ((monster.SwingGeneration == monster.ActionGeneration || monster.QueuedActionGeneration == monster.ActionGeneration)
-                && !monster.StageRunning)
-                monster.BusyUntil = sendNow;
+            ReleaseInterruptedAction(monster, sendNow);
             monster.ActionGeneration++;
             CancelMonsterAction(viewer.Area, monster);
             monster.QueuedActionGeneration = monster.ActionGeneration;
@@ -230,9 +233,7 @@ public static partial class Game
             double until = now + duration;
             if (until <= monster.FlinchUntil)
                 return null;
-            if ((monster.SwingGeneration == monster.ActionGeneration || monster.QueuedActionGeneration == monster.ActionGeneration)
-                && !monster.StageRunning)
-                monster.BusyUntil = now;
+            ReleaseInterruptedAction(monster, now);
             monster.ActionGeneration++;
             CancelMonsterAction(viewer.Area, monster);
             monster.MeleeClock = null;
@@ -277,8 +278,7 @@ public static partial class Game
 
         var initialFrames = player.Frames;
         var rules = CombatLifetime;
-        var snapshot = stats is ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>
-            ? stats : stats.ToImmutableDictionary();
+        var snapshot = SpawnedMonster.SnapshotTemporaryStats(stats);
 
         bool Apply(GameArea targetArea)
         {
@@ -293,6 +293,11 @@ public static partial class Game
             TemporaryStatEntry entry = null!;
             entry = new()
             {
+                OnLeave = (departed, id) =>
+                {
+                    if (ReferenceEquals(departed, targetArea) && id == monsterId)
+                        RemoveTemporaryEntry(targetArea, monsterId, monster, sourceKey, entry);
+                },
                 Timer = new AreaTimer
                 {
                     EndFrame = targetArea.Frame > long.MaxValue - delay ? long.MaxValue : targetArea.Frame + delay,
@@ -337,7 +342,12 @@ public static partial class Game
                 // The entry itself is the generation, even after a key has been removed and reused.
                 targetArea.Timers.Add(entry.Timer, targetArea.Frame);
                 map[sourceKey] = entry;
-                old?.Timer.Cancel();
+                monster.LeftArea += entry.OnLeave;
+                if (old is not null)
+                {
+                    monster.LeftArea -= old.OnLeave;
+                    old.Timer.Cancel();
+                }
                 if (old?.Visual is { } previous)
                     targetArea.Buffs.Clear(monsterId, previous.Row, monsterId, tag: previous.Tag);
                 monster.SetTemporaryStats(sourceKey, snapshot);

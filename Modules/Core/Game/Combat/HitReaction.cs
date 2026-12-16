@@ -183,8 +183,7 @@ public static class HitReaction
         // (Game.TakeHitPacket), which is a later one when the hit was committed ahead of its output (a projectile's).
         if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
-        if ((m.SwingGeneration == m.ActionGeneration || m.QueuedActionGeneration == m.ActionGeneration) && !m.StageRunning)
-            m.BusyUntil = now;
+        Game.ReleaseInterruptedAction(m, now);
         m.ActionGeneration++;
         // The marker goes even when no area resolves below: an ownerless stun with no target has no area to cancel by.
         m.SwingGeneration = null;
