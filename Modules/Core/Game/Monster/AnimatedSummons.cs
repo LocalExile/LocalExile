@@ -175,6 +175,16 @@ public static partial class Game
                 AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
                 AddDefence(Stat.BaseEvasionRating, evasion);
                 AddDefence(Stat.BaseMaximumEnergyShield, shield);
+                if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
+                {
+                    // Cerberus Limb reads only the shield's local defences, before global scaling.
+                    int Coefficient(uint key) => fighter.Gear.GetValueOrDefault(key);
+                    var bonus = DynamicScalingStats.ShieldConversionBonuses(armour, shield, Coefficient);
+                    AddDefence(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(
+                        (long)(evasion / 5) * Coefficient(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield)));
+                    AddDefence(Stat.BaseEvasionRating, ActorScale.Saturate(bonus.Evasion));
+                    AddDefence(Stat.BaseMaximumEnergyShield, ActorScale.Saturate(bonus.EnergyShield));
+                }
             }
             void AddDefence(uint stat, int value)
             {
