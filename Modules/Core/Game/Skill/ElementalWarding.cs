@@ -172,6 +172,7 @@ public static partial class Game
                     Level = gem.Level,
                     SkillStats = gem.Stats,
                     Ignite = ignite,
+                    Leech = HitLeechSources(playerStats, attack: false, gem.Stats),
                     CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
                     Penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats),
                     ResistanceMods = HitResistMods(playerStats, gem.Stats),
