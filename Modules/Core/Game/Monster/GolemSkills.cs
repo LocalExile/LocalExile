@@ -316,7 +316,7 @@ public static partial class Game
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         if (golem.Monster is not null && GearConditions(golem) is { Effects.Length: > 0 } conditions)
         {
-            var state = conditions.Read(golem, now);
+            var state = conditions.Read(player, golem, now);
             foreach (var effect in conditions.Effects)
             {
                 bool present = (state & effect.When) != 0;
@@ -1637,7 +1637,7 @@ public static partial class Game
         hash.Add(golem.SkeletonWeapon is { } weapon ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(weapon) : 0);
         hash.Add(NecromanticShield(player, playerStats));
         if (GearConditions(NecromanticShieldStats(player, playerStats)) is { Effects.Length: > 0 } shared)
-            hash.Add(shared.Read(golem, now));
+            hash.Add(shared.Read(player, golem, now));
         hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
@@ -1681,7 +1681,7 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
-            hash.Add(conditions.Read(golem, now));
+            hash.Add(conditions.Read(player, golem, now));
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;

@@ -10,6 +10,8 @@ public static partial class Game
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072, SuppressedSpell = 262144,
+        Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
+        Leech = LifeLeech | ShieldLeech,
         Offence = Hit | Critical, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage | SuppressedSpell,
     }
@@ -17,6 +19,18 @@ public static partial class Game
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
     [
+        new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BaseEvasionRating),
+        new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Fortified, Stat.AttackSpeedWhileFortifiedPlusPct, Stat.AttackSpeedPlusPct),
+        new(GearCondition.Fortified, Stat.AreaOfEffectPlusPctWhileFortified, Stat.BaseSkillAreaOfEffectPlusPct),
+        new(GearCondition.Fortified, Stat.MeleeWeaponRangePlusWhileFortified, Stat.MeleeWeaponRangePlus),
+        new(GearCondition.Fortified, Stat.MovementSpeedPlusPctWhileFortified, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Leech, Stat.DamagePlusPctWhileLeeching, Stat.DamagePlusPct),
+        new(GearCondition.LifeLeech, Stat.DamagePlusPctWhileLifeLeeching, Stat.DamagePlusPct),
+        new(GearCondition.Leech, Stat.EvasionRatingPlusPctWhileLeeching, Stat.EvasionRatingPlusPct),
+        new(GearCondition.Moving, Stat.GlobalEvasionRatingPlusWhileMoving, Stat.BaseEvasionRating),
+        new(GearCondition.Moving, Stat.SpellSuppressionChancePctWhileMoving, Stat.BaseSpellSuppressionChancePct),
+        new(GearCondition.Moving, Stat.PhysicalDamageTakenPlusPctWhileMoving, Stat.PhysicalDamageTakenPlusPct),
         new(GearCondition.Bleeding, Stat.AdditionalPhysicalDamageReductionPctWhileBleeding, Stat.BaseAdditionalPhysicalDamageReductionPct),
         new(GearCondition.Bleeding, Stat.ArmourPlusPctWhileBleeding, Stat.PhysicalDamageReductionRatingPlusPct),
         new(GearCondition.Poisoned, Stat.AdditionalMaximumAllResistancesPctWhilePoisoned, Stat.AdditionalMaximumAllResistancesPct),
@@ -166,10 +180,15 @@ public static partial class Game
 
         public bool Needs(GearCondition kind) => (watch & kind) != 0;
 
-        public GearCondition Read(GolemState.Golem fighter, double now)
+        public GearCondition Read(Player player, GolemState.Golem fighter, double now)
         {
             var m = fighter.Monster;
             var state = GearCondition.None;
+            if (Needs(GearCondition.Fortified) && GuardianFortified(player, fighter, now)) state |= GearCondition.Fortified;
+            if (Needs(GearCondition.LifeLeech) && MinionLifeLeeches.TryGetValue(fighter, out var leech) && leech.Timed.Active(now))
+                state |= GearCondition.LifeLeech;
+            if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
+            if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
             if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
             if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
             if (Needs(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;

@@ -25,7 +25,7 @@ public static partial class Game
         foreach (var (key, value) in projected) AddProjectedShieldStat(recipient, key, value);
         if (minion.Monster is not null && GearConditions(projected) is { Effects.Length: > 0 } conditions)
         {
-            var state = conditions.Read(minion, now);
+            var state = conditions.Read(player, minion, now);
             foreach (var effect in conditions.Effects)
                 if (((state & effect.When) != 0) != effect.Absent)
                     AddProjectedShieldStat(recipient, effect.Target, projected[effect.Source]);
