@@ -15,6 +15,7 @@ static partial class Game
         public int IntervalMs;
         public ushort SkillId;
         public ushort Sequence;
+        public (int Base, int Multiplier)? Ambush;
         public ushort BuffTag;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem;
         public SupportedGem Source = null!;
@@ -105,7 +106,7 @@ static partial class Game
         if (!melee.IsCompleted) throw new InvalidOperationException("Scheduled Static Strike contact must not yield.");
         melee.GetAwaiter().GetResult();
         if (hit) StartStaticStrike(player, skillId, gem, sequence, source,
-            ruthless, cryExerted, rallyingDamage);
+            ruthless, cryExerted, rallyingDamage, criticalRoll);
     }
 
     static void ClearStaticStrike(Player player, StaticStrikeState state)
@@ -117,7 +118,7 @@ static partial class Game
 
     static void StartStaticStrike(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, ushort sequence, SupportedGem source,
-        RuthlessUse ruthless, bool cryExerted, int? rallyingDamage)
+        RuthlessUse ruthless, bool cryExerted, int? rallyingDamage, SkillCriticalRoll contactCritical)
     {
         int baseDuration = source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         if (baseDuration <= 0) return;
@@ -136,6 +137,7 @@ static partial class Game
         state.IntervalMs = interval;
         state.SkillId = skillId;
         state.Sequence = sequence;
+        state.Ambush = contactCritical.AmbushExerted ? (contactCritical.AmbushBaseCrit, contactCritical.AmbushCritMultiplier) : null;
         state.BuffTag = sequence;
         state.Gem = gem;
         state.Source = source;
