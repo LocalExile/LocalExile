@@ -668,8 +668,8 @@ static class VendorsFeature
         {
             var shape = ShapeOf(item) ?? new PlayerInventories.Shape(1, 1, "");
             (byte X, byte Y)? spot = null;
-            for (byte y = 0; y + shape.Height <= NpcShops.Offer.Height && spot is null; y++)
-                for (byte x = 0; x + shape.Width <= NpcShops.Offer.Width && spot is null; x++)
+            for (byte x = 0; x + shape.Width <= NpcShops.Offer.Width && spot is null; x++)
+                for (byte y = 0; y + shape.Height <= NpcShops.Offer.Height && spot is null; y++)
                     if (!Enumerable.Range(x, shape.Width).Any(cx => Enumerable.Range(y, shape.Height).Any(cy => occupied[cx, cy]))) spot = (x, y);
             // Retail 3.30 (capture-20261209-215736): over 60 entries the window keeps the first 60, Accept disabled.
             // Ours does the same for any reward that does not fit (large items too; not retail-checked).
