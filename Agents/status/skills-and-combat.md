@@ -231,6 +231,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
+  Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
+  Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.
+
 - Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
   Monster hits use the same defences for damage, shield bypass and ailment thresholds.
 

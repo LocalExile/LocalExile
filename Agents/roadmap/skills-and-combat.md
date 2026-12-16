@@ -17,6 +17,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
+  Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
+
 - In a party, compare guardian recovery at each mask threshold with full and depleted energy shield.
   Check companion and bow clone hits as the target starts bleeding and recovers.
 
