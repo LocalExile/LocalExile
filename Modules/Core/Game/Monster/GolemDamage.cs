@@ -582,6 +582,10 @@ public static partial class Game
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
         var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
+        double? hitArmour = null;
+        double ArmourForHit() => hitArmour ??= GolemHitArmour(g, now, shieldBefore, projectileContact,
+            !reflectedPhysical && !attack.Spell && !attack.Secondary && (projectileContact || attack.Ranged),
+            !blocked || partialBlock, random);
         foreach (var (type, range) in damageToMitigate.Components)
         {
             if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
@@ -601,7 +605,7 @@ public static partial class Game
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical && effects[Stat.NoPhysicalDamageReduction] == 0)
             {
-                double armour = GolemArmour(g, now);
+                double armour = effects[Stat.KeystonePrismaticBulwark] == 0 && value > 0 ? ArmourForHit() : 0;
                 double flatReduction = (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
                     + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0;
                 double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value) + flatReduction);
@@ -609,17 +613,17 @@ public static partial class Game
                     physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
+            else if (value > 0 && MinionArmourShare(effects, type, now - g.BlockedAt is >= 0 and < RecentEvents.WindowSeconds) is > 0 and var share)
             {
-                double armour = GolemArmour(g, now);
-                value = (int)Math.Round(value * (1 - Math.Min(.9, armour / Math.Max(1, armour + 5 * value))));
-            }
-            else if (type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0)
-            {
-                int armour = (int)Math.Min(int.MaxValue, GolemArmour(g, now));
-                int reduction = DamageModel.ArmourReduction(armour, value);
-                value = DamageModel.Reduce(value, Math.Clamp(
-                    reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
+                double armour = ArmourForHit() * share / 100;
+                if (type == DamageType.Chaos)
+                    value = (int)Math.Round(value * (1 - Math.Min(.9, armour / Math.Max(1, armour + 5 * value))));
+                else
+                {
+                    int reduction = DamageModel.ArmourReduction((int)Math.Min(int.MaxValue, armour), value);
+                    value = DamageModel.Reduce(value, (int)Math.Clamp(
+                        (long)reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
+                }
             }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
@@ -1041,7 +1045,53 @@ public static partial class Game
         return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
     }
 
-    static double GolemArmour(GolemState.Golem minion, double now)
+    static double GolemArmour(GolemState.Golem minion, double now) => GolemArmourRating(minion, now, minion.Shield, projectile: false);
+
+    static double GolemHitArmour(GolemState.Golem fighter, double now, uint shieldBefore, bool projectile, bool ranged, bool roll, Random random)
+    {
+        // Earlier components can already have depleted the shield when the first
+        // armour-eligible component is reached. Use the pre-hit pool for the whole hit.
+        double rating = GolemArmourRating(fighter, now, shieldBefore, projectile);
+        if (rating <= 0) return 0;
+        var effects = fighter.Monster.Effects;
+        if (roll)
+        {
+            int generic = effects[Stat.ChanceToDoubleArmourEffectOnHitPct];
+            int fromSuppression = effects[Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue];
+            long chance = generic + (long)effects[Stat.BaseSpellSuppressionChancePct] * fromSuppression / 100;
+            int twice = (int)Math.Clamp(chance, 0, 100);
+            int perMissing = effects[Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield];
+            uint max = fighter.MaximumShield;
+            int boosted = max == 0 || perMissing <= 0 ? 0
+                : (int)Math.Min(100L, 20L * (max - Math.Min(max, shieldBefore)) / max * perMissing);
+            if (twice > 0 || boosted > 0)
+            {
+                // One decision for the entire hit. Double armour takes priority over the 150% roll.
+                int draw = random.Next(10000);
+                if (draw < twice * 100) rating *= 2;
+                else if (draw < twice * 100 + (100 - twice) * boosted) rating *= 1.5;
+            }
+        }
+        if (ranged && effects[Stat.DefendWithPctArmourAgainstRangedAttacks] > 0)
+            rating = EffectiveArmourForIncomingHit((int)Math.Min(int.MaxValue, rating), effects.Stats, ranged: true);
+        return rating;
+    }
+
+    static int MinionArmourShare(MonsterModEffects effects, DamageType type, bool recentBlock)
+    {
+        if (type == DamageType.Chaos)
+            return effects[Stat.BaseArmourAppliesToChaosDamage] != 0 ? 100
+                : Math.Clamp(effects[Stat.BaseArmourPctAppliesToChaosDamage], 0, 100);
+        if (!DamageTypes.IsElemental(type)) return 0;
+        if (effects[Stat.KeystonePrismaticBulwark] != 0
+            || type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0) return 100;
+        long share = effects[Stat.ArmourPctAppliesToFireColdLightningDamage];
+        if (recentBlock) share += effects[Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently];
+        if (type == DamageType.Lightning) share += effects[Stat.BaseArmourPctAppliesToLightningDamage];
+        return (int)Math.Clamp(share, 0, 100);
+    }
+
+    static double GolemArmourRating(GolemState.Golem minion, double now, uint shield, bool projectile)
     {
         var effects = minion.Monster.Effects;
         if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0 || effects[Stat.YouHaveNoArmourOrEnergyShield] != 0
@@ -1061,8 +1111,9 @@ public static partial class Game
             + (moving ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
                 + MinionArmourAndEvasionIncrease(key => effects[key])
+                + (projectile ? effects[Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles] : 0)
                 + (moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary])
-                + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
+                + (shield == 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100.0);
