@@ -242,6 +242,7 @@ public static class ExpeditionVendor
             await SendDannigDiscountMapAsync(player, active);
 
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player,
             InstanceNpcs.Dialogue(npcObject, 0, false, [ShopTabId], [new InstanceNpcs.Choice(0, TabTitle(kind))]),
             $"0x008c open {TabTitle(kind)} ({npc.Npc.Name})");

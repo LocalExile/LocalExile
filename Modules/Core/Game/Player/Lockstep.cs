@@ -27,6 +27,7 @@ public static partial class Game
     public static void OnLockstepRequest(Player player, ushort id, byte[] bytes)
     {
         var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
+        if (id is InstanceProtocol.LockstepMoveStartId or InstanceProtocol.LockstepUseOnObjectId) WalkOffNpcList(player);
         if (id == InstanceProtocol.LockstepMoveStartId)
         {
             var click = InstanceProtocol.ReadLockstepMoveStart(bytes);

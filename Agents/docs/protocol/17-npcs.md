@@ -247,7 +247,9 @@ The generator does not overwrite merged updates; its source restrictions and rin
 inputs in `scripts/re/divination/sources.py`, with the Path of Building source blob IDs recorded there.
 
 C→S 0x85 during a talk = Continue → next eligible automatic quest talk, or 0x84 0xff (options);
-otherwise the Gateway answers 0x84 with object 0,
+after a claimed quest reward the Gateway goes on the same way without a 0x85. After a window picked from the option list
+(shop, divination trade) or a reward window: 0x84 0xff again, unless a walk or object click comes with it (walking off
+sends 0x85 too); the client hides the window itself (`0x140dc9fb0`). Otherwise the Gateway answers 0x84 with object 0,
 which ends the dialogue (without an answer the client stays in its dialogue state and the player cannot move).
 
 Official opening capture `20261105-222849` starts Nessa's introduction (NPCTalk 0), then row 5;
@@ -383,8 +385,8 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
   is the last one it sent, else treats it as Cancel. **Cancel**: C→S 0xb1 (u32, u8 0).
 - **Closing**: S→C 0xb9 (u32 other party, u8 accepted) closes the window (`0x140dcac00`). The client is still in its
   NPC talk afterwards (session +0xd7c0 = 2, +0xd7c4 = the NPC object; live 2026-10-19) and the player cannot move until
-  S→C 0x84 with object 0 ends it. Cancel also sends C→S 0x85 for it, Accept sends nothing, so the Gateway sends 0x84
-  object 0 after every 0xb9. Verified live 2026-10-19: drops, Ctrl + click (19 items into the first free cells),
+  S→C 0x84 ends it. Neither Cancel nor Accept sends C→S 0x85 for it (Gateway logs, 2026-12-15), so after 0xb9 the Gateway
+  sends 0x84 0xff (the options) for the player's own Cancel of a sale picked from the list, else 0x84 object 0. Verified live 2026-10-19: drops, Ctrl + click (19 items into the first free cells),
   Accept (the NPC's offer lands in the inventory) and Cancel (the items come back), walking afterwards.
 - **Offered items keep their server/save cells but are hidden from the client's inventory.** On offer send manager-0
   0xbf removing the original item (or cursor item), then manager-1 0xbf adding it to the player's offer. This provides

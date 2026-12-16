@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Closing a shop or sale picked from an NPC's options returns to them; claimed rewards chain (live check pending).
 - Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`
   and via `WorldOutput` framing outside owned frames for lockstep clients, despawning NPCs send `Talk(0)`, Identify All
   emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c`

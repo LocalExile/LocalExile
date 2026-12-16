@@ -144,6 +144,9 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        player.NpcListReturn = null;
+        player.NpcWindowOpen = false;
+        player.NpcOptionPicked = false;
         player.TalkingTo = id;
         player.InNpcTalk = false;
         player.NpcFinishFlag = null;
@@ -173,11 +176,13 @@ public static partial class Game
     }
 
     // C→S 0x85: the dialogue window was closed or, while a talk plays, Continue was pressed. The client stays in its dialogue
-    // state (and the player cannot move) until the server answers: back to the option list (0x84 0xff) after a talk, else
-    // 0x84 with object 0, which ends the dialogue.
+    // state (and the player cannot move) until the server answers: back to the option list (0x84 0xff) after a talk or a
+    // window picked from that list, else 0x84 with object 0, which ends the dialogue.
     public static async Task CloseNpcDialogue(Player player)
     {
         if (await GameEvents.AnyRewardClosing(player)) return;
+        if (NpcListReturning(player)) return;   // the same window's second close: its list is on the way
+        bool hasList = NpcWindowHasList(player);
         await GameEvents.RunNpcDialogueClosing(player);
         uint id = player.TalkingTo;
         if (id != 0 && player.InNpcTalk && !IsWoundedExile())
@@ -216,12 +221,18 @@ public static partial class Game
             player.NpcFinishLeagueFlag = null;
             if (!player.Character.LeagueQuestFlags.Contains(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
         }
-        player.TalkingTo = 0;
+        player.NpcWindowOpen = false;
         player.InNpcTalk = false;
         player.NpcFinishFlag = null;
         player.NpcFinishLeagueFlag = null;
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
+        if (hasList && id != 0 && player.TalkingTo == id)
+        {
+            ReturnToNpcList(player, id, NpcWindowCloseSeconds);
+            return;
+        }
+        player.TalkingTo = 0;
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
 
         bool IsWoundedExile()
@@ -271,6 +282,9 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0082 npc {npc.Npc.Name} option {index}: " +
             (talk is null ? "no NPCTalk row" : $"NPCTalk row {talk.Row} \"{talk.Option}\" ({talk.Category}), text audio [{string.Join(", ", talk.TextAudio)}]"));
         if (talk is null) return;
+        player.NpcListReturn = null;
+        player.NpcWindowOpen = false;
+        player.NpcOptionPicked = true;
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 

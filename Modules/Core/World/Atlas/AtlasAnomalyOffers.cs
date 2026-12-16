@@ -164,6 +164,7 @@ public static partial class AtlasAnomalies
         await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, display),
             $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
             $"0x008c open {title}");
     }
