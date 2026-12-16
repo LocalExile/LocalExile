@@ -351,6 +351,29 @@ public static partial class Game
         + (weapons.Dagger ? get(Stat.DaggerAttackSpeedPlusPct) : 0)
         + (weapons.Wand ? get(Stat.WandAttackSpeedPlusPct) : 0);
 
+    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.CriticalStrikeChancePlusPct) + get(Stat.SpellCriticalStrikeChancePlusPct)
+        + (weapons.Shield ? get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+        + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+        + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
+
+    public static long AttackCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.BaseCriticalStrikeMultiplierPlus) + get(Stat.AttackCriticalStrikeMultiplierPlus)
+        + (weapons.Melee ? (long)get(Stat.Of("melee_critical_strike_multiplier_+")) + get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.OneHandMelee ? get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.TwoHandMelee ? get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)
+        + (weapons.DualWield ? get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus) : 0)
+        + AttackFamilyCriticalMultiplier(weapons, get)
+        + (weapons.Bow ? (long)get(Stat.BowCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
+        + (weapons.Staff ? (long)get(Stat.StaffCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
+        + (get(Stat.TinctureApplied) != 0 ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
+
+    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
+        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus)
+        + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
+        + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
+
     static long AttackFamilyCriticalMultiplier(WeaponProfile weapons, Func<uint, int> get) =>
         (weapons.Axe ? (long)get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
         + (weapons.Sword ? get(Stat.SwordCriticalStrikeMultiplierPlus) : 0)

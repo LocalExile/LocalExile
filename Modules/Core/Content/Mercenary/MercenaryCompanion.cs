@@ -208,6 +208,8 @@ public sealed partial class MercenaryModule
     readonly record struct CompanionOffence(
         MonsterAttack Attack,
         int BaseCritPermyriad,
+        int CriticalIncrease,
+        int CriticalMultiplier,
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
@@ -1449,16 +1451,45 @@ public sealed partial class MercenaryModule
 
         int hits = Math.Max(1, baseAttack.Hits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
 
-        // Base Critical Strike Chance (permyriad)
-        int baseCrit;
-        if (isAttack && linkOff.MainHandCrit is int linkedCrit)
-            baseCrit = linkedCrit;
-        else if (isSpell)
-            baseCrit = Math.Max(0, (catalog.SpellCritChance(effect, merc.Level) ?? MonsterModEffects.DefaultBaseCriticalChance)
-                + Get(Stat.BaseSpellCriticalStrikeChance));
-        else
-            baseCrit = Math.Max(0, (hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance)
-                + (catalog.AttackCritChance(effect, merc.Level) ?? 0));
+        // Generic chance and multiplier are already on the hit snapshot. Only project
+        // the typed bonuses and the active skill's own contribution into those buckets.
+        bool attackContact = isAttack && !baseAttack.Secondary;
+        bool spellHit = isSpell && !baseAttack.Secondary;
+        int intrinsic = hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance;
+        if (attackContact && !isShieldAttack)
+        {
+            int replacement = Get(hand is null ? AttackBaseCriticalStrike.UnarmedBaseStat : AttackBaseCriticalStrike.WeaponOverrideStat);
+            if (replacement > 0) intrinsic = replacement;
+        }
+        long basis = isAttack && linkOff.MainHandCrit is int linkedCrit ? linkedCrit
+            : isSpell ? (long)(catalog.SpellCritChance(effect, merc.Level) ?? MonsterModEffects.DefaultBaseCriticalChance)
+                + Get(Stat.BaseSpellCriticalStrikeChance)
+            : (long)intrinsic + (catalog.AttackCritChance(effect, merc.Level) ?? 0);
+        basis += Get(AddedBaseCriticalStrike.Generic);
+        if (attackContact) basis += Get(AddedBaseCriticalStrike.Attack);
+        if (spellHit) basis += Get(AddedBaseCriticalStrike.Spell);
+        int baseCrit = (int)Math.Clamp(basis, 0, int.MaxValue);
+
+        int Typed(uint key) => key is Stat.CriticalStrikeChancePlusPct or Stat.BaseCriticalStrikeMultiplierPlus
+            ? skillStats.GetValueOrDefault(key) : Get(key);
+        long critIncrease = 0, critMultiplier = 0;
+        if (attackContact)
+        {
+            var selected = useOffHand && weapons.OffHand is not null ? AttackHand.Off : AttackHand.Main;
+            critIncrease = AttackBaseCriticalStrike.IncreasedSum(attacking, key => Typed(key));
+            critMultiplier = AttackCriticalMultiplierBonus(attacking, Typed);
+            if (hand is not null)
+            {
+                critIncrease += JewelRound5AttackCriticalChanceBonusPct(computed.StatValues, selected);
+                critMultiplier += JewelRound5SkillCriticalMultiplierBonus(catalog, effect, attacking, selected, Get);
+            }
+        }
+        else if (spellHit)
+        {
+            var held = attacking with { Bow = hand?.IsBow == true };
+            critIncrease = SpellCriticalIncrease(held, Typed);
+            critMultiplier = SpellCriticalMultiplierBonus(held, Typed);
+        }
 
         bool rt = Get(Stat.ResoluteTechnique) != 0;
         // The follower's raw stats include both spellings of each elemental roll. The player's
@@ -1474,9 +1505,8 @@ public sealed partial class MercenaryModule
                 _ => 0,
             });
         }
-        bool penetratingAttack = isAttack && !baseAttack.Secondary;
-        var pen = Penetration.FromSources(computed.StatValues, penetratingAttack, skillStats,
-            penetratingAttack && !isShieldAttack ? hand?.LocalStats : null, ExtraPenetration);
+        var pen = Penetration.FromSources(computed.StatValues, attackContact, skillStats,
+            attackContact && !isShieldAttack ? hand?.LocalStats : null, ExtraPenetration);
 
         bool ignorePhys = Get(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) is int ignPct and > 0
             && (target is null || AreaRng(player).Next(100) < ignPct);
@@ -1510,8 +1540,11 @@ public sealed partial class MercenaryModule
         return new CompanionOffence(
             Attack: scaledAttack,
             BaseCritPermyriad: baseCrit,
+            CriticalIncrease: ActorScale.Saturate(critIncrease),
+            CriticalMultiplier: ActorScale.Saturate(critMultiplier),
             Penetration: pen,
-            CannotCrit: rt,
+            CannotCrit: rt || Get(Stat.GlobalCannotCrit) != 0 || Get(Stat.VirtualGlobalCannotCrit) != 0
+                || attackContact && Get(Stat.CannotCriticalStrikeWithAttacks) != 0,
             IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
             IgnorePhysicalReduction: ignorePhys,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
@@ -3669,10 +3702,9 @@ public sealed partial class MercenaryModule
         // Mods are stepped once per frame. A temporary assignment would be gone before
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
-        int spellCrit = offence.Attack.Spell ? ActorScale.Saturate((long)effects[Stat.SpellCriticalStrikeChancePlusPct]
-            + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0)) : 0;
         int localAccuracy = offence.WeaponLocal?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0;
-        if (supportStats is { Count: > 0 } || spellCrit != 0 || localAccuracy != 0
+        if (supportStats is { Count: > 0 } || localAccuracy != 0
+            || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
             var merged = new Dictionary<uint, int>(effects.Stats);
@@ -3686,7 +3718,8 @@ public sealed partial class MercenaryModule
             AddStat(Stat.BaseChanceToIgnitePct, linkOff.Ignite);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
-            AddStat(Stat.CriticalStrikeChancePlusPct, spellCrit);
+            AddStat(Stat.CriticalStrikeChancePlusPct, offence.CriticalIncrease);
+            AddStat(Stat.BaseCriticalStrikeMultiplierPlus, offence.CriticalMultiplier);
             // MonsterModEffects.Accuracy already reads the global flat rating.
             AddStat(Stat.AccuracyRating, localAccuracy);
             effects = new MonsterModEffects(merged);
