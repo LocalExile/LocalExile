@@ -334,7 +334,8 @@ public static partial class Game
                     igniteBoundaries, BlindTaken);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
-                    IncomingResourceDefences.LessTakenPct(player.Pools, Get));
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+                    reductionPct: ChargeEffects.Reduction(Get).Elemental);
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
             }
@@ -946,6 +947,7 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         var shifted = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, rawDamage, rawDamage), Get);
         int less = IncomingResourceDefences.LessTakenPct(player.Pools, Get);
+        var reduction = ChargeEffects.Reduction(Get);
         double interval = until - from;
         long totalMitigated = 0, lifeDamage = 0;
         foreach (var (type, range) in shifted.Components)
@@ -962,7 +964,12 @@ public static partial class Game
             part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
-                reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
+                reductionPct: type switch
+                {
+                    DamageType.Physical => reduction.Physical,
+                    DamageType.Fire or DamageType.Cold or DamageType.Lightning => reduction.Elemental,
+                    _ => 0,
+                },
                 finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
             if (whole <= 0) continue;
             totalMitigated += whole;
