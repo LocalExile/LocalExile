@@ -1115,7 +1115,7 @@ public static partial class Game
                         _ => value,
                     };
                 }
-                var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null),
+                var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null) { WeaponStats = weaponLocal },
                     rawDamage.Scale(more), selected ?? conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);
