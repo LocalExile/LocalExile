@@ -1197,10 +1197,13 @@ public sealed partial class AbyssEncounter
         state.PitState = AbyssTables.PitDoneState;
         await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitDoneState, "0x02bc Abyss pit done");
         await PitIcon(player, state);
+        if (state.Plan.Chest is not null)
+        {
+            state.Chest = player.TakeObjectId();
+            await CreateChest(player, state);
+        }
+        // After the pit's own chest, so a surprise that fails cannot cost it.
         await AbyssMirage.AtPit(player, state.PitCell, state.Level);
-        if (state.Plan.Chest is null) return;
-        state.Chest = player.TakeObjectId();
-        await CreateChest(player, state);
     }
 
     /// <summary>The pit's minimap icon wire id: AbyssPitActive while it is open, AbyssPitInactive once closed, and
