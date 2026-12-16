@@ -2808,6 +2808,8 @@ public sealed partial class MercenaryModule
             aim = land;
             actionTargetId = null;
             m.Walk.Teleport(land.X, land.Y, now);
+            if (land != here && SkillsFor(player).IsTravel(skill.Effect))
+                PlaceCompanionBoilingBloodLocked(player, comp, here);
         }
         else
         {
@@ -3649,6 +3651,16 @@ public sealed partial class MercenaryModule
         var session = ProjectilesFor(player);
         session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Physical,
             dps, session.Runtime.Now, variation > 0 ? variation : defaultArt, linger: linger);
+    }
+
+    static void PlaceCompanionBoilingBloodLocked(Player player, CompanionRuntime comp, (int X, int Y) from)
+    {
+        const int boilingBlood = 5760;
+        if (!comp.Mercenary.Skills.Any(slot => MercenaryTables.SkillOf(slot.SkillRow)?.GrantedEffect == boilingBlood)
+            || NativeMonsterSkillStats(SkillsFor(player), boilingBlood, comp.Mercenary.Level) is not { } native) return;
+        int radius = SkillArea.Radius(22, k => ActorScale.Saturate((long)native.GetValueOrDefault(k) + comp.Monster.Effects[k]), spell: true);
+        PlaceCompanionBloodGroundLocked(player, comp, boilingBlood, from, radius,
+            Stat.BaseSkillEffectDuration, SkillDurationModifiers.Kinds.None, defaultArt: 8);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
