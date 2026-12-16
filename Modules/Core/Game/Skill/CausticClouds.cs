@@ -142,7 +142,7 @@ public static partial class Game
             public bool Desecrated { get; init; }
             public int TarSlow { get; set; }
             public int OilSlow { get; set; }
-            public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
+            public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Dps > 0 ? [] : null;
 
             public long End { get; set; } = End;
             public double StartRadius { get; init; }
@@ -518,12 +518,12 @@ public static partial class Game
 
             public void Consider(DamageGround ground, long from, long to)
             {
-                if (ground.Contacts is { } contacts && ground.Loot is { } loot)
+                if (ground.Contacts is { } contacts)
                 {
-                    // Entering the patch starts a new effect on this monster. A continuous exposure keeps its age.
                     long start = contacts.TryGetValue(Monster, out var contact) && contact.Through == from ? contact.Start : from;
                     contacts[Monster] = (start, to);
-                    Loot = DegenLootSource.Earliest(Loot, new(start / (double)ProjectileRuntime.QuantaPerSecond, loot));
+                    if (ground.Loot is { } loot)
+                        Loot = DegenLootSource.Earliest(Loot, new(start / (double)ProjectileRuntime.QuantaPerSecond, loot));
                 }
                 switch (ground.Type)
                 {
@@ -676,11 +676,19 @@ public static partial class Game
             {
                 var monster = exposure.Monster;
                 var carry = state.Remainders.GetOrCreateValue(monster);
+                DamageGround? winner = null;
+                long firstContact = long.MaxValue;
                 int Accrue(DamageGround? ground, ref double fraction)
                 {
                     if (ground is null) return 0;
-                    double total = fraction + seconds * ground.Dps
-                        * MonsterDotTakenOver(monster, ground.Type, at - seconds, at, at);
+                    double applied = seconds * ground.Dps * MonsterDotTakenOver(monster, ground.Type, at - seconds, at, at);
+                    long contact = ground.Contacts?[monster].Start ?? from;
+                    if (applied > 0 && contact < firstContact)
+                    {
+                        winner = ground;
+                        firstContact = contact;
+                    }
+                    double total = fraction + applied;
                     double whole = Math.Floor(total);
                     fraction = total - whole;
                     return (int)Math.Clamp(whole, 0, int.MaxValue);
@@ -699,13 +707,8 @@ public static partial class Game
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
                 if (lifeDamage <= 0 && !GameEvents.MonsterDamageOverTime.Any) continue;
-                int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
-                var source = (siphoning > Math.Max(groundDamage, Math.Max(wallPrimary, wallSecondary)) ? exposure.Siphoning
-                    : wallSecondary >= wallPrimary && wallSecondary > groundDamage ? exposure.WallSecondary
-                    : wallPrimary > groundDamage ? exposure.WallPrimary
-                    : desecrated > Math.Max(Math.Max(physical, fire), Math.Max(cold, chaos)) ? exposure.Desecrated
-                    : physical > Math.Max(fire, Math.Max(cold, chaos)) ? exposure.Physical
-                    : fire >= cold && fire >= chaos ? exposure.Fire : cold >= chaos ? exposure.Cold : exposure.Chaos)!.Source;
+                if (winner is null) continue;
+                var source = winner.Source;
                 var player = source.Player;
                 if (lifeDamage <= 0)
                 {
