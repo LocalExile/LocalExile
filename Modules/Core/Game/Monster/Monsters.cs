@@ -5645,6 +5645,8 @@ public static partial class Game
             if (m.Hostile && !blocked && m.Effects[Stat.CorruptedBloodOnHitNumStacks] > 0)
                 ApplyCorruptedBloodOnHit(player, CorruptedBloodOnHit.From(key => m.Effects[key]), dotBaseHit, false, now, stats);
         }
+        if (!blocked && m.Hostile && GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.ConsecratedGroundOnHit], 100, player.IncomingHitRandom))
+            QueueMonsterConsecration(player.Area, id, here);
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, meleeHit, now);

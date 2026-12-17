@@ -361,7 +361,7 @@ public static partial class Game
                     && MonsterConsecratesLocked(carrier.Monster, now))
                 {
                     grounds ??= MonsterConsecratedGrounds.GetValue(area, _ => []);
-                    grounds.Add(CreateMonsterConsecrationLocked(area, players, carrier.At, now));
+                    grounds.Add(CreateMonsterConsecrationLocked(area, players, carrier.At, now, ConsecratedGroundRadius, ConsecratedGroundDuration));
                 }
 
         // 2. Apply/clear allied aura flags for every living hostile monster.
