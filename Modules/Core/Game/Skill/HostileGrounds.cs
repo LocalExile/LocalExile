@@ -166,6 +166,7 @@ public static partial class Game
                     CombatParticipants = combatParticipants ?? source?.CombatParticipants,
                     LingerSeconds = lingerSeconds,
                     Motion = moveLimit > 0 ? new(ProjectileSession.Vector(point), now, moveSpeed) : null,
+                    ActionSlowDecaySeconds = kind.Type == "TemporalAnomaly" ? seconds : 0,
                 };
                 count++;
                 if (kind.BuffRow == GroundTypes.GetValueOrDefault("Fire").Buff && grounds.TryGetValue(ground, out var fire))
@@ -617,7 +618,14 @@ public static partial class Game
                     if (residue is null) GroundResidue.Add(player, residue = new(area));
                     residue.Contacts[ground.Id] = (ground, now + ground.LingerSeconds);
                 }
-                Consider(ground);
+                if (ground.ActionSlowDecaySeconds > 0)
+                {
+                    int initial = ground.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPct);
+                    int slow = (int)Math.Ceiling(initial * (ground.Until - now) / ground.ActionSlowDecaySeconds);
+                    if (slow <= 0) continue;
+                    Consider(ground with { Stats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow } });
+                }
+                else Consider(ground);
             }
             if (residue is not null)
             {
@@ -706,7 +714,7 @@ public static partial class Game
 
     // A ground's strength: its damage a minute of every type, chill magnitude, or shock magnitude.
     static long Strength(MonsterPlacedObjects.Ground ground) =>
-        ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.BaseDamageTakenPlusPctFromShock
+        ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.ActionSpeedMinusPct or Stat.BaseDamageTakenPlusPctFromShock
             || GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
 
     static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);

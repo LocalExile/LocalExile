@@ -161,6 +161,7 @@ public static class BossKits
     /// <summary>The effect a mercenary leaves by (the first granted effect of most mercenary varieties): it is no attack and no
     /// kit entry, whatever its type says.</summary>
     public const string MercenaryPortalOut = "EASMercenaryPortalOut";
+    const int MercenaryTemporalAnomaly = 11160;
 
     /// <summary>Whether the effect is <see cref="MercenaryPortalOut"/>.</summary>
     public static bool IsLeavePortal(SkillCatalog catalog, int effect) => effect >= 0 && catalog.EffectId(effect) == MercenaryPortalOut;
@@ -1291,6 +1292,43 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect == MercenaryVaalWarchiefEffect && body)
+            return attack with { StationaryAttack = true, Projectile = null, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius(catalog.EffectId(effect), Get), Get, spell: false) };
+        if (effect == MercenaryAbsolutionEffect)
+            return attack with
+            {
+                Ranged = true, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("Absolution", Get), Get, spell: true),
+                Damage = attack.Damage.Convert(new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
+        if (effect == MercenaryFireLightningStrike && ArtShot(catalog, effect, level) is { } fireBolt)
+            return attack with
+            {
+                Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus), Ranged = false, Projectile = null,
+                Release = MonsterReleaseFor(player, variety, effect, level, fireBolt),
+                Damage = attack.Damage.Convert(new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
+        var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        var kind = ActionClasses.OfEffect(effect);
+        if (effect == MercenaryTemporalAnomaly)
+        {
+            var spec = new ActionClasses.GroundSpec("TemporalAnomaly", Stat.GroundTemporalAnomalyArtVariation,
+                ActionClasses.GroundAt.Landing);
+            if (SkillGround(kind, spec, ActionClasses.GroundAt.Landing, Get, names, null, spell: true) is not { } ground)
+                return null;
+            // The mercenary set supplies duration and art. The shared Glimpse of Eternity action supplies the initial slow.
+            int glimpse = catalog.SameActionEffects(effect).FirstOrDefault(e => catalog.EffectId(e) == "GlimpseOfEternity", -1);
+            int slow = glimpse >= 0 ? GolemData.Skill(catalog, glimpse, 1).Stats.GetValueOrDefault(Stat.ActionSpeedMinusPct) : 40;
+            return attack with
+            {
+                Ranged = true, StationaryAttack = true, Projectile = null, AreaAtSelf = true,
+                Range = ground.Radius, AreaRadius = ground.Radius, Damage = DamagePacket.Empty,
+                Ground = ground with { Stats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow } },
+            };
+        }
         if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
         {
             var missile = new SkillCatalog.MonsterProjectileInfo(arrowRow.Id, arrowRow.Speed, false,
