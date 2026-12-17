@@ -2300,8 +2300,8 @@ public static class BossKits
         bool ownArea = groundSpec?.At != ActionClasses.GroundAt.ProjectileEnd
             && (skillRadius > 0 || groundSpec?.At == groundAt);
         if (attack.Projectile is null && (groundSpec?.At == ActionClasses.GroundAt.ProjectileEnd || fromUser || attack.Ranged && !ownArea)
-            && ArtShot(catalog, effect, level) is { } shot)
-            attack = attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            && ArtShot(catalog, effect, level) is { } artShot)
+            attack = attack with { Projectile = artShot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, artShot) };
         if (attack.Projectile is not null)
             return attack with { Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell) };
         if (fromUser)

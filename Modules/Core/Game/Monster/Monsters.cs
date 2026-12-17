@@ -3901,6 +3901,25 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = releaseContact ?? stanceContact ?? summonContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
+            if (a.Projectile is { } mercenaryBarrage && a.Effect is int barrageSkill && IsMercenaryBarrage(barrageSkill))
+            {
+                var stats = GolemData.Skill(SkillsFor(player), barrageSkill, m.Level).Stats;
+                int Get(uint stat) => stats.GetValueOrDefault(stat);
+                int count = (int)Math.Clamp((long)Math.Max(1, Get(Stat.BaseNumberOfProjectiles))
+                    + Get(Stat.NumberOfAdditionalProjectiles) + Get(Stat.NumberOfAdditionalArrows)
+                    + Get(Stat.BarrageNumOfAdditionalProjectiles) + m.Effects.AdditionalProjectiles, 1, 256);
+                int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 255);
+                double first = MonsterLaunchDelay(a, contact, seconds);
+                double interval = Math.Max(0, seconds - first) / count;
+                for (int i = 0; i < count; i++)
+                {
+                    double delay = first + i * interval;
+                    double releaseAt = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
+                    var group = mercenaryBarrage with { Count = i == count - 1 ? 1 + extra : 1 };
+                    LaunchMonsterProjectile(player, id, m, a, group, action, projectileAim, releaseAt, seq);
+                }
+                return false;
+            }
             if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
                 && seqBarrage is not (MercenaryConflagrationEffect or MercenaryVaalLightningArrow)
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))

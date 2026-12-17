@@ -33,6 +33,9 @@ public static partial class Game
         double.TryParse(Environment.GetEnvironmentVariable("Game_MONSTER_MORTAR_RADIUS"), out double radius) && radius > 0
             ? radius : MonsterMortarRadiusCells;
 
+    const int MercenarySpark = 939;
+    internal static bool IsMercenaryBarrage(int? effect) => effect is 3160 or 3161;
+
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
 
