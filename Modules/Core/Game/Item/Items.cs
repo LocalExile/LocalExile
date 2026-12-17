@@ -1485,8 +1485,12 @@ public static partial class Game
 
     // C→S 0x24 / 0x018f on a world item: walk there, then auto-equip into an empty compatible slot (when AutoEquipFlag
     // is set and the inventory panel is closed) or put it in the cursor / main inventory, and remove the object (0x2bd).
+    public static Task PickUpGroundItem(Player player, uint id, WorldItemObject ground,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt) =>
+        PickUpGroundItem(player, id, ground, use, requestedAt, true, 0);
+
     public static async Task PickUpGroundItem(Player player, uint id, WorldItemObject ground,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+        InstanceTransfer.UseSkillOnObject use, double requestedAt, bool allowAutoEquip, ushort pickupHeaderFlags)
     {
         // Another player's private drop (a quest item, the start weapon) is not theirs to take or to remove, whatever
         // the client knows of it: only its owner sees it (SharedGround).
@@ -1583,7 +1587,7 @@ public static partial class Game
         {
             if (!toCursor)
             {
-                if ((use.Flags & InstanceTransfer.InventoryOpenFlag) == 0 && use.AutoEquip
+                if (allowAutoEquip && (use.Flags & InstanceTransfer.InventoryOpenFlag) == 0 && use.AutoEquip
                     && AutoEquipSlotLocked(player, items, ground.Item, shape) is var (equipRow, equipCell))
                 {
                     row = equipRow;
