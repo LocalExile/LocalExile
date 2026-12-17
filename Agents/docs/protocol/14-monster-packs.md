@@ -475,8 +475,9 @@ areas (WorldAreas `IsUniqueMapArea`: The Shaper's Realm, Tower of Ordeals, The B
 pool; ordinary maps with an empty list (Map2Tier10_3) do get one. The draw's only filter is "has a variety this server can write", which every caller can apply, so no
 two of them draw differently; a pack's members are filtered again where they are placed.
 
-Strand Wake Drowned use a scoped 60-cell calibration, capped by a shorter aggro range. Eight opening events from
-the older 3.29.3b capture support that range. Other emerge types retain 24; general AI parity remains unproven.
+Emerge monsters wake within 60 cells, capped by a shorter aggro range. Eight opening events of the older 3.29.3b
+capture (the Strand's Drowned, whose MaxAgroRange is 60) support that distance; every other emerge family uses the
+same 60 by extrapolation, and general AI parity remains unproven.
 
 ## Essence monolith
 
