@@ -181,21 +181,28 @@ public static partial class Game
         return id;
     }
 
-    static ProjectileSkillParameters SkillProjectileParameters(string effect, string profileId) =>
-        new((get, speed, arrows) => GatewayProjectileSkillProfiles.Resolve(effect, profileId, get, speed,
+    static ProjectileSkillParameters SkillProjectileParameters(string effect, string profileId)
+    {
+        static void WritePanelStats(ProjectileProfile profile, Action<uint, int> set, string effect)
+        {
+            if (GatewayProjectileSkillProfiles.IsKineticBlast(effect) && profile.ContactArea is { } area
+                && Stat.VirtualKinecticBlastNumberOfClusters is var key)
+                set(key, area.Count);
+            if (IsSpectralHelix(effect)) set(Stat.SpectralSpiralWeaponNumberOfBounces, profile.TerrainBounces);
+            if (effect == VaalLightningArrowEffect)
+                set(Stat.VirtualVaalLightningArrowNumberOfRedirects, profile.ZigZags);
+        }
+        return new((get, speed, arrows) => GatewayProjectileSkillProfiles.Resolve(effect, profileId, get, speed,
             Skills.IsAttack(Skills.EffectRow(effect)), arrows,
             baseId => Skills.IsVariantOf(Skills.EffectRow(effect), baseId)))
         {
-            PanelStats = (profile, stats) =>
+            PanelStats = (profile, stats) => WritePanelStats(profile, (key, value) =>
             {
-                if (GatewayProjectileSkillProfiles.IsKineticBlast(effect) && profile.ContactArea is { } area
-                    && Stat.VirtualKinecticBlastNumberOfClusters is var key)
-                    stats[key] = area.Count;
-                if (IsSpectralHelix(effect)) stats[Stat.SpectralSpiralWeaponNumberOfBounces] = profile.TerrainBounces;
-                if (effect == VaalLightningArrowEffect)
-                    stats[Stat.VirtualVaalLightningArrowNumberOfRedirects] = profile.ZigZags;
-            }
+                if (key is var stat) stats[stat] = value;
+            }, effect),
+            PanelStatsWrites = (profile, set) => WritePanelStats(profile, set, effect),
         };
+    }
 
     static ProjectileSkillDefinition SkillProjectileDefinition(string effect, string metadata,
         ProjectileSkillParameters parameters) => new(metadata, parameters)

@@ -465,7 +465,7 @@ public static partial class Game
     static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
     {
         if (after == 0 || after >= before || monster.MaxLife == 0) return;
-        int perQuarter = monster.Effects[Stat.GainFrenzyChargeForEachQuarterLifeRemoved];
+        int perQuarter = monster.Effects.GainFrenzyChargePerQuarterLifeValue;
         if (perQuarter <= 0) return;
         uint maximum = monster.MaxLife;
         int previousQuarter = (int)(4L * (maximum - Math.Min(before, maximum)) / maximum);

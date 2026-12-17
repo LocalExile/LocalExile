@@ -819,7 +819,11 @@ public static partial class Game
                 return StatSourceValues(player).GetValueOrDefault(key);
     }
 
-    public static double PlayerActionFactor(Player player) => Math.Max(.01, EffectivePlayerActionFactor(player));
+    public static double PlayerActionFactor(Player player)
+    {
+        double factor = Math.Max(.01, EffectivePlayerActionFactor(player));
+        return SkillDynamic.Tracker is null ? factor : SkillDynamic.RecordDouble(SkillDynamicKey.ActionFactor, factor);
+    }
 
     static double EffectivePlayerActionFactor(Player player)
     {

@@ -1043,7 +1043,8 @@ public static partial class Game
     /// apply to Effect of your Link Skill Buffs on your Mercenary"). Can be negative when light radius is reduced.</summary>
     public static int AdditiveLightRadiusPct(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        bool phased = player.IsPhasing || stats.GetValueOrDefault(Stat.PhaseThroughObjects) != 0;
+        bool phased = SkillDynamic.RecordBool(SkillDynamicKey.Phasing, player.IsPhasing)
+            || stats.GetValueOrDefault(Stat.PhaseThroughObjects) != 0;
         int mapLight = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
         return ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.LightRadiusPlusPct)
             + (phased ? stats.GetValueOrDefault(Stat.LightRadiusPlusPctWhilePhased) : 0)

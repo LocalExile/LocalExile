@@ -242,7 +242,8 @@ A normal monster killed by a big cold hit shatters: nothing spreads from it, and
 Its buffs go (`0x01c2 monster …`) only if it already showed ailments from an earlier hit; a one-hit kill sends none.
 
 For Glacial Wave, allocate build B, give the attack the same lightning (Stormy Seas makes it cold) and chill a
-monster: its `0x01b1 player hit by monster` lines drop by half the chill, and your hits on it rise by the chill.
+monster: with `Game_TRACE=combat,hits` its `0x01b1 player hit by monster` lines drop by half the chill, and your
+hits on it rise by the chill (the per-victim hit lines need `hits`).
 For Brine Bound, allocate build C and let monsters hit you: about half of them freeze for one second (frozen icon,
 `0x01c1 monster … Freeze`), and a cold monster's critical hit does not freeze you.
 For monster flee, any build's four small nodes give 20%; `/set_stat global_hit_causes_monster_flee_% 100` makes every

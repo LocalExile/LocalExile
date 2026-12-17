@@ -26,10 +26,11 @@ public static partial class Game
         return (hand.Bow || WeaponFor(player).WieldingWand) && WeaponRestricted(player, gem.Effect) is null;
     }
 
-    public static int TotemLimit(Player player, ushort skill)
+    public static int TotemLimit(Player player, ushort skill) => TotemLimit(player, skill, SupportedStats(player, skill));
+
+    internal static int TotemLimit(Player player, ushort skill, IReadOnlyDictionary<uint, int> stats)
     {
         var gem = SupportedSkill(player, skill);
-        var stats = SupportedStats(player, skill);
         int limit = TotemAllowance(player, gem.Effect, gem.Stats, stats);
         return GolemStat(stats, Stat.Maximum1TotemAtATime) == 0 ? limit : Math.Min(1, limit);
     }
@@ -83,9 +84,10 @@ public static partial class Game
         return ((int)Math.Round(from.X + dx * scale), (int)Math.Round(from.Y + dy * scale));
     }
 
-    public static double TotemTargetRange(Player player, ushort skill)
+    public static double TotemTargetRange(Player player, ushort skill) => TotemTargetRange(player, skill, SupportedStats(player, skill));
+
+    internal static double TotemTargetRange(Player player, ushort skill, IReadOnlyDictionary<uint, int> stats)
     {
-        var stats = SupportedStats(player, skill);
         int basis = GolemStat(stats, Stat.BaseTotemRange);
         return (basis > 0 ? basis : 60) * Math.Max(0, 1 + GolemStat(stats, Stat.TotemRangePlusPct) / 100d);
     }

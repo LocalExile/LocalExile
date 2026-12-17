@@ -804,7 +804,11 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         {
             Rules.RetireFlameblastLocked(player, player.ChannelGeneration);
             Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
-            player.PaidChannel = null;
+            if (player.PaidChannel is not null)
+            {
+                player.PaidChannel = null;
+                Rules.SkillDynamic.MarkChanged(player, Rules.SkillDynamicKey.PaidChannel);
+            }
         }
         player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
             player.ChaosDotBypassCarry = player.ChaosDotManaCarry = player.LightningGroundDotCarry = 0;

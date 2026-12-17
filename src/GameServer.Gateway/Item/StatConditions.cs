@@ -915,6 +915,7 @@ public static class StatConditions
             Volatile.Write(ref _globalConditions, null);
             _leagueConditions.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
         }
     }
 
@@ -929,6 +930,7 @@ public static class StatConditions
             Volatile.Write(ref _globalConditions, null);
             _leagueConditions.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasOverlays, 0);
             global::RecentEvents.ReplaceTableExtraWindows([]);
         }
@@ -971,6 +973,7 @@ public static class StatConditions
             Volatile.Write(ref _globalConditions, null);
             _leagueConditions.Clear();
             Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasOverlays, 1);
         }
         var handle = new OverlayHandle(entry);
@@ -998,6 +1001,7 @@ public static class StatConditions
                     Volatile.Write(ref _globalConditions, null);
                     _leagueConditions.Clear();
                     Interlocked.Increment(ref _tableRevision);
+            SourceRevisionClock.Bump();
                     Volatile.Write(ref _hasOverlays, _overlays.Count > 0 ? 1 : 0);
                 }
             }

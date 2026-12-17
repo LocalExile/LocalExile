@@ -4,6 +4,15 @@ using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
+/// <summary>One monotonic stamp for every provider revision the player stat-source caches depend on. Providers bump it
+/// when they change; caches compare one volatile read instead of summing every provider's revision.</summary>
+public static class SourceRevisionClock
+{
+    static long _value;
+    public static long Value => Volatile.Read(ref _value);
+    public static void Bump() => Interlocked.Increment(ref _value);
+}
+
 /// <summary>A point where the framework hands over to the league's code, the modules and the mods, in the Gateway's own types: the one
 /// hook system. The owner is the subscriber's id. A league's code runs for its own league's connections, a module's for the connections
 /// whose league lists it, a mod's in every league, or only in the leagues that list it when its mod.json says so. They run in
@@ -48,10 +57,14 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             return s.Insert(at, subscriber);
         });
         Interlocked.Increment(ref _revision);
+        SourceRevisionClock.Bump();
         return new Subscription(() =>
         {
             if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Id == subscriber.Id)))
+            {
                 Interlocked.Increment(ref _revision);
+                SourceRevisionClock.Bump();
+            }
         });
     }
 
@@ -109,7 +122,10 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     void GameEventOwners.IOwned.Release(string owner, int rank)
     {
         if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Owner == owner && e.Rank == rank)))
+        {
             Interlocked.Increment(ref _revision);
+            SourceRevisionClock.Bump();
+        }
     }
 
     int GameEventOwners.IOwned.Count(string owner) => _subscribers.Count(e => e.Owner == owner);
@@ -1611,6 +1627,36 @@ public static class GameEvents
             if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
+    public sealed class PlayerHitMonsterCache
+    {
+        internal GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static void RunPlayerHitMonsterCached(Player player, uint targetId, SpawnedMonster monster, double now,
+        ref PlayerHitMonsterCache? cache)
+    {
+        var snapshot = PlayerHitMonster.Snapshot;
+        if (snapshot.IsEmpty) return;
+        if (GameEventOwners.HasLeagueModOverrides)
+        {
+            RunPlayerHitMonster(player, targetId, monster, now);
+            return;
+        }
+        var league = Program.LeagueFor(player);
+        long revision = PlayerHitMonster.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber>(snapshot.Length);
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].AppliesTo(league, player)) list.Add(snapshot[i]);
+            cache = new PlayerHitMonsterCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) runs[i].Run(player, targetId, monster, now);
+    }
+
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
     {
         var snapshot = MonsterHitTaken.Snapshot;
@@ -1718,7 +1764,44 @@ public static class GameEvents
 
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (subscriber.AppliesTo(league, player))
+                rolled = subscriber.Run(player, playerStats, monster, rolled);
+        }
+        return rolled;
+    }
+
+    /// <summary>Applicable OutgoingDamage subscribers captured for a sweep snapshot. Rebuilt when the event's
+    /// subscriptions change; league-mod overrides that depend on player state fall back to the per-hit path.</summary>
+    public sealed class OutgoingDamageCache
+    {
+        internal GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static DamagePacket WithOutgoingDamageCached(ref OutgoingDamageCache? cache, Player player,
+        IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
+    {
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        if (GameEventOwners.HasLeagueModOverrides) return WithOutgoingDamage(player, playerStats, monster, rolled);
+        var league = Program.LeagueFor(player);
+        long revision = OutgoingDamage.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber>(subscribers.Length);
+            for (int i = 0; i < subscribers.Length; i++)
+                if (subscribers[i].AppliesTo(league, player)) list.Add(subscribers[i]);
+            cache = new OutgoingDamageCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) rolled = runs[i].Run(player, playerStats, monster, rolled);
         return rolled;
     }
 

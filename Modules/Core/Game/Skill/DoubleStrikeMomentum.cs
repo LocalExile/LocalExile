@@ -24,15 +24,26 @@ public static partial class Game
         else
             player.Area.Buffs.Clear(player.Id, DoubleStrikeStagesBuffRow, player.Id);
         player.PlayerSkillsCache = null;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.DoubleStrikeStages);
         if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
     }
 
-    static DoubleStrikeMomentumState? RefreshDoubleStrikeMomentum(Player player, double now)
+    // Read-only: the current momentum state's stages, or null when the state no longer applies. Clearing belongs to
+    // the frame/use paths (RefreshDoubleStrikeMomentum/BeginDoubleStrikePair, Player death/area change).
+    static DoubleStrikeMomentumState? CurrentDoubleStrikeMomentum(Player player, double now)
     {
         if (!DoubleStrikeMomentum.TryGetValue(player, out var state)) return null;
         if (state.Area != player.Area || state.Epoch != player.ProjectileEpoch || state.Walk != player.Walk
             || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || state.Travel != player.Walk.ObserveTravel(now) || player.Walk.Moving(now))
+            return null;
+        return state;
+    }
+
+    static DoubleStrikeMomentumState? RefreshDoubleStrikeMomentum(Player player, double now)
+    {
+        if (!DoubleStrikeMomentum.TryGetValue(player, out var state)) return null;
+        if (CurrentDoubleStrikeMomentum(player, now) is null)
         {
             ClearDoubleStrikeMomentum(player);
             return null;
@@ -47,11 +58,22 @@ public static partial class Game
         if (state.Stages > 0)
         {
             if (state.Area == player.Area) ShowDoubleStrikeStages(player, 0);
-            else player.PlayerSkillsCache = null;
+            else
+            {
+                player.PlayerSkillsCache = null;
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.DoubleStrikeStages);
+            }
         }
     }
 
-    static int DoubleStrikeStageCount(Player player, double now) => RefreshDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+    internal static long DoubleStrikeStagesToken(Player player, double now) => CurrentDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+
+    static int DoubleStrikeStageCount(Player player, double now)
+    {
+        int stages = CurrentDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.DoubleStrikeStages, stages);
+        return stages;
+    }
 
     static void BeginDoubleStrikePair(Player player, int maximum, double now)
     {

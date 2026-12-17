@@ -180,8 +180,8 @@ public static partial class Game
             EnqueueMonsterThorns(player, DamageType.Cold, minimum, maximum, "Cold Thorns");
         }
         // Fire Enrage burns whoever hits the monster while it stands.
-        if (monster.Effects[Stat.MaximumFireDamageToReturnWhenHit] is > 0 and var most)
-            EnqueueMonsterThorns(player, DamageType.Fire, Math.Clamp(monster.Effects[Stat.MinimumFireDamageToReturnWhenHit], 0, most), most, "Fire Enrage");
+        if (monster.Effects.MaxFireThorns is > 0 and var most)
+            EnqueueMonsterThorns(player, DamageType.Fire, Math.Clamp(monster.Effects.MinFireThorns, 0, most), most, "Fire Enrage");
         if (MonsterSkills.ActiveSkillBuff(monster, 2442, now) is not null)
             QueueLightningReprisalLocked(player, monster, now);
     }

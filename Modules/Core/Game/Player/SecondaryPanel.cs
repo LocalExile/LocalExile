@@ -23,7 +23,8 @@ public static partial class Game
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
         var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
             AdditionalLifeCostPercent(SkillCostScopeFor(SkillsFor(player), supported), playerStats, supported.Stats));
-        var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
+        var merged = new SkillStatMap(playerStats, BuildScopeOf(player)?.CurrentTracker);
+        MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
             SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
         int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
         Func<uint, int> rawGet = lifeCostChaos <= 0 ? get : stat =>
@@ -41,6 +42,7 @@ public static partial class Game
             var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
                 : player.Auras.Values.FirstOrDefault(a => a.IsHerald
                     && (a.Effect == supported.Effect || AuraCatalog.Family(a.EffectId) == AuraCatalog.Family(effectId)));
+            if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.AuraSummary, AuraSummaryToken(player));
             heraldMore = HeraldLifeReservationDamageMore(player, heraldAura, playerStats);
         }
         var raw = SecondaryRawHit(player, supported, secondaryBase, rawGet);
@@ -67,6 +69,28 @@ public static partial class Game
         rows.AddRange(AilmentPanelStats.Compute(new("secondary", Spell: false),
             raw, conversion, get, herald));
         return rows;
+    }
+
+    internal static long AuraSummaryToken(Player player)
+    {
+        long hash = 1469598103934665603L;
+        foreach (var aura in player.Auras.Values)
+        {
+            if (!aura.IsHerald) continue;
+            hash = (hash ^ (long)aura.SkillId) * 1099511628211L;
+            hash = (hash ^ (long)aura.Effect) * 1099511628211L;
+            hash = (hash ^ (long)StringComparer.Ordinal.GetHashCode(aura.EffectId)) * 1099511628211L;
+            hash = (hash ^ (long)aura.ManaFlat) * 1099511628211L;
+            hash = (hash ^ (long)aura.ManaPercent) * 1099511628211L;
+            hash = (hash ^ (long)aura.LifeFlat) * 1099511628211L;
+            hash = (hash ^ (long)aura.LifePercent) * 1099511628211L;
+            hash = (hash ^ (long)aura.ReservationEfficiencyPct) * 1099511628211L;
+            hash = (hash ^ (aura.ReservesLife ? 1L : 0L)) * 1099511628211L;
+            hash = (hash ^ (aura.FixedLifeReservation ? 1L : 0L)) * 1099511628211L;
+            hash = (hash ^ (aura.FixedManaReservation ? 1L : 0L)) * 1099511628211L;
+            hash = (hash ^ (aura.AffectsSelf ? 1L : 0L)) * 1099511628211L;
+        }
+        return hash;
     }
 
     static DamagePacket SecondaryRawHit(Player player, SupportedGem gem, DamagePacket basis, Func<uint, int> get) =>

@@ -2372,10 +2372,13 @@ public static partial class Game
         return seconds > 0 ? Math.Min(delay, Math.Max(0, seconds - frameSeconds)) : delay;
     }
 
-    public static bool MonsterPresent(Player player, uint id, SpawnedMonster m) =>
-        CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null && !m.Dead && m.Life > 0
-        && m.Binding is { } binding && binding.Id == id && ReferenceEquals(binding.Area, player.Area)
-        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m);
+    public static bool MonsterPresent(Player player, uint id, SpawnedMonster m)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+            || m.Dead || m.Life == 0 || m.Binding is not { } binding || binding.Id != id) return false;
+        var area = player.Area;
+        return ReferenceEquals(binding.Area, area) && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
+    }
 
     // Apply the stage effect and end recovery on the area game clock, at the actual send gate. Hot-reloaded
     // workers resume the same deadlines and one-shot state; a pause cannot consume the remaining stage time.

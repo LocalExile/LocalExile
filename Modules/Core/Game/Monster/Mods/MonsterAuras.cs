@@ -199,7 +199,8 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
-    static readonly RuleTable<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static readonly Store<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static volatile bool AnyTemporalShields;
     static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
@@ -320,7 +321,7 @@ public static partial class Game
         if ((flags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
         {
             state.HasTemporalShield = true;
-            AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+            AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
         }
     }
 
@@ -329,9 +330,9 @@ public static partial class Game
     public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt,
         bool hitContact = true)
     {
-        bool temporal = AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
+        bool temporal = AnyTemporalShields && AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
         Dictionary<uint, MonsterCastShield>? shields = null;
-        bool cast = hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
+        bool cast = AnyMonsterCastShield && hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
         if (!temporal && !cast) return false;
         int radius = m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius];
         double now = AreaTime(player);
@@ -393,7 +394,7 @@ public static partial class Game
                 if ((flags & MonsterAuraFlags.Temporal) != 0 && !created.HasTemporalShield)
                 {
                     created.HasTemporalShield = true;
-                    AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                    AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
                 }
             }
             else
@@ -1044,7 +1045,7 @@ public static partial class Game
             if ((state.CarrierFlags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
             {
                 state.HasTemporalShield = true;
-                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
             }
         }
         if (radius > 0)
@@ -1054,7 +1055,7 @@ public static partial class Game
             if (!state.HasEncounterShield)
             {
                 state.HasEncounterShield = true;
-                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
             }
         }
         else

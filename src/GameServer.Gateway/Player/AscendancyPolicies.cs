@@ -101,6 +101,7 @@ public static class AscendancyPolicies
 
     public static void SelectionChanged(Player player)
     {
+        SourceRevisionClock.Bump();
         // Bind only after a successful durable/runtime change, never while validating a prospective choice.
         // Failed optional choices leave ordinary characters outside optional-module retirement.
         if (player.Character.MainAscendancy.Selection is null || player.Character.MainAscendancy.Selection.Family == AscendancyFamily.Normal)
