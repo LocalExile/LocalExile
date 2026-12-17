@@ -1322,6 +1322,8 @@ public static class BossKits
         if (effect == MercenaryBaneEffect)
             return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
+        if (effect == MercenaryWildStrikeEffect)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryFrostBladesEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
                 Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };

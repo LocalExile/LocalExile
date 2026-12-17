@@ -350,9 +350,9 @@ public static partial class Game
     // another action may start on the actor while this shot is in flight. Scripted releases retain their own recipe.
     public static MonsterAttack MonsterAttackForSequence(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence)
     {
-        if (attack.Effect == VaalGargantuanWildStrike)
+        if (attack.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect && attack.WildStrikeElement is null)
         {
-            int percent = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), VaalGargantuanWildStrike, monster.Level),
+            int percent = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), attack.Effect!.Value, monster.Level),
                 Stat.ElementalStrikePhysicalDamagePctToConvert);
             if (percent > 0)
             {
@@ -360,6 +360,7 @@ public static partial class Game
                 attack = attack with
                 {
                     Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element, percent)),
+                    WildStrikeElement = element,
                 };
             }
         }
@@ -3001,7 +3002,7 @@ public static partial class Game
             if (factor == 0) return false;
             begunSeconds = MonsterSwingSeconds(player, m, begun) / factor;
             begunSeq = m.Sequence;
-            if (a.Effect is VaalGargantuanWildStrike or VaalFallenElementalHit) a = MonsterAttackForSequence(player, m, a, begunSeq);
+            if (a.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect or VaalFallenElementalHit) a = MonsterAttackForSequence(player, m, a, begunSeq);
             if (m.Variety?.Row == 6207 && a.Effect == 5940)
             {
                 await DoubleSlash(player, id, m, a, action, begun, begunSeconds, player.Walk.Position(begun), begunSeq);

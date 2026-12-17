@@ -152,6 +152,8 @@ public static partial class Game
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
+            var melee = hit.Attack.Effect == MercenaryWildStrikeEffect
+                ? MonsterAttackForSequence(player, hit.Monster, hit.Attack, MonsterActionSequence) : hit.Attack;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, melee, now))
                 GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);

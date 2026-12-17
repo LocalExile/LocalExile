@@ -1036,6 +1036,41 @@ public static partial class Game
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 
+    static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
+    {
+        var area = player.Area;
+        int action = source.ActionGeneration;
+        if (sequence == MonsterActionSequence) sequence = source.Sequence;
+        var origin = ProjectileSession.Vector(at);
+        var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
+        var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        // shortcut: flights arbitrate contact per connection, use an area-owned volley if peers overlap one path.
+        ProjectilesFor(player).Enqueue(() => Task.WhenAll(peers.Select(Release)));
+
+        Task Release(Player peer)
+        {
+            if (peer.PlayerUpdatesState is not PlayerUpdatesState updates) return Task.CompletedTask;
+            return AsPlayer(peer, updates, () =>
+            {
+                using var mutation = ProjectileMutation(peer);
+                if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
+                    || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
+                var session = ProjectilesFor(peer);
+                var use = MonsterProjectileUse(session, id, source, shot, projectile, action,
+                    orderedAim: aim, sequence: sequence, releasedFrom: at);
+                use = use with
+                {
+                    Origin = origin, Aim = origin + direction,
+                    Payload = ((HostileProjectileOffense)use.Payload!) with { ExcludedTargetId = primary },
+                };
+                session.ReleaseNow(configure?.Invoke(use) ?? use);
+                return Task.CompletedTask;
+            });
+        }
+    }
+
     public static MonsterHitOutcome? CommitHostilePlayerHitLocked(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
