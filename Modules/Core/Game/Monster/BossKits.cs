@@ -1315,6 +1315,15 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == MercenaryFlameblastEffect)
+        {
+            int stages = Math.Max(1, Get(Stat.FlameblastMaximumStages));
+            double stageSeconds = catalog.CastTimeMs(effect) / 1000d
+                / Math.Max(.01, 1 + ((double)Get(Stat.CastSpeedPlusPct) + Get(Stat.BaseCastSpeedPlusPct)) / 100)
+                / Math.Max(.01, 1 + Get(Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d);
+            return attack with { Seconds = Math.Max(.01, stageSeconds), Projectile = null, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(FlameblastRelease(stats, stages).BaseRadius, Get, spell: true) };
+        }
         if (effect == Game.MercenaryShockNovaEffect)
         {
             double radius = SkillArea.Radius(Game.ShockNovaRadius, Get, spell: true);

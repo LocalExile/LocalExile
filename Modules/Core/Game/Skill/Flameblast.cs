@@ -1,5 +1,42 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
+    internal const int MercenaryFlameblastEffect = 3105;
+
+    static int MercenaryFlameblastStages(Player player, SpawnedMonster monster) =>
+        Math.Max(1, NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), MercenaryFlameblastEffect, monster.Level),
+            Stat.FlameblastMaximumStages));
+
+    static async Task RunMercenaryFlameblast(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double stageSeconds, (int X, int Y) centre)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryFlameblastEffect, monster.Level).Stats;
+        int maximum = MercenaryFlameblastStages(player, monster);
+        double areaScale = monster.Effects.AreaScaleFactor;
+        int stages = 0;
+        while (stages < maximum)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + (stages + 1) * stageSeconds))
+                return;
+            stages++;
+            // shortcut: release if the aimed target escapes the full area, until native AI timing is available.
+            if (Dist(centre, player.Walk.Position(AreaTime(player))) > attack.AreaRadius * areaScale) break;
+        }
+        if (!await SendMonsterAction(player, id, monster, action, () =>
+        {
+            monster.BusyUntil = AreaTime(player) + player.LockstepActionTail;
+            return InstanceProtocol.ChannelFinished(id, sequence);
+        })) return;
+
+        System.Diagnostics.Debug.Assert(stages >= 1 && stages <= maximum);
+        var (baseRadius, hit, ailments) = FlameblastRelease(stats, stages);
+        double radius = SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true) * areaScale;
+        var explosion = attack with { Damage = attack.Damage.Scale(hit),
+            DamagingAilmentFactor = attack.DamagingAilmentFactor * (hit > 0 ? ailments / hit : 1) };
+        await MonsterAreaHit(player, id, monster, explosion, action, centre, radius, sequence);
+    }
+
     static readonly RuleTable<Player, FlameblastChannel> FlameblastChannels = new();
 
     sealed class FlameblastChannel(SupportedGem source, ushort skill, int action, int generation, int epoch,
@@ -133,7 +170,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
-    static (int BaseRadius, double HitMore, double AilmentMore) FlameblastRelease(IReadOnlyDictionary<uint, int> stats, int stages)
+    internal static (int BaseRadius, double HitMore, double AilmentMore) FlameblastRelease(IReadOnlyDictionary<uint, int> stats, int stages)
     {
         int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
         return (Math.Max(0, baseRadius + (stages - 1) * stats.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage)),

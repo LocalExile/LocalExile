@@ -194,6 +194,12 @@ public static partial class Game
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
+        if (effect == MercenaryFlameblastEffect)
+        {
+            var stats = NativeMonsterSkillStats(catalog, effect, (byte)level);
+            return [.. own, (Stat.FlameblastMaximumStages, NativeMonsterStat(stats, Stat.FlameblastMaximumStages)),
+                (Stat.VaalFlameblastRadiusPlusPerStage, NativeMonsterStat(stats, Stat.VaalFlameblastRadiusPlusPerStage))];
+        }
         if (effect == MercenaryStaticStrikeEffect)
         {
             var stats = GolemData.Skill(catalog, effect, level).Stats;
