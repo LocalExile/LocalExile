@@ -437,7 +437,7 @@ public static partial class Game
                 Bleed = spec.Damage.Bleed with { Min = group.BleedMin * ailments, Max = group.BleedMax * ailments,
                     CriticalMin = group.BleedCritMin * ailments, CriticalMax = group.BleedCritMax * ailments },
                 Poison = group.ExplosionPoison(ailments),
-                AlwaysHits = true, AccuracyProfile = null, ProjectileAttack = false, DirectAttackContact = false,
+                AlwaysHits = true, AccuracyProfile = null, ProjectileAttack = true, DirectAttackContact = false,
                 ExplosiveFuse = null, Spider = null, SpiderArea = null, VsBlinded = null,
                 HitPacket = false, MirageSource = null
             };
