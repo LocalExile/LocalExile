@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Projectiles;
 using WalkEstimator = GameServer.Core.World.WalkEstimator;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
@@ -170,7 +171,11 @@ public sealed class MonsterPlacedObjects
         double Radius, double Until, bool Drawn, bool UsesEffectObject = false)
     {
         public IReadOnlySet<string>? CombatParticipants { get; init; }
+        public double LingerSeconds { get; init; }
+        public GroundMotion? Motion { get; init; }
     }
+
+    public sealed record GroundMotion(ProjectileVector Centre, double LastStep, double CellsPerSecond);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -206,7 +211,10 @@ public sealed record MonsterSkillUse(MonsterSkillShape Shape, ushort BuffRow, do
 /// long. <paramref name="ClientDrawn"/>: the skill's own action draws it (a Fire Trap's burning ground, on the trap), so the
 /// server sends no object of its own and keeps the drawing object while it lasts.</summary>
 public sealed record MonsterGroundSpec(string Type, int ArtVariation, IReadOnlyDictionary<uint, int> Stats, double Radius,
-    double Seconds, bool ClientDrawn = false);
+    double Seconds, bool ClientDrawn = false)
+{
+    public double LingerSeconds { get; init; }
+}
 
 /// <summary>A debuff a monster skill puts on the player it hits (Game.PlayerDebuffs): a BuffDefinitions row, the stats it
 /// gives the player and how long it lasts.</summary>
@@ -237,6 +245,7 @@ public sealed class MonsterFirstBlow(int more)
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
@@ -277,6 +286,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
+    public DamageType? WildStrikeElement { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -325,6 +335,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// attack's contact and lands its hit when it reaches the player (Program.ProjectileHostile.cs). Null keeps the
     /// instant contact at half the attack time.</summary>
     public SkillCatalog.MonsterProjectileInfo? Projectile { get; init; }
+    /// <summary>Extra projectiles added to a shaped non-projectile area skill (a rain/arrow-area skill without a
+    /// MonsterProjectileInfo): its contact handler adds these to the action's own projectile count.</summary>
+    public int AdditionalProjectiles { get; init; }
     /// <summary>A summoning skill (SkillCatalog.MonsterSummon, the Labyrinth's Immolator): its action brings monsters
     /// ahead of the summoner instead of a hit (Program.MonsterSwing). Null for an attack.</summary>
     public SkillCatalog.MonsterSummonInfo? Summon { get; init; }
@@ -488,6 +501,10 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public bool IsWildRogueExile { get; set; }
+    /// <summary>Set while <see cref="Game"/> holds an active monster Aegis state for this monster, avoiding a
+    /// per-hit table lookup for the ordinary monsters that have none.</summary>
+    public bool HasMonsterAegis { get; set; }
     public IReadOnlySet<string>? CombatParticipants { get; set; }
 
     public bool CanFight(Player player) =>

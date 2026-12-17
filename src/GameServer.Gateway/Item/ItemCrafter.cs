@@ -50,7 +50,12 @@ public static class ItemCrafter
     /// needs a higher item level by each mod's "level".
     /// </summary>
     public static IEnumerable<JsonObject> Catalog(ItemCatalog items, ItemRolls rolls, BenchCrafting bench, StatDescriptions descriptions,
-        string folder = "data")
+        string folder = "data") => Catalog(items, rolls, bench, descriptions, null, folder);
+
+    /// <summary>The catalog with the selectable uniques added (the "unique" lines). Passing no UniqueCatalog keeps the
+    /// older output's lines (additive mod fields, such as unscalable and scalable, still appear).</summary>
+    public static IEnumerable<JsonObject> Catalog(ItemCatalog items, ItemRolls rolls, BenchCrafting bench, StatDescriptions descriptions,
+        UniqueCatalog? uniques, string folder = "data")
     {
         var classNames = LoadClassNames(folder);
         var bases = items.All.Where(t => Craftable(items, t)).ToList();
@@ -129,6 +134,140 @@ public static class ItemCrafter
         var itemDomains = bases.Select(t => t.ModDomain).Concat([9, 16, 26, 28, 41, 42]).ToHashSet();
         CollectSources(items, itemDomains, mods, modSources, legacyMods);
 
+        var uniqueLines = new List<JsonObject>();
+        if (uniques is not null)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var definition in uniques.All)
+            {
+                foreach (var (selectable, resolved) in uniques.Selectable(definition))
+                {
+                    var templateRandom = new Random(0);
+                    var resolvedForTemplate = uniques.ResolveVariant(resolved, templateRandom);
+                    var template = uniques.Create(resolvedForTemplate, templateRandom);
+                    if (template is null || items.ByHash(template.TypeHash) is not { } type) continue;
+                    if (!seen.Add(selectable + "\u0000" + type.Id)) continue;
+                    var roll = uniques.RollsOf(template);
+                    var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolvedForTemplate.Name, items.Mods).ToDictionary(s => s.Index);
+                    var rollPools = uniques.RollPools(resolvedForTemplate);
+                    var rollLines = new JsonArray();
+                    foreach (var pool in rollPools)
+                    {
+                        var options = new JsonArray();
+                        foreach (var option in pool.Options)
+                        {
+                            var optionMod = option.Mod;
+                            mods.TryAdd(optionMod.Id, optionMod);
+                            var optionRanges = new JsonArray();
+                            var optionValues = new JsonArray();
+                            for (int i = 0; i < (option.Values?.Length ?? optionMod.Stats.Count); i++)
+                            {
+                                int min, max;
+                                if (option.Values is { } fixedValues)
+                                    min = max = fixedValues[i];
+                                else
+                                {
+                                    (min, max) = UniqueCatalog.RollOf(resolved, optionMod, pool.Section, i)
+                                        ?? optionMod.RangeAt(i);
+                                    if (min > max) (min, max) = (max, min);
+                                }
+                                optionRanges.Add((JsonNode)new JsonArray(min, max));
+                                optionValues.Add(JsonValue.Create(max));
+                            }
+                            var optionLine = new JsonObject
+                            {
+                                ["id"] = optionMod.Id,
+                                ["values"] = optionValues,
+                                ["ranges"] = optionRanges,
+                            };
+                            if (option.Weight != 1) optionLine["weight"] = option.Weight;
+                            if (option.Label is not null) optionLine["label"] = option.Label;
+                            options.Add(optionLine);
+                        }
+                        var rollLine = new JsonObject
+                        {
+                            ["section"] = pool.Section.ToString().ToLowerInvariant(),
+                            ["count"] = pool.Count,
+                        };
+                        if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
+                        if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
+                        rollLine["options"] = options;
+                        rollLines.Add(rollLine);
+                    }
+                    var drawnRolls = DrawnRolls(template, rollPools, items);
+                    var uniqueMods = new JsonArray();
+                    for (int modIndex = 0; modIndex < template.Mods.Count; modIndex++)
+                    {
+                        var m = template.Mods[modIndex];
+                        if (items.Mods.ByHash(m.Hash) is not { } mod) continue;
+                        mods.TryAdd(mod.Id, mod);
+                        var ranges = new JsonArray();
+                        for (int i = 0; i < mod.Stats.Count; i++)
+                        {
+                            var (min, max) = roll?.Invoke(mod, m.Section, i) ?? mod.RangeAt(i);
+                            if (min > max) (min, max) = (max, min);
+                            if (i < m.Values.Count && (m.Values[i] < min || m.Values[i] > max)) (min, max) = (m.Values[i], m.Values[i]);
+                            ranges.Add((JsonNode)new JsonArray(min, max));
+                        }
+                        var entry = new JsonObject
+                        {
+                            ["id"] = mod.Id,
+                            ["section"] = m.Section.ToString().ToLowerInvariant(),
+                            ["values"] = new JsonArray([.. m.Values.Select(v => JsonValue.Create(v))]),
+                            ["ranges"] = ranges,
+                        };
+                        if (foulbornBySlot.TryGetValue(modIndex, out var slot))
+                        {
+                            var options = new JsonArray();
+                            foreach (var option in slot.Options.DistinctBy(o => o.Id))
+                            {
+                                mods.TryAdd(option.Id, option);
+                                var optionRanges = new JsonArray();
+                                var optionValues = new JsonArray();
+                                for (int i = 0; i < option.Stats.Count; i++)
+                                {
+                                    var (min, max) = option.RangeAt(i);
+                                    if (min > max) (min, max) = (max, min);
+                                    optionRanges.Add((JsonNode)new JsonArray(min, max));
+                                    optionValues.Add(JsonValue.Create(max));
+                                }
+                                options.Add(new JsonObject
+                                {
+                                    ["id"] = option.Id,
+                                    ["values"] = optionValues,
+                                    ["ranges"] = optionRanges,
+                                });
+                            }
+                            if (options.Count > 0) entry["foulborn"] = options;
+                        }
+                        if (drawnRolls.TryGetValue(modIndex, out int rollIndex)) entry["roll"] = rollIndex;
+                        uniqueMods.Add(entry);
+                    }
+                    var states = new JsonArray();
+                    if (template.Corrupted) states.Add(JsonValue.Create("corrupted"));
+                    if (template.Mirrored) states.Add(JsonValue.Create("mirrored"));
+                    if (template.Synthesised) states.Add(JsonValue.Create("synthesised"));
+                    if (template.Split) states.Add(JsonValue.Create("split"));
+                    foreach (var influence in Influences)
+                        if ((template.Influences & influence) != 0) states.Add(JsonValue.Create(influence.ToString().ToLowerInvariant()));
+                    var uniqueLine = new JsonObject
+                    {
+                        ["type"] = "unique",
+                        ["name"] = selectable,
+                        ["base"] = type.Id,
+                        ["class"] = type.Class,
+                        ["itemLevel"] = template.ItemLevel,
+                        ["states"] = states,
+                        ["fractured"] = template.FracturedCount,
+                        ["volatile"] = GameEvents.ResolveItemVolatileCorruptionAccepted(items, template) ?? false,
+                        ["mods"] = uniqueMods,
+                    };
+                    if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    uniqueLines.Add(uniqueLine);
+                }
+            }
+        }
+
         foreach (var c in bases.Select(t => t.Class).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             yield return new JsonObject { ["type"] = "class", ["id"] = c, ["name"] = classNames.GetValueOrDefault(c, c) };
         foreach (var p in poolLines) yield return p;
@@ -148,12 +287,14 @@ public static class ItemCrafter
                 ["tags"] = new JsonArray([.. m.Tags.Order(StringComparer.Ordinal).Select(g => JsonValue.Create(g))]),
                 ["sources"] = new JsonArray([.. (modSources.GetValueOrDefault(m.Id) ?? []).Order(StringComparer.Ordinal).Select(s => JsonValue.Create(s))]),
                 ["legacy"] = legacyMods.Contains(m.Id),
+                ["unscalable"] = m.Unscalable,
                 ["stats"] = new JsonArray([.. m.Stats.Select((s, i) => (JsonNode)new JsonObject
                 {
-                    ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max,
+                    ["id"] = s.Name, ["min"] = m.RangeAt(i).Min, ["max"] = m.RangeAt(i).Max, ["scalable"] = s.Scalable,
                 })]),
             };
         foreach (var b in baseLines) yield return b;
+        foreach (var u in uniqueLines) yield return u;
         var described = new HashSet<StatDescriptions.Description>(ReferenceEqualityComparer.Instance);
         foreach (var stat in mods.Values.SelectMany(m => m.Stats).Select(s => s.Name).Concat(themeStats).Distinct(StringComparer.Ordinal))
             if (descriptions.For(stat) is { } d && described.Add(d))
@@ -356,10 +497,17 @@ public static class ItemCrafter
         return names;
     }
 
-    /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md).</summary>
+    /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md). Unique and
+    /// Foulborn are init properties rather than positional parameters to keep the original compiled constructor.</summary>
     public sealed record Spec(string Base, string? Rarity = null, int? ItemLevel = null, int? Quality = null, bool Identified = true,
         IReadOnlyList<string>? States = null, int Fractured = 0, IReadOnlyList<uint>? Name = null, string? Sockets = null,
-        IReadOnlyList<SpecMod>? Mods = null);
+        IReadOnlyList<SpecMod>? Mods = null)
+    {
+        /// <summary>Creates an authentic unique instead of a normal item (<see cref="UniqueCatalog.Find"/> name).</summary>
+        public string? Unique { get; init; }
+        /// <summary>Marks the created unique Foulborn (the unique must have a Foulborn version).</summary>
+        public bool? Foulborn { get; init; }
+    }
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -373,41 +521,84 @@ public static class ItemCrafter
     /// A cluster jewel whose mods do not say how many passives it adds keeps the enchantments a new one has, since it
     /// is nothing without them.
     /// </summary>
-    public static Item? Build(ItemCatalog items, ItemRolls rolls, string json, int level, Random random, out string? error)
+    public static Item? Build(ItemCatalog items, ItemRolls rolls, string json, int level, Random random, out string? error) =>
+        Build(items, rolls, null, json, level, random, out error);
+
+    /// <summary>The same build with an existing UniqueCatalog for a spec that names a unique.</summary>
+    public static Item? Build(ItemCatalog items, ItemRolls rolls, UniqueCatalog? uniques, string json, int level, Random random, out string? error)
     {
         Spec? spec;
         try { spec = JsonSerializer.Deserialize<Spec>(json, SpecJson); }
         catch (JsonException e) { error = $"not an item: {e.Message}"; return null; }
-        if (spec is null || string.IsNullOrWhiteSpace(spec.Base)) { error = "which base?"; return null; }
-        if (items.Find(spec.Base) is not { } type) { error = $"No item type \"{spec.Base}\""; return null; }
-        if (!Craftable(items, type)) { error = $"{type.Name} is not a craftable item"; return null; }
-        var rarity = ItemRarity.Normal;
-        if (spec.Rarity is { } r && (!Enum.TryParse(r, true, out rarity) || !Enum.IsDefined(rarity))) { error = $"no rarity {r}"; return null; }
-        int itemLevel = Math.Clamp(spec.ItemLevel ?? level, 1, 100);
-        var (defaultSockets, defaultLinks) = items.DefaultSockets(type, itemLevel, random: random);
-        var item = ItemCatalog.Create(type, defaultSockets, defaultLinks) with
+        if (spec is null || (string.IsNullOrWhiteSpace(spec.Base) && string.IsNullOrWhiteSpace(spec.Unique))) { error = "which base?"; return null; }
+        if (spec.Foulborn == true && string.IsNullOrWhiteSpace(spec.Unique)) { error = "foulborn needs a unique"; return null; }
+        ItemCatalog.BaseType type;
+        Item item;
+        List<ItemMod> mods;
+        if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
-            ItemLevel = (byte)itemLevel,
-            Quality = (byte)Math.Clamp(spec.Quality ?? 0, 0, 100),
-            Rarity = rarity,
-            Identified = spec.Identified,
-        };
-        var mods = new List<ItemMod>();
-        foreach (var m in spec.Mods ?? [])
-        {
-            if (items.Mods.ById(m.Id) is not { } mod) { error = $"No mod \"{m.Id}\" in Mods.dat"; return null; }
-            var section = mod.DefaultSection;
-            if (m.Section is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return null; }
-            mods.Add(mod.With(section, m.Values ?? [], random));
+            if (spec.Rarity is { } uniqueRarityText)
+            {
+                if (!Enum.TryParse(uniqueRarityText, true, out ItemRarity requestedRarity) || !Enum.IsDefined(requestedRarity))
+                { error = $"no rarity {uniqueRarityText}"; return null; }
+                if (requestedRarity != ItemRarity.Unique)
+                { error = $"\"{spec.Unique}\" is a unique; rarity {uniqueRarityText} does not apply"; return null; }
+            }
+            uniques ??= new UniqueCatalog(items, "data", rolls);
+            var definition = string.IsNullOrWhiteSpace(spec.Base) ? uniques.Find(spec.Unique) : uniques.Find(spec.Unique, spec.Base);
+            if (definition is null)
+            {
+                error = string.IsNullOrWhiteSpace(spec.Base) ? $"No unique \"{spec.Unique}\"" : $"No unique \"{spec.Unique}\" on base \"{spec.Base}\"";
+                return null;
+            }
+            if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
+            { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
+            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
+            int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);
+            var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
+            if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
+            { error = $"{spec.Unique} could not be created"; return null; }
+            type = uniqueType;
+            item = created with { Identified = spec.Identified };
+            if (spec.Mods is null) mods = [.. item.Mods];
+            else if (!TryBuildMods(items, spec.Mods, random, out mods, out error, createdDefinition)) return null;
+            item = item with
+            {
+                Mods = mods,
+                FracturedCount = spec.Fractured > 0
+                    ? (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit))
+                    : item.FracturedCount,
+                Foulborn = item.Foulborn || spec.Foulborn == true,
+            };
+            if (spec.Mods is not null && spec.Sockets is null)
+                item = UniqueCatalog.WithUniqueSockets(item, uniqueType, items, random);
         }
-        if (type.Cluster is { } cluster && !mods.Any(m => m.Hash == cluster.Passives.Hash))
-            mods.InsertRange(0, item.Mods.Where(m => m.Section == ModSection.Enchant));
-        item = item with
+        else
         {
-            Mods = mods,
-            FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
-            NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
-        };
+            if (items.Find(spec.Base!) is not { } baseType) { error = $"No item type \"{spec.Base}\""; return null; }
+            if (!Craftable(items, baseType)) { error = $"{baseType.Name} is not a craftable item"; return null; }
+            type = baseType;
+            var rarity = ItemRarity.Normal;
+            if (spec.Rarity is { } r && (!Enum.TryParse(r, true, out rarity) || !Enum.IsDefined(rarity))) { error = $"no rarity {r}"; return null; }
+            int itemLevel = Math.Clamp(spec.ItemLevel ?? level, 1, 100);
+            var (defaultSockets, defaultLinks) = items.DefaultSockets(type, itemLevel, random: random);
+            item = ItemCatalog.Create(type, defaultSockets, defaultLinks) with
+            {
+                ItemLevel = (byte)itemLevel,
+                Quality = (byte)Math.Clamp(spec.Quality ?? 0, 0, 100),
+                Rarity = rarity,
+                Identified = spec.Identified,
+            };
+            if (!TryBuildMods(items, spec.Mods, random, out mods, out error)) return null;
+            if (type.Cluster is { } cluster && !mods.Any(m => m.Hash == cluster.Passives.Hash))
+                mods.InsertRange(0, item.Mods.Where(m => m.Section == ModSection.Enchant));
+            item = item with
+            {
+                Mods = mods,
+                FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
+                NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
+            };
+        }
         foreach (string state in spec.States ?? [])
             if (On(item, state) is { } changed) item = changed;
             else { error = $"no state {state}"; return null; }
@@ -420,6 +611,83 @@ public static class ItemCrafter
         }
         error = null;
         return item;
+    }
+
+    /// <summary>Maps the template item's mod indexes to the index of the random pool that drew them. Fixed modifiers
+    /// are skipped by position (a fixed mod that also occurs in a pool is not drawn) and a trailing radius modifier is
+    /// not a draw; corrupted implicits are drawn before the fixed explicit mods.</summary>
+    static Dictionary<int, int> DrawnRolls(Item template, IReadOnlyList<UniqueCatalog.RollPool> pools, ItemCatalog items)
+    {
+        var result = new Dictionary<int, int>();
+        if (pools.Count == 0) return result;
+        var templateMods = template.Mods;
+        var used = new HashSet<int>();
+        bool Matches(UniqueCatalog.RollPool pool, ItemMod itemMod)
+        {
+            if (items.Mods.ByHash(itemMod.Hash) is not { } mod) return false;
+            foreach (var option in pool.Options)
+            {
+                if (option.Mod.Id != mod.Id) continue;
+                if (option.Values is { } values)
+                {
+                    if (itemMod.Values.Count < values.Length) continue;
+                    bool equal = true;
+                    for (int i = 0; i < values.Length; i++)
+                        if (itemMod.Values[i] != values[i]) { equal = false; break; }
+                    if (!equal) continue;
+                }
+                return true;
+            }
+            return false;
+        }
+        for (int poolIndex = 0; poolIndex < pools.Count; poolIndex++)
+        {
+            var pool = pools[poolIndex];
+            if (pool.Source != UniqueCatalog.RollSource.CorruptedImplicit) continue;
+            int remaining = pool.Count;
+            for (int i = 0; i < templateMods.Count && remaining > 0; i++)
+            {
+                if (templateMods[i].Section != ModSection.Implicit || used.Contains(i) || !Matches(pool, templateMods[i])) continue;
+                result[i] = poolIndex;
+                used.Add(i);
+                remaining--;
+            }
+        }
+        bool radius = templateMods.Count > 0 && !used.Contains(templateMods.Count - 1)
+            && items.Mods.ByHash(templateMods[^1].Hash)?.Id == "JewelEffectBaseRadiusUnique__1";
+        int tail = radius ? 1 : 0;
+        int total = pools.Where(p => p.Source != UniqueCatalog.RollSource.CorruptedImplicit).Sum(p => p.Count);
+        int at = templateMods.Count - tail - total;
+        if (at < 0) return result;
+        for (int poolIndex = 0; poolIndex < pools.Count; poolIndex++)
+        {
+            var pool = pools[poolIndex];
+            if (pool.Source == UniqueCatalog.RollSource.CorruptedImplicit) continue;
+            for (int drawn = 0; drawn < pool.Count && at < templateMods.Count - tail; drawn++, at++)
+            {
+                if (used.Contains(at) || !Matches(pool, templateMods[at])) continue;
+                result[at] = poolIndex;
+                used.Add(at);
+            }
+        }
+        return result;
+    }
+
+    static bool TryBuildMods(ItemCatalog items, IReadOnlyList<SpecMod>? specs, Random random, out List<ItemMod> mods, out string? error,
+        UniqueCatalog.Definition? unique = null)
+    {
+        mods = [];
+        error = null;
+        foreach (var m in specs ?? [])
+        {
+            if (items.Mods.ById(m.Id) is not { } mod) { error = $"No mod \"{m.Id}\" in Mods.dat"; return false; }
+            var section = unique is null ? mod.DefaultSection : UniqueCatalog.DefaultSectionOf(unique, mod);
+            if (m.Section is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return false; }
+            mods.Add(unique is null
+                ? mod.With(section, m.Values ?? [], random)
+                : UniqueCatalog.RollOwn(mod, section, m.Values ?? [], random, stat => UniqueCatalog.RollOf(unique, mod, section, stat)));
+        }
+        return true;
     }
 
     /// <summary>The item with a state of /item_state's on (a state named twice stays on), or null for no such state.</summary>

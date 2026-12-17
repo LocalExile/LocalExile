@@ -8,7 +8,7 @@ public static partial class Game
     // 3.29.3c SanctifyRectangle, SanctifyImpact and SanctifyWave use 11, 18 and 50 cells respectively.
     // Use the ground type's base radius and the gem's separate consecration radius modifier.
     const int PurifyingFlamePathWidth = 11;
-    const int PurifyingFlameImpactRadius = 18;
+    internal const int PurifyingFlameImpactRadius = 18;
     const int PurifyingFlameWaveRadius = 50;
     const int PurifyingFlameGroundRadius = 10;
     const double PurifyingFlameWaveDelay = .25;
@@ -70,14 +70,17 @@ public static partial class Game
 
         int Get(uint key) => areaStats.GetValueOrDefault(key);
 
-        bool CoversImpact((int X, int Y) at)
-        {
-            if (Dist(aim, at) <= impact) return true;
-            if (length == 0 || width == 0) return false;
-            double x = at.X - from.X, y = at.Y - from.Y;
-            double along = x * direction.X + y * direction.Y;
-            return along >= 0 && along <= length && Math.Abs(y * direction.X - x * direction.Y) <= width;
-        }
+        bool CoversImpact((int X, int Y) at) => PurifyingFlameImpactCovers(from, aim, direction, length, width, impact, at);
+    }
+
+    static bool PurifyingFlameImpactCovers((int X, int Y) from, (int X, int Y) aim, (double X, double Y) direction,
+        double length, double width, double impact, (int X, int Y) at)
+    {
+        if (Dist(aim, at) <= impact) return true;
+        if (length == 0 || width == 0) return false;
+        double x = at.X - from.X, y = at.Y - from.Y;
+        double along = x * direction.X + y * direction.Y;
+        return along >= 0 && along <= length && Math.Abs(y * direction.X - x * direction.Y) <= width;
     }
 
     static FlaskGrounds.Ground[] ActiveConsecratedGrounds(Player player, double now) =>

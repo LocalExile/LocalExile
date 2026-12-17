@@ -120,18 +120,20 @@ public static partial class Game
         return DarkEffigyEnemyHitLocked(effigy, attacker, source, attack, now);
     }
 
-    static bool DarkEffigyEnemyHitLocked(DarkEffigy effigy, uint attacker, SpawnedMonster source, MonsterAttack attack, double now)
+    static bool DarkEffigyEnemyHitLocked(DarkEffigy effigy, uint attacker, SpawnedMonster source, MonsterAttack attack, double now,
+        ushort sequence = MonsterActionSequence)
     {
         if (!source.Hostile || !DarkEffigyCurrent(effigy, now)) return false;
         var player = effigy.Owner;
         var random = player.IncomingHitRandom;
         var body = effigy.Body;
         if (FriendlyCastShieldBlocksLocked(player, source, body.Walk.Position(now), now)) return false;
+        ApplyMercenaryStrikeContact(player, attacker, source, attack, effigy.Id, body.Walk.Position(now), now, sequence);
         bool spell = attack.Spell && !attack.Secondary;
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, attack: false, spell: false, altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now)).Roll(random),
             body.Life, body.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));

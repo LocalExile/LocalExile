@@ -328,8 +328,8 @@ public static partial class Game
         if (m.Dead || m.Life == 0 || !m.Hostile) return;
         var e = m.Effects;
         bool protectedCharges = !blocked && (e[Stat.MapMonstersStealCharges] > 0
-            || e[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct] > 0 || e[Stat.RemoveChargesOnHitPct] > 0)
-            && PlayerChargesProtectedFromMonsters(player);
+            || e[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct] > 0 || e[Stat.RemoveChargesOnHitPct] > 0
+            || e[Stat.RemoveRandomChargeOnHitPct] > 0) && PlayerChargesProtectedFromMonsters(player);
         if (!blocked)
         {
             if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
@@ -348,6 +348,18 @@ public static partial class Game
             foreach (var type in Charges.Types)
                 if (!charges.Converted(type) && charges.CanSpend(type))
                     charges.Enqueue(new ChargeEvent.Spend(type, 1, "of Enervation"));
+        }
+
+        if (!blocked && !protectedCharges && e[Stat.RemoveRandomChargeOnHitPct] is int randomRemovePct and > 0
+            && RandomRolls.Chance(randomRemovePct, 100, random))
+        {
+            var charges = ChargesOf(player);
+            Span<ChargeType> eligible = stackalloc ChargeType[Charges.Types.Length];
+            int count = 0;
+            foreach (var type in Charges.Types)
+                if (charges.CanSpend(type)) eligible[count++] = type;
+            if (count > 0)
+                charges.Enqueue(new ChargeEvent.Spend(eligible[random.Next(count)], 1, "Eldritch Altar"));
         }
     }
 

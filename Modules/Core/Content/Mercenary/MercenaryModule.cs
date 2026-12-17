@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -94,6 +95,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
     readonly ConditionalWeakTable<Player, object> toldAreaRules = new();
     readonly ConditionalWeakTable<Player, CompanionRuntime> companions = new();
+    readonly ConditionalWeakTable<Player, ConcurrentDictionary<byte, int>> withdrawnMercenaries = new();
     readonly ConditionalWeakTable<Player, PlayerAllyBuffHolder> playerAllyBuffs = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
@@ -186,6 +188,7 @@ public sealed partial class MercenaryModule : IModule
             sentEncounterDetails.Clear();
             toldAreaRules.Clear();
             companions.Clear();
+            withdrawnMercenaries.Clear();
             playerAllyBuffs.Clear();
             loadoutNpcs.Clear();
             hideoutBanners.Clear();

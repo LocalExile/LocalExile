@@ -727,7 +727,7 @@ public static partial class Game
                 void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                     MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
                 if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
-                    onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
+                    onAccepted: leech is null ? null : LeechFromExplosion, breakdown: mitigated) is not { } hit) continue;
                 if (damage > 0)
                 {
                     GainConvergenceOnHitLocked(player, m, now, playerStats);
@@ -958,7 +958,8 @@ public static partial class Game
                 var resisted = MitigateMonsterHit(target, contact, now);
                 int damage = MonsterTakesMitigated(target, resisted, spell: false, now);
                 int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage);
-                if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at) is not { } hit) continue;
+                if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at,
+                    breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
                 {
                     CommitBossStage(player, targetId, target, now);
@@ -1009,8 +1010,8 @@ public static partial class Game
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage <= 0 || ApplyMonsterHitLocked(player, target, damage, allyAt: at,
-                cull: MinionIgniteKillRule(playerStats, target, now)) is not { } hit) continue;
+            if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
+                cull: MinionIgniteKillRule(playerStats, target, now), singleType: DamageType.Fire) is not { } hit) continue;
             if (hit.StageStarts)
             {
                 CommitBossStage(player, targetId, target, now);

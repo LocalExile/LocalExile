@@ -28,10 +28,20 @@ public static class AbyssScarabs
         request.HandledContent.Add("Abyss");
     }
 
-    internal static Task ShowCrystal(Player player, uint id, (int X, int Y) at)
+    internal static Task ShowCrystal(Player player, uint id, (int X, int Y) at, bool shattered = false)
     {
         var info = QuestObjectTypes.Find(Crystal)!;
-        var crystal = new QuestObject(at.X, at.Y, info.Components) { StateMachine = crystalStates, Awake = true };
+        var crystal = new QuestObject(at.X, at.Y, info.Components)
+            { StateMachine = shattered ? crystalStates?.Set("destroyed", 1) : crystalStates, Awake = true };
         return global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Crystal), crystal.Blob()), "Abyssal Crystal created");
+    }
+
+    internal static Task ShatterCrystal(Player player, uint id, (int X, int Y) at)
+    {
+        if (!player.Area.Objects.Has(id)) return ShowCrystal(player, id, at, shattered: true);
+        if (crystalStates is not { } states || QuestObjectTypes.Find(Crystal) is not { } info) return Task.CompletedTask;
+        int component = info.Components.ToList().IndexOf("StateMachine");
+        return component < 0 ? Task.CompletedTask : SendWorldRecord(player, id,
+            InstanceEntities.StateMachineUpdate(id, (byte)component, states.Set("destroyed", 1)), "Abyssal Crystal shattered");
     }
 }

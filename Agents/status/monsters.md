@@ -295,7 +295,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Zorath: four different Eyes in the Map Device open The Lightless Hollow (checked in the client).
   Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable has no source until Kurgal spawns.
   Zorath is immune for 15 s at half life; drops one unique plus Crystalfall Support 10% (ESTIMATED; checked).
-  Historic Abyss jewels and Reclaimed Malevolence carry their mod (checked); their conquered passives are not applied.
+  The Lightless Hollow skull task lets the map owner place four distinct Eyes and consumes them once to spawn Zorath.
+  After the kill the pit skull exchanges four Historic jewels for one Reclaimed Malevolence (not checked live).
+  Historic Abyss jewels and Reclaimed Malevolence apply their alternate-tree substitutions to allocated passives;
+  Searching Reclaimed Malevolence's range applies; unmodelled keystone and notable markers keep the original.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
@@ -304,6 +307,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
   Hired companions use independent projectile contacts, timed ground effects and minion offerings.
+  Hostile mercenary kits dispatch staged casts, secondary strikes, traps, summons and typed aegis pools.
   Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
@@ -322,6 +326,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
   Hired followers resolve delayed slams, channelling, temporary allied fighters and hit-triggered effects.
+  Mercenary duels: Wrath adds flat lightning to attacks, Divine Ire converts physical to lightning once and reaches ten
+  stages, and Conflagration arrows detonate nearby with spread scaling and rolled extra projectiles (not checked live).
+  Effective hire level scales traps, accuracy and evasion; Noble Blood scales by level (temporary followers excluded);
+  withdrawal guards a roster slot, wild-exile provenance filters Infamy companions, and escorts join or clear on kill.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most

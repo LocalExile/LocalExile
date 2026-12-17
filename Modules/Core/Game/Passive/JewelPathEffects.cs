@@ -67,6 +67,8 @@ public static class JewelPathEffects
             Node: checked((ushort)p.Int("PassiveSkillGraphId")))))
         .ToDictionary(p => p.Class, p => p.Node);
 
+    internal static ushort? ClassStart(int cls) => Starts.TryGetValue(cls, out ushort start) ? start : null;
+
     sealed record Cache(PassiveTree Tree, ItemCatalog Catalog, AscendancyFamily Family, int Class,
         ushort[] Nodes, ushort[] Clusters, InventoryItem[] Jewels, Dictionary<int, int> Counts)
     {
@@ -166,7 +168,7 @@ public static class JewelPathEffects
         IEnumerable<ushort> ordinary, IEnumerable<ushort> clusters, IReadOnlyList<InventoryItem> jewels)
     {
         var result = new Dictionary<int, int>();
-        if (!Starts.TryGetValue(cls, out ushort start)) return result;
+        if (ClassStart(cls) is not { } start) return result;
         var allocated = ordinary.Where(n => tree.Find(n) is { IsAscendancy: false, IsMastery: false,
             IsProxy: false, IsExpansion: false }).Select(n => (int)n).ToHashSet();
         allocated.Add(start);

@@ -31,8 +31,15 @@ public static class GrandSpectrum
         ("minimum_power_charges", Stat.BaseMinimumPowerCharges),
     }.Select(t => (Stat.Of(t.Prefix + "_per_stackable_unique_jewel"), t.Target))];
 
-    public static string? Roll(string baseName, Random random) =>
-        Variants.TryGetValue(baseName, out var variants) ? variants[random.Next(variants.Length)] : null;
+    /// <summary>The mod Ids one base can roll as its Grand Spectrum variant.</summary>
+    public static IReadOnlyList<string> VariantsFor(string baseName) =>
+        Variants.TryGetValue(baseName, out var variants) ? variants : [];
+
+    public static string? Roll(string baseName, Random random)
+    {
+        var variants = VariantsFor(baseName);
+        return variants.Count > 0 ? variants[random.Next(variants.Count)] : null;
+    }
 
     public static bool IsSpectrum(Item item, ModCatalog mods) => item.Rarity == ItemRarity.Unique
         && ItemModStats.Values(item, mods).Any(stat => stat.Id == CountStat && stat.Value > 0);

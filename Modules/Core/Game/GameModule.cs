@@ -62,6 +62,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterMarkersOnUnload();
         Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
+        Rules.RemoveMonsterAegisOnUnload();
+        MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         global::HunterCitadel.CleanupOnUnload();
@@ -242,6 +244,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, player => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); });
+        GameEvents.ItemVolatileCorruptionAccepted.Add(module.Manifest.Id, global::VaalCorruption.CanVolatileCorrupt);
         global::Game.LoadStats(module);
         module.Lifetime.Own(Rules.CleanupTemporaryAuras());
         module.Lifetime.Own(Rules.CleanupEssenceAuras());

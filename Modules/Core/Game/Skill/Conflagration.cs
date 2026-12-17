@@ -5,6 +5,24 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static byte[] ConflagrationPod(uint id, (int X, int Y) at)
+    {
+        var writer = new BlobWriter();
+        writer.U8(0).U8(0);
+        writer.Positioned(at.X, at.Y, team: 1);
+        writer.U8(0);
+        writer.U16(0).U8(1).U8(0);
+        return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(ConflagrationArrowType), writer.ToArray());
+    }
+
+    internal static (int X, int Y) ConflagrationLanding(ref AnimationVariantSelector.NativeRandom random,
+        (int X, int Y) aim, int spread, int index)
+    {
+        // The native planner consumes both draws even for the aimed first arrow.
+        float distance = random.Range(0, spread), angle = random.Range(0, 6.28318f);
+        return index == 0 ? aim : (aim.X + (int)(MathF.Sin(angle) * distance), aim.Y + (int)(MathF.Cos(angle) * distance));
+    }
+
     const string ConflagrationEffect = "Conflagration";
     const string ConflagrationArrowType = "Metadata/Effects/Spells/Napalm_Arrows/BloomPod";
     const ushort ConflagrationBurnBuff = 2612;
@@ -115,10 +133,7 @@ public static partial class Game
         var trigger = shot?.FromTotem == true ? use.Emitter : use.Owner;
         for (int i = 0; i < count; i++)
         {
-            // The native planner uses a uniform radial distance and consumes both draws even for the aimed first arrow.
-            float distance = random.Range(0, spread), angle = random.Range(0, 6.28318f);
-            var cell = i == 0 ? target : (target.Item1 + (int)(MathF.Sin(angle) * distance),
-                target.Item2 + (int)(MathF.Cos(angle) * distance));
+            var cell = ConflagrationLanding(ref random, target, spread, i);
             if (!Clear(target, cell)) continue;
             var at = ProjectileSession.Vector(cell);
             session.Runtime.Schedule(first + interval * i, () =>
@@ -160,15 +175,7 @@ public static partial class Game
             conflagrationArrows.Add(new(id, at, use, trigger, radius, Runtime.Now + duration));
             conflagrationObjects.Add(id);
             Player.TrackProjectileObject(id);
-            Create(id, () =>
-            {
-                var w = new BlobWriter();
-                w.U8(0).U8(0);
-                w.Positioned((int)at.X, (int)at.Y, team: 1);
-                w.U8(0); // Animated. LimitedLifespan reads no bytes.
-                w.U16(0).U8(1).U8(0); // Empty Buffs, Transitionable state 1, no tasks.
-                return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(ConflagrationArrowType), w.ToArray());
-            }, wake: true);
+            Create(id, () => ConflagrationPod(id, ((int)at.X, (int)at.Y)), wake: true);
             if (!pollingConflagration)
             {
                 pollingConflagration = true;

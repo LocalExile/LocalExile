@@ -10,6 +10,22 @@ public static class MapInfluence
     public const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
     public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
     public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
+    public const int LqfNeglectDefeated = 704;
+    public const int LqfFearDefeated = 1488;
+    public const int LqfDreadDefeated = 703;
+
+    internal static bool CanDropMemoryMaps(Player player)
+    {
+        if (Game.MapRunOf(player) is not { Atlas: true, Area.UsesAtlas: true }) return false;
+        var flags = player.Character.LeagueQuestFlags;
+        return flags.Contains(LqfNeglectDefeated) && flags.Contains(LqfFearDefeated) && flags.Contains(LqfDreadDefeated);
+    }
+
+    /// <summary>The map-base roll for a dropped map: applies Originator influence only after the three Incarnations
+    /// have been defeated in an Atlas map, so every map-drop path shares the same gate.</summary>
+    public static ItemDrops.MapBaseRoll? MapRollFor(Player player) =>
+        CanDropMemoryMaps(player) ? Game.RollMapInfluence : null;
+
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
     const int BasePacks = 10;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;
@@ -26,6 +42,8 @@ public static class MapInfluence
     static IReadOnlyDictionary<string, HashSet<int>> AreaBosses = FrozenDictionary<string, HashSet<int>>.Empty;
     static IReadOnlyDictionary<int, int> PackInfluences = FrozenDictionary<int, int>.Empty;
     static IReadOnlyDictionary<int, MonsterModEffects> DropEffects = FrozenDictionary<int, MonsterModEffects>.Empty;
+    static ItemMod? OriginatorPackMod;
+    static MonsterModEffects OriginatorPackEffects = MonsterModEffects.None;
     public static IReadOnlyList<MonsterCatalog.Variety> Companions { get; private set; } = [];
 
     public static void LoadGameData()
@@ -46,6 +64,11 @@ public static class MapInfluence
             .DistinctBy(p => p.Row).ToFrozenDictionary(p => p.Row, p => p.Influence);
         DropEffects = new[] { (1, "MonsterDroppedItemsInfluenceShaper"), (2, "MonsterDroppedItemsInfluenceElder") }
             .ToFrozenDictionary(p => p.Item1, p => new MonsterModEffects(Program.Items.Mods.All.Single(m => m.Id == p.Item2).Stats.ToDictionary(s => s.Id, s => s.Min)));
+        if (Program.Items.Mods.ById("MonsterZanaInfluenced") is { } originator)
+        {
+            OriginatorPackMod = new(ModSection.Implicit, originator.Hash, originator.Stats.Select(s => s.Min).ToArray());
+            OriginatorPackEffects = new(originator.Stats.ToDictionary(s => s.Id, s => s.Min));
+        }
         Loot = ClientTables.Table("MonsterVarieties").Select(r =>
         {
             var stats = new Dictionary<uint, int>();
@@ -131,6 +154,17 @@ public static class MapInfluence
         string flag = influence == 1 ? Shaper : Elder;
         uint count = influence == 1 ? Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters : Stat.MapElderInfluenceAdditionalPacksOfElderMonsters;
         return map.ContentFlags.Contains(flag) || map.Get(count) > 0 ? mods with { Effects = mods.Effects.Plus(DropEffects[influence]) } : mods;
+    }
+
+    public static MonsterModSet OriginatorMonsterMods(Player player, MonsterModSet mods, MapMods? map, int packId)
+    {
+        if (OriginatorPackMod is not { } marker || map is null || packId <= 0
+            || map.Get(Stat.MapZanaInfluence) <= 0 || map.Get(Stat.DropZanaInfluencePetalsOnDeath) <= 0
+            || Game.MapRunOf(player) is not { Atlas: true, Area.UsesAtlas: true }
+            || mods.Effects[Stat.DropZanaInfluencePetalsOnDeath] > 0) return mods;
+        // shortcut: one pack in five until an original map establishes the encounter density.
+        if ((player.Seed + (ulong)packId) % 5 != 0) return mods;
+        return mods with { Mods = [.. mods.Mods, marker], Effects = mods.Effects.Plus(OriginatorPackEffects) };
     }
 
     public static void Drops(DropRoll roll)

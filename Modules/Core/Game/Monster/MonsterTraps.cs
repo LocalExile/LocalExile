@@ -154,7 +154,7 @@ public static partial class Game
     {
         var area = player.Area;
         List<MonsterPlacedObjects.Trap> friendlyFired = [];
-        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget)> fired = [];
+        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.Paused) return null;
@@ -239,7 +239,7 @@ public static partial class Game
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     placed.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else placed.Traps.Remove(trap.Id);
-                fired.Add((trap, target, minion, companion, singleTarget));
+                fired.Add((trap, target, minion, companion, singleTarget, aim));
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
@@ -266,39 +266,40 @@ public static partial class Game
             }
             await PublishMinionOutcomes(player);
         }
-        foreach (var (trap, target, minion, companion, singleTarget) in fired)
+        foreach (var (trap, target, minion, companion, singleTarget, aim) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");
             bool Owner() => ReferenceEquals(target.Area, player.Area)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
             ushort sequence = target.NextActionSequence();
-            if (JeineiCloneArrows.IsTrap(trap.Monster.Variety, trap.Payload.Effect))
+            var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence);
+            if (JeineiCloneArrows.IsTrap(trap.Monster.Variety, payload.Effect))
             {
                 if (Owner()) await JeineiCloneArrows.Summon(player, trap.Owner, trap.Monster, JeineiCloneArrows.Trap, trap.At);
             }
             else if (singleTarget)
-                await MonsterTrapContact(target, trap, minion, companion, sequence, Owner);
-            else if (trap.Payload.Storm is { } storm)
+                await MonsterTrapContact(target, trap, payload, minion, companion, sequence, Owner);
+            else if (payload.Storm is { } storm)
             {
                 using (ProjectileMutation(target))
                     if (Owner())
-                        MonsterFirestormStorm(target, trap.Owner, trap.Monster, trap.Payload, 0, storm, AreaTime(target), trap.At, sequence);
+                        MonsterFirestormStorm(target, trap.Owner, trap.Monster, payload, 0, storm, AreaTime(target), trap.At, sequence);
             }
-            else if (trap.Payload.Projectile is { } projectile)
-                LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, trap.Payload, projectile,
-                    trap.At, Owner, sequence);
+            else if (payload.Projectile is { } projectile)
+                LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,
+                    trap.At, Owner, sequence, 0, payload.Effect == MercenaryCreepingFrostTrap ? aim : null);
             else
-                await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, trap.Payload, trap.At,
-                    trap.Payload.AreaRadius > 0 ? trap.Payload.AreaRadius : trap.TriggerRadius, sequence, Owner);
-            if (trap.Payload.Effect == ExileDesecrateTrap)
+                await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, payload, trap.At,
+                    payload.AreaRadius > 0 ? payload.AreaRadius : trap.TriggerRadius, sequence, Owner);
+            if (payload.Effect == ExileDesecrateTrap)
                 await DesecrateMonsterCorpses(player, trap.Monster, ExileDesecrateTrap, trap.At, Owner);
             if (trap.Payload.Ground is not { ClientDrawn: true })
                 await SendWorldRemoval(player, trap.Id, $"0x0013 trap 0x{trap.Id:x} set off");
         }
     }
 
-    static async Task MonsterTrapContact(Player player, MonsterPlacedObjects.Trap trap, GolemState.Golem? minion,
-        ActiveCompanion? companion, ushort sequence, Func<bool> still)
+    static async Task MonsterTrapContact(Player player, MonsterPlacedObjects.Trap trap, MonsterAttack payload,
+        GolemState.Golem? minion, ActiveCompanion? companion, ushort sequence, Func<bool> still)
     {
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(player, trap.Owner, [], $"monster trap 0x{trap.Id:x} contact",
@@ -309,15 +310,17 @@ public static partial class Game
                 double now = AreaTime(player);
                 if (minion is not null)
                 {
-                    GolemTakeHitLocked(player, minion, trap.Owner, trap.Monster, trap.Payload, now);
+                    GolemTakeHitLocked(player, minion, trap.Owner, trap.Monster, payload, now,
+                        area: false, reflectedPhysical: false, sequence: sequence);
                     return null;
                 }
                 if (companion is not null)
                 {
-                    CompanionTakeEnemyHitLocked(player, companion, trap.Owner, trap.Monster, trap.Payload, now);
+                    CompanionTakeEnemyHitLocked(player, companion, trap.Owner, trap.Monster, payload, now,
+                        sequence: sequence);
                     return null;
                 }
-                outcome = CommitMonsterHitLocked(player, trap.Owner, trap.Monster, trap.Payload, now,
+                outcome = CommitMonsterHitLocked(player, trap.Owner, trap.Monster, payload, now,
                     player.Walk.Position(now), trap.At, checkRange: false, sequence: sequence);
                 return outcome?.HitPacket;
             });

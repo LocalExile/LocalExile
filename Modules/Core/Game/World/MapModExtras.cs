@@ -571,7 +571,7 @@ public static partial class Game
         if (RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_divination_card_drop_chance), 100, rng)
             && drops.Card(rng, m.Level, weights, context) is { } card) yield return card;
         if (rare && RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_map_drop_chance), 100, rng)
-            && drops.Map(mods, RollMapInfluence, m.Level, m.Rarity, Math.Max(1, MapRunOf(player)?.Area.Tier ?? 1), rng, chanceFactor: 1_000_000) is { } map)
+            && drops.Map(mods, MapInfluence.MapRollFor(player), m.Level, m.Rarity, Math.Max(1, MapRunOf(player)?.Area.Tier ?? 1), rng, chanceFactor: 1_000_000) is { } map)
             yield return map;
         int shards = Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard);
         for (int i = 0; i < shards; i++)

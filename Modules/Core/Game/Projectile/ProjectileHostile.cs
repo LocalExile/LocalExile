@@ -472,6 +472,35 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
+        // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
+        // not the melee/spell reach their kit action uses.
+        if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)
+            profile = profile with { Range = SystemSettings.Default.ProjectileMaximumRangeCells };
+        double creepingFrostBurst = 0;
+        if (nativeEffect == MercenaryCreepingFrostTrap)
+        {
+            creepingFrostBurst = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true)
+                * m.Effects.AreaScaleFactor;
+            profile = profile with
+            {
+                EndsAtAim = true, StopOnEnemy = true, Pierce = 0, Fork = 0, Chain = 0, TerrainChainChance = 0,
+                EndArea = new("creeping-frost-burst", creepingFrostBurst),
+            };
+        }
+        MonsterGroundSpec? mercenaryTrail = null;
+        if (nativeEffect == MercenaryVaalCausticArrow)
+        {
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1);
+            double range = profile.Range;
+            profile = profile with { Legs = _ => new VaalCausticArrowLegs(speed, range) };
+            mercenaryTrail = MercenaryCausticTrail(m, SkillStat, now);
+        }
+        MonsterDebuffSpec? travelDebuff = null;
+        if (nativeEffect == MercenarySoulrendEffect)
+        {
+            (profile, travelDebuff) = MercenarySoulrendTravel(profile, m, SkillStat, now);
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1);
+        }
         DamagePacket? coneDamage = null;
         if (nativeEffect == AntalieIceShot)
         {
@@ -590,11 +619,12 @@ public static partial class Game
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
+        var releaseArea = player.Area;
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
-                    { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
+                    { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
@@ -613,7 +643,19 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
-                            : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+                            : nativeEffect == MercenaryCreepingFrostTrap
+                                ? at =>
+                                {
+                                    // The destroying connection can leave while the burst still belongs to the area.
+                                    if (player.Instance is { } instance && StagedAttack.Viewer(player, instance, releaseArea) is { } viewer)
+                                        return MercenaryCreepingFrostImpact(viewer, releaseArea, id, m, a, sequence, SkillStat,
+                                            creepingFrostBurst, at);
+                                    return ReferenceEquals(player.Area, releaseArea)
+                                        ? MercenaryCreepingFrostImpact(player, releaseArea, id, m, a, sequence, SkillStat,
+                                            creepingFrostBurst, at)
+                                        : Task.CompletedTask;
+                                }
+                                : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
@@ -962,19 +1004,22 @@ public static partial class Game
     {
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
+        if (contact.Stage == SoulrendPulseStage)
+            return ApplyMercenarySoulrendPulse(session, contact.Target.Id, shot);
         if (!contact.IsArea && shot.Monster.Variety?.Row == 1572 && shot.Attack.Effect == 2297)
             return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
-        if (!shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
+        if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
-                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
+                HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, reflectedPhysical: false,
+                projectileContact: !contact.IsArea, sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -982,18 +1027,24 @@ public static partial class Game
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
-                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
+                HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea,
+                sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
+            if ((shot.ExcludedTargetId is not null || shot.Attack.Effect is MercenaryVaalMoltenStrikeEffect or MercenarySoulrendEffect)
+                && !ReferenceEquals(effigy.Owner, player)) return ProjectileHitResult.Miss;
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            var damage = shot.Attack.Damage;
+            if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
+                damage = damage.Add(DamageType.Fire, wall.AddedFire);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = shot.Attack.Damage.Scale(contact.Multiplier) }, now);
+                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1009,7 +1060,7 @@ public static partial class Game
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact));
+                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
@@ -1033,6 +1084,42 @@ public static partial class Game
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 
+    static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
+    {
+        var area = player.Area;
+        int action = source.ActionGeneration;
+        var origin = ProjectileSession.Vector(at);
+        var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
+        var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        // Each session independently owns its copy of the flight. Queue on the peer that will run it so the initiating
+        // connection leaving the area cannot cancel the volley for the remaining party members.
+        foreach (var peer in peers)
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerUpdatesState is not PlayerUpdatesState updates
+                || !ReferenceEquals(peer.Area, area)) continue;
+            ProjectileSession peerSession;
+            try { peerSession = ProjectilesFor(peer); }
+            catch (OperationCanceledException) { continue; }
+            peerSession.Enqueue(() => AsPlayer(peer, updates, () =>
+            {
+                using var mutation = ProjectileMutation(peer);
+                if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
+                    || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
+                var use = MonsterProjectileUse(peerSession, id, source, shot, projectile, action,
+                    orderedAim: aim, sequence: sequence, releasedFrom: at);
+                use = use with
+                {
+                    Origin = origin, Aim = origin + direction,
+                    Payload = ((HostileProjectileOffense)use.Payload!) with { ExcludedTargetId = primary },
+                };
+                peerSession.ReleaseNow(configure?.Invoke(use) ?? use);
+                return Task.CompletedTask;
+            }));
+        }
+    }
+
     public static MonsterHitOutcome? CommitHostilePlayerHitLocked(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
@@ -1048,13 +1135,20 @@ public static partial class Game
         double now = Math.Max(contact.At / (double)ProjectileRuntime.QuantaPerSecond, AreaTime(player));
         var here = player.Walk.Position(now);
         var from = ((int)Math.Round(contact.Position.X), (int)Math.Round(contact.Position.Y));
-        return CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster, HostileContactAttack(shot, contact, shot.ContactMultiplier(contact)), now, here, from,
+        var outcome = CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster,
+            HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)), now, here, from,
             checkRange: false, sequence: shot.Sequence);
+        if (outcome is { Blocked: false, Spirit: false, Life: > 0 }
+            && HostileWallAugment(player, contact.Projectile) is { Damage: > 0, Seconds: > 0 } wall)
+            WallContact(player).Touch(wall, now);
+        return outcome;
     }
 
-    static MonsterAttack HostileContactAttack(HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
+    static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
     {
         var damage = contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
+        if (HostileWallAugment(player, contact.Projectile) is { } wall)
+            damage = damage.Add(DamageType.Fire, wall.AddedFire);
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
@@ -1072,7 +1166,10 @@ public static partial class Game
 public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Monster, MonsterAttack Attack, int Action, string Label)
 {
     public uint? ExcludedReceiver { get; init; }
+    public uint? ExcludedTargetId { get; init; }
     public DamagePacket? AreaDamage { get; init; }
+    public MonsterGroundSpec? CausticTrail { get; init; }
+    public MonsterDebuffSpec? TravelDebuff { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
     public int ProjectileDamagePct { get; init; }

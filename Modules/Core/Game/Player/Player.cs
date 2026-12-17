@@ -2037,7 +2037,7 @@ public static partial class Game
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     else player.StationarySince = Math.Max(player.StationarySince, player.Walk.LastDisplacementAt);
-                    bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
+                    bool takingDotNow = HasHostileSiphon(player, now) || player.TrapDegenPerSecond > 0 || burnPerSecond > 0
                         || MapChaosDegenPerSecond(player) > 0
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
@@ -2083,6 +2083,11 @@ public static partial class Game
                         elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,
                         out double elementalGroundDamage, out double chaosGroundDamage, out double stepDotDamage,
                         recoveryStats, lethe, finalTakenFactor);
+                    lifeTrap = ActorScale.Saturate((long)lifeTrap + StepHostileSiphonLocked(player,
+                        recoveryFrom, now, recoveryStats, lethe, ActorScale.Saturate((long)lifeBurn + lifeTrap),
+                        out int siphonDamage, out int siphonHealing));
+                    stepDotDamage += siphonDamage;
+                    chaosGroundDamage += siphonHealing;
                     var (dissolutionActive, _, trapLoss) = ResolveRecoveryOverTimeLoss(
                         player, lifeBurn, lifeTrap, now, recoveryStats, RecoveryStat, ref lifeCap);
                     double lifeRecharge = AdvanceKeystoneRecovery(player, recoveryFrom, now, lifeBefore < lifeCap, RecoveryStat);
