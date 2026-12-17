@@ -1308,6 +1308,9 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (effect == Game.MercenaryConflagrationEffect)
+            return attack with { Ranged = true, AreaRadius = SkillArea.Radius(
+                Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false) };
         if (Game.IsVaganSwordTornado(variety.Row, effect))
             return attack with
             {

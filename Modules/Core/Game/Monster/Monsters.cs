@@ -3679,7 +3679,7 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = releaseContact ?? stanceContact ?? summonContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
-            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
+            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage && seqBarrage != MercenaryConflagrationEffect
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
                 var barrageStats = NativeMonsterSkillStats(SkillsFor(player), seqBarrage, m.Level);
@@ -3700,7 +3700,8 @@ public static partial class Game
                 && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds)) is { } pendingBarrage)
                 m.BusyUntil = Math.Max(m.BusyUntil,
                     startedAt + MonsterLaunchDelay(a, contact, seconds) + (pendingBarrage.Count - 1) * pendingBarrage.Seconds + player.LockstepActionTail);
-            if (player.Connection.LockstepClient && a.Projectile is { Variation: > 0, Lobbed: false } nativeProjectile)
+            if (player.Connection.LockstepClient && a.Effect != MercenaryConflagrationEffect
+                && a.Projectile is { Variation: > 0, Lobbed: false } nativeProjectile)
             {
                 // Like the player's native shot, the monster emits at the end of the frame that crosses contact.
                 // Starting between frames lets the server hit a moving player before the visible flight reaches them.
@@ -3720,6 +3721,13 @@ public static partial class Game
                 if (!ContinueMonsterAction(ref player, next)) return false;
             }
             else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
+        }
+        if (a.Effect == MercenaryConflagrationEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseMercenaryConflagration(player, id, m, a, areaAim, seq, startedAt);
+            return false;
         }
         if (hillockSlam && !await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, a, beamAim, seq))
             return false;
