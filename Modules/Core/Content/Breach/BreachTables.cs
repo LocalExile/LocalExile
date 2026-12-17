@@ -684,7 +684,9 @@ public static class BreachTables
     }
 
     /// <summary>Commits Hiveblood and ground loot for a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>)
-    /// synchronously into the instance so deferred wire presentation cannot lose rewards.</summary>
+    /// synchronously into the instance so deferred wire presentation cannot lose rewards.
+    /// <paramref name="isFortress"/> keeps its original public parameter name for named-argument compatibility and marks
+    /// the Fortress-style large reward chest (Grasping Coffer in the Breachlord tower/Fortress or a Fortress war chest).</summary>
     public static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
         BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
     {
@@ -712,7 +714,16 @@ public static class BreachTables
         // A chest takes the area's item quantity and rarity and the party bonus, never the player's own (poewiki Chest).
         var rules = LeagueFor(player).Rules;
         var scale = ContainerLoot.Of(player, areaLevel: level, at: cell);
-        int rawWant = isFortress ? rng.Next(4, 7) : isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
+        // Estimated chance until the original Breach-specific rate is known.
+        if (isFortress && rng.NextDouble() < BreachGenesisTree.FoulbornBaseChance
+            && BreachGenesisTree.FoulbornBreachUnique(player, level, rng) is { } special)
+        {
+            var at = player.Layout.Near(cell);
+            var ground = new WorldItemObject(at.X, at.Y, special);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground, "Grasping Coffer Foulborn Breach unique"));
+        }
+
+        int rawWant = isFortress || isLarge ? rng.Next(4, 7) : rng.Next(2, 4);
         double quantity = rawWant * scale.Quantity()
             * Math.Max(LootConstants.Get("breach.chest.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier);
         // At most ItemDrops.Container's limit, which throws above 2000. A whole quantity draws nothing.
@@ -729,7 +740,7 @@ public static class BreachTables
             var at = player.Layout.Near(near);
             // A Grasping Coffer can give a Foulborn unique directly (poewiki "Foulborn unique item"), in a Mirage also the
             // Afarud and Restored Maraketh ones.
-            var item = drop.Item.Rarity == ItemRarity.Unique && rng.NextDouble() < BreachGenesisTree.FoulbornBaseChance
+            var item = isFortress && drop.Item.Rarity == ItemRarity.Unique && rng.NextDouble() < BreachGenesisTree.FoulbornBaseChance
                 && BreachGenesisTree.FoulbornCopy(player, drop.Item, 1, rng, atlas.FaridunSpecialModifiers) is { } foulborn ? foulborn : drop.Item;
             var ground = new WorldItemObject(at.X, at.Y, item);
             placed.Add((player.Instance.Ground.Add(ground, player), ground, "Breach chest drop"));
@@ -744,7 +755,8 @@ public static class BreachTables
             await SendGroundItem(viewer, id, ground, log, justDropped: true);
     }
 
-    /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
+    /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).
+    /// <paramref name="isFortress"/> keeps its original name for named-argument compatibility.</summary>
     public static async Task DropBreachChestRewards(Player player, (int X, int Y) cell, int level,
         BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
     {

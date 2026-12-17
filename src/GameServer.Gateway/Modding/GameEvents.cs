@@ -555,6 +555,22 @@ public static class GameEvents
     /// <summary>A map device's checked input before any item is consumed.</summary>
     public static readonly GameEvent<Action<MapOpening>> MapOpening = new();
 
+    /// <summary>A map run has closed or been replaced: its portals are gone or being retired and it can no longer be
+    /// entered. MapDevice itself only removes runs; the activation/close path publishes this event right afterwards
+    /// (after <see cref="MapDevice.Activate"/> or <see cref="MapDevice.TakeOpenMap"/> has removed the run), and before a
+    /// replacing activation's <c>OnActivated</c> callbacks run. <c>player</c> is the observer (the character who
+    /// activated the replacement, used the expired portal or closed the entrances) and may be a guest or device user;
+    /// <c>map.Owner</c> is the character who opened the closed run and may differ from the observer. Every run closed
+    /// by one activation is reported (including other characters' runs sharing the same entrance), and late
+    /// expiry/replacement paths may report the same run again, so subscribers must be idempotent.</summary>
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, Task>> MapClosed = new();
+
+    public static async Task NotifyMapClosed(Player player, MapDevice.OpenMap map)
+    {
+        foreach (var (owner, run) in MapClosed.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapClosed), () => run(player, map));
+    }
+
     public static void ResolveMapOpening(MapOpening request)
     {
         foreach (var (owner, run) in MapOpening.Subscribers(request.Player))

@@ -110,7 +110,7 @@ public static partial class Game
     }
 
     static bool MinionMelee(Player player, GolemState.Ability a) =>
-        !a.Attack.Spell && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
+        MonsterAttackIsMelee(a.Attack) && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
 
     static int MinionMeleeRepeats(Player player, GolemState.Golem fighter, GolemState.Ability ability, Func<uint, int> own)
     {
@@ -275,6 +275,7 @@ public static partial class Game
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
                 && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key)
+                && MinionAbilityCanReach(player, p.Value, a)
                 && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value))
             .OrderBy(p => p.Key == repeat.Target ? 0 : 1).ThenBy(p => Dist(at, p.Value.Walk.Position(now))).FirstOrDefault();
         if (target.Value is null && !a.Attack.Spell) return false;

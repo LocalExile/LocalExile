@@ -50,7 +50,8 @@ public static partial class Game
             if (!RampageEffectCurrent(player, plan.Epoch) || plan.NextActionAt > now
                 || !player.Area.Monsters.TryGetValue(plan.Id, out var actor) || actor.Dead || now < actor.BusyUntil) continue;
             var from = actor.Walk.Position(now);
-            var target = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.OwnerId is null)
+            var target = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.OwnerId is null
+                    && (plan.Weapon == RampageCatalog.WeaponKind.Bow || MonsterFlight.IsMeleeReachable(p.Value)))
                 .OrderBy(p => Dist(from, p.Value.Walk.Position(now))).FirstOrDefault();
             var to = target.Value?.Walk.Position(now) ?? player.Walk.Position(now);
             double range = plan.Weapon == RampageCatalog.WeaponKind.Bow ? 80

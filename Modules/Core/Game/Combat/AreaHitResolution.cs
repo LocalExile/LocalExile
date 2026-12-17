@@ -58,7 +58,7 @@ public static partial class Game
         var splashAt = struck.Walk.Position(at);
         foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
             if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                && sm.Walk.Position(at) is var smAt
+                && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(at) is var smAt
                 && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                 && MeleeArcSight(player, splashAt, smAt))
             {
@@ -525,7 +525,7 @@ public static partial class Game
                         && context.TriggeredCurrent is null && !PlayerActionCurrent(player, state.Action)))
                 return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: true);
 
-            if (m.Dead || m.Life == 0 || !m.Hostile
+            if (m.Dead || m.Life == 0 || !m.Hostile || (state.Melee && !MonsterFlight.IsMeleeReachable(m))
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                 return default;
             double conduitShock = state.ShockConduit ? m.Ailments.Magnitude(ConduitShock, ProjectileWorldTime(player)) : 0;
@@ -1074,7 +1074,7 @@ public static partial class Game
                     int splashRadius = state.SkillStat(global::Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0
                         ? ElementalHitRadius(state.Radius, state.Element, elementalAilments) : state.Radius;
                     AddElementalHitNearby(player, m.Walk.Position(at), at, splashRadius, state.ElementalHitSplash,
-                        state.Targets, state.ElementalHitStruck, state.SplashMore, overlay.Once);
+                        state.Targets, state.ElementalHitStruck, state.SplashMore, overlay.Once, state.Melee);
                 }
                 if (state.OwnerContact && (applied.Value.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore))
                     RecordResonanceHitLocked(player, m, skillStats, rolled, at);
@@ -1195,7 +1195,8 @@ public static partial class Game
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
                     maceChillDamage: profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
-                        mitigated, fireBeforeHallow, hallowFire));
+                        mitigated, fireBeforeHallow, hallowFire),
+                    hallowHandledByMelee: snap.IsMeleeSkill);
                 if (state.OwnerContact)
                     MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, state.Spell, !state.Spell, at, AreaRng(player));
                 if (state.OwnerContact && critical && state.HitPlan.Kind == SkillHitKind.Attack)
@@ -1299,7 +1300,7 @@ public static partial class Game
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                     CombatRushOnHit(player, skillStats, at, playerStats);
-                    HallowOnMeleeHit(player, m, skillStats, at, playerStats);
+                    HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,

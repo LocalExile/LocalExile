@@ -1462,7 +1462,8 @@ public static partial class Game
         {
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var targetAt = m.Walk.Position(now);
-            if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id)
+            if (!TotemTargetable(m) || inputs.Melee && !MonsterFlight.IsMeleeReachable(m)
+                || cascade is not null && m.WorldHidden || MonsterAsleep(player, id)
                 || selected is null && Dist(targetAt, centre) > radius
                 || hexblast && !SpellTotemTargetable(player, id, m)
                 || covers?.Invoke(targetAt) == false || targetFilter?.Invoke(id, targetAt) == false) return;

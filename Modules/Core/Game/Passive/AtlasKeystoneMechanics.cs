@@ -332,6 +332,7 @@ public static class AtlasKeystoneMechanics
             return false;
         if (player.Area is { } area)
         {
+            if (player.Layout.Id == BossForms.PortArea && BossForms.PortShellRemaining(area)) return false;
             foreach (var remaining in area.Monsters.Values)
             {
                 if (!MonsterLiving(remaining)) continue;
@@ -681,6 +682,20 @@ public static class AtlasKeystoneMechanics
         }
         _scarabBoostCache = new(snapshot, frozen);
         return frozen;
+    }
+
+    /// <summary>One of the four endgame map families, for sources that have no running map tier.</summary>
+    public static Item? RollSpecialMap(Player player, int level, Random rng)
+    {
+        var items = ItemsFor(player);
+        var rolls = RollsFor(player);
+        return rng.Next(4) switch
+        {
+            0 => RollShaperGuardianMap(level, items, rolls, rng),
+            1 => RollImplicitBossMap(ElderBossModIds, 16, level, items, rolls, rng),
+            2 => RollImplicitBossMap(ConquerorBossModIds, 16, level, items, rolls, rng),
+            _ => RollSynthesisUniqueMap(level, UniquesFor(player), rng),
+        };
     }
 
     static Item? RollShaperGuardianMap(int level, ItemCatalog items, ItemRolls rolls, Random rng)

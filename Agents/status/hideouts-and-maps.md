@@ -172,6 +172,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `HideoutCatalog.cs`, `InstanceHideouts.cs`, `WorldAreaHideouts.cs`, Gateway (`WarpToHideout`,
   `SpawnHideoutDoodads`, `UseMapDevice`, `ActivateMapDevice`, `UseMapPortal`), `MapDevice.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Port tracks all five forms of Unravelling Horror, including Twinned runs ([maps](../docs/game/maps.md)).
 - Map device portal labels (2026-11-14, live): a portal's floating label names its area and appends "(Completed)" once
   that run's map boss is dead (S→C 0x008f flags bit 1, which the Portal component's nametag reads). The mark follows the
   exact shared map run across area changes and guest kills. Every declared terminal boss must die; unrelated uniques
@@ -245,7 +246,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
-  Memory Vaults, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
+  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
+  all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing advances on first influenced pack engagement (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
@@ -305,15 +307,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
-- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones and Pack/Gang; not checked live
+- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones, Stalker and Pack/Gang;
+  not checked live
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
-- Delirium 3.29: Omniphobia/Kosis scale with deliriousness (not checked in the client).
+- Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
 - Map rewards apply Skittering Darkness, Votive Hoard, Corrupted Gaze, Legion chest spreads and Unending Nightmare.
 - In Ruthless, two players kept Mirror fog without reward tiles through reload and re-entry with Unending Nightmare.
   Without the keystone the same party saw matching tiers and one payout with Simulacrum Splinters.
-- The fog pauses for strongboxes, Essence fights and hurt red beasts near any living party member.
+- The fog pauses for strongboxes (5 s), Essence fights, hurt red beasts, and Blight/Research/Legion encounters.
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
@@ -391,7 +394,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
-  Bestiary captures persist per account and league; mission identities and claims survive module reload, and Einhar
+  Bestiary captures and species persist per account and league; itemising spends a Bestiary Orb and restored orbs
+  record species; mission identities and claims survive module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
   together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
@@ -538,7 +542,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
-  rewards (symbols, rolled drops, splinters, Ruthless scaling), the scarabs and the Atlas passives. The Domain of Timeless Conflict
+  rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
+  The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
   Lioneye uses delayed volleys, arrow retraction and a fire circle, and Aukuna chains flicker thrusts.

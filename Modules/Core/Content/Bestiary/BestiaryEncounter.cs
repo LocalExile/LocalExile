@@ -806,21 +806,29 @@ public sealed partial class BestiaryEncounter
         string key = live.Run.Key + "/" + capture.Beast.Id;
         int duplication = MapModsOf(player)?.Get(Stat.MapDuplicateCapturedBeastsChancePct) ?? 0;
         var random = AreaRng(player);
-        var recipients = Clients(player).Where(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase)
-            || Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
-        var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)>();
+        var clients = Clients(player).ToArray();
+        var host = clients.FirstOrDefault(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase));
+        // A stale/missing map owner (left, disconnected, or a reused run) must not orphan the capture: the capturer is
+        // the fallback host and is credited outright, while their nearby party members still roll the party share chance.
+        var creditedHost = host ?? player;
+        var party = creditedHost;
+        int shareChance = (int)Math.Round((PartyFactorsOf(party, cell).Quantity - 1.0) * 100);
+        var recipients = clients.Where(peer => ReferenceEquals(peer, creditedHost)
+            || party.PartyId != 0 && peer.PartyId == party.PartyId && Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
+        var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)>();
         Saves.Atomically(() =>
         {
             foreach (var peer in recipients)
             {
-                bool own = CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase);
-                if (!own && random.Next(100) >= 50) continue;
+                bool own = ReferenceEquals(peer, creditedHost);
+                if (!own && random.Next(100) >= shareChance) continue;
                 int copies = random.Next(100) < duplication ? 2 : 1;
                 var account = WorldOf(PlayerOf(peer)).AccountData;
                 var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies, out var evicted);
                 if (credited.Count > 0)
                 {
-                    updates.Add((peer, credited, evicted));
+                    bool newSpecies = BestiaryCaptures.RememberSpecies(peer, credited.Concat(evicted));
+                    updates.Add((peer, credited, evicted, newSpecies));
                     Console.WriteLine($"[bestiary] captured {variety.Id} for {CharacterName(peer)}: {credited.Count} copy/copies, source={key}");
                 }
             }
@@ -829,11 +837,11 @@ public sealed partial class BestiaryEncounter
         if (updates.Count > 0) _ = PushCapturedAsync(updates);
     }
 
-    static async Task PushCapturedAsync(List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)> updates)
+    static async Task PushCapturedAsync(List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)> updates)
     {
-        foreach (var (peer, added, evicted) in updates)
+        foreach (var (peer, added, evicted, newSpecies) in updates)
         {
-            try { await BestiaryAltar.Captured(peer, added, evicted); }
+            try { await BestiaryAltar.Captured(peer, added, evicted, newSpecies); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }

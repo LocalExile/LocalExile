@@ -744,6 +744,8 @@ public static class SacredGrove
         {
             [LevelMoreLife] = tables.MoreLife(grove.Level),
             [SextantMoreLife] = area.Stats.MonsterMoreLife,
+            [MonsterModCatalog.EncounterLifeStat] = area.Stats.AstrolabeTier * 30,
+            [Stat.DamagePlusPct] = area.Stats.AstrolabeTier * 20,
         }.Where(kv => kv.Value != 0).ToDictionary()));
         try
         {

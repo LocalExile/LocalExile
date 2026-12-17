@@ -184,6 +184,7 @@ static partial class Game
 
     static bool ExtraStrikeCanReach(Player player, SpawnedMonster monster, ExtraProjectileStrike extra, double now, int reach)
     {
+        if (!MonsterFlight.IsMeleeReachable(monster)) return false;
         var at = monster.Walk.Position(now);
         if (!SwingInReach(player, monster, extra.From, at, reach + 2)) return false;
         var origin = ProjectileSession.Vector(extra.From);
@@ -235,6 +236,7 @@ static partial class Game
     {
         int range = contactReach ?? WeaponFor(player).Range + extraReach;
         return player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
+                && MonsterFlight.IsMeleeReachable(e.Value)
                 && (targetId == 0 || e.Key == targetId)
                 && SwingInReach(player, e.Value, from, e.Value.Walk.Position(now), range + 2)
                 && (targetId != 0 || Dist(e.Value.Walk.Position(now), aim) <= range + e.Value.StopRange))

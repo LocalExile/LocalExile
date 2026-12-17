@@ -1224,9 +1224,9 @@ public static partial class Game
                 }
                 var ownerStats = CharacterPlayerStats(Player);
                 var origin = RoundCell(contact.Projectile.Use.Origin);
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
+                var ownedHit = ApplyMonsterHitCoreLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
                     allyAt: shot.Spell ? null : origin, cull: shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
-                        : MinionCullLocked(Player, null, origin, contactTime));
+                        : MinionCullLocked(Player, null, origin, contactTime), cullPlayer: null, chaosDamage: 0, partOrigin: origin);
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
@@ -1627,7 +1627,8 @@ public static partial class Game
                 cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
-                breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
+                breakdown: taken ?? mitigated, impaleBonus: damage - directDamage,
+                partOrigin: RoundCell(contact.Projectile.Use.Origin));
             if (hit is null) return ProjectileHitResult.Miss;
             if (ownHit && !immune && target.Hostile && contact is { IsArea: true, Stage: "volcanic-fissure" })
                 shot.CrystalfallContact?.Invoke(target, at);

@@ -1244,10 +1244,15 @@ public static partial class Game
         }
         bool sirusHomeArena = player.Layout.Id == Sirus.Area;
         if (DoedreSewers.IsBoss(variety) || sirusHomeArena && Sirus.IsActor(variety)) (stats ??= []).Add((Stat.HideMiniLifeBar, 1));
-        uint hostileMaxEs = owned is null && !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects) : 0;
-        uint maximumEnergyShieldValue = owned is null ? hostileMaxEs : NativeEnergyShield(ownedMaximumEnergyShield);
+        // Kosis and Omniphobia are spawned with ownership callbacks for encounter tracking, but when the spawner does
+        // not supply an explicit owned maximum Energy Shield (0), their shield still comes from MonsterTypes/base ES
+        // and variety mods (Kosis: ES 50% type + 15% life as ES; Omniphobia rows 8442/8444: ES 500% type).
+        bool nativeShield = owned is null || (!friendly && ownedMaximumEnergyShield == 0);
+        uint maximumEnergyShieldValue = nativeShield
+            ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects)
+            : NativeEnergyShield(ownedMaximumEnergyShield);
         uint energyShieldValue = maximumEnergyShieldValue == 0 ? 0
-            : owned is null ? InitialMonsterEnergyShield(mods.Effects, maximumEnergyShieldValue)
+            : nativeShield ? InitialMonsterEnergyShield(mods.Effects, maximumEnergyShieldValue)
             : Math.Min(maximumEnergyShieldValue, NativeEnergyShield(ownedEnergyShield));
         if (maximumEnergyShieldValue > 0 && Stat.MaximumEnergyShield is var maximumEnergyShield
             && (stats is null || !stats.Any(s => s.Item1 == maximumEnergyShield)))
@@ -1422,6 +1427,7 @@ public static partial class Game
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,
+                SpawnFacingRadians = monster.Rotation, ActorStance = monster.ActorStance, FixedElevationZ = monster.FixedHeight?.F,
                 HitAnimations = Monsters.TakeHit(variety.Id), Mods = mods, SpeedRoll = speedRoll,
                 Threshold = QuestsOf(player).ThresholdOf(player.Layout.Id, variety.Id),
                 CannotBeStunned = !friendly && (KingInMists.IsBoss(variety) || scripted || atlas),
@@ -1436,13 +1442,16 @@ public static partial class Game
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
             onRevived?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
+            SpawnedMonster? addedMonster = null;
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
+                addedMonster = added;
                 if (!friendly)
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
@@ -1461,10 +1470,18 @@ public static partial class Game
             }
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
-            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+            // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
+            var live = addedMonster ?? (player.Area.DormantMonsters.TryGetValue(id, out var dormant) ? dormant : made);
+            var originMonster = monster with
+            {
+                ActorStance = live.ActorStance,
+                FixedHeight = MonsterFlight.ToFixedHeight(live.FixedElevationZ),
+                StateMachine = live.States ?? monster.StateMachine,
+            };
+            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
             else
             {
-                player.Instance.World.MonsterOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+                player.Instance.World.MonsterOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
                 if (soulPack is not null
                     && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
                     RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
@@ -1598,6 +1615,14 @@ public static partial class Game
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
             var bossEffects = mods.Effects;
+            if (MapModsOf(player) is { } shaped && shaped.Get(Stat.MapAstrolabeBossRewardAndDifficulty) > 0
+                && shaped.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion) is > 0 and var completed
+                && CompletionBosses(player.Layout.Id).Contains(variety.Row))
+                bossEffects = bossEffects
+                    .Plus(MonsterModCatalog.EncounterLifeStat, completed * 30)
+                    .Plus(Stat.DamagePlusPct, completed * 20)
+                    .Plus(Stat.BaseItemFoundQuantityPlusPct, completed * 25)
+                    .Plus(Stat.BaseItemFoundRarityPlusPct, completed * 25);
             if (MapModsOf(player) is { } bossMap)
                 bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
             var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
@@ -1935,6 +1960,7 @@ public static partial class Game
         public List<(uint Owner, (int X, int Y) At, double Seconds)>? ArcticTrails;
         // What changed on the monsters' chill, freeze and shock (MonsterAilmentChangesLocked), sent before the orders.
         public readonly List<(byte[] Packet, string Log)> Ailments = [];
+        internal List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, string Log)>? Knockbacks;
         // On a lockstep client, the start of the frame the walks were placed in (PlayerWalk.FrameOf at the plan's time).
         public double FrameStart = double.NaN;
     }
@@ -2991,6 +3017,9 @@ public static partial class Game
         double startedAt = 0;
         double contactDelay = 0;
         bool meleeClock = false;
+        const int KosisBeamEffect = 11012;
+        bool kosisBeam = a.Effect == KosisBeamEffect && !a.NoContact;
+        double kosisBeamEnd = 0;
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
         (int X, int Y) areaAim = default;
@@ -3032,6 +3061,14 @@ public static partial class Game
             areaAim = a.AreaAtSelf ? from : playerAt;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
             a = MonsterAttackForSequence(player, m, a, seq);
+            if (kosisBeam)
+            {
+                var stats = GolemData.Skill(SkillsFor(player), KosisBeamEffect, m.Level).Stats;
+                kosisBeamEnd = startedAt + Math.Max(seconds, stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
+                m.BusyUntil = kosisBeamEnd + player.LockstepActionTail;
+                SetKosisBeam(m, action, seq);
+                RefillMonsterEnergyShieldLocked(player.Area, id, m);
+            }
             if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
                 a = a with { KnockbackDirection = GroundSlamWave.Direction(from, playerAt) };
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
@@ -3103,7 +3140,7 @@ public static partial class Game
                 m.Walk.Teleport(from.X, from.Y, now);
                 m.ClientActionWalkStop = null;
                 if (wasMoving)
-                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                    stopTeleport = MonsterPositionCorrection(id, m, from);
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;
@@ -3166,7 +3203,18 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
+        if (kosisBeam)
+        {
+            SendAfter(player, Math.Max(0, kosisBeamEnd - AreaTime(player)),
+                () => SendWorldRecord(player, id, [], $"0x01ae+0x01ac Kosis 0x{id:x} beam 0x{seq:x4} ended", atGate: () =>
+                {
+                    using var mutation = ProjectileMutation(player);
+                    if (!MonsterPresent(player, id, m) || KosisBeamOf(m) != (action, seq)) return null;
+                    ClearKosisBeam(m);
+                    return [.. InstanceProtocol.ChannelFinished(id, seq), .. InstanceProtocol.ActionEnded(id)];
+                }));
+        }
+        else if (a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
             || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));

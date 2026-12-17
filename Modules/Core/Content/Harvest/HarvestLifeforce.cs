@@ -64,7 +64,7 @@ public static class HarvestLifeforce
         if (random.Next(100) >= Chance[tier].Value) return 0;
         double min = BaseMin[tier].Value, max = BaseMax[tier].Value;
         double amount = min + random.NextDouble() * (max - min);
-        int count = ComputeHarvestLifeforceScaled(amount, stats.DoubleLifeforce ? 1 : 0,
+        int count = ComputeHarvestLifeforceScaled(amount * stats.AstrolabeRewardFactor, stats.DoubleLifeforce ? 1 : 0,
             stats.Quantity, stats.LifeforceIncrease, QuantityDivisor.Value);
         if (count <= 0) return 0;
         if (stats.DuplicateLifeforceChance > 0 && random.Next(100) < stats.DuplicateLifeforceChance) second = count;
@@ -75,6 +75,8 @@ public static class HarvestLifeforce
     public static void Drops(DropRoll drop)
     {
         if (!SacredGrove.TryMonster(drop.Player, drop.Monster.ObjectId, out var tag, out var stats)) return;
+        drop.Quantity *= stats.AstrolabeRewardFactor;
+        drop.Rarity *= stats.AstrolabeRewardFactor;
         // A Corpse-Grown monster (a Faridun seed, which replaces a Tier 3 seed) drops Crystallised Rancour (the wiki's
         // Harvest page); [G] one, in place of lifeforce.
         if (tag.Faridun)
@@ -113,7 +115,7 @@ public static class HarvestLifeforce
         if (Quantities.HasOverrides)
             scaledChance = Quantities.OfDouble("harvest_blossom_drop_chance", scaledChance,
                 HarvestBlossomDropChanceInputs, [chance, stats.Quantity, divisor], LeagueFor(drop.Player));
-        if (AreaRng(drop.Player).NextDouble() >= scaledChance) return;
+        if (AreaRng(drop.Player).NextDouble() >= scaledChance * stats.AstrolabeRewardFactor) return;
         drop.Items.Add(BlossomId);
         Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
     }

@@ -161,6 +161,7 @@ public static class AuraCatalog
     public const string CommanderProximity = "CommanderOfDarknessProximity";
     public const string TyrantCrownAlly = "TyrantCrownAlly";
     public const string TribunalAlly = "TribunalAlly";
+    public const string AmbusChargeParty = "AmbusChargeParty";
 
     public static string Family(string effectId) => effectId switch
     {

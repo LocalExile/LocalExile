@@ -8,7 +8,7 @@ public static partial class Game
     // How far around the player GGG lists monsters in a resync (23.4 cells at most).
     public const int ResyncRadius = 24;
 
-    // The monsters around the player where the server has them, each by its own teleport (S→C 0x1b7, terrain height).
+    // The monsters around the player where the server has them, each by its own height-preserving teleport (S→C 0x1b7).
     // The player is not among them: the client's position is the truth and the server's walk only estimates it, so S→C
     // 0x128 (whose first record the client puts the player on) snapped the player back to the estimate at every stun,
     // freeze, movement skill and resync request. Called under conn.Monsters.
@@ -40,7 +40,7 @@ public static partial class Game
                 // Keep the estimate on that same cell until the next monster order.
                 m.Walk.Teleport(at.X, at.Y, now);
             }
-            bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
+            bytes.AddRange(MonsterPositionCorrection(id, m, at));
         }
         return [.. bytes];
     }

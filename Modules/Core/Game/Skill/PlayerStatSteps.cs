@@ -597,6 +597,9 @@ public static partial class Game
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
             if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int takenPerLevel and not 0)
                 AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)takenPerLevel * player.Pools.Level);
+            double now = AreaTime(player);
+            if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double scorchExpiry)
+                StatsChangeIn(scorchExpiry - now);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value

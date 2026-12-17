@@ -95,7 +95,8 @@ public static partial class Game
         foreach (var entry in ObservedAllies(player))
         {
             if (!entry.TryGetTarget(out var ally) || ally.Owner != player || !ally.Current(player)
-                || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false }) continue;
+                || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false } attack
+                || !MonsterAttackCanReach(ally.Body, attack)) continue;
             var allyAt = ally.Body.Walk.Position(now);
             double d = Dist(here, allyAt);
             if (d >= distance || d > enemy.AggroRange) continue;
@@ -112,7 +113,7 @@ public static partial class Game
     {
         foreach (var entry in ObservedAllies(player))
             if (entry.TryGetTarget(out var ally) && ally.Owner == player && ally.Current(player)
-                && source.Hostile && !attack.Damage.IsZero && inside(ally.Body.Walk.Position(now)))
+                && source.Hostile && !attack.Damage.IsZero && MonsterAttackCanReach(ally.Body, attack) && inside(ally.Body.Walk.Position(now)))
                 ally.Hit(attacker, now);
     }
 
