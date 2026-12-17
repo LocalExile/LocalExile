@@ -346,6 +346,7 @@ public static partial class MonsterSkills
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
+        && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
         && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
@@ -364,6 +365,13 @@ public static partial class MonsterSkills
         && Game.SiloStanceAllows(player, id, m, a.Effect)
         // A summon on its cooldown or at the cap of living summons waits too: chosen, the boss stood until it could.
         && Game.SummonReadyLocked(player, id, m, a, now, cachedAreaLists);
+
+    /// <summary>Whether the enrage that the skill gives already stands. The buff does not stack (MergeMode 3), and Y'ara'az has
+    /// two skills that give the same one.</summary>
+    static bool Enraged(SpawnedMonster monster, int effect, double now) =>
+        SkillCatalog.ActionTypeId(effect) is ("Enrage" or "FireEnrage") and var type
+        && MonsterBuffs.TryGetValue(monster, out var buffs)
+        && buffs.Active.Exists(b => b.Effect is int given && now < b.Until && SkillCatalog.ActionTypeId(given) == type);
 
     internal const int MonsterAllyBuffRange = 45;
 

@@ -312,6 +312,10 @@ placement algorithms remain unknown.
   `0x141c296b0`): an aim nearer than 48 cells is put 48 cells away on the same line, and the spin ends with the walk. Its first blow
   carries `combo_attack_first_hit_damage_+%_final`. Estimates: the blows fall as the Cyclone's do, the first one is counted for
   each target, and the radius is the Cyclone's with the skill's own area modifier.
+- **Enrage** (the actions Enrage and FireEnrage): the monster puts BuffDefinitions `enrage_buff` (684) or `fire_enrage` (303) on
+  itself, with the skill's own speeds, damage and time. The client's table gives these skills the type Spell alone, so the action
+  decides (`ActionClasses.SelfBuff`). Neither buff stacks (MergeMode 3): the monster does not use such a skill while its buff stands.
+  While `fire_enrage` stands, each hit on the monster returns its `minimum_` to `maximum_fire_damage_to_return_when_hit` (`Game.QueueMonsterThornsLocked`).
 - **Rarity life:** a magic, rare or unique monster has `monster_life_+%_final_from_rarity` of its rarity's monster mod
   (Mods.dat MonsterMagic2 148, MonsterRare2 390, MonsterUnique2 698) on top of its base life; the Gateway applies it
   and sends the stat and the final `maximum_life` in the monster's Stats (the client applies no modifier itself: with
