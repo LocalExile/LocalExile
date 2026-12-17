@@ -36,6 +36,48 @@ public static partial class Game
     }
 
     const string VaalLightningWarpEffect = "VaalLightningWarpInstant";
+    internal const int MercenaryLightningWarpTrap = 1250;
+
+    sealed record MonsterWarpTrap((int X, int Y) Destination, double Delay, int Radius);
+
+    static MonsterWarpTrap CaptureMonsterWarpTrap(Player player, MonsterPlacedObjects.Trap trap, (int X, int Y) aim)
+    {
+        var source = trap.Monster;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryLightningWarpTrap, source.Level).Stats;
+        int Own(uint stat) => stats.GetValueOrDefault(stat);
+        var effects = source.Effects;
+        int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + effects[stat]);
+        var landing = MovementLanding(player, MercenaryLightningWarpTrap, trap.At, aim);
+        double length = Dist(trap.At, landing);
+        int walkMs = source.Walk.Speed > 0 ? (int)Math.Min(int.MaxValue, 1000 * length / source.Walk.Speed) : 0;
+        double delay = .1 + SkillDurationModifiers.Seconds(walkMs, key => effects[key], Own);
+        int radius = SkillArea.Radius(SkillArea.BaseRadius("LightningWarp", Own), Get, spell: true);
+        return new(landing, delay, radius);
+    }
+
+    static void StartMonsterWarpTrap(Player player, MonsterPlacedObjects placed, MonsterPlacedObjects.Trap trap, MonsterWarpTrap warp, ushort sequence)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
+        bool Current(Player peer) => CurrentGameWork && ReferenceEquals(peer.Area, area)
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
+            && placed.Traps.GetValueOrDefault(trap.Id) is { Spent: true }
+            && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+        MonsterAreaAfter(player, area, warp.Delay, async () =>
+        {
+            if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+            if (!Current(view) || !view.Layout.WalkableFor(warp.Destination.X, warp.Destination.Y, 0)
+                || view.Barrier.Contains(warp.Destination)) return;
+            await SendWorldRecord(view, trap.Id, InstanceProtocol.Teleport(trap.Id, warp.Destination.X, warp.Destination.Y),
+                "mercenary Lightning Warp Trap");
+            var peers = AreaPlayersIn(instance, area);
+            Task Hit((int X, int Y) at) => Task.WhenAll(peers.Select(peer =>
+                MonsterPeerAreaHit(peer, area, trap.Owner, trap.Monster, trap.Payload, at, warp.Radius,
+                    sequence, current: () => Current(peer))));
+            await Hit(trap.At);
+            await Hit(warp.Destination);
+        });
+    }
 
     internal static bool IsLightningWarpEffect(string? effect) =>
         IsRegularLightningWarp(effect) || effect == VaalLightningWarpEffect;

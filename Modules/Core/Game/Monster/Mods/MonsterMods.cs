@@ -390,6 +390,9 @@ public static partial class Game
         };
         var hit = MonsterTemporaryHit(source, attack, random, nearbyStats: null,
             altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now));
+        hit = EnemySigilBonus(player, source, hit, now);
+        if (!attack.Spell && !attack.Secondary && !attack.Damage.IsZero)
+            hit = WithMercenaryRallyingDamage(player.Area, source, hit, now);
         hit = ApplyEnemyAttackResources(player.Area, source.ObjectId, source, attack, hit, now);
         int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
             : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)
@@ -448,7 +451,7 @@ public static partial class Game
             rolled = rolled.Select(static (type, range) => type == DamageType.Chaos ? default : range);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
+        factor *= MonsterFrenzyDamageFactor(m) * DamageFactor(e[Stat.ActiveSkillMinionDamagePlusPctFinal]) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -1117,7 +1120,8 @@ public static partial class Game
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
-        int afterShell = AbsorbSomaticShell(monster, afterFrost, ref chaosDamage, now, bypassesShell);
+        int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);
+        int afterShell = AbsorbSomaticShell(monster, afterMoltenShell, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);

@@ -62,6 +62,7 @@ public static partial class Game
             payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] =
                 (int)Math.Round((strikes.Radius / 12d - 1) * 100);
         }
+        if (effect == MercenaryIceTrapEffect && source is not null) MonsterIceTrapRunes(source, payload);
         if (effect == MercenaryBladeTrap && source is not null)
         {
             var motion = MonsterBladeTrapMotion(source, stats);
@@ -180,7 +181,7 @@ public static partial class Game
     {
         var area = player.Area;
         List<MonsterPlacedObjects.Trap> friendlyFired = [];
-        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim, LightningSpireStrikes? Spire, BladeTrapMotion? Blades)> fired = [];
+        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim, LightningSpireStrikes? Spire, BladeTrapMotion? Blades, IceTrapRunes? Ice, MonsterWarpTrap? Warp)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.Paused) return null;
@@ -274,15 +275,23 @@ public static partial class Game
                 BladeTrapMotion? blades = trap.Payload.Effect == MercenaryBladeTrap
                     ? MonsterBladeTrapMotion(trap.Monster,
                         GolemData.Skill(SkillsFor(player), MercenaryBladeTrap, trap.Monster.Level).Stats) : null;
-                PlacedActionRecords(bytes, trap.Id, trap.At, spire is null && blades is null ? aim : trap.At,
+                IceTrapRunes? ice = trap.Payload.Effect == MercenaryIceTrapEffect
+                    ? MonsterIceTrapRunes(trap.Monster, new(GolemData.Skill(SkillsFor(player),
+                        MercenaryIceTrapEffect, trap.Monster.Level).Stats)) : null;
+                MonsterWarpTrap? warp = trap.Payload.Effect == MercenaryLightningWarpTrap
+                    ? CaptureMonsterWarpTrap(player, trap, aim) : null;
+                var actionTarget = spire is null && blades is null && ice is null ? warp?.Destination ?? aim : trap.At;
+                PlacedActionRecords(bytes, trap.Id, trap.At, actionTarget,
                     0x4000, 0xffff, player.MonsterOrderFlags,
                     targetObjectId: singleTarget ? minion?.Id ?? companion?.EntityId ?? target.Id : null);
                 double activeSeconds = spire?.Seconds ?? blades?.Seconds
-                    ?? (trap.Payload.Ground is { ClientDrawn: true } drawn ? drawn.Seconds : 0);
-                if (spire is not null || blades is not null || trap.Payload.Ground is { ClientDrawn: true })
+                    ?? (warp is not null ? warp.Delay + .35 : ice is not null ? 2 * IceTrapRuneInterval + FrameSeconds
+                        : trap.Payload.Ground is { ClientDrawn: true } drawn ? drawn.Seconds : 0);
+                if (spire is not null || blades is not null || ice is not null || warp is not null
+                    || trap.Payload.Ground is { ClientDrawn: true })
                     placed.Traps[trap.Id] = trap with { Until = now + activeSeconds, Spent = true, Landed = true };
                 else placed.Traps.Remove(trap.Id);
-                fired.Add((trap, target, minion, companion, singleTarget, aim, spire, blades));
+                fired.Add((trap, target, minion, companion, singleTarget, aim, spire, blades, ice, warp));
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
@@ -309,7 +318,7 @@ public static partial class Game
             }
             await PublishMinionOutcomes(player);
         }
-        foreach (var (trap, target, minion, companion, singleTarget, aim, spire, blades) in fired)
+        foreach (var (trap, target, minion, companion, singleTarget, aim, spire, blades, ice, warp) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");
             bool Owner() => ReferenceEquals(target.Area, player.Area)
@@ -325,7 +334,17 @@ public static partial class Game
                 StartMonsterBladeTrap(player, trap, blades, sequence);
                 continue;
             }
-            var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence);
+            if (ice is not null)
+            {
+                StartMonsterIceTrap(player, trap, ice, sequence);
+                continue;
+            }
+            if (warp is not null)
+            {
+                StartMonsterWarpTrap(player, placed, trap, warp, sequence);
+                continue;
+            }
+            var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence, AreaTime(target));
             if (JeineiCloneArrows.IsTrap(trap.Monster.Variety, payload.Effect))
             {
                 if (Owner()) await JeineiCloneArrows.Summon(player, trap.Owner, trap.Monster, JeineiCloneArrows.Trap, trap.At);

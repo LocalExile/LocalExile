@@ -3387,7 +3387,8 @@ public static partial class Game
             // it); passives and base-speed mods use base_movement_velocity_+%. Both are speed inputs.
             MovementVelocityPct: ActorScale.Saturate(
                 (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
-                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
+                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100
+                * Math.Max(0L, 100L + Get(Stat.CoveredInAshMovementSpeedPlusPctFinal)) / 100 - 100),
             BlockChance: block.Attack, SpellBlockChance: block.Spell,
             BlockChanceMax: Get(Stat.MaximumBlockPct), SpellBlockChanceMax: Get(Stat.BaseMaximumSpellBlockPct),
             // Glancing Blows doubles attack and spell block, a 100% more (PoB ModParser), before the caps.

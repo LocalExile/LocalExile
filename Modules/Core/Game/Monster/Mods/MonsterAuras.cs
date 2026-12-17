@@ -533,8 +533,9 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
-            int damageTakenPct = 0, hinderPct = 0;
+            var (hinderCaster, hinderPct) = MercenaryTornadoHinder(area, player, now);
+            uint temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
+            int damageTakenPct = 0;
             IReadOnlyDictionary<uint, int>? hazardStats = null;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
             SpawnedMonster? siphonSource = null;

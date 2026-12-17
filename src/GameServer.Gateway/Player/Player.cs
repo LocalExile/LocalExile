@@ -175,6 +175,7 @@ public sealed class MonsterPlacedObjects
         public IReadOnlySet<string>? CombatParticipants { get; init; }
         public double LingerSeconds { get; init; }
         public GroundMotion? Motion { get; init; }
+        public double ActionSlowDecaySeconds { get; init; }
         public SpawnedMonster? AttachedTo { get; init; }
     }
 
@@ -260,6 +261,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
     /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
+    public int UnnerveOnHitPct { get; init; }
     public int IntimidateOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
@@ -295,6 +297,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool CannotBeKnockedBackDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    public bool CannotBeEvaded { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
     public DamageType? WildStrikeElement { get; init; }
