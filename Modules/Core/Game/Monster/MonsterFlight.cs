@@ -32,6 +32,7 @@ public static partial class Game
     /// <summary>
     /// Updates a spawned monster's fixed world-Z elevation (<c>null</c> restores terrain-following) and broadcasts
     /// S→C <c>0x1b7</c> to players in the area while keeping <c>MonsterOrigins</c> in sync for late joiners.
+    /// World Z increases downward. Subtract the desired height from terrain Z to lift the monster.
     /// No-op when unchanged.
     /// </summary>
     public static Task SetMonsterElevationAsync(Player player, uint id, SpawnedMonster monster, float? worldZ,
@@ -39,6 +40,7 @@ public static partial class Game
         ChangeFlightAsync(player, id, monster, null, null, true, worldZ, null, null, log);
 
     /// <summary>
+    /// World Z increases downward. An elevation above terrain has a smaller Z value.
     /// Transitions a spawned monster into or out of an airborne/hovering combat phase: updates
     /// <see cref="SpawnedMonster.IsAirborne"/>, <see cref="SpawnedMonster.MeleeUntargetable"/>, optional
     /// <see cref="SpawnedMonster.CustomStanceActionKey"/>, and broadcasts any stance (<c>0x1b5</c>) and elevation
