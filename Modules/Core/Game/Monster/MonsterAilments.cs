@@ -2152,7 +2152,8 @@ public static partial class Game
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
         var movement = MaimedMovementFactor(m, now, groundHinder, tarSlow, extraMovementPct);
         int finalPct = movement.Pct;
-        double lessMove = trap * snare * grasping * (now < m.CoveredInAshUntil ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
+        bool coveredInAsh = now < m.CoveredInAshUntil || HasNearbyAsh(m);
+        double lessMove = trap * snare * grasping * (coveredInAsh ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))
             finalPct = (int)Math.Round((100 + finalPct) * lessMove - 100);
         // Match the client's float32 walk speed by deriving both factors from the exact integer-rounded
