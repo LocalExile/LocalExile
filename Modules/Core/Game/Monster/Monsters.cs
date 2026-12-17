@@ -3944,9 +3944,9 @@ public static partial class Game
                 if (!ContinueMonsterAction(ref player, next)) return false;
             }
             else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
-        if (a.Effect == MercenaryTectonicSlam)
+        if (a.Effect is int slamEffect && IsMercenaryTectonicSlam(slamEffect))
         {
-            await ReleaseMercenaryTectonicSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+            await ReleaseMercenaryTectonicSlam(player, id, m, a, slamEffect, action, seq, beamOrigin, beamAim);
             return false;
         }
         if (a.Effect == MercenaryHolyHammers)
@@ -4846,7 +4846,7 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
+                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
                 extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (spawnedId, summoned) =>

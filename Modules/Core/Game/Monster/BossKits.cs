@@ -1411,7 +1411,7 @@ public static class BossKits
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
                 AreaHitsAllPlayers = true,
             };
-        if (effect == MercenaryTectonicSlam)
+        if (IsMercenaryTectonicSlam(effect))
             return attack with { AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get) };
         if (effect == MercenaryHolyStrike)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
@@ -2439,7 +2439,6 @@ public static class BossKits
         // The skill's own summon is this body: the body uses the skill itself.
         var attack = AttackFor(player, body, level, effect, id) with { Effect = effect, Proxy = true };
         if (Shaped(player, body, level, effect, attack, body: true) is not { } shaped) return null;
-        var stats = GolemData.Skill(catalog, effect, level).Stats;
         if (Stat.BaseTotemRange is var key && stats.GetValueOrDefault(key) is > 0 and var range)
             shaped = shaped with { Range = range };
         return Acts(shaped) ? shaped : null;
@@ -2661,7 +2660,7 @@ public static class BossKits
         double baseSeconds = MonsterNativeCombatCues.UsesBoulder(variety, effect) ? MonsterNativeCombatCues.WheelClipSeconds
             : (spell || effect == BossMoves.HydraBarrageEffect || MonsterDirectedAttacks.UsesCastTime(effect)
             || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
-            ? catalog.CastTimeMs(effect) / 1000d : variety.AttackMs / 1000d;
+            ? catalog.CastTimeMs(effect) / 1000d : (attackWeapon?.AttackMs ?? variety.AttackMs) / 1000d;
         double seconds = baseSeconds
             / Math.Max(.01, 1 + Raw(spell ? Stat.CastSpeedPlusPct : Stat.AttackSpeedPlusPct) / 100d)
             / Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
@@ -2685,7 +2684,7 @@ public static class BossKits
         // geometry row; use the monster's base melee damage so the landing slam deals physical damage.
         bool movementSlam = spell && damage.IsZero && catalog.IsMovement(effect) && !BossMoves.IsTeleport(catalog, effect)
             && catalog.EffectId(effect) is { } eid && (eid.Contains("LeapSlam", StringComparison.Ordinal) || eid.Contains("Slam", StringComparison.Ordinal));
-        if ((!spell || movementSlam || effect == MercenaryChaoticShot) && damage.IsZero)
+        if (attackWeapon is not null || (!spell || movementSlam || effect == MercenaryChaoticShot) && damage.IsZero)
         {
             var (min, max) = Monsters.BaseDamage(variety, actorLevel) ?? (1, 1);
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
