@@ -1083,7 +1083,7 @@ public static partial class Game
         int? wornArt = null;
         bool appliedSkillCosmetic = false;
         foreach (var (key, worn) in skillCosmetics)
-            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && MtxEffects.SavedSkill(record.MtxTypeHash, ItemsFor(player).ByHash(gem), key) is { } fx)
+            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
                 foreach (var (k, v) in fx.Stats)
                 {
                     stats[k] = v;

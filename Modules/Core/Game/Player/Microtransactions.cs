@@ -332,9 +332,13 @@ public sealed class CosmeticEffects
     public bool FitsSkill(uint hash, ItemCatalog.BaseType gem, byte slotType) =>
         Of(hash)?.Skill is { } skill && skill.SlotType == slotType && FitsGem(skill, gem);
 
+    internal static IReadOnlyList<int> SkillSlotTypes(ItemCatalog.GemType? gem) =>
+        gem is { MtxSlotTypes.Count: > 0 } ? gem.MtxSlotTypes : [0];
+
     // Recheck the saved slot against the current catalog without deleting a temporarily invalid pick.
-    internal Effect? SavedSkill(uint hash, ItemCatalog.BaseType? gem, string key) =>
-        gem is not null && Of(hash) is { Skill: { } skill } effect && skill.SlotType is >= 0 and <= byte.MaxValue
+    internal Effect? SavedSkill(uint hash, ItemCatalog.BaseType gem, ItemCatalog.GemType? current, string key) =>
+        Of(hash) is { Skill: { } skill } effect && skill.SlotType is >= 0 and <= byte.MaxValue
+        && SkillSlotTypes(current).Contains(skill.SlotType)
         && key == CharacterSaves.SkillCosmeticKey(gem.Hash, (byte)skill.SlotType) && FitsGem(skill, gem) ? effect : null;
 
     static bool FitsGem(SkillRestriction skill, ItemCatalog.BaseType gem) =>

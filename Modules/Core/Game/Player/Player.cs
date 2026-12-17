@@ -1218,9 +1218,15 @@ public static partial class Game
     public static int SkillCosmeticStat(Player player, uint gem, uint key) =>
         WornSkillCosmeticValues(player, gem, key).FirstOrDefault();
 
+    static CosmeticEffects.Effect? SavedSkillEffect(Player player, uint gem, string key, uint hash)
+    {
+        var items = ItemsFor(player);
+        return items.ByHash(gem) is { } type ? MtxEffects.SavedSkill(hash, type, items.Gem(type), key) : null;
+    }
+
     static IEnumerable<int> WornSkillCosmeticValues(Player player, uint gem, uint key) =>
         CharacterSaves.SkillCosmetics(CharacterName(player)).Where(kv => CharacterSaves.SkillCosmeticGem(kv.Key) == gem)
-            .SelectMany(kv => Mtx.Resolve(kv.Value) is { } r && MtxEffects.SavedSkill(r.MtxTypeHash, ItemsFor(player).ByHash(gem), kv.Key) is { } fx ? fx.Stats : [])
+            .SelectMany(kv => Mtx.Resolve(kv.Value) is { } r && SavedSkillEffect(player, gem, kv.Key, r.MtxTypeHash) is { } fx ? fx.Stats : [])
             .Where(st => st.Stat == key).Select(st => st.Value);
 
     private static bool SamePlayerSkillSource(PlayerSkillSource source, PlayerSkillSource expected) =>
