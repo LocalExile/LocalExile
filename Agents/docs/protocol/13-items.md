@@ -587,8 +587,9 @@ the stat its description names ("Left ring slot: +{0} to maximum Energy Shield" 
 Shavronne's Revelation: left no Energy Shield recharge or regeneration, flat and increased mana regeneration,
 maximum mana, Energy Shield and (mutated) Evasion; right no mana regeneration, Energy Shield regeneration per
 minute %, maximum mana, Energy Shield and (mutated) Armour. Anticipation's rapid fire count, Shockwave's added cooldown,
-the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot stats all map
-through the same ring-slot tables (all 35 ring-slot stats). The third ring slot gets neither side. A Kalandra's Touch in
+the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot stats map through
+the ring-slot tables (`ItemStatAliases.RingSlotStats`, `fx_item_local`) alongside the Polaric/reflect slot readers (all
+35 ring-slot stats). The third ring slot gets neither side. A Kalandra's Touch in
 Ring1 or Ring2 gives its own slot's stats of the ring it reflects, as the Polaric Devastation and reflect readers do
 (retail not checked). The stat sources cache keys which item is in each ring slot, so moving a ring between the slots
 rebuilds the sum.
