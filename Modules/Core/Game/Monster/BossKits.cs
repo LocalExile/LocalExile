@@ -2475,6 +2475,14 @@ public static class BossKits
         var catalog = SkillsFor(player);
         // The skill's own summon is this body: the body uses the skill itself.
         var attack = AttackFor(player, body, level, effect, id) with { Effect = effect, Proxy = true };
+        var stats = GolemData.Skill(catalog, effect, level).Stats;
+        if (effect == MercenaryDecoyTotemEffect)
+            return attack with
+            {
+                Damage = DamagePacket.Empty, Summon = null, StationaryAttack = true,
+                Range = stats.GetValueOrDefault(Stat.BaseTotemRange),
+                Seconds = catalog.CastTimeMs(effect) / 1000d,
+            };
         if (Shaped(player, body, level, effect, attack, body: true) is not { } shaped) return null;
         if (Stat.BaseTotemRange is var key && stats.GetValueOrDefault(key) is > 0 and var range)
             shaped = shaped with { Range = range };

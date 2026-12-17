@@ -4824,6 +4824,8 @@ public static partial class Game
             modifiers ??= MonsterModSet.None;
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
+        bool decoy = summon.Effect == MercenaryDecoyTotemEffect;
+        if (decoy) summon = summon with { DiesWithParent = true, DiesWhenParentDeleted = true };
         int created = 0;
         bool ringBallista = summon.Effect == MercenaryRingBallista;
         double formationRadius = ringBallista ? (summon.Count + 1d) * GolemData.Skill(SkillsFor(player), summon.Effect, m.Level)
@@ -4883,6 +4885,7 @@ public static partial class Game
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
                     if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
+                    if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
                 });

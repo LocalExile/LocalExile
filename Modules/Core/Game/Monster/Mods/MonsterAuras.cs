@@ -397,6 +397,7 @@ public static partial class Game
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
         StepMonsterCastShieldsLocked(area, players, now);
+        StepMercenaryDecoyTotemsLocked(area, players, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)
