@@ -26,6 +26,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`IceSpear.cs`).
 - Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip
   (`MonsterCascades.cs`).
+- The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - A hit that a monster lays over an area is area damage for the player's defences, whether or not its skill names a
   radius (`MonsterAttack.AreaHit`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and

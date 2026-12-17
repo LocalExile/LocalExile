@@ -779,11 +779,11 @@ public static class MonsterCombos
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
         if (parentEffect == VaganLeapParent) reach = Math.Max(reach, variety.AggroRange);
-        if (parentEffect == MonsterCandidateCues.SewerCascade)
+        if (MonsterCandidateCues.IsBurstCascade(parentEffect))
         {
             isSpell = true;
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
-            reach = SewerCascadeDistance(catalog, level);
+            reach = BurstCascadeDistance(catalog, parentEffect, level);
         }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
@@ -921,7 +921,8 @@ public static class MonsterCombos
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
         }
         bool sentinelNova = childEffect is MonsterCandidateCues.SentinelFireNova or MonsterCandidateCues.SentinelColdNova;
-        if (sentinelNova || childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst or LightningTrigger)
+        if (sentinelNova || childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst
+            or MonsterCandidateCues.SirenBurst or LightningTrigger)
         {
             int radius = sentinelNova ? 30 : childEffect switch { MonsterCandidateCues.SewerNova => 30, LightningTrigger => 20, _ => 10 };
             if (NativeMonsterSkillStats(catalog, childEffect, level) is not { } modifiers) return null;
@@ -1094,8 +1095,14 @@ public static class MonsterCombos
         if (parent.Effect == MonsterCandidateCues.SewerCascade && steps is
             [{ ChildEffect: MonsterCandidateCues.SewerNova } nova, { ChildEffect: MonsterCandidateCues.SewerBurst } burst])
         {
-            await RunSewerCascade(player, id, m, action, seq, startedAt + seconds * nova.Fraction,
+            await RunBurstCascade(player, id, m, MonsterCandidateCues.SewerCascade, action, seq, startedAt + seconds * nova.Fraction,
                 initialOrigin, initialAim, nova.ChildAttack, burst.ChildAttack);
+            return;
+        }
+        if (parent.Effect == MonsterCandidateCues.SirenCascade && steps is [{ ChildEffect: MonsterCandidateCues.SirenBurst } swarm])
+        {
+            await RunBurstCascade(player, id, m, MonsterCandidateCues.SirenCascade, action, seq, startedAt + seconds * swarm.Fraction,
+                initialOrigin, initialAim, null, swarm.ChildAttack);
             return;
         }
         if (parent.Effect is int cascade && MonsterCandidateCues.IsSentinelCascade(cascade))

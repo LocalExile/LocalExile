@@ -6,9 +6,9 @@ public static partial class Game
 {
     // TriggerCascade variation 0. The first spike starts B * count + C cells
     // behind the centre. Every subsequent one advances A cells in its facing.
-    internal static int SewerCascadeDistance(SkillCatalog catalog, byte level)
+    internal static int BurstCascadeDistance(SkillCatalog catalog, int cascade, byte level)
     {
-        var stats = NativeMonsterSkillStats(catalog, SewerCascade, level);
+        var stats = NativeMonsterSkillStats(catalog, cascade, level);
         int count = NativeMonsterStat(stats, Stat.TriggerCascadeNumberOfSpikes);
         return (count - 1) * NativeMonsterStat(stats, Stat.TriggerCascadeA)
             - count * NativeMonsterStat(stats, Stat.TriggerCascadeB) - NativeMonsterStat(stats, Stat.TriggerCascadeC);
@@ -17,15 +17,27 @@ public static partial class Game
     static (int X, int Y) CascadeCell((int X, int Y) centre, double x, double y, double distance) =>
         (centre.X + (int)Math.Floor(.5 + x * distance), centre.Y + (int)Math.Floor(.5 + y * distance));
 
-    // DoedreBubbleBurstPusTriggered scatters once and erupts two seconds later.
+    // The bubble burst skill (0x141a40070) scatters cluster_burst_spawn_amount bursts around the trigger: up to 10 cells
+    // away in its art variation 2 (Sewer Goliath), 30 in variation 1 (The Sanguine Siren). A place behind a wall is
+    // drawn again, three times at most. The first erupts after two seconds, each next one a tenth later.
     // The client uses the sequence of that trigger and the caster, with no half-cell offset.
-    internal static (int X, int Y) SewerBurstCell((int X, int Y) at, uint id, ushort sequence)
+    internal static List<(int X, int Y, double Seconds)> BubbleBursts((int X, int Y) at, int count, int scatter,
+        uint id, ushort sequence, Func<(int X, int Y), bool> open)
     {
         var random = new AnimationVariantSelector.NativeRandom([sequence, id]);
-        float angle = random.Range(0, 2 * MathF.PI);
-        float distance = random.Range(0, (float)(10 * WorldUnits.PerCell));
-        return (at.X + (int)MathF.Floor(MathF.Sin(angle) * distance * .092f),
-            at.Y + (int)MathF.Floor(-MathF.Cos(angle) * distance * .092f));
+        var bursts = new List<(int X, int Y, double Seconds)>(count);
+        for (int i = 0; i < count; i++)
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                float angle = random.Range(0, 2 * MathF.PI);
+                float distance = random.Range(0, (float)(scatter * WorldUnits.PerCell));
+                (int X, int Y) cell = (at.X + (int)MathF.Floor(MathF.Sin(angle) * distance * .092f),
+                    at.Y + (int)MathF.Floor(-MathF.Cos(angle) * distance * .092f));
+                if (!open(cell)) continue;
+                bursts.Add((cell.X, cell.Y, 2 + .1 * bursts.Count));
+                break;
+            }
+        return bursts;
     }
 
     static Task<bool> TriggerAt(Player player, uint id, SpawnedMonster monster, int action, ushort seq,
@@ -37,15 +49,18 @@ public static partial class Game
                 : null);
 
     // The slam's contact is on the scaled animation clock. The spacing between
-    // spikes stays in milliseconds. Each spike has a nova and a delayed burst.
-    internal static async Task RunSewerCascade(Player player, uint id, SpawnedMonster monster, int action,
-        ushort seq, double contact, (int X, int Y) from, (int X, int Y) aim, MonsterAttack nova, MonsterAttack burst)
+    // spikes stays in milliseconds. Each spike has delayed bursts, the Goliath's a nova too.
+    internal static async Task RunBurstCascade(Player player, uint id, SpawnedMonster monster, int cascade, int action,
+        ushort seq, double contact, (int X, int Y) from, (int X, int Y) aim, MonsterAttack? nova, MonsterAttack burst)
     {
         var catalog = SkillsFor(player);
-        if (NativeMonsterSkillStats(catalog, SewerCascade, monster.Level) is not { } stats) return;
+        if (NativeMonsterSkillStats(catalog, cascade, monster.Level) is not { } stats
+            || burst.Effect is not int effect) return;
+        int bursts = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, monster.Level), Stat.ClusterBurstSpawnAmount);
+        int scatter = catalog.ArtVariation(effect) == 1 ? 30 : 10;
         int count = stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
         int stride = stats.GetValueOrDefault(Stat.TriggerCascadeA);
-        int last = SewerCascadeDistance(catalog, monster.Level);
+        int last = BurstCascadeDistance(catalog, cascade, monster.Level);
         double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
         double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
         var (dy, dx) = Math.SinCos(angle);
@@ -55,10 +70,15 @@ public static partial class Game
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
                 contact + i * interval))) return;
             var cell = CascadeCell(from, dx, dy, last - (count - i - 1) * stride);
-            if (!await TriggerAt(player, id, monster, action, seq, nova, cell, cell)) return;
-            await MonsterAreaHit(player, id, monster, nova, action, cell, nova.AreaRadius * monster.Effects.AreaScaleFactor, seq);
+            if (nova is not null)
+            {
+                if (!await TriggerAt(player, id, monster, action, seq, nova, cell, cell)) return;
+                await MonsterAreaHit(player, id, monster, nova, action, cell, nova.AreaRadius * monster.Effects.AreaScaleFactor, seq);
+            }
             if (!await TriggerAt(player, id, monster, action, seq, burst, cell, cell)) return;
-            await PlaceMonsterMarker(player, id, monster, delayed, new(2, null, null, 0, false), SewerBurstCell(cell, id, seq), action, seq);
+            foreach (var (x, y, seconds) in BubbleBursts(cell, bursts, (int)(scatter * monster.Effects.AreaScaleFactor), id, seq,
+                at => BonespireLineClear(player, cell, at)))
+                await PlaceMonsterMarker(player, id, monster, delayed, new(seconds, null, null, 0, false), (x, y), action, seq);
         }
     }
 
