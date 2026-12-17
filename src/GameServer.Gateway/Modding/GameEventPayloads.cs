@@ -300,6 +300,12 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
 /// <summary>A killed monster's drops, before they are rolled. The multipliers of several subscribers multiply.</summary>
 public sealed class DropRoll(Player player, MonsterInfo monster)
 {
+    /// <summary>The same loot context used by regular drops from this kill.</summary>
+    public DropContext? Context { get; init; }
+
+    /// <summary>Roll item strands before selecting the final equipment base and explicit tiers.</summary>
+    public Func<Random, byte>? RollStrands { get; set; }
+
     /// <summary>Who killed it.</summary>
     public Player Player { get; } = player;
 

@@ -1485,8 +1485,12 @@ public static partial class Game
 
     // C→S 0x24 / 0x018f on a world item: walk there, then auto-equip into an empty compatible slot (when AutoEquipFlag
     // is set and the inventory panel is closed) or put it in the cursor / main inventory, and remove the object (0x2bd).
+    public static Task PickUpGroundItem(Player player, uint id, WorldItemObject ground,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt) =>
+        PickUpGroundItem(player, id, ground, use, requestedAt, true, 0);
+
     public static async Task PickUpGroundItem(Player player, uint id, WorldItemObject ground,
-        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+        InstanceTransfer.UseSkillOnObject use, double requestedAt, bool allowAutoEquip, ushort pickupHeaderFlags)
     {
         // Another player's private drop (a quest item, the start weapon) is not theirs to take or to remove, whatever
         // the client knows of it: only its owner sees it (SharedGround).
@@ -1554,22 +1558,23 @@ public static partial class Game
             await PickUpGold(player, id, ground, "picked up");
             return;
         }
+        var picked = pickupHeaderFlags == 0 ? ground.Item : ground.Item with { HeaderFlags = (ushort)(ground.Item.HeaderFlags | pickupHeaderFlags) };
         var items = ItemsOf(player);
-        var shape = ShapeOf(ground.Item) ?? new(1, 1, "");
+        var shape = ShapeOf(picked) ?? new(1, 1, "");
         // With the inventory panel open the item goes to the cursor (when it is free), otherwise to the first free cell.
         bool toCursor = (use.Flags & InstanceTransfer.InventoryOpenFlag) != 0 && items.Items(PlayerInventories.Cursor).Count == 0;
         byte row = toCursor ? PlayerInventories.Cursor : PlayerInventories.MainInventory;
         if (!toCursor && shape.MaxStack > 1)
         {
             if (HardcoreProgressBlocked(player)) return;
-            if (TakeGroundStack(player, id, ground, out bool stackFull) is not { } pickup)
+            if (TakeGroundStack(player, id, ground, picked, out bool stackFull) is not { } pickup)
             {
                 if (stackFull) await RedropFullInventory(player, id, ground);
                 return;
             }
             await SendPickup(player, id, pickup);
             if (!ground.PlayerDropped && pickup.Quantity > 0)
-                await GameEvents.RunGroundItemPicked(player, ground.Item, pickup.Quantity);
+                await GameEvents.RunGroundItemPicked(player, picked, pickup.Quantity);
             return;
         }
         InventoryItem? placed = null;
@@ -1582,8 +1587,8 @@ public static partial class Game
         {
             if (!toCursor)
             {
-                if ((use.Flags & InstanceTransfer.InventoryOpenFlag) == 0 && use.AutoEquip
-                    && AutoEquipSlotLocked(player, items, ground.Item, shape) is var (equipRow, equipCell))
+                if (allowAutoEquip && (use.Flags & InstanceTransfer.InventoryOpenFlag) == 0 && use.AutoEquip
+                    && AutoEquipSlotLocked(player, items, picked, shape) is var (equipRow, equipCell))
                 {
                     row = equipRow;
                     cell = equipCell;
@@ -1616,8 +1621,8 @@ public static partial class Game
                 bool isEquipment = ItemModStats.EquipmentRows.Contains(row);
                 var sourcesBefore = isEquipment ? PlayerSkillSourcesLocked(player) : [];
                 var itemToPut = row == PlayerInventories.Flask
-                    ? FlaskWhenEquipped(player, ground.Item)
-                    : ground.Item;
+                    ? FlaskWhenEquipped(player, picked)
+                    : picked;
 
                 // A quest item sets its flags (grant_flag, extra_flag) with the pickup, in the same save.
                 bool HasLeague(int flag) => player.Character.LeagueQuestFlags.Contains(flag);
@@ -1670,7 +1675,7 @@ public static partial class Game
                 ? $"0x00bf inventory {inventoryId}: add item {placed.Id} at ({cell.X}, {cell.Y})"
             : $"0x00bf inventory {inventoryId}: auto-equip item {placed.Id} at ({cell.X}, {cell.Y})");
         if (!ground.PlayerDropped)
-            await GameEvents.RunGroundItemPicked(player, ground.Item, Math.Max(1, (int)placed.Item.StackSize));
+            await GameEvents.RunGroundItemPicked(player, picked, Math.Max(1, (int)placed.Item.StackSize));
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
         {
@@ -1992,13 +1997,16 @@ public static partial class Game
     public static GroundPickup? TakeGroundStack(Player player, uint id, WorldItemObject ground) =>
         TakeGroundStack(player, id, ground, out _);
 
-    public static GroundPickup? TakeGroundStack(Player player, uint id, WorldItemObject ground, out bool inventoryFull)
+    public static GroundPickup? TakeGroundStack(Player player, uint id, WorldItemObject ground, out bool inventoryFull) =>
+        TakeGroundStack(player, id, ground, ground.Item, out inventoryFull);
+
+    static GroundPickup? TakeGroundStack(Player player, uint id, WorldItemObject ground, Item picked, out bool inventoryFull)
     {
         inventoryFull = false;
         var origin = player.Instance.Ground.Origin(id);
         if ((!origin.Shared && !ReferenceEquals(origin.By, player)) || HardcoreProgressBlocked(player)) return null;
         if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
-        if (!IsGold(ground) && ShapeOf(ground.Item) is not { MaxStack: > 1 }) return null;
+        if (!IsGold(ground) && ShapeOf(picked) is not { MaxStack: > 1 }) return null;
         if (IsGold(ground))
         {
             var heldGold = player.Instance.Ground.AllocationOf(id);
@@ -2013,7 +2021,7 @@ public static partial class Game
         var items = ItemsOf(player);
         byte[] rows = ExpandedInventoryGranted(player)
             ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory] : [PlayerInventories.MainInventory];
-        var preview = items.StackAcross(rows, ground.Item, ShapeOf, preview: true);
+        var preview = items.StackAcross(rows, picked, ShapeOf, preview: true);
         if (!preview.Values.Any(s => s.Any))
         {
             inventoryFull = ReferenceEquals(player.Instance.Ground.Get(id), ground);
@@ -2022,7 +2030,7 @@ public static partial class Game
         var held = player.Instance.Ground.AllocationOf(id);
         if (player.Instance.Ground.Take(id, ground) is null) return null;
         var stacked = KeepOnGroundIfNotSaved(player, ground,
-            () => items.StackAcross(rows, ground.Item, ShapeOf), id, origin, held);
+            () => items.StackAcross(rows, picked, ShapeOf), id, origin, held);
         WorldItemObject? rest = null;
         uint restId = 0;
         int left = stacked.Values.First().Left;

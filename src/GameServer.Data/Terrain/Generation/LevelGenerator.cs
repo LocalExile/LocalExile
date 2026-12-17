@@ -57,6 +57,10 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
 
     public Func<ushort, (string Id, string Path)?>? IncursionPresentRoom { get; init; }
 
+    /// <summary>Resolves an <c>AzmeriFeatureRooms</c> row index to its <c>.arm</c> path (<c>__col2</c>) and space-separated
+    /// extra node descriptions (<c>__col3</c>), or null.</summary>
+    public Func<byte, (string ArmPath, string ExtraTags)?>? AzmeriFeatureRoom { get; init; }
+
     /// <summary>An area stat the server sends in 0x1d (1-based Stats ids), 0 when absent: what the generator reads through
     /// world +0x120's lookup (<c>0x142050dc0</c> and the league rolls). Without <see cref="Stats"/> every one is 0.</summary>
     public int Stat(int id) => Stats is { } s && s.TryGetValue(id, out int v) ? v : 0;
@@ -91,6 +95,9 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         // generation is ported (PortsPlugin) need.
         var allPlugins = read("Data/TerrainPlugins.datc64") is { } pluginData ? new RawDat(pluginData) : null;
         var plugins = plugin >= 0 ? allPlugins : null;
+        RawDat? azmeriRooms = null;
+        try { if (read("Data/AzmeriFeatureRooms.datc64") is { } azmeriData) azmeriRooms = new RawDat(azmeriData); }
+        catch (NotSupportedException) { }
         return new AreaInfo(areaId, areas.Bool(row, 0x14), tops, areas.Bool(row, 0x14e), areas.U16(row, 0x2a), areas.Bool(row, 0xe4),
             areas.I32(row, 0x1e4), level, chance, hideout < 0 ? null : (hideouts.Bool(hideout, 0x42), hideouts.I32(hideout, 0x43)),
             i => (leagues.I32(i, 0x8a), leagues.Bool(i, 0x8e), leagues.Bool(i, 0xa0)),
@@ -106,6 +113,8 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
                 : id => allPlugins.Find(r => (ushort)allPlugins.I32(r, 8) == id) is var found and >= 0 ? allPlugins.String(found, 0) : null,
             SubAreaWorldAreaRow = id => areas.Find(r => areas.String(r, 0) == id),
             WorldAreaRow = row,
+            AzmeriFeatureRoom = azmeriRooms is null ? null
+                : r => r < azmeriRooms.Count ? (azmeriRooms.String(r, 8), azmeriRooms.String(r, 16)) : null,
         };
     }
 }
@@ -181,7 +190,7 @@ public static class LevelGenerator
     {
         if (!PortsLeaguePlugin(pluginId, state)) return null;
         if (pluginId == "ExpeditionPlugin") return (state[0] & 0x02) == 0 ? "ExpeditionEncounter" : null;
-        if (pluginId is IncursionPastGeneration.PluginId or HeistGeneration.PluginId) return null;
+        if (pluginId is IncursionPastGeneration.PluginId or HeistGeneration.PluginId or AzmeriGeneration.PluginId) return null;
         if (table is null) return null;
         var classes = table("MercenaryClasses");
         if (state[0] >= classes.Count || classes.Ref(state[0], 0x1c) is not (var feature and >= 0)) return null;
@@ -197,6 +206,7 @@ public static class LevelGenerator
         "MercenaryPlugin" => state.Length == 1,
         IncursionPastGeneration.PluginId => IncursionPastGeneration.IsSupportedState(state),
         HeistGeneration.PluginId => HeistGeneration.Supports(state),
+        AzmeriGeneration.PluginId => AzmeriGeneration.IsSupportedState(state),
         _ => false,
     };
 
@@ -222,6 +232,7 @@ public static class LevelGenerator
         IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStateList = null)
     {
         HeistGeneration? heist = null;
+        byte[]? azmeriState = null;
         var pluginRolls = new List<ExtraTerrainFeatures.PluginRoll>();
         var incursionEntries = new List<IncursionPastGeneration.Entry>();
         IReadOnlyList<(ushort Plugin, byte[] State)> listedPlugins = pluginStateList
@@ -234,6 +245,11 @@ public static class LevelGenerator
                 if (name == HeistGeneration.PluginId)
                 {
                     heist = new HeistGeneration(area, state);
+                    continue;
+                }
+                if (name == AzmeriGeneration.PluginId)
+                {
+                    azmeriState = state;
                     continue;
                 }
                 if (name == IncursionPastGeneration.PluginId)
@@ -279,8 +295,10 @@ public static class LevelGenerator
         if (deepwater is not null) notes.Add($"Deepwater grid {deepwater.Size}x{deepwater.Size}: " + string.Join(", ", deepwater.Cells.Select(c => $"{c.Room}/{c.Orientation}")));
         var incursionPast = incursionEntries.Count > 0
             ? new IncursionPastGeneration(files, incursionEntries, hash => area.IncursionPastArm?.Invoke(hash)) : null;
+        var azmeri = azmeriState is not null
+            ? new AzmeriGeneration(files, azmeriState, row => area.AzmeriFeatureRoom?.Invoke(row)) : null;
         var delve = delveTerrain is null ? null : new DelveGeneration(files, delveTerrain);
-        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delve, deepwater is not null, pluginSubAreas, incursionPast, heist?.BossArea);
+        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delve, deepwater is not null, pluginSubAreas, incursionPast, heist?.BossArea, azmeri);
         if (delve is not null) delve.FirstCellRecord = 1 + secondaries.Count;
         var labyrinth = area.IsLabyrinth ? new LabyrinthPass(files.Raw, area.Id, area.IsLabyrinthBoss, labyrinthNode) : null;
         // A tile graph with sub-areas goes through the subgraph records too (0x142050560), as their primary.
@@ -294,7 +312,7 @@ public static class LevelGenerator
             {
                 Hideout = hideout, Labyrinth = labyrinth, Delve = delve, Deepwater = deepwater, SanctumState = sanctumState,
                 Temple = area.TerrainPluginId == IncursionTempleGeneration.PluginId ? new IncursionTempleGeneration(area, ownState) : null,
-                IncursionPast = incursionPast, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
+                IncursionPast = incursionPast, Azmeri = azmeri, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
                 Safehouse = area.TerrainPluginId == SafehouseGeneration.PluginId && ownState != null
                     ? new SafehouseGeneration(files, ownState) : null,
                 VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
@@ -338,7 +356,7 @@ public static class LevelGenerator
     static List<SubArea> SubAreas(TerrainCache files, AreaInfo area, string graphPath, bool hideout, int variant,
         ExtraRoomPool pool, LevelRandom rng, List<string> notes, DelveGeneration? delve = null, bool deepwater = false,
         IReadOnlyList<ExtraTerrainFeatures.PluginSubArea>? pluginSubAreas = null,
-        IncursionPastGeneration? incursionPast = null, string? heistBoss = null)
+        IncursionPastGeneration? incursionPast = null, string? heistBoss = null, AzmeriGeneration? azmeri = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         var ids = new List<(string Id, string? Tag)>();
@@ -381,6 +399,24 @@ public static class LevelGenerator
                     feature: IncursionPastGeneration.FeatureRow, featureWorldArea: wa);
             }
         }
+        // AzmeriPlugin's +0x20 (0x141f28c40 → 0x142047090): queues AzmeriLeagueArea (unless primary is 0x2f) and optionally AzmeriLeagueIntroTunnel.
+        if (azmeri is not null)
+        {
+            if (area.AreaType != AzmeriGeneration.AreaType)
+            {
+                azmeri.WildwoodRecord = 1 + result.Count;
+                int wa = area.SubAreaWorldAreaRow?.Invoke(AzmeriGeneration.AreaId) ?? -1;
+                Add(AzmeriGeneration.AreaId, area.SubArea?.Invoke(AzmeriGeneration.AreaId),
+                    feature: AzmeriGeneration.FeatureRow, featureWorldArea: wa, subAreaTag: AzmeriGeneration.AreaId, subAreaWorldArea: wa);
+            }
+            if (azmeri.HasIntroTunnel)
+            {
+                azmeri.IntroTunnelRecord = 1 + result.Count;
+                int twa = area.SubAreaWorldAreaRow?.Invoke(AzmeriGeneration.IntroTunnelAreaId) ?? -1;
+                Add(AzmeriGeneration.IntroTunnelAreaId, area.SubArea?.Invoke(AzmeriGeneration.IntroTunnelAreaId),
+                    feature: AzmeriGeneration.FeatureRow, featureWorldArea: twa, subAreaTag: AzmeriGeneration.IntroTunnelAreaId, subAreaWorldArea: twa);
+            }
+        }
         // 0x14204dd90 → world +0xe0 plugins' slot[4] (ExpeditionPlugin 0x141f3d4d0): queued before graph "subarea=" and pool rows.
         foreach (var sub in pluginSubAreas ?? [])
             Add($"{sub.FeatureName}'s world area #{sub.WorldArea}", area.SubAreaRow?.Invoke(sub.WorldArea),
@@ -408,6 +444,8 @@ public static class LevelGenerator
             Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
                 feature: row.Name, featureWorldArea: row.WorldArea);
         }
+        // Both arenas below are their own world area inside the map (like a feature's sub-area): FeatureWorldArea keeps the
+        // map's monsters, room points and transitions out of them (ServerLevels.FeatureAreas).
         // 0x14204e21e (after stat 0x13ae's sub-area): map_elder_boss_variation (stat 0x1a13, an Elder Guardian map)
         // adds one of the guardian's arenas: the ElderBossArenas rows whose +0x10 is the variation, in row order
         // (0x14205b740 sorts by row), Next(count) picks one, then 0x14204d8e0 with the row's WorldAreas key.
@@ -419,7 +457,7 @@ public static class LevelGenerator
             {
                 int wa = arenas.Ref(rows[(int)rng.Next((uint)rows.Count)], 0);
                 if (wa >= 0)
-                    Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+                    Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa), featureWorldArea: wa);
             }
         }
         // 0x14204e41b: map_contains_citadel (stat 0x36eb, a Conqueror map) is an AtlasExiles row + 1; the
@@ -428,7 +466,7 @@ public static class LevelGenerator
         {
             int row = citadels.Find(r => citadels.Ref(r, 0) == conqueror - 1);
             if (row >= 0 && citadels.Ref(row, 0x10) is var wa and >= 0)
-                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa), featureWorldArea: wa);
         }
         return result;
     }
@@ -496,6 +534,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     public byte[]? SanctumState { get; init; }
     public IncursionTempleGeneration? Temple { get; init; }
     public IncursionPastGeneration? IncursionPast { get; init; }
+    public AzmeriGeneration? Azmeri { get; init; }
     public SafehouseGeneration? Safehouse { get; init; }
     /// <summary>The discoverable hideout rolled (generator +0xb).</summary>
     public bool Hideout { get; init; }
@@ -709,6 +748,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 {
                     Hideout = Hideout, Labyrinth = Labyrinth, Master = r.Parent < 0 ? Master : null, Town = Town, Pool = pool,
                     ParentIsFirst = r.Parent <= 0, ShareWeight = () => FeatureWeight(r.Path, records, false),
+                    BeforePrepare = Azmeri is { } azmeri && i == azmeri.WildwoodRecord ? g => azmeri.Prepare(g, i) : null,
                 };
                 var (_, _, tgFills) = gen.Subgraph(r.Path, r.Orientation, grid, vx, vy, primary: i == 0);
                 vaalEntranceKept = gen.SideAreaKept;

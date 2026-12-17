@@ -641,8 +641,7 @@ public static partial class Game
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
-        // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
-        // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
+        // A timeless jewel replaces or augments allocated passives according to its local alternate-tree stats.
         var pathJewels = treeJewels.Count == 0 ? treeJewels : JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
             sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))
@@ -732,7 +731,7 @@ public static partial class Game
         var replacedByTimeless = new HashSet<ushort>();
         if (timeless.Spec is { } timelessSpec)
         {
-            var affected = new HashSet<ushort>(tree.NodesInRadius(timeless.Socket, timelessSpec.Radius));
+            var affected = TimelessJewels.Affected(tree, timeless.Socket, timelessSpec, allocated, c.IntegerId, selectedDefinition);
             conquered = affected;
             foreach (ushort node in nodes)
                 if (affected.Contains(node) && tree.Find(node) is { } passive
@@ -3453,18 +3452,25 @@ public static partial class Game
         uint? skipItemId, IReadOnlySet<ushort>? newlyAllocated)
     {
         var allocated = candidate.ToHashSet();
+        int baseClass = SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
+        var ascendancy = player.Character.MainAscendancy.Selection is { } selection ? Ascendancies.Find(selection) : null;
         return AllocationBypassNodes(allocated, ItemsOf(player).Items(PlayerInventories.PassiveJewels)
             .Where(item => item.Id != skipItemId).Select(item => (item.X, item.Item)), ItemsFor(player).Mods, PassivesFor(player),
-            newlyAllocated);
+            newlyAllocated, baseClass, ascendancy);
     }
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
         IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree) =>
-        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated: null);
+        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated: null, baseClass: -1, ascendancy: null);
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
         IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
-        IReadOnlySet<ushort>? newlyAllocated)
+        IReadOnlySet<ushort>? newlyAllocated) =>
+        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated, baseClass: -1, ascendancy: null);
+
+    internal static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
+        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
+        IReadOnlySet<ushort>? newlyAllocated, int baseClass, AscendancyCatalog.Definition? ascendancy)
     {
         var result = new Dictionary<ushort, HashSet<ushort>>();
         // No socket is allocated, so no jewel counts. A character with no save gets here from the read-only admission
@@ -3484,16 +3490,17 @@ public static partial class Game
                 if (TimelessJewelCatalog.Read(item.Item, mods) is { } spec) specs.Add((socket, spec));
             }
             if (specs.Count > 0)
-                foreach (ushort node in newlyAllocated)
+                foreach (var (socket, spec) in specs)
                 {
-                    if (tree.Find(node) is not { } passive || !TimelessJewelEngine.CanConquer(passive)) continue;
-                    foreach (var (socket, spec) in specs)
-                        if (spec.Radius > 0 && tree.DistanceSquared(socket, node) is double distanceSquared
-                            && distanceSquared <= spec.Radius * spec.Radius)
-                        {
-                            (conquered ??= []).Add(node);
-                            break;
-                        }
+                    IEnumerable<ushort> affected = baseClass >= 0 && TimelessJewels is not null
+                        ? TimelessJewels.Affected(tree, socket, spec, allocated, baseClass, ascendancy)
+                        : spec.Radius > 0 ? tree.NodesInRadius(socket, spec.Radius) : [];
+                    foreach (ushort node in affected)
+                    {
+                        if (!newlyAllocated.Contains(node) || tree.Find(node) is not { } passive
+                            || !TimelessJewelEngine.CanConquer(passive)) continue;
+                        (conquered ??= []).Add(node);
+                    }
                 }
         }
         foreach (var item in jewels)

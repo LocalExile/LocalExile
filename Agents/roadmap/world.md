@@ -115,14 +115,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   New one-way arrivals also need clearance from campaign chests, including where there is no return gate.
 - Twilight's End still needs a two-client check with different plate flags and a rules reload before the second claim.
 
-### The Wildwood (Affliction) league
+### The Viridian Wildwood (core 3.29)
 
-- **Known:** the 3.29.3c client keeps the Wildwood league's data and UI: the Wisp mechanic (the Primalist's
-  `azmeri_primalist_wisps_found_+%` is one of its consumers), the three Wildwood Descendancy rows
-  ([status](../status/progression.md), "Descendancy") and the `AnimalCharm` item class. The server implements none of
-  the league: no Wisps spawn, and there is no Wildwood area, NPC or reward flow.
-- **Done when:** the Wildwood's Wisp collection and its areas exist server-side, and the Primal Wisps found node
-  feeds `azmeri_primalist_wisps_found_+%` into that system.
+- **Done:** core 3.29 Viridian Wildwood (`AzmeriPlugin` terrain generation, `AzmeriRules` `0x91` darkness/fuel/wisp protocol, T16+ Twisted Burrow spawns, one-way exit dispersal into `MapWisps`, core phenomena, native Wildwood uniques, `azmeri_*_wisps_found_+%` scaling, and `WildwoodEvents` / `BuyAzmeriItems` hooks for add-on mods; see [wildwood](../docs/game/wildwood.md)).
+- **Remaining:** retail calibration of wisp trail density, fuel burn rate, and phenomenon spawn weights; optional add-on mod support for legacy 3.23 NPCs, wisp shops, and campaign intro tunnel.
 
 ### The Allflame (Deepwater) league
 
@@ -148,7 +144,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
      and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
-  3. Deferred niche crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
+  3. Deferred niche crafting orbs: Resonator leftovers.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
 - **Done when:** an Allflame character plays the full league progression (Coast → The Sovereign → Charts & Voyages →

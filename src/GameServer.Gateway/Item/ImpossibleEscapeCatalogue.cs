@@ -68,15 +68,20 @@ public static class ImpossibleEscapeCatalogue
         };
     }
 
-    internal static ItemMod? KeystoneMod(ItemCatalog items, Keystone keystone)
+    internal static ModCatalog.Mod? KeystoneModRow(ItemCatalog items) =>
+        items.Mods.ById(ModId) is { Stats.Count: > 0 } mod ? mod : null;
+
+    internal static int[] KeystoneValues(ModCatalog.Mod mod, Keystone keystone)
     {
-        if (items.Mods.ById(ModId) is not { Stats.Count: > 0 } mod) return null;
         var values = mod.MaxValues().ToArray();
         // The client stat is a keystone hash, not the MavenJewelRadiusKeystones row: the graph id resolves to the
         // keystone name in the item tooltip and moves the ring from the socket to the keystone.
         values[0] = keystone.GraphId;
-        return new ItemMod(ModSection.Explicit, mod.Hash, values);
+        return values;
     }
+
+    internal static ItemMod? KeystoneMod(ItemCatalog items, Keystone keystone) =>
+        KeystoneModRow(items) is { } mod ? new ItemMod(ModSection.Explicit, mod.Hash, KeystoneValues(mod, keystone)) : null;
 
     /// <summary>Legacy items made before the keystone hash fix stored the MavenJewelRadiusKeystones row; rewrite that
     /// value to the PassiveSkillGraphId the client expects. Current items are returned unchanged.</summary>

@@ -56,8 +56,8 @@ internal static class DeepwaterMonsters
     /// most the run's level, centred on a walkable cell with clearance 3, 25 cells from the others and 36 from the start.
     /// The area-0 packs (crab buff, octopus, starfish, coral crab, quill crab) belong to special rooms and are not placed.</summary>
     /// <remarks>A planned run's cell (its own stats and the Voyage-wide ones, DeepwaterPlan.Effective) changes its packs:
-    /// <c>map_number_of_magic/rare_packs_+%</c> scale the magic and rare chances, <c>map_all_monster_packs_magic_and_allow_rare_chance_%</c>
-    /// makes its normal packs magic, and each <c>chart_contains_x_additional_*_packs</c> adds that many packs of its kind
+    /// <c>map_number_of_magic/rare_packs_+%</c> scale the magic and rare chances, and each
+    /// <c>chart_contains_x_additional_*_packs</c> adds that many packs of its kind
     /// (all G: the counts and the kinds' packs are not in the client data).</remarks>
     public static List<Pack> Plan(AreaLayout layout, uint seed, DeepwaterRun run, Action<string> log)
     {
@@ -79,7 +79,6 @@ internal static class DeepwaterMonsters
             var extra = stats is null ? [] : Additional(stats, pool);
             int magic = stats is null ? 100 : Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapNumberOfMagicPacksPlusPct));
             int rare = stats is null ? 100 : Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapNumberOfRarePacksPlusPct));
-            bool allMagic = stats?.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0;
             double packSize = stats is null ? 1.0 : Math.Max(0.1, (100 + stats.GetValueOrDefault(Stat.MapPackSizePlusPct)) / 100.0);
             var kinds = new List<string>();
             int pieces = AddSetPieces(cell, plan, taken);
@@ -90,7 +89,6 @@ internal static class DeepwaterMonsters
                 centres.Add(at);
                 var kind = i < count ? Pick(pool, random) : extra[i - count];
                 var rarity = Rarity(random, magic, rare);
-                if (allMagic && rarity == MonsterRarity.Normal) rarity = MonsterRarity.Magic;
                 var members = AreaPopulation.AtPacks([(kind, at.X, at.Y, rarity)], (x, y) => layout.WalkableFor(x, y, 1),
                     Spawnable, random.Next(), size: packSize, occupied: taken);
                 if (members.Count == 0) continue;
@@ -362,25 +360,29 @@ internal static class DeepwaterMonsters
                 friendly: true, log: false, alone: false, instanceOwned: true, nonBlocking: true);
         var runMods = run.RunMods ?? ModsFor(level, null);
         int cell = run.CellIndex(m.X, m.Y);
+        var extraMods = run.CellMods is { } cells && (uint)cell < (uint)cells.Length ? cells[cell] : runMods;
+        var rarity = m.Rarity;
+        bool minimumMagic = run.CellRules is { } rules && (uint)cell < (uint)rules.Length ? rules[cell].MinimumMagic
+            : run.Plan?.Global.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0;
+        if (minimumMagic && rarity == MonsterRarity.Normal) rarity = MonsterRarity.Magic;
         // map_rare_monsters_trapped_in_essences: imprison rare monsters in Essence monoliths (respecting cell/upgrade mods).
-        if (m.Rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
+        var touched = rarity == MonsterRarity.Rare ? PantheonTouchFor(player, run, cell) : null;
+        if (!wave && rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
             && (uint)cell < (uint)essenceRules.Length && essenceRules[cell].RareTrappedInEssence)
         {
             var cellMods = run.Plan is not null ? new MapMods(run.Plan.Effective(cell)) : (MapModsOf(player) ?? MapMods.None);
             string source = $"{m.Pack}/{m.Variety}/{m.X}/{m.Y}";
             if (await MapEssences.ImprisonVariety(player, m.X, m.Y, variety.Id, source, level, cellMods,
-                new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y))))
+                new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y)), extraMods?.Effects.Ids, extraMods?.SpawnAreaStats, touched?.Id))
                 return 0;
         }
-        // A Voyage cell's own mods (DeepwaterRun.CellMods, precomputed with the more life).
-        var extraMods = run.CellMods is { } cells && (uint)cell < (uint)cells.Length ? cells[cell] : runMods;
         MonsterModSet? rolledMods = null;
-        if (m.Rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
+        if (rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
             && (uint)cell < (uint)magicRules.Length && magicRules[cell].MagicExtraMods is int extraMagic and > 0)
         {
-            rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
+            rolledMods = MonsterModsFor(player, variety, level, rarity, null, alone: false, extraMagicMods: extraMagic);
         }
-        if (m.Rarity == MonsterRarity.Rare && PantheonTouchFor(player, run, cell) is { } touch)
+        if (touched is { } touch)
             rolledMods = RollRareWithForced(player, variety, level, AreaRng(player), touch);
         var entrance = DeepwaterEntrances.Of(variety);
         if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
@@ -388,7 +390,7 @@ internal static class DeepwaterMonsters
         // A room's set piece stands exactly at its point (a pillar starfish on its column, which is not walkable floor).
         bool setPiece = Angles.TryGetValue(m, out var angle);
         float facing = rotation ?? (setPiece ? angle!.Value : 0);
-        uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
+        uint id = await SpawnMonster(player, variety, level, rarity, m.X, m.Y, log: false,
             mods: rolledMods, alone: false, unrisen: DeepwaterEntrances.Unrisen(entrance), rotation: facing,
             extraStats: LanternMonsterStats, extraMods: extraMods,
             placement: setPiece ? MonsterPlacement.Established : MonsterPlacement.Proposed, instanceOwned: true, shape: shape);
@@ -402,7 +404,7 @@ internal static class DeepwaterMonsters
         return id;
     }
 
-    static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell)
+    internal static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell, Random? random = null)
     {
         if ((uint)cell < (uint)run.Board.Cells.Count && BrineKingRooms.Contains(run.Board.Cells[cell].Room))
             return MonsterModRolls.Mods.ById("MonsterModBrineKingTouched");
@@ -411,7 +413,7 @@ internal static class DeepwaterMonsters
             : MapModsOf(player)?.Get(Stat.ChartRareMonstersPantheonMods) ?? 0;
         if (pantheon <= 0) return null;
         var pool = PantheonTouchPool();
-        return pool.Length == 0 ? null : pool[AreaRng(player).Next(pool.Length)];
+        return pool.Length == 0 ? null : pool[(random ?? AreaRng(player)).Next(pool.Length)];
     }
 
     // G: the swarm's ring around the player.

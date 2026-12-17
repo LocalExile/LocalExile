@@ -1089,13 +1089,16 @@ public static class GameEvents
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
     public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, null);
 
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount) =>
+        RunDrops(player, monster, monsterAffixCount, null);
+
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount, DropContext? context)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount };
+            roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount, Context = context };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;
@@ -1463,6 +1466,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, Item, uint, Random, PaidCurrencyCraft?>> CurrencyCraftingWithCost = new();
     /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
     public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
+    /// <summary>Whether an item is accepted by the Volatile Vaal Orb (the item crafter catalog's "volatile" flag): a
+    /// module decides the rule; the first subscriber answers, and null means no subscriber has an answer.</summary>
+    public static readonly GameEvent<Func<ItemCatalog, Item, bool>> ItemVolatileCorruptionAccepted = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -2134,6 +2140,21 @@ public static class GameEvents
             Func<Item, Random, Item?>? effect = null;
             if (GameEventOwners.Guard(owner, nameof(ItemCurrencyEffect), () => effect = run(player, type)) && effect is not null)
                 return effect;
+        }
+        return null;
+    }
+
+    /// <summary>Whether the loaded game module accepts the item for Volatile Vaal corruption; null when no module
+    /// answered (for example a catalog call before the game module loaded).</summary>
+    public static bool? ResolveItemVolatileCorruptionAccepted(ItemCatalog catalog, Item item)
+    {
+        if (!ItemVolatileCorruptionAccepted.Any) return null;
+        foreach (var subscriber in ItemVolatileCorruptionAccepted.Snapshot)
+        {
+            bool accepted = false;
+            if (GameEventOwners.Guard(subscriber.Owner, nameof(ItemVolatileCorruptionAccepted),
+                () => accepted = subscriber.Run(catalog, item)))
+                return accepted;
         }
         return null;
     }

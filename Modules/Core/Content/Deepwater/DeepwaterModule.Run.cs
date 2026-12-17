@@ -45,7 +45,7 @@ public sealed partial class DeepwaterModule
     {
         var modPlayer = PlayerOf(player);
         // Dredge left by a run that ended another way (a crash, a relog): gone, unless this is that run, still going.
-        if (RunOf(player) is not { Phase: not DeepwaterRun.RunPhase.Ended } && DeepwaterDredge.Ids(player).Count > 0)
+        if (RunOf(player) is not { Phase: not DeepwaterRun.RunPhase.Ended })
             await DeepwaterDredge.Remove(module, player, live: true, "found at the next entry");
         if (!DeepwaterGrid.IsEncounter(modPlayer.AreaId))
         {
@@ -64,7 +64,7 @@ public sealed partial class DeepwaterModule
         DeepwaterRun? run;
         (int X, int Y) firstAt = default;
         List<MapStrongboxes.SpawnRequest>? pendingStrongboxes = null;
-        List<MapEssences.MonolithRequest>? pendingMonoliths = null;
+        List<MapEssences.DetailedMonolithRequest>? pendingMonoliths = null;
         lock (_runs)
         {
             if (!_runs.TryGetValue(instance, out run))
@@ -137,7 +137,7 @@ public sealed partial class DeepwaterModule
             if (pendingStrongboxes is { Count: > 0 })
                 await MapStrongboxes.SpawnAt(player, pendingStrongboxes, new Random(unchecked((int)(player.Seed ^ 0x44575342))));
             if (pendingMonoliths is { Count: > 0 })
-                await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
+                await MapEssences.SpawnDetailedMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
             // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
             var run0 = run;
             run.After(0, async ticking =>
@@ -164,6 +164,27 @@ public sealed partial class DeepwaterModule
             // The Maiden Voyage's tracker: a Chart or a Voyage from the deck, at its owner's first entry (G: the triggers, R1 §6).
             if (firstOwnerEntry && run.Plan is { } planned)
             {
+                if (planned.Voyage && planned.DiscardCollection)
+                {
+                    var items = ItemsOf(player);
+                    var removed = new List<uint>();
+                    QuestFlagCommit? storedFlag = null;
+                    await player.Character.QuestGate.WaitAsync();
+                    try
+                    {
+                        // The collection removal and the cleared StoredItems flag commit in the same save.
+                        Saves.Atomically(() =>
+                        {
+                            foreach (var item in items.Items(DeepwaterExtraction.CollectionRow).ToArray())
+                                if (items.Remove(DeepwaterExtraction.CollectionRow, item.Id) is not null) removed.Add(item.Id);
+                            storedFlag = CommitQuestFlags(player, [DeepwaterConstants.StoredItems], on: false);
+                        });
+                    }
+                    finally { player.Character.QuestGate.Release(); }
+                    if (storedFlag is not null) await PublishQuestFlags(player, storedFlag, on: false);
+                    if (removed.Count > 0)
+                        await SendRow(player, DeepwaterExtraction.CollectionRow, removed, [], "unclaimed collection discarded on Voyage start");
+                }
                 if (planned.Voyage) await SetQuestFlags(player, [DeepwaterConstants.VoyageExplore]);
                 else
                 {

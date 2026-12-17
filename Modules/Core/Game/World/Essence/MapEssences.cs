@@ -24,6 +24,12 @@ public static partial class MapEssences
         byte Stage = 1, uint Monster = 0)
     {
         public string? Source { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyDictionary<uint, int>? SpawnEffects { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? ForcedMod { get; init; }
         public bool Corrupted { get; init; }
         public bool ForcedRelease { get; init; }
         public bool ReleaseEffectsApplied { get; init; }
@@ -308,9 +314,22 @@ public static partial class MapEssences
 
     public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);
 
+    /// <summary>A planned monolith that also keeps the cell's monster effect ids, area stats (wisps) and Pantheon touch
+    /// for the released rare. Separate from <see cref="MonolithRequest"/> to keep that value type's compiled layout.</summary>
+    public readonly record struct DetailedMonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods)
+    {
+        public IReadOnlyDictionary<uint, int>? SpawnEffects { get; init; }
+        public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
+        public string? ForcedMod { get; init; }
+    }
+
     /// <summary>Places additional Essence monoliths at explicit coordinates with explicit monster varieties and
     /// per-location <see cref="MapMods"/> (respecting <c>map_essences_are_1_tier_higher_chance_%</c>).</summary>
-    public static async Task<int> SpawnMonolithsAt(Player player, IReadOnlyList<MonolithRequest> requests, Random random)
+    public static Task<int> SpawnMonolithsAt(Player player, IReadOnlyList<MonolithRequest> requests, Random random) =>
+        SpawnDetailedMonolithsAt(player,
+            [.. requests.Select(r => new DetailedMonolithRequest(r.X, r.Y, r.VarietyId, r.Level, r.Mods))], random);
+
+    public static async Task<int> SpawnDetailedMonolithsAt(Player player, IReadOnlyList<DetailedMonolithRequest> requests, Random random)
     {
         if (player.Instance is null || requests.Count == 0) return 0;
         var area = Areas.GetValue(player.Instance, _ => new());
@@ -331,7 +350,12 @@ public static partial class MapEssences
                 var essences = MapEssenceCatalog.Roll(Math.Clamp(req.Level, 1, 100), req.Mods, random);
                 if (essences.Count == 0) continue;
                 var monolith = await SpawnEncasedPreviews(player,
-                    new Monolith(player.Instance.World.TakeObjectId(), area.Monoliths.Count, req.X, req.Y, variety.Id, essences));
+                    new Monolith(player.Instance.World.TakeObjectId(), area.Monoliths.Count, req.X, req.Y, variety.Id, essences)
+                    {
+                        SpawnEffects = req.SpawnEffects,
+                        SpawnAreaStats = req.SpawnAreaStats,
+                        ForcedMod = req.ForcedMod,
+                    });
                 area.Monoliths.Add(monolith);
                 created.Add(monolith);
             }
@@ -348,9 +372,15 @@ public static partial class MapEssences
     }
 
     /// <summary>Imprisons a rare monster of an explicit variety in an Essence monolith (for areas whose monster
-    /// packs come from biomes rather than <c>Packs.For(Layout.Id)</c>).</summary>
+    /// packs come from biomes rather than <c>Packs.For(Layout.Id)</c>). The earlier 8-parameter signature compiled
+    /// mods call.</summary>
+    public static Task<bool> ImprisonVariety(Player player, int x, int y, string varietyId, string source, int level,
+        MapMods mods, Random random) =>
+        ImprisonVariety(player, x, y, varietyId, source, level, mods, random, null, null, null);
+
     public static async Task<bool> ImprisonVariety(Player player, int x, int y, string varietyId, string source, int level,
-        MapMods mods, Random random)
+        MapMods mods, Random random, IReadOnlyDictionary<uint, int>? spawnEffects,
+        IReadOnlyDictionary<uint, int>? spawnAreaStats, string? forcedMod)
     {
         if (player.Instance is null || Monsters.Find(varietyId) is not { Supported: true } variety) return false;
         var area = Areas.GetValue(player.Instance, _ => new());
@@ -373,7 +403,7 @@ public static partial class MapEssences
                 ? (x, y) : CollisionEscape.Find((x, y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, moverSize: 4);
             if (at is null) return false;
             var monolith = await SpawnEncasedPreviews(player, new Monolith(player.Instance.World.TakeObjectId(), area.Monoliths.Count,
-                at.Value.X, at.Value.Y, variety.Id, essences) { Source = source });
+                at.Value.X, at.Value.Y, variety.Id, essences) { Source = source, SpawnEffects = spawnEffects, SpawnAreaStats = spawnAreaStats, ForcedMod = forcedMod });
             area.Monoliths.Add(monolith);
             Keep(player, area);
             foreach (var member in Members(player)) await Present(member, monolith);

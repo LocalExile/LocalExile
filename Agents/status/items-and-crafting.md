@@ -28,7 +28,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
-  flagged.
+  flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -269,6 +269,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Strands on found strand items to one enchant, up to three; other items, a fourth orb, corrupted and mirrored
   maps are refused (`OrbOfIntention`). Equipment found in Originator maps can carry strands (estimated odds,
   `OriginatorStrandDrops`).
+  Ground and kill petals collected there raise the chance (`OriginatorPetals`).
+  Memory Line maps only drop in Atlas maps once the Neglect, Fear and Dread Incarnations are defeated.
 - **Memory Strands and Orb of Unravelling** (live 2026-12-12): currencies listed in `ZanaInfluenceCostPerCurrency`
   rate random affixes and spend strands through `MemoryStrands.Craft`, including Awakener's Orb previews and commits.
   `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades. Of the crafting bench options only
@@ -278,6 +280,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Exalted 14, Foulborn 24), Foulborn 40 at 2 mods and √mods for its other counts, the uniform consumption, the
   bench rerolls' tier rating and the community Unravelling model (poewiki Memory strand). Scroll of Wisdom gives no
   identify bonus.
+  Stranded equipment drops roll affixes at the same tier rating, and Vesper's Allflame crafts wrap every Zana action
+  through the same `MemoryStrands.Craft`/`MemoryStrands.Unravel` path (not checked live).
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
