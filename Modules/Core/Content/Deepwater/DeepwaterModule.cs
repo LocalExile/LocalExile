@@ -415,7 +415,7 @@ public sealed partial class DeepwaterModule : IModule
             if (RunOf(kill.Player) is { } run)
             {
                 await DeepwaterVelka.OnMonsterKilled(module, kill, run);
-                if (kill.Monster.Rarity >= MonsterRarity.Rare && run.HasAnyRareSulphur && run.CellRules is { } rules)
+                if (kill.Monster.Rarity == MonsterRarity.Rare && run.HasAnyRareSulphur && run.CellRules is { } rules)
                 {
                     int cell = run.CellIndex(kill.Monster.X, kill.Monster.Y);
                     if ((uint)cell < (uint)rules.Length && rules[cell].RareDropSulphur)
@@ -435,7 +435,8 @@ public sealed partial class DeepwaterModule : IModule
                 if (RunOf(kill.Player) is { } bossRun)
                     kill.Later(() => DeepwaterVelka.OnMonsterKilled(module, payload, bossRun));
             }
-            if (RunOf(kill.Player) is { HasAnyRareSulphur: true, CellRules: { } rules } run)
+            if (kill.Monster.Rarity == MonsterRarity.Rare
+                && RunOf(kill.Player) is { HasAnyRareSulphur: true, CellRules: { } rules } run)
             {
                 int cell = run.CellIndex(modMonster.X, modMonster.Y);
                 if ((uint)cell < (uint)rules.Length && rules[cell].RareDropSulphur)
