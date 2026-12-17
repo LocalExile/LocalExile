@@ -1291,6 +1291,16 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect is Game.MercenaryConvictionWave or Game.MercenaryReturningConvictionWave)
+            return attack with
+            {
+                Projectile = null,
+                AreaRadius = SkillArea.BaseRadius(null, Get),
+                AreaAtSelf = effect == Game.MercenaryReturningConvictionWave,
+                Damage = attack.Damage.Convert(new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))
+                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {

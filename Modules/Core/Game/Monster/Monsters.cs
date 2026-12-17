@@ -3939,6 +3939,13 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect is MercenaryConvictionWave or MercenaryReturningConvictionWave)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    EncounterProjectiles(player).ReleaseMonsterConvictionWave(id, m, a, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryChaosCascadeEffect)
         {
             using (ProjectileMutation(player))
@@ -6105,6 +6112,25 @@ public static partial class Game
                 if (hinder && !combined.Exists(x => x.Row == HinderedBuffRow))
                     combined.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
                 hitDebuffs = combined;
+            }
+        }
+        if (!blocked && !damageSuppressed && life > 0 && a.Effect == MercenaryConvictionWave)
+        {
+            var own = GolemData.Skill(SkillsFor(player), MercenaryConvictionWave, m.Level).Stats;
+            int magnitude = own.GetValueOrDefault(Stat.PurgeExposeResistPctMatchingHighestElementDamage);
+            var strongest = ExposureTypes.MaxBy(type => ailmentTaken[type].Min);
+            if (magnitude < 0 && ailmentTaken[strongest].Min > 0)
+            {
+                int index = Array.IndexOf(ExposureTypes, strongest);
+                uint resistance = strongest switch
+                {
+                    DamageType.Fire => Stat.BaseFireDamageResistancePct,
+                    DamageType.Cold => Stat.BaseColdDamageResistancePct,
+                    _ => Stat.BaseLightningDamageResistancePct,
+                };
+                MonsterDebuffSpec exposure = new(ExposureBuffRows[index], new Dictionary<uint, int> { [resistance] = magnitude },
+                    own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d);
+                hitDebuffs = hitDebuffs is null ? [exposure] : [.. hitDebuffs, exposure];
             }
         }
         if (!blocked && life > 0)
