@@ -968,7 +968,7 @@ public static partial class Game
             double attack = SupportedAttackSeconds(player, skillId, state.Sequence);
             double contact = GemAttackContactDelay(player, gem.Effect, attack, out _, out _);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalLightningStrike(gem, state.To, state.TargetId, state.Sequence,
-                (context.SwingAt ?? AreaTime(player)) + contact,
+                (context.SwingAt ?? AreaTime(player)) + contact, attack,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (gem.Name is not null && state.VaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))

@@ -10,18 +10,22 @@ public static partial class Game
         const ushort VaalLightningStrikeOrbBuff = 1132;
         const string VaalLightningStrikeOrbArt = "Metadata/Effects/Spells/lightning_strike/vaalorb.ao";
         const int VaalLightningStrikeTargetRange = 40;
-        static readonly long VaalLightningStrikePulse = ProjectileRuntime.Time(.5);
+        const double VaalLightningStrikeBasePulseSeconds = .5;
         readonly HashSet<Action> vaalLightningStrikeOrbRemovals = [];
 
         internal bool ScheduleVaalLightningStrike(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            (int X, int Y) aim, uint targetId, ushort sequence, double contactAt, Func<bool> current,
+            (int X, int Y) aim, uint targetId, ushort sequence, double contactAt, double attackSeconds, Func<bool> current,
             VaalUseReservation paid)
         {
             using var mutation = ProjectileMutation(Player, advance: false);
             if (!Active || !current() || !paid.Executed) return false;
 
             var area = Player.Area;
+            var hand = AttackHandFor(Player, gem.Id, sequence);
+            var weapon = hand == AttackHand.Off ? OffhandWeaponFor(Player) ?? WeaponFor(Player) : WeaponFor(Player);
+            double speedAdjustedPulse = VaalLightningStrikeBasePulseSeconds * attackSeconds / (weapon.AttackMs / 1000d);
+            long pulseInterval = Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(speedAdjustedPulse));
             var source = SupportedSkill(Player, gem.Id);
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
@@ -84,7 +88,7 @@ public static partial class Game
 
                 vaalLightningStrikeOrbRemovals.Add(Remove);
                 ScheduleContact(expires, () => true, Remove);
-                SchedulePulse(Runtime.Now + VaalLightningStrikePulse);
+                SchedulePulse(Runtime.Now + pulseInterval);
 
                 void SchedulePulse(long pulse)
                 {
@@ -109,7 +113,7 @@ public static partial class Game
                         if (nearby.Key != 0)
                             ReleaseNow(captured with { Origin = origin, Aim = Vector(nearby.At), ReturnPoint = origin,
                                 Profile = profile, Payload = offense, CanEmit = OrbCurrent });
-                        SchedulePulse(pulse + VaalLightningStrikePulse);
+                        SchedulePulse(pulse + pulseInterval);
                     });
                 }
 
