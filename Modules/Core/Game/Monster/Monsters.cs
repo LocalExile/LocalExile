@@ -3905,6 +3905,11 @@ public static partial class Game
             }
             else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
         }
+        if (a.Effect == MercenaryPhysicalBeaconEffect)
+        {
+            await PlaceMercenaryPhysicalBeacons(player, id, m, a, action, areaAim);
+            return false;
+        }
         if (a.Effect == MercenaryConflagrationEffect)
         {
             using (ProjectileMutation(player))

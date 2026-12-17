@@ -1430,6 +1430,12 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == MercenaryPhysicalBeaconEffect)
+            return attack with
+            {
+                Ranged = true, Projectile = null, AreaAtSelf = false, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(IzaroChronos.CircleRadius, Get, spell: true),
+            };
         if (effect is MercenaryReapEffect or MercenaryVaalReapEffect)
             return attack with { Ranged = true, Projectile = null, AreaHitsAllPlayers = true,
                 AreaRadius = SkillArea.Radius(SkillArea.BaseRadius(effect == MercenaryVaalReapEffect ? VaalReapEffect : null, Get),
