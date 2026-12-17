@@ -466,7 +466,7 @@ public static class EldritchAltars
             ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAltarDownsideEffectPlusPct) ?? 0
             : 0;
         int exarchExtraUpsideChance = boss == PrimordialBoss.CleansingFire
-            ? areaStats?.GetValueOrDefault(Stat.Of("map_searing_exarch_alter_extra_upside")) ?? 0
+            ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAlterExtraUpside) ?? 0
             : 0;
         int extraOtherUpsideSameDownsideChance =
             areaStats?.GetValueOrDefault(Stat.Of("map_primordial_alter_extra_upside_of_other_type_and_downside_of_same_type_chance")) ?? 0;
@@ -807,6 +807,7 @@ public static class EldritchAltars
                 if (player.Instance is not null)
                 {
                     var instanceLoot = global::Game.LootStateOf(player.Instance);
+                    instanceLoot.AltarExperiencePct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapExperienceGainPlusPct);
                     instanceLoot.AltarIiqPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct);
                     instanceLoot.AltarIirPct = ctx.ActivePlayerDropStats.GetValueOrDefault(Stat.MapItemDropRarityPlusPct);
                 }
@@ -1021,6 +1022,7 @@ public static class EldritchAltars
         long scaled = (long)damage * (100L + (long)perAltar * ctx.AltarsActivated) / 100L;
         return (int)Math.Clamp(scaled, 1, int.MaxValue);
     }
+
 
     /// <summary>Applies Player, Eldritch Minion, and Map Boss Eldritch Altar drop upsides and duplication chances.</summary>
     public static void ApplyDrops(DropRoll roll)
