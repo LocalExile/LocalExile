@@ -1371,6 +1371,24 @@ public static class BossKits
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
                 AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
+        if (effect == MercenaryBladestorm)
+        {
+            double reach = SkillArea.Radius(SkillArea.BaseRadius("Bladestorm", Get), Get, spell: false);
+            double radius = SkillArea.Radius(BladestormRadius, Get, spell: false);
+            int limit = Get(Stat.BladestormMaximumNumberOfStormsAllowed);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get);
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true, Projectile = null, AreaRadius = reach, Range = reach,
+                Aftershock = limit > 0 && duration > 0
+                    ? new(duration, BloodBladestormArt, null, 0, StrikesTogether: false)
+                    {
+                        StationaryPulses = true, PulseSeconds = attack.Seconds, PulseRadius = radius, PerOwnerLimit = limit,
+                    }
+                    : null,
+                AftershockDamageFactor = Math.Max(0, 1 + Get(Stat.BladestormStormDamagePlusPctFinal) / 100d),
+            };
+        }
         if (effect == MercenaryWildStrikeEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryFrostBladesEffect)

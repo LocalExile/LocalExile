@@ -72,11 +72,24 @@ public static partial class Game
                 : !MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
             uint marker = player.TakeObjectId();
-            var payload = a with { Strike = null };
+            var payload = a with { Strike = null, AlwaysBleedsOnHit = effect == MercenaryBladestorm || a.AlwaysBleedsOnHit };
+            var bytes = new WorldRecordBuilder(player, admission);
+            if (strike.PerOwnerLimit > 0)
+                foreach (var oldest in markers.Markers.Values.Select(item => item.Marker).Where(other => other.Owner == id && other.Effect == effect)
+                    .OrderByDescending(other => other.Id).Skip(strike.PerOwnerLimit - 1).ToArray())
+                {
+                    markers.Markers.Remove(oldest.Id);
+                    if (oldest.Strike.MarkerArt is not null) bytes.Remove(oldest.Id);
+                }
             if (strike.PulseSeconds > 0)
             {
                 double areaScale = m.Effects.AreaScaleFactor;
-                strike = strike with { PulseRadius = strike.PulseRadius * areaScale, TargetRadius = strike.TargetRadius * areaScale };
+                strike = strike with
+                {
+                    PulseSeconds = effect == MercenaryBladestorm ? a.Seconds : strike.PulseSeconds,
+                    PulseRadius = strike.PulseRadius * areaScale,
+                    TargetRadius = strike.TargetRadius * areaScale,
+                };
             }
             markers.Markers[marker] = new(new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
             {
@@ -84,10 +97,10 @@ public static partial class Game
                 NextPulseAt = now + strike.PulseSeconds,
             }, sequence, hitOnce);
             placed = marker;
-            if (strike.MarkerArt is not { } art) return null;
-            var bytes = new WorldRecordBuilder(player, admission);
+            if (strike.MarkerArt is not { } art) return bytes.Count > 0 ? bytes.Build() : null;
+            float scale = effect == MercenaryBladestorm ? (float)(strike.PulseRadius / BladestormRadius) : 1;
             bytes.Create(marker, InstanceEntities.CreateObject(marker, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(aim.X, aim.Y, art) { Flags0 = EffectObject.FixedRotation, AnimatedFlags = strike.StationaryPulses ? (byte)8 : (byte)0 }.Blob()));
+                new EffectObject(aim.X, aim.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale, AnimatedFlags = strike.StationaryPulses ? (byte)8 : (byte)0 }.Blob()));
             bytes.Presentation(marker, InstanceProtocol.EnterWakeZone(marker));
             return bytes.Build();
         });
@@ -197,9 +210,10 @@ public static partial class Game
             && MarkerOwnerPresent(area, marker);
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
+        bool Current() => Owner() && (marker.Effect != MercenaryBladestorm || marker.Monster.CanFight(peer));
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, marker.Owner, marker.Monster,
             marker.Payload with { Ground = null }, marker.At, marker.Payload.AreaRadius,
-            sequence ?? peer.NextActionSequence(), Owner, pathFrom: null, reaveFrom: null, hitOnce));
+            sequence ?? peer.NextActionSequence(), Current, pathFrom: null, reaveFrom: null, hitOnce));
     }
 
     static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
