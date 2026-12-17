@@ -3323,6 +3323,68 @@ public static partial class Game
             await ScorpionBackstab.Play(player, id, m, action, startedAt, seconds);
             return false;
         }
+        if (a.Effect == MercenaryBlightEffect)
+        {
+            await RunMercenaryBlight(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (a.Effect == MercenaryFlameblastEffect)
+        {
+            await RunMercenaryFlameblast(player, id, m, a, action, seq, startedAt, seconds, areaAim);
+            return false;
+        }
+        if (a.Effect == MercenaryShockNovaEffect)
+        {
+            await RunMercenaryShockNova(player, id, m, a, action, seq, startedAt, seconds);
+            return false;
+        }
+        if (rayTotem)
+        {
+            await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
+            return false;
+        }
+        if (a.Effect == MercenaryPurifyingFlameEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                await ReleaseMercenaryPurifyingFlame(player, id, m, a, action, seq, beamOrigin, areaAim);
+            return false;
+        }
+        if (a.Effect == MercenaryArcEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                await ReleaseMercenaryArc(player, id, m, a, action, seq);
+            return false;
+        }
+        if (a.Effect == MercenarySnakingFissureEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                SendAfter(player, 0, () => MonsterActionCurrent(player, id, m, action)
+                    ? ReleaseMercenarySnakingFissure(player, id, m, a, seq, beamOrigin, beamAim) : Task.CompletedTask);
+            return false;
+        }
+        if (a.Effect == MercenarySunderEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                SendAfter(player, 0, () => MonsterActionCurrent(player, id, m, action)
+                    ? ReleaseMercenarySunder(player, id, m, a, seq, beamOrigin, beamAim) : Task.CompletedTask);
+            return false;
+        }
+        if (a.Effect == MercenarySoulrendEffect && a.Projectile is { } soulrend)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+            {
+                var from = m.Walk.Position(AreaTime(player));
+                var direction = (ProjectileSession.Vector(beamAim) - ProjectileSession.Vector(from)).Unit;
+                ReleaseMercenaryProjectiles(player, AreaPlayers(player).ToArray(), id, m, a, soulrend,
+                    null, from, direction, seq);
+            }
+            return false;
+        }
         if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
         {
             using (ProjectileMutation(player))

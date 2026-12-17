@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort SoulrendBuffRow = 1266;
+    const int MercenarySoulrendEffect = 10414;
     public const string SoulrendPulseStage = "soulrend-debuff";
     public const int SoulrendRadius = 10; // Legion balance notes, shared by the normal and spiral projectile.
     const int SoulrendSeekRadius = 30;
@@ -78,6 +79,40 @@ public static partial class Game
                 },
             },
         };
+    }
+
+    static (ProjectileProfile Profile, MonsterDebuffSpec? Debuff) MercenarySoulrendTravel(
+        ProjectileProfile profile, SpawnedMonster source, Func<uint, int> own)
+    {
+        var effects = source.Effects;
+        int AreaStat(uint key) => ActorScale.Saturate((long)own(key) + effects[key]);
+        double radius = SkillArea.Radius(SoulrendRadius, AreaStat, spell: true) * effects.AreaScaleFactor;
+        double seconds = SkillDurationModifiers.Seconds(own(Stat.BaseSkillEffectDuration), key => effects[key], own);
+        int increased = AreaStat(Stat.ChaosDamageOverTimePlusPct)
+            + AreaStat(Stat.DamageOverTimePlusPctWithSpells) + AreaStat(Stat.SoulrendDamagePlusPct);
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += AreaStat(Stat.SpellDamagePlusPct);
+        double perMinute = effects.OverTime(own(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased);
+        if (radius <= 0 || seconds <= 0 || perMinute <= 0) return (profile, null);
+
+        var pulse = new ProjectilePulseRecipe(SoulrendPulseStage, radius, ProjectileRuntime.TickQuanta)
+        {
+            HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Interval, 3 * ProjectileRuntime.TickQuanta),
+        };
+        return (profile with { Pulse = pulse }, new(SoulrendBuffRow,
+            new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = (int)Math.Clamp(Math.Round(perMinute), 1, int.MaxValue) }, seconds));
+    }
+
+    static ProjectileHitResult ApplyMercenarySoulrendPulse(ProjectileSession session, uint target, HostileProjectileOffense shot)
+    {
+        var player = session.Player;
+        // shortcut: the hostile Soulrend debuff uses player degeneration, extend it when owned allies support timed chaos debuffs.
+        if (target != player.Id || shot.TravelDebuff is not { } debuff || player.PlayerLife == 0 || InGracePeriod(player))
+            return ProjectileHitResult.Miss;
+        var area = player.Area;
+        session.Enqueue(() => session.Active && !player.Paused && ReferenceEquals(player.Area, area) && shot.Monster.CanFight(player)
+            ? AddPlayerDebuff(player, debuff.Row, shot.MonsterId, debuff.Stats, debuff.Seconds, endsOnDeath: true)
+            : Task.CompletedTask);
+        return ProjectileHitResult.Hit;
     }
 
     public static ProjectileSteeringRecipe SoulrendSteering(ProjectileSession session)

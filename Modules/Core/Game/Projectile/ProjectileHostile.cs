@@ -990,6 +990,8 @@ public static partial class Game
     {
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
+        if (contact.Stage == SoulrendPulseStage)
+            return ApplyMercenarySoulrendPulse(session, contact.Target.Id, shot);
         if (!contact.IsArea && shot.Monster.Variety?.Row == 1572 && shot.Attack.Effect == 2297)
             return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
@@ -1019,6 +1021,8 @@ public static partial class Game
         }
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
+            if ((shot.ExcludedTargetId is not null || shot.Attack.Effect is MercenaryVaalMoltenStrikeEffect or MercenarySoulrendEffect)
+                && !ReferenceEquals(effigy.Owner, player)) return ProjectileHitResult.Miss;
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             var damage = shot.Attack.Damage;
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
