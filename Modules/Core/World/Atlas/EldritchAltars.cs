@@ -1053,6 +1053,10 @@ public static class EldritchAltars
             : (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePct) ?? 0)
               + (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePctPerAltarUsed) ?? 0) * altarsUsed);
 
+        string duplicateCurrencyPrefix = ctx.Boss == PrimordialBoss.Tangle
+            ? "Metadata/Items/Currency/CurrencyEldritchIchor"
+            : "Metadata/Items/Currency/CurrencyEldritchEmber";
+
         var rng = Random.Shared;
         var catalog = ItemsFor(roll.Player);
         var drops = DropsFor(roll.Player);
@@ -1066,7 +1070,7 @@ public static class EldritchAltars
                 if (tenths <= 0) continue;
                 int count = tenths / 1000 + (rng.Next(1000) < tenths % 1000 ? 1 : 0);
                 if (count <= 0) continue;
-                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
+                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, duplicateCurrencyPrefix, catalog, drops, league, rng);
             }
         }
 
@@ -1079,7 +1083,7 @@ public static class EldritchAltars
             foreach (var (statId, count) in bossDropStats!)
             {
                 if (count <= 0) continue;
-                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
+                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, duplicateCurrencyPrefix, catalog, drops, league, rng);
             }
         }
     }
@@ -1108,13 +1112,13 @@ public static class EldritchAltars
             roll.Made.Add(influenced);
     }
 
-    static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency,
+    static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency, string duplicateCurrencyPrefix,
         ItemCatalog catalog, ItemDrops drops, LeagueRuntime league, Random rng)
     {
         if (_currencyDropStatToItem.TryGetValue(statId, out string? itemId))
         {
             int total = count;
-            if (dupEldritchCurrency > 0 && itemId.Contains("Eldritch", StringComparison.OrdinalIgnoreCase))
+            if (dupEldritchCurrency > 0 && itemId.StartsWith(duplicateCurrencyPrefix, StringComparison.Ordinal))
                 for (int i = 0; i < count; i++)
                     if (rng.Next(100) < dupEldritchCurrency) total++;
             if (catalog.ById(itemId) is { Supported: true })
