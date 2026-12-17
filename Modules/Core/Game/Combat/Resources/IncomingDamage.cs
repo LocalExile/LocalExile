@@ -286,12 +286,6 @@ public static partial class Game
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;
-        if (lifeAndShieldRecoup)
-        {
-            var recoup = RemainingNonChaosDamageTypes(types, physical, other);
-            if (chaos > 0) recoup = recoup.Add(DamageType.Chaos, new(chaos, chaos));
-            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
-        }
         // Spectre diversion precedes Aegis and guard absorption.
         int beforeSpectres = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
         int spectreShare = SpectresTakeOwnerHitLocked(player, beforeSpectres, at, playerStats);
@@ -302,6 +296,12 @@ public static partial class Game
             physical = (int)(physical * remaining / beforeSpectres);
             other = keptNonChaos - physical;
             chaos = (int)remaining - keptNonChaos;
+        }
+        if (lifeAndShieldRecoup)
+        {
+            var recoup = RemainingNonChaosDamageTypes(types, physical, other);
+            if (chaos > 0) recoup = recoup.Add(DamageType.Chaos, new(chaos, chaos));
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
         }
         if (enemyHit && physical > 0) RecoverShieldOnPhysicalHitLocked(player, Get, at);
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
