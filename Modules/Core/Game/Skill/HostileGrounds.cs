@@ -577,6 +577,8 @@ public static partial class Game
                     if (now >= ground.Until) shared.TryRemove(id, out _);
             IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            long sporeSlow = 0, sporeDamage = 0;
+            int sporeCap = 0;
             foreach (var ground in liveGrounds)
             {
                 if (now >= ground.Until || ground.CombatParticipants?.Contains(CharacterName(player)) == false) continue;
@@ -593,6 +595,12 @@ public static partial class Game
                     exposure.Grounds.Add(ground);
                 }
                 if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
+                if (ground.BuffRow == MercenaryToxicPodBuff)
+                {
+                    sporeSlow += ground.Stats.GetValueOrDefault(Stat.RainOfSporesVinesMovementSpeedPlusPctFinal);
+                    sporeCap = Math.Min(sporeCap, ground.Stats.GetValueOrDefault(Stat.MinimumRainOfSporesMovementSpeedPlusPctFinalCap));
+                    sporeDamage += ground.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute);
+                }
                 if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
                 if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
                 if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
@@ -632,6 +640,15 @@ public static partial class Game
                 }
                 standing[ground.BuffRow] = ground;
             }
+            if (standing.GetValueOrDefault(MercenaryToxicPodBuff) is { } spores)
+                standing[MercenaryToxicPodBuff] = spores with
+                {
+                    Stats = new Dictionary<uint, int>
+                    {
+                        [Stat.RainOfSporesVinesMovementSpeedPlusPctFinal] = (int)Math.Max(sporeSlow, sporeCap),
+                        [Stat.BaseChaosDamageTakenPerMinute] = ActorScale.Saturate(sporeDamage),
+                    },
+                };
             if (consecrated is not null)
                 StepConsecratedGroundRegen(area, consecrated, now, (id, life) =>
                 {
