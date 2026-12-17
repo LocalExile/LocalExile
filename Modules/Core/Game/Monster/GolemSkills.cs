@@ -200,6 +200,12 @@ public static partial class Game
             : MinionChargeCount(golem, values, type, maximum);
     }
 
+    // The signature before spawnLevel was added, kept so mods compiled against it (spectremanager) still bind.
+    public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
+        IReadOnlyDictionary<uint, int> playerStats, double at,
+        GolemOwnerResistances? ownerResistances) =>
+        GolemModifiers(player, golem, playerStats, at, ownerResistances, spawnLevel: 0);
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
