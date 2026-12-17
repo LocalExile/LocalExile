@@ -6023,6 +6023,12 @@ public static partial class Game
             [Stat.YouAreCursedWithVulnerability] = 1,
         }, 8);
 
+    // shortcut: use the shared on-hit debuff duration until the altar-specific Frost duration is verified.
+    static readonly MonsterDebuffSpec MonsterHitCoveredInFrost = new(CoveredInFrostBuffRow, new Dictionary<uint, int>
+    {
+        [Stat.CoveredInFrostCriticalStrikeChancePlusPctFinal] = CoveredInFrostCriticalPct,
+        [Stat.ColdDamageTakenPlusPct] = CoveredInFrostColdTakenPct,
+    }, HitDebuffSeconds);
     static readonly IReadOnlyDictionary<uint, int> MonsterHitMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
 
     const ushort PetrifiedPlayerBuffRow = 613; // BuffDefinitions[613] = petrified
@@ -6089,13 +6095,15 @@ public static partial class Game
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
         // A Deserter's Touch or Grip (5% / 25%): Debilitate for one second.
         bool debilitate = GameServer.Core.World.RandomRolls.Chance(e[Stat.DebilitateEnemiesFor1SecondOnHitPctChance], 100, random);
-        if (!crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
+        bool coveredInFrost = e[Stat.CoverInFrostOnHit] > 0;
+        if (!coveredInFrost && !crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0 && !debilitate)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
         }
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
+        if (coveredInFrost) list.Add(MonsterHitCoveredInFrost);
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (suppressingFire) list.Add(SuppressingFireOnHit);
