@@ -3888,6 +3888,13 @@ public static partial class Game
             else
                 for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
                     await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
+            if (a.Effect == MercenaryGreaterStormCallEffect)
+            {
+                var stormStats = GolemData.Skill(SkillsFor(player), MercenaryGreaterStormCallEffect, m.Level).Stats;
+                foreach (var at in SpellCascadeAreas(player, MercenaryGreaterStormCallEffect, stormStats,
+                    beamOrigin, areaAim, (int)Math.Round(a.AreaRadius)))
+                    await PlaceMonsterMarker(player, id, m, a, strike, at);
+            }
             return false;
         }
         if (a.Projectile is { } projectile)
