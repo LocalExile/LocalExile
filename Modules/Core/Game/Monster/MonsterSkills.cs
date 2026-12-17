@@ -119,7 +119,7 @@ public static partial class MonsterSkills
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
         if (skills.HasType(effect, "Hex") || MonsterMark(effect) != 0) return MonsterSkillShape.Curse;
         // Classic non-channelled monster Cyclone (ActionType Cyclone, 0x00c8) spins along a walk to the target.
-        if (IsCyclone(effect) && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
+        if (IsCyclone(effect) && (effect == MercenaryCyclone || !skills.IsChannelled(effect))) return MonsterSkillShape.Travel;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
@@ -132,7 +132,7 @@ public static partial class MonsterSkills
     }
 
     /// <summary>A Cyclone that spins along a walk to its target, or a whirling charge, the same walk over a longer way.</summary>
-    internal static bool IsCyclone(int effect) => SkillCatalog.ActionTypeId(effect) == "Cyclone" || IsWhirlingCharge(effect);
+    internal static bool IsCyclone(int effect) => effect == MercenaryCyclone || SkillCatalog.ActionTypeId(effect) == "Cyclone" || IsWhirlingCharge(effect);
 
     /// <summary>The action WhirlingCharge: the Bone Stalkers' and the Vaal constructs' spin, Vagan's, Kirac's, the Guardian of the
     /// Phoenix' and the Cyclone of Lunaris and her sisters.</summary>
@@ -572,7 +572,7 @@ public static partial class MonsterSkills
         if (auraEffect >= 0 && !effects.Contains(auraEffect)) effects = effects.Append(auraEffect);
         foreach (int effect in effects)
         {
-            if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
+            if (effect < 0 || effect == MercenarySpiderAspect || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
             auraStats.Remove(Stat.BaseDealNoDamage);
             foreach (var (name, value) in auraStats) stats[name] = stats.GetValueOrDefault(name) + value;
@@ -938,6 +938,9 @@ public static partial class MonsterSkills
                     else
                         await MonsterContact(player, id, m, action, seq, a with { Range = LandingRadius, Use = null });
                 }
+                if (a.Effect == MercenaryLeapSlam && a.ComboSteps is [var landingStep])
+                    await MonsterCombos.FireComboStepAsync(player, id, m, MercenaryLeapSlam, action, seq,
+                        landingStep, target, target, target, facingAngle: 0);
                 if (a.Ground is not null && (a.Damage.IsZero || a.AreaRadius <= 0)
                     && MonsterActionCurrent(player, id, m, action))
                     await LeaveSkillGround(player, id, a, target);
@@ -1414,6 +1417,7 @@ public static partial class MonsterSkills
             var hitAttack = a with
             {
                 Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius,
+                FrenzyChargeOnHitPct = channelled ? own?.GetValueOrDefault(Stat.AddFrenzyChargeOnSkillHitPct) ?? 0 : 0,
                 FirstBlow = firstMore != 0 ? new(firstMore) : null,
             };
             var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;

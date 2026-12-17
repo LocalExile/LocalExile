@@ -277,6 +277,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
+    public int EnduranceChargeOnHitPct { get; init; }
+    public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }

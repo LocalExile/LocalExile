@@ -5866,7 +5866,7 @@ public static partial class Game
         if (!blocked && m.Hostile && GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.ConsecratedGroundOnHit], 100, player.IncomingHitRandom))
             QueueMonsterConsecration(player.Area, id, here);
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
-        MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
+        MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom, a.EnduranceChargeOnHitPct);
         MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, meleeHit, now);
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
         if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
