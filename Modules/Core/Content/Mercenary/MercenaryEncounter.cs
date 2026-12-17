@@ -283,7 +283,10 @@ public sealed partial class MercenaryModule
         {
             body.States = met;
             if (kit.Count > 0)
+            {
                 body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+                ClearMonsterKitState(body);
+            }
             at = body.Walk.Position(AreaTime(player));
         }
         lock (run)
@@ -1053,8 +1056,12 @@ public sealed partial class MercenaryModule
                 owned: (_, escort) =>
                 {
                     escort.CombatParticipants = participants;
-                    if (kit.Count > 0 && escort.Mods.Effects.Ids.Count > 0)
-                        escort.SetKit(BossKits.ScaleOwnedKit(kit, escort.Mods.Effects, run.Level));
+                    if (kit.Count > 0)
+                    {
+                        if (escort.Mods.Effects.Ids.Count > 0)
+                            escort.SetKit(BossKits.ScaleOwnedKit(kit, escort.Mods.Effects, run.Level));
+                        ClearMonsterKitState(escort);
+                    }
                 },
                 ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {

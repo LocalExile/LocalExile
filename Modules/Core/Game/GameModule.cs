@@ -63,6 +63,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
         Rules.RemoveMonsterAegisOnUnload();
+        Rules.RemoveMonsterArcticArmoursOnUnload();
         MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
@@ -71,6 +72,7 @@ public sealed class GameModule : IModule, IDisposable
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
         Rules.RemoveHostileGroundsOnUnload();
+        Rules.RemoveHostileVoidSphereHindersOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
         global::ErsiVolatileRing.CleanupOnUnload();
