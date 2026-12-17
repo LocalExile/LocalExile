@@ -45,7 +45,7 @@ public sealed partial class MercenaryModule
 
     double StartCompanionBladeTrapLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
     {
-        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
+        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.SkillLevel).Stats;
         int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
         bool dual = comp.Computed.Weapons.IsDualWielding;
         double turns = (Read(Stat.BaseWeaponTrapTotalRotationPct)
@@ -97,7 +97,7 @@ public sealed partial class MercenaryModule
 
     double StartCompanionLightningSpireLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
     {
-        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
+        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.SkillLevel).Stats;
         int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
         int count = Math.Max(0, Read(Stat.LightningTowerTrapNumberOfBeams) + Read(Stat.LightningTowerTrapAdditionalNumberOfBeams));
         int interval = Read(Stat.LightningTowerTrapBaseIntervalDurationMs);

@@ -61,6 +61,16 @@ public readonly record struct DeepwaterCellRules(
 public static class DeepwaterChartStats
 {
     public const string StackedDeckId = "Metadata/Items/DivinationCards/DivinationCardDeck";
+    const string SulphurItemId = "Metadata/Items/Currency/CurrencyDeepwater";
+    const string DeepwaterItemPrefix = "Metadata/Items/Deepwater/";
+
+    sealed record JewelleryUniques(
+        IReadOnlyList<UniqueCatalog.Definition> Source,
+        ItemCatalog Catalog,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
+    static volatile JewelleryUniques? _jewelleryUniques;
 
     // Exact 11 currency-orb stats from Domain 40 (Mods WHERE Domain = 40, DeepwaterBorderRareMonster*).
     static readonly (uint Stat, string ItemId)[] RareCurrencyStats =
@@ -257,8 +267,9 @@ public static class DeepwaterChartStats
             }
         }
 
-        // 3. Basic currency dropped by monsters → Stacked Decks.
-        if (monsterDrop && rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
+        // 3. Dropped basic currency → Stacked Decks. The stat names dropped currency, not monsters, so it also covers
+        // container/anchor loot; only the three _monsters_ rules above are monster-only.
+        if (rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
         {
             int maxStack = Math.Max(1, (int)deckType.MaxStack);
             int count = drops.Count;
@@ -324,5 +335,170 @@ public static class DeepwaterChartStats
         // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
         if (rules.DropCorrupted)
             global::Game.CorruptDrops(drops, rng);
+    }
+
+    /// <summary>Compatibility overload for compiled mods: the pre-3.29.3c signature, with the old UniqueCatalog
+    /// jewellery roll and no drop source/in-map distinction.</summary>
+    public static void ApplyDropTransforms(
+        List<ItemDrops.Drop> drops,
+        ItemCatalog catalog,
+        UniqueCatalog? uniques,
+        in DeepwaterCellRules rules,
+        int monsterLevel,
+        MonsterRarity monsterRarity,
+        Random rng,
+        Func<string, double>? uniqueWeight = null)
+    {
+        if (drops.Count == 0 || !rules.HasTransforms) return;
+
+        // 1. No-equipment / no-flask filters first so removed items are not converted or mutated.
+        if (rules.NoEquipment || rules.NoFlask)
+        {
+            for (int i = drops.Count - 1; i >= 0; i--)
+            {
+                string cls = drops[i].Type.Class;
+                if ((rules.NoEquipment && ItemDrops.EquipmentClasses.Contains(cls))
+                    || (rules.NoFlask && (IsFlaskClass(cls) || cls == "Tincture")))
+                {
+                    drops.RemoveAt(i);
+                }
+            }
+            if (drops.Count == 0) return;
+        }
+
+        // 2. Equipment → Gold conversion.
+        if (rules.EquipToGoldPct > 0 && catalog.Find(ItemDrops.GoldId) is { Supported: true } goldType)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class)) continue;
+                if (rules.EquipToGoldPct < 100 && rng.Next(100) >= rules.EquipToGoldPct) continue;
+                drops[i] = global::Game.EquipmentGold(goldType, drops[i], monsterLevel, rng);
+            }
+        }
+
+        // 3. Dropped Currency → Stacked Decks (excluding Gold, Stacked Decks, Sulphur, and Deepwater items/Ducats).
+        if (rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
+        {
+            int maxStack = Math.Max(1, (int)deckType.MaxStack);
+            int count = drops.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var d = drops[i];
+                if (d.Type.Class != "StackableCurrency") continue;
+                if (d.Type.Id == StackedDeckId || d.Type.Id == SulphurItemId
+                    || d.Type.Id.StartsWith(DeepwaterItemPrefix, StringComparison.Ordinal))
+                    continue;
+                int total = Math.Max(1, (int)d.Item.StackSize);
+                int first = Math.Min(total, maxStack);
+                drops[i] = new ItemDrops.Drop(ItemCatalog.Create(deckType) with { StackSize = (ushort)first }, deckType);
+                for (int left = total - first; left > 0; left -= maxStack)
+                    drops.Add(new ItemDrops.Drop(ItemCatalog.Create(deckType) with { StackSize = (ushort)Math.Min(left, maxStack) }, deckType));
+            }
+        }
+
+        // 4. Ring / Amulet / Belt → Unique jewellery conversion.
+        if (uniques is not null && (rules.RingToUniquePct > 0 || rules.AmuletToUniquePct > 0 || rules.BeltToUniquePct > 0))
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (d.Item.Rarity == ItemRarity.Unique || d.Item.Mirrored || d.Item.Corrupted
+                    || d.Type.Components.Contains("Quest"))
+                    continue;
+                int chance = d.Type.Class switch
+                {
+                    "Ring" => rules.RingToUniquePct,
+                    "Amulet" => rules.AmuletToUniquePct,
+                    "Belt" => rules.BeltToUniquePct,
+                    _ => 0,
+                };
+                if (chance <= 0 || (chance < 100 && rng.Next(100) >= chance)) continue;
+                if (RollUniqueJewellery(catalog, uniques, d.Type.Class, d.Item.ItemLevel > 0 ? d.Item.ItemLevel : monsterLevel, rng, uniqueWeight) is { } uniqueDrop)
+                    drops[i] = uniqueDrop;
+            }
+        }
+
+        // 5. Flasks drop with maximum quality (20%).
+        if (rules.MaxQualityFlaskChancePct > 0)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (!IsFlaskClass(d.Type.Class) || d.Item.Quality >= 20) continue;
+                if (rules.MaxQualityFlaskChancePct < 100 && rng.Next(100) >= rules.MaxQualityFlaskChancePct) continue;
+                drops[i] = d with { Item = d.Item with { Quality = 20 } };
+            }
+        }
+
+        // 6. Fractured equipment drops (Magic or Rare equipment with at least one explicit mod).
+        if (rules.FracturedChancePct > 0)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (!ItemDrops.EquipmentClasses.Contains(d.Type.Class)) continue;
+                if (rules.FracturedChancePct < 100 && rng.Next(100) >= rules.FracturedChancePct) continue;
+                if (ItemRolls.FractureDropped(d.Item, d.Type, rng) is { } fractured) drops[i] = d with { Item = fractured };
+            }
+        }
+
+        // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
+        if (rules.DropCorrupted)
+            global::Game.CorruptDrops(drops, rng);
+    }
+
+    static ItemDrops.Drop? RollUniqueJewellery(ItemCatalog catalog, UniqueCatalog uniques, string itemClass, int itemLevel, Random rng, Func<string, double>? uniqueWeight)
+    {
+        var all = uniques.All;
+        var index = _jewelleryUniques;
+        if (index is null || !ReferenceEquals(index.Source, all) || !ReferenceEquals(index.Catalog, catalog))
+        {
+            var rings = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
+            var amulets = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
+            var belts = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
+            foreach (var def in all)
+            {
+                if (def.EncounterOnly) continue;
+                if (catalog.Find(def.BaseTypeId) is not { Supported: true } baseType) continue;
+                if (baseType.Class == "Ring") rings.Add((def, baseType.DropLevel));
+                else if (baseType.Class == "Amulet") amulets.Add((def, baseType.DropLevel));
+                else if (baseType.Class == "Belt") belts.Add((def, baseType.DropLevel));
+            }
+            _jewelleryUniques = index = new(all, catalog, [.. rings], [.. amulets], [.. belts]);
+        }
+        var pool = itemClass switch
+        {
+            "Ring" => index.Rings,
+            "Amulet" => index.Amulets,
+            "Belt" => index.Belts,
+            _ => [],
+        };
+        if (pool.Length == 0) return null;
+        double total = 0;
+        for (int i = 0; i < pool.Length; i++)
+        {
+            if (pool[i].DropLevel > itemLevel) continue;
+            double w = uniqueWeight is null ? 1.0 : uniqueWeight(pool[i].Def.Name);
+            if (double.IsFinite(w) && w > 0) total += w;
+        }
+        UniqueCatalog.Definition? picked = null;
+        if (total > 0)
+        {
+            double roll = rng.NextDouble() * total;
+            for (int i = 0; i < pool.Length; i++)
+            {
+                if (pool[i].DropLevel > itemLevel) continue;
+                double w = uniqueWeight is null ? 1.0 : uniqueWeight(pool[i].Def.Name);
+                if (!double.IsFinite(w) || w <= 0) continue;
+                picked = pool[i].Def;
+                if ((roll -= w) < 0) break;
+            }
+        }
+        if (picked is null) return null;
+        byte ilvl = (byte)Math.Clamp(itemLevel, 1, 100);
+        if (uniques.Create(picked with { ItemLevel = ilvl }, rng) is not { } created) return null;
+        var type = catalog.ByHash(created.TypeHash);
+        return type is null ? null : new ItemDrops.Drop(created with { Identified = false }, type);
     }
 }

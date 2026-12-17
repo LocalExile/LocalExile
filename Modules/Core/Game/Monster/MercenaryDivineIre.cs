@@ -16,9 +16,8 @@ public static partial class Game
         double halfWidth = Math.Max(0, (DivineIreBaseBeamWidth + Get(Stat.DivineTempestBeamWidthPlus))
             * DamageFactor(Get(Stat.DivineTempestBeamWidthPlusPct)) / 2);
         var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(origin)).Unit;
-        var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-            Get(Stat.SkillPhysicalDamagePctToConvertToLightning));
-        attack = attack with { Damage = attack.Damage.Convert(conversion) };
+        // The kit already applied the skill's native 50% physical-to-lightning conversion (BossKits.ApplyNativeConversion):
+        // this attack carries the converted packet, so converting again here would compound it to 75%.
         var zap = attack with { Damage = attack.Damage.Scale(DamageFactor(Get(Stat.DivineTempestDamagePlusPctFinalWhileChannelling))) };
         var area = player.Area;
         bool Current() => MonsterActionCurrent(player, id, monster, action);
@@ -43,11 +42,12 @@ public static partial class Game
                 // shortcut: release as the target leaves the charging radius, until encounter AI timing is available.
                 if (Dist(origin, player.Walk.Position(AreaTime(player))) > radius) break;
             }
-            if (stages == 0 || !await SendMonsterAction(player, id, monster, action, () =>
+            if (!await SendMonsterAction(player, id, monster, action, () =>
             {
                 monster.BusyUntil = AreaTime(player) + player.LockstepActionTail;
                 return InstanceProtocol.ChannelFinished(id, sequence);
             })) return;
+            if (stages == 0) return;
 
             double hit = DamageFactor((stages - 1) * Get(Stat.DivineTempestHitDamagePlusPctFinalPerStage));
             double ailments = DamageFactor((stages - 1) * Get(Stat.DivineTempestAilmentDamagePlusPctFinalPerStage));
@@ -63,8 +63,8 @@ public static partial class Game
         finally
         {
             if (stages > 0)
-                await SendWorldRecord(player, id, [], null, atGate: () =>
-                    MonsterPresent(player, id, monster) && (monster.ActionGeneration == action || monster.SwingGeneration is null)
+                await SendWorldRecord(player, id, [], "0x01b3 Divine Ire stages reset", atGate: () =>
+                    MonsterPresent(player, id, monster)
                         ? InstanceEntities.StatsUpdate(id, [(Stat.DivineTempestCurrentNumberOfStages, 0)]) : null);
         }
     }

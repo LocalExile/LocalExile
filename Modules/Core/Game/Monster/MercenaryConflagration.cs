@@ -23,17 +23,21 @@ public static partial class Game
         double lifetime = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), k => monster.Effects[k], Get);
         double burnSeconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSecondarySkillEffectDuration),
             k => monster.Effects[k], Get, SkillDurationModifiers.Kinds.Secondary);
-        int burn = (int)Math.Clamp(monster.Effects.OverTime(Get(Stat.BaseFireDamageToDealPerMinute), DamageType.Fire), 0, int.MaxValue);
-        int spread = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false);
+        int burn = (int)Math.Clamp(Math.Round(monster.Effects.OverTime(Get(Stat.BaseFireDamageToDealPerMinute), DamageType.Fire)
+            * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
+        int spread = Math.Max(0, (int)Math.Round(SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false)
+            * monster.Effects.AreaScaleFactor));
         double explosionRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius), Get, spell: false)
             * monster.Effects.AreaScaleFactor;
         int limit = Math.Clamp(Get(Stat.NapalmArrowMaximumNumberOfUnprimedArrowsAllowed), 0, 20);
-        int count = Math.Max(ConflagrationArrowCount(Get), attack.Projectile?.Count ?? 0);
+        int count = Math.Max(ConflagrationArrowCount(Get), attack.Projectile?.Count ?? 0)
+            + Math.Max(0, attack.AdditionalProjectiles);
         var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
             Get(Stat.SkillPhysicalDamagePctToConvertToFire));
         var payload = attack with
         {
             Projectile = null,
+            AdditionalProjectiles = 0,
             Damage = attack.Damage.Convert(conversion),
             AreaRadius = attack.AreaRadius * monster.Effects.AreaScaleFactor,
         };
@@ -46,7 +50,9 @@ public static partial class Game
                 : payload.Debuffs,
         };
         var rng = new AnimationVariantSelector.NativeRandom([sequence, 1, id, 0, 0, 0, 0, 0]);
-        double first = Math.Max(AreaTime(player), startedAt + .655);
+        int arrowSpeed = Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseArrowSpeedPlusPct);
+        double preFall = .325 * Math.Min(2.4, 100d / (100 + Math.Max(-99, arrowSpeed)));
+        double first = Math.Max(AreaTime(player), startedAt + preFall + .33);
         double spacing = Get(Stat.BlastRainArrowDelayMs) / 1000d;
         var arrows = MercenaryArrows.GetOrCreateValue(player.Area);
         for (int i = 0; i < count; i++)
@@ -60,6 +66,7 @@ public static partial class Game
 
     static async Task TickMercenaryConflagration(Player player)
     {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         if (!MercenaryArrows.TryGetValue(area, out var arrows) || arrows.Count == 0) return;
         var hits = new List<(MercenaryArrow Arrow, MonsterAttack Attack)>();

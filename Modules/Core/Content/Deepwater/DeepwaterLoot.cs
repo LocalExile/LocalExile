@@ -284,6 +284,7 @@ internal static class DeepwaterLoot
         var layout = player.Layout;
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
+        var monolithTouchRandom = new Random(seed ^ 0x4d4f4e50);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
         // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
@@ -405,12 +406,19 @@ internal static class DeepwaterLoot
                     : cellStats.GetValueOrDefault(Stat.ChartExtraOperativeStrongboxes), 0, 10));
 
                 int monolithCount = Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraMonoliths), 0, 10);
+                var cellExtraMods = run.CellMods is { } cellMods && (uint)cell.Index < (uint)cellMods.Length
+                    ? cellMods[cell.Index] : run.RunMods ?? DeepwaterMonsters.ModsFor(run.Level, null);
                 for (int i = 0; i < monolithCount; i++)
                 {
                     if (DeepwaterMonsters.PickVariety(cell.BiomeArea, run.Level, random) is not { } varietyId) break;
                     if (Spot(layout, cell, start, taken, ThingsApart, 3, random) is not { } at) continue;
                     taken.Add(at);
-                    monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods));
+                    monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods)
+                    {
+                        SpawnEffects = cellExtraMods?.Effects.Ids,
+                        SpawnAreaStats = cellExtraMods?.SpawnAreaStats,
+                        ForcedMod = DeepwaterMonsters.PantheonTouchFor(player, run, cell.Index, monolithTouchRandom)?.Id,
+                    });
                 }
             }
             notes.Add($"cell {cell.Index}: {placedNodes}/{nodeCount} nodes (found +{cellFound}%), {placedObjects} objects");
@@ -1283,7 +1291,9 @@ internal static class DeepwaterLoot
                 var catalog = ItemsFor(roll.Player);
                 var roller = DropsFor(roll.Player);
                 int monsterLevel = roll.Monster.Level;
-                bool inMap = MapRunOf(roll.Player)?.Area.Tier > 0;
+                // Deepwater runs are non-Atlas (Area.Tier is always 0) and use the same endgame-area rule as the other
+                // non-Atlas containers here and in MapBeyond/MapTorment/StrongboxLoot.
+                bool inMap = monsterLevel >= 68;
                 roll.AddTransform(drops => DeepwaterChartStats.ApplyDropTransforms(
                     drops, catalog, roller, in capturedRules, monsterLevel, rng, inMap, roll.Context));
             }

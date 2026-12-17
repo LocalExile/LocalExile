@@ -13,6 +13,7 @@ public static partial class Game
 {
     const double MonsterDeathGroundRadius = 14.0;
     const double MonsterDeathGroundDuration = 6.0;
+    // ESTIMATE: no client-data radius was found for the altar's on-hit consecration; verify live.
     const double AltarConsecrationRadius = 10;
     const double MonsterTrailGroundRadius = 9.0;
     const double MonsterTrailGroundDuration = 4.0;
@@ -152,6 +153,8 @@ public static partial class Game
         PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
             owner, MonsterGroundEffectKind.Consecrated, at, AltarConsecrationRadius, ConsecratedGroundDuration, MonsterConsecratedGroundStats));
 
+    // Kept with its earlier signature for compiled mods: it has no player/rng argument, so the rare ConsecratedGroundOnDeath
+    // roll uses Random.Shared. The kill pipeline (MapTorment) calls the overload with Game.AreaRng(player).
     public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at) =>
         QueueMonsterDeathGroundLocked(area, id, dead, at, Random.Shared);
 

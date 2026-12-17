@@ -323,6 +323,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// attack's contact and lands its hit when it reaches the player (Program.ProjectileHostile.cs). Null keeps the
     /// instant contact at half the attack time.</summary>
     public SkillCatalog.MonsterProjectileInfo? Projectile { get; init; }
+    /// <summary>Extra projectiles added to a shaped non-projectile area skill (a rain/arrow-area skill without a
+    /// MonsterProjectileInfo): its contact handler adds these to the action's own projectile count.</summary>
+    public int AdditionalProjectiles { get; init; }
     /// <summary>A summoning skill (SkillCatalog.MonsterSummon, the Labyrinth's Immolator): its action brings monsters
     /// ahead of the summoner instead of a hit (Program.MonsterSwing). Null for an attack.</summary>
     public SkillCatalog.MonsterSummonInfo? Summon { get; init; }

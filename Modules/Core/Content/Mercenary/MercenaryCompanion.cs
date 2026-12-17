@@ -1456,7 +1456,7 @@ public sealed partial class MercenaryModule
             additionalAccuracy = ActorScale.Saturate(flat);
             additionalAccuracyPct = ActorScale.Saturate(AccuracyRating.Increased(attacking, Specific));
 
-            long basisAccuracy = (long)(Monsters.BaseAccuracy(merc.Level) ?? 0) + Get(Stat.AccuracyRating)
+            long basisAccuracy = (long)(Monsters.BaseAccuracy(skillLevel) ?? 0) + Get(Stat.AccuracyRating)
                 + additionalAccuracy - skillStats.GetValueOrDefault(Stat.AccuracyRating);
             long increased = (long)Get(Stat.AccuracyRatingPlusPct) + linkOff.Accuracy + additionalAccuracyPct
                 - skillStats.GetValueOrDefault(Stat.AccuracyRatingPlusPct);
@@ -1807,7 +1807,7 @@ public sealed partial class MercenaryModule
                     var defences = computed.Mods.Effects;
                     int armour = (int)Math.Clamp(Math.Round(CompanionArmour(defences,
                         !(hasEnergyShield ?? (computed.MaxEnergyShield > 0)))), 0, int.MaxValue);
-                    int evasion = defences.Evasion(Monsters.BaseEvasion(merc.Level) ?? 0,
+                    int evasion = defences.Evasion(Monsters.BaseEvasion(skillLevel) ?? 0,
                         defences[Stat.CombinedArmourAndEvasionRatingPlusPct]);
                     extraInc += ArmourAttackDamage.Total(0, armour, perArmour, evasion, perEvasion);
                 }
