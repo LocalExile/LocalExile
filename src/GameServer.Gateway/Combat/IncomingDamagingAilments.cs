@@ -64,6 +64,14 @@ public sealed class IncomingDamagingAilments
         return sum;
     }
 
+    public double StrongestPoisonPerSecond(double now)
+    {
+        double best = 0;
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now)) best = Math.Max(best, poisons[i].DamagePerSecond);
+        return best;
+    }
+
     public double BleedingUntil(double now)
     {
         double until = double.NegativeInfinity;

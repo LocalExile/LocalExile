@@ -31,6 +31,9 @@ public static partial class Game
             case MercenaryStaticStrikeEffect:
                 StartMercenaryStaticStrike(player, id, source, attack, now, sequence);
                 break;
+            case MercenaryHolyStrike:
+                QueueMercenaryHolyArmament(player, id, source, attack.SkillId, target, at, now);
+                break;
         }
     }
 

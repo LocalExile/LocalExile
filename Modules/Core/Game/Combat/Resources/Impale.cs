@@ -288,11 +288,11 @@ public static partial class Game
     }
 
     static void IncomingImpaleContactLocked(Player player, uint attacker, SpawnedMonster monster, bool attack, double physical, double at,
-        (int X, int Y) center, IReadOnlyDictionary<uint, int> stats)
+        (int X, int Y) center, IReadOnlyDictionary<uint, int> stats, int skillChance)
     {
         var source = monster.Effects;
         int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
-            + source[Stat.AttacksImpaleOnHitPctChance] + stats.GetValueOrDefault(Stat.ReceivedAttackHitsHaveImpaleChancePct), 0, 100) : 0;
+            + source[Stat.AttacksImpaleOnHitPctChance] + skillChance + stats.GetValueOrDefault(Stat.ReceivedAttackHitsHaveImpaleChancePct), 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {

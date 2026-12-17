@@ -141,6 +141,7 @@ public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, str
     public double PulseRadius { get; init; }
     public double TargetRadius { get; init; }
     public bool StationaryPulses { get; init; }
+    public int PerOwnerLimit { get; init; }
 }
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
@@ -246,6 +247,7 @@ public sealed class MonsterFirstBlow(int more)
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public Action? AreaHitConfirmed { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
@@ -257,6 +259,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
     /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
+    public int IntimidateOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
@@ -277,7 +280,13 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
+    public int FortifyOnMeleeHitMilliseconds { get; init; }
+    public int TraumaDurationMs { get; init; }
+    public int TraumaSelfDamagePerStack { get; init; }
+    public int TraumaDamagePerStackPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
+    public int EnduranceChargeOnHitPct { get; init; }
+    public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
@@ -291,6 +300,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
+    public int BleedChanceOnHitPct { get; init; }
     public int PoisonChance { get; init; }
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }

@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Hostile mercenaries resolve staged attacks, steel volleys, timed summons, ground effects and defensive triggers.
 - Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
 - Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
 - Renkarr in Silo switches stance at half life and uses his enraged melee attack.
