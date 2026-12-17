@@ -227,7 +227,7 @@ public static class BossKits
             || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills unless it has a scripted travel action.
-            || (catalog.IsMovement(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
+            || (catalog.IsMovement(effect) && effect != MercenaryLightningWarpTrap && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
                 && !TowerLevitation(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;

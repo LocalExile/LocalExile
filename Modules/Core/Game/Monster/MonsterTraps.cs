@@ -261,7 +261,13 @@ public static partial class Game
                 BladeTrapMotion? blades = trap.Payload.Effect == MercenaryBladeTrap
                     ? MonsterBladeTrapMotion(trap.Monster,
                         GolemData.Skill(SkillsFor(player), MercenaryBladeTrap, trap.Monster.Level).Stats) : null;
-                PlacedActionRecords(bytes, trap.Id, trap.At, spire is null && blades is null ? aim : trap.At,
+                IceTrapRunes? ice = trap.Payload.Effect == MercenaryIceTrapEffect
+                    ? MonsterIceTrapRunes(trap.Monster, new(GolemData.Skill(SkillsFor(player),
+                        MercenaryIceTrapEffect, trap.Monster.Level).Stats)) : null;
+                MonsterWarpTrap? warp = trap.Payload.Effect == MercenaryLightningWarpTrap
+                    ? CaptureMonsterWarpTrap(player, trap, aim) : null;
+                var actionTarget = spire is null && blades is null && ice is null ? warp?.Destination ?? aim : trap.At;
+                PlacedActionRecords(bytes, trap.Id, trap.At, actionTarget,
                     0x4000, 0xffff, player.MonsterOrderFlags,
                     targetObjectId: singleTarget ? minion?.Id ?? companion?.EntityId ?? target.Id : null);
                 double activeSeconds = spire?.Seconds ?? blades?.Seconds
