@@ -18,6 +18,8 @@ public static partial class Game
         public double LastHitAt = double.NegativeInfinity;
         public double RechargeCarry;
         public double RegenerationCarry;
+        public double LeechCarry;
+        public LeechRecoveryState? Leech;
         public bool Counted;
     }
 
@@ -106,7 +108,8 @@ public static partial class Game
         state.Max = maxEs;
         state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
-        state.RechargeCarry = state.RegenerationCarry = 0;
+        state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0;
+        state.Leech = null;
     }
 
     /// <summary>Updates a monster's maximum Energy Shield dynamically (e.g., entering/leaving an allied Discipline aura)
@@ -141,6 +144,11 @@ public static partial class Game
             state.Current = Math.Min(state.Current, newMax);
         }
         if (state.Current >= newMax) state.RechargeCarry = state.RegenerationCarry = 0;
+        if (state.Current == state.Max)
+        {
+            state.Leech = null;
+            state.LeechCarry = 0;
+        }
         area.Stats.Set(id, Stat.MaximumEnergyShield, (int)newMax);
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
@@ -214,6 +222,36 @@ public static partial class Game
         return lifeDamage;
     }
 
+    static void GrantMonsterShieldLeechLocked(SpawnedMonster monster, double now, double amount)
+    {
+        if (amount <= 0 || monster is not { Hostile: true, Dead: false, Life: > 0 }
+            || !MonsterEsStates.TryGetValue(monster, out var state) || state.Current >= state.Max)
+            return;
+        var effects = monster.Effects;
+        if (effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotLeech] != 0
+            || effects[Stat.BaseCannotLeechEnergyShield] != 0 || effects[Stat.CannotLeechEnergyShield] != 0)
+            return;
+        var leech = state.Leech ??= new();
+        leech.Configure(now, new(1, state.Max * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
+        leech.Grant(now, amount, state.Max, state.Max * LeechLimits.BaseInstancePercent / 100d);
+    }
+
+    static void StepMonsterShieldLeechLocked(GameArea area, uint id, SpawnedMonster monster, MonsterEsState state, double now)
+    {
+        if (state.Leech is not { } leech) return;
+        double recovery = leech.TakeRecovery(now);
+        var effects = monster.Effects;
+        if (state.Current < state.Max && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
+        {
+            uint before = state.Current;
+            state.Current = RecoveryPool.Advance(before, MonsterRecoveryCeiling(monster, before, state.Max),
+                recovery * Math.Max(0, 1 + effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d), ref state.LeechCarry);
+            if (state.Current != before) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
+        }
+        if (state.Current == state.Max) state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0;
+        if (state.Current == state.Max || leech.Count == 0) state.Leech = null;
+    }
+
     // Split a long frame at curse boundaries. Overlapping blockers and Enervation only cost time once.
     static double MonsterRechargeSeconds(SpawnedMonster monster, double from, double until)
     {
@@ -245,7 +283,10 @@ public static partial class Game
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
         double from = now - seconds;
         m.ExistingCurses?.ForgetRechargeBlocksThrough(from);
-        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
+        if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
+        StepMonsterShieldLeechLocked(area, id, m, state, now);
+        if (state.Current >= state.Max) return;
+
         uint ceiling = MonsterRecoveryCeiling(m, state.Current, state.Max);
         if (state.Current >= ceiling)
         {
@@ -279,7 +320,7 @@ public static partial class Game
         if (whole == 0) return;
         state.Current += whole;
         if (state.Current == ceiling)
-            state.RechargeCarry = state.RegenerationCarry = 0;
+            { state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0; state.Leech = null; }
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 
@@ -321,7 +362,8 @@ public static partial class Game
             state.Counted = false;
             if (AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0) c.Count--;
         }
-        state.RechargeCarry = state.RegenerationCarry = 0;
+        state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0;
+        state.Leech = null;
         if (state.Current == 0) return;
         state.Current = 0;
         if (m.ObjectId != 0) area.Life.Set(m.ObjectId, AreaLife.EnergyShieldPool, 0);

@@ -6019,6 +6019,18 @@ public static partial class Game
             LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0, physicalDamage, elemental,
                 KalandraEnemyHitLeech(player, stats, attackHit, physicalDamage, chaosDamage, elemental, ailmentTaken));
         }
+        if (!blocked)
+        {
+            const int mercenarySoulrendOfReaping = 10416;
+            if (spellHit && a.Effect == mercenarySoulrendOfReaping && damage > 0
+                && StatOf(Stat.CannotHaveEnergyShieldLeechedFrom) == 0)
+            {
+                var spell = NativeMonsterSkillStats(SkillsFor(player), mercenarySoulrendOfReaping, m.Level);
+                double amount = damage * (NativeMonsterStat(spell, Stat.BaseEnergyShieldLeechFromSpellDamagePermyriad) / 10_000d)
+                    * Math.Max(0, 1 - StatOf(Stat.ResistEnergyShieldLeechPct) / 100d);
+                GrantMonsterShieldLeechLocked(m, now, amount);
+            }
+        }
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
