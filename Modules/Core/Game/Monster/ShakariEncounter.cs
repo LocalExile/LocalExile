@@ -231,6 +231,10 @@ internal sealed class ShakariEncounter : IEncounter
                 else if (!p2Cleaned)
                     await Cleanup(runner);
             }
+            else if (p2Initialized && !p2Cleaned)
+            {
+                await Cleanup(runner);
+            }
 
             if (!p2Cleaned)
                 await StepGroundsAndSandstorm(runner, now);
@@ -360,31 +364,37 @@ internal sealed class ShakariEncounter : IEncounter
             }
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, p2Burrowed ? sandPitCenter : pos, now, maxRange: 145, awakeId: p2Burrowed ? null : bossId);
-            if (target is null) return;
+            if (!p2Burrowed)
+            {
+                // Safety guarantee: never leave Shakari2 invulnerable outside a burrow phase.
+                if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
+                    SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
 
-            await EnsureBossBar(runner, bossId, boss);
-            boss.Target = target;
+                // Phase progression must not wait for a target to return.
+                if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
+                {
+                    await BeginBurrowIntermission(runner, bossId, boss, phases.Completed, now);
+                    return;
+                }
+            }
+
             boss.Aggro = true;
             boss.EntranceGrace = false;
             MarkStarted(runner.Instance, PhaseKey);
+            await EnsureBossBar(runner, bossId, boss);
 
-            // Handle active [66, 33] burrow intermission.
+            var target = NearestLivingTarget(runner, p2Burrowed ? sandPitCenter : pos, now, maxRange: 145, awakeId: p2Burrowed ? null : bossId);
+
+            // Handle active [66, 33] burrow intermission even when no target is in range so the timeout can
+            // resurface/unhide her instead of leaving her hidden and invulnerable forever.
             if (p2Burrowed)
             {
                 await StepBurrowIntermission(runner, bossId, boss, target, now);
                 return;
             }
 
-            // Safety guarantee: never leave Shakari2 invulnerable outside a burrow phase.
-            if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
-                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-
-            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                await BeginBurrowIntermission(runner, bossId, boss, phases.Completed, now);
-                return;
-            }
+            if (target is null) return;
+            boss.Target = target;
 
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
@@ -465,10 +475,10 @@ internal sealed class ShakariEncounter : IEncounter
             Console.WriteLine($"[gateway] Shakari P2 burrow intermission {phaseIdx + 1}/2: spawned {miniBoss} + scorpion wave, sandstorm safe radius={sandstormSafeRadius}");
         }
 
-        async Task StepBurrowIntermission(Player runner, uint bossId, SpawnedMonster boss, Player target, double now)
+        async Task StepBurrowIntermission(Player runner, uint bossId, SpawnedMonster boss, Player? target, double now)
         {
             // Periodically shrink the safe eye slightly and erupt ShakariTrailBurrow2[8877] ambush lunges under players.
-            if (now >= nextAmbushLungeAt)
+            if (target is not null && now >= nextAmbushLungeAt)
             {
                 nextAmbushLungeAt = now + 4.2;
                 var aim = target.Walk.Position(now);
@@ -483,7 +493,9 @@ internal sealed class ShakariEncounter : IEncounter
             p2Burrowed = false;
             previousP2WaveAdds.UnionWith(p2WaveAdds);
             p2WaveAdds.Clear();
-            var emergeSpot = RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 10);
+            var emergeSpot = target is not null
+                ? RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 10)
+                : WalkableNear(runner, sandPitCenter);
             await TeleportBoss(runner, bossId, boss, emergeSpot, now);
             await Combat.SetWorldHidden(runner, bossId, boss, false);
             SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);

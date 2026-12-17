@@ -90,7 +90,7 @@ internal sealed class TukohamaEncounter : IEncounter
 
         uint bossId;
         (int X, int Y) center;
-        bool initialized, cleaned, stopped, shieldPhaseActive;
+        bool initialized, cleaned, stopped, shieldPhaseActive, totemsDiscovered;
         double nextChaseAt, nextSunderAt, nextSlamAt, nextTotemAt, nextPerimeterPulseAt, nextCombatTotemPulseAt;
         uint rayTotem, ray;
         double rayStarted, nextRayUpdate, nextRayHit;
@@ -119,6 +119,11 @@ internal sealed class TukohamaEncounter : IEncounter
                 ClearInvulnerableOnUnload(area, bossId, b, ShieldBuffRow);
                 ClearBossBarProtection(area, bossId);
             }
+            hits.Clear();
+            links.Clear();
+            perimeterTotems.Clear();
+            combatTotems.Clear();
+            shieldTotems.Clear();
         }
 
         public async Task Step(Player runner, double now)
@@ -129,7 +134,10 @@ internal sealed class TukohamaEncounter : IEncounter
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Boss);
             if (entry.Value is not { } boss)
+            {
+                if (bossId != 0 && !cleaned) await Cleanup(runner, null);
                 return;
+            }
             bossId = entry.Key;
 
             if (!Alive(boss))
@@ -140,8 +148,11 @@ internal sealed class TukohamaEncounter : IEncounter
 
             SyncSavedPhases(runner.Instance, boss, PhaseKey, PhaseThresholds);
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
-            if (target is null) return;
+            if (!totemsDiscovered)
+            {
+                totemsDiscovered = true;
+                RediscoverTotems(runner, now);
+            }
 
             if (!initialized)
             {
@@ -149,7 +160,6 @@ internal sealed class TukohamaEncounter : IEncounter
                 PublishBossBarProtection(area, bossId, boss, boss.LifePhases!.Active);
                 center = cachedMiddle ?? pos;
                 boss.Aggro = true;
-                boss.Target = target;
                 MarkStarted(runner.Instance, PhaseKey);
                 await BindEffects(runner, bossId, boss, BossEffects);
                 await EnsureBossBar(runner, bossId, boss);
@@ -164,12 +174,8 @@ internal sealed class TukohamaEncounter : IEncounter
             }
             else
             {
-                boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
             }
-
-            await StepPerimeterTotems(runner, boss, target, now);
-            await StepCombatTotems(runner, boss, target, now);
 
             var phases = boss.LifePhases!;
             // Protection prevents damage while Tukohama continues to chase and attack.
@@ -198,10 +204,18 @@ internal sealed class TukohamaEncounter : IEncounter
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
                 PublishBossBarProtection(area, bossId, boss, true);
-                await SpawnShieldTotems(runner, boss, now);
+                if (!shieldTotems.Any(id => area.Monsters.TryGetValue(id, out var t) && Alive(t)))
+                    await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
                 return;
             }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
+
+            await StepPerimeterTotems(runner, boss, target, now);
+            await StepCombatTotems(runner, boss, target, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -270,8 +284,37 @@ internal sealed class TukohamaEncounter : IEncounter
             return CastAction(runner, bossId, boss, effect, aim, duration, now, log, attackInPlace: true);
         }
 
+        void RediscoverTotems(Player runner, double now)
+        {
+            // Re-entry / hot reload can keep the area's totems after the Fight state was recreated; adopt them
+            // instead of spawning duplicates or leaving the shield phase unable to see its remaining totems.
+            foreach (var (id, m) in runner.Area.Monsters)
+            {
+                if (!m.Hostile || !Alive(m)) continue;
+                switch (m.Variety?.Id)
+                {
+                    case BeamTotem:
+                        if (perimeterTotems.Add(id)) rayTotem = id;
+                        break;
+                    case RageTotem:
+                        perimeterTotems.Add(id);
+                        break;
+                    case SunderTotem:
+                    case SlamTotem:
+                        combatTotems.Add(id);
+                        break;
+                    case ShieldTotem:
+                        shieldTotems.Add(id);
+                        break;
+                }
+            }
+            if (rayTotem != 0 && rayStarted == 0) rayStarted = now;
+        }
+
         async Task SpawnPerimeterTotems(Player runner, SpawnedMonster boss)
         {
+            if (perimeterTotems.Any(id => area.Monsters.TryGetValue(id, out var existing) && Alive(existing)))
+                return;
             // The campaign room has just one marker. Reserve the central one for the ray on every layout.
             var spots = beamSpots.Distinct().OrderBy(p => Distance(p, center)).DefaultIfEmpty(center).Take(6);
             foreach (var spot in spots)
@@ -326,7 +369,12 @@ internal sealed class TukohamaEncounter : IEncounter
             var aim = target.Walk.Position(now);
             foreach (uint tid in perimeterTotems.ToArray())
             {
-                if (tid == rayTotem || !area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm)) continue;
+                if (!area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm))
+                {
+                    if (tid != rayTotem) perimeterTotems.Remove(tid);
+                    continue;
+                }
+                if (tid == rayTotem) continue;
                 // Fire mortar volley targeting player vicinity
                 var rng = Rng;
                 var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + rng.NextDouble() * 10);
@@ -365,11 +413,16 @@ internal sealed class TukohamaEncounter : IEncounter
             }
         }
 
-        async Task Cleanup(Player runner, SpawnedMonster boss)
+        async Task Cleanup(Player runner, SpawnedMonster? boss)
         {
             cleaned = true;
             shieldPhaseActive = false;
-            SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
+            if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
+            if (boss is not null)
+            {
+                SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
+                ClearBossBarProtection(area, bossId);
+            }
             hits.Clear();
             if (ray != 0) await Game.SendWorldRemoval(runner, ray, null);
             ray = 0;
