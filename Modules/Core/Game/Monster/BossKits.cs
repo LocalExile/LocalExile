@@ -1368,6 +1368,8 @@ public static class BossKits
         if (effect == MercenaryScorchingRayTotemEffect && body)
             return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
                 StationaryAttack = true };
+        if (effect == MercenaryBladefallEffect)
+            return attack with { AreaRadius = MercenaryBladefallRadius(Get), Projectile = null };
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
                 AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };

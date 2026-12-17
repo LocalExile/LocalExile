@@ -3363,6 +3363,11 @@ public static partial class Game
         if (rayTotem)
         {
             await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
+        if (a.Effect == MercenaryBladefallEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                ReleaseMercenaryBladefall(player, id, m, a, beamOrigin, areaAim, seq);
             return false;
         }
         if (a.Effect == MercenaryPurifyingFlameEffect)
