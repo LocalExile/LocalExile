@@ -256,12 +256,11 @@ public static partial class Game
         return Math.Max(leash, arena);
     }
 
-    /// <summary>A life-phase gate holds content encounters that own the actor's phase (kneel, channel, vanish, colour
-    /// transition). Campaign bosses and Malachai's four forms are played by the ordinary AI, so an active gate alone
-    /// must not stop their movement and basic attacks.</summary>
+    /// <summary>A life-phase gate holds encounters that own the actor's phase (kneel, channel, vanish, colour
+    /// transition). Malachai's four forms stay on ordinary AI during their active Piety and heart phases, so an
+    /// active gate alone must not stop their movement and basic attacks.</summary>
     static bool LifePhaseHolds(SpawnedMonster m) =>
         m.LifePhases is { Active: true }
-        && !BossKits.IsCampaignBoss(m.Variety)
         && m.Variety?.Id is not (MalachaiEncounter.MalachaiP1 or MalachaiEncounter.MalachaiP2
             or MalachaiEncounter.MalachaiMapP1 or MalachaiEncounter.MalachaiMapP2);
 
