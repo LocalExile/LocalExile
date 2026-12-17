@@ -26,6 +26,10 @@ public sealed class PlacedSkills
         public DamageSnapshot? Offense { get; init; }
         public GemSourceLifetimes.SourceLifetime? Source { get; init; }
         public double EffectDurationSeconds { get; init; }
+        public GrantedSkill? TrapPayload { get; init; }
+        public double OuterDeviceDamageMore { get; init; } = 1;
+        public int OwnerMineManaEfficiencyAtPlacement { get; init; }
+        public long OwnerMineManaEfficiencyChange;
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
         // Tremor Rod: how often the mine re-arms after a detonation by its owner, and how often it has done so.

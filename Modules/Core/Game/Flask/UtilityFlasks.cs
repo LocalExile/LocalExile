@@ -448,6 +448,7 @@ public static partial class Game
         RefreshRighteousFireProfileLocked(player);
         using (new PlayerStatScope(player, fresh: true))
         {
+            RefreshPlacedManaReservation(player);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeedAt(AreaTime(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
