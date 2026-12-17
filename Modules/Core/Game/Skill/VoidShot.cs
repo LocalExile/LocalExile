@@ -5,6 +5,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public const string VoidShotEffect = "VoidShot";
+    const string VoidShotProjectile = "Metadata/Projectiles/VoidShotProjectile";
     // BuffDefinitions row 33 (void_arrow, ShowCount=1, Visual=46).
     public const ushort VoidArrowBuffRow = 33;
 
@@ -131,7 +132,7 @@ public static partial class Game
             SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
                 extraBaseCrit: 0, caster: playerStats),
             SupportedCriticalMultiplier(player, gem, weapon, playerStats, AttackHand.Main),
-            weapon.LocalSources);
+            weapon, SupportedAccuracy(player, source.Id, AttackHand.Main));
 
         // Consume one Void Arrow and restart accrual timer if we were capped.
         var state = VoidArrowStates.GetOrCreateValue(player);
@@ -141,12 +142,14 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.SpiritCharges);
         PresentStats(player);
 
-        const string projectile = "Metadata/Projectiles/VoidShotProjectile";
+        var stats = MergeSkillStats(playerStats, gem.Stats);
+        int Get(uint stat) => GolemStat(stats, stat);
+        ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
         var origin = ProjectileSession.Vector(player.Walk.Position(now));
         var destination = ProjectileSession.Vector(aim);
         double distance = Math.Max(.001, (destination - origin).Length);
         double speed = ProjectileSpeed.CellsPerSecond(1800, playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
-        var profile = new ProjectileProfile(projectile)
+        var profile = GatewayProjectileDefaults.Resolve(VoidShotProjectile, Get, speed, attack: true, arrows: true) with
         {
             Speed = speed,
             Acceleration = -.9 * speed * speed / (2 * distance),
@@ -157,6 +160,7 @@ public static partial class Game
         };
         var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
         int epoch = player.ProjectileEpoch;
+        profile = NativeVolley(profile, Get, sequence, destination - origin, player.Id);
         session.ReleaseNow(new(profile, actor, actor, 1, origin, destination)
         {
             Payload = new ProjectileOffense(DamagePacket.Empty, false, 0, 0, 0, "Void Shot")
@@ -170,13 +174,13 @@ public static partial class Game
         });
 
         var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Void Shot triggered on bow attack"));
     }
 
     internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SupportedHitInputs Inputs,
-        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, IReadOnlyDictionary<uint, int>? WeaponLocal);
+        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, SkillCatalog.Unarmed Weapon, AttackAccuracyProfile Accuracy);
 
     // The hit of an attack an item triggers, from the inputs every supported attack uses: the weapon's damage before any
     // increase and the skill's own share of it and of added damage. Only a random element is rolled for each target.
@@ -216,8 +220,9 @@ public static partial class Game
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
         var rng = AreaRng(player);
-        var resolvedWeapon = snapshot is null ? weapon ?? WeaponFor(player) : null;
-        var local = snapshot is null ? resolvedWeapon!.LocalSources : snapshot.WeaponLocal;
+        var resolvedWeapon = snapshot?.Weapon ?? weapon ?? WeaponFor(player);
+        var local = resolvedWeapon.LocalSources;
+        var accuracy = snapshot?.Accuracy ?? SupportedAccuracy(player, skillId, hand);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
             elementalSkill: IsElementalSkill(player, gem.Effect), area: true).ForWeapon(local);
         var mods = HitResistMods(playerStats, gem.Stats, local);
@@ -227,6 +232,15 @@ public static partial class Game
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = snapshot?.BaseCritMult ??
             SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
+        var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
+        var impale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon);
+        var criticalImpale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon, critical: true);
+        var blind = BlindHitInput.Capture(playerStats, gem.Stats, local);
+        string poisonHand = hand == AttackHand.Off ? "off_hand" : "main_hand";
+        var ailmentRows = AilmentPanelStats.Compute(
+            new(poisonHand, Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
+        var poison = PoisonSettingsFrom(ailmentRows, poisonHand, inputs.Get, local,
+            projectileAttack: SkillsFor(player).HasType(gem.Effect, "Projectile"), player: player);
         int hits = 0;
 
         foreach (var centre in centres)
@@ -238,15 +252,31 @@ public static partial class Game
                     || !MonsterPresent(player, id, monster))
                     continue;
 
-                if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
-                    baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
+                var contact = AccuracyAgainst(player, id, now, accuracy);
+                int chance = AttackHitChanceAt(player, id, monster, now, contact, playerStats);
+                if (!contact.CannotBeEvaded && !monster.AttackEvasion.Hits(chance, now, player.AttackAccuracyRandom))
                     continue;
+                uint lifeBefore = monster.Life;
+                if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
+                    baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
+                    out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
+                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale) is not { } accepted)
+                    continue;
+                if (damage > 0 && !accepted.StageStarts)
+                    AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
+                        gem.Stats, now, rng, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind,
+                        hitOrigin: centre);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats);
+                var stun = OwnerStun(player, gem.Effect, monster, damage, resisted, melee: false, spell: false,
+                    critical, playerStats, gem.Stats, lifeBefore,
+                    local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), resolvedWeapon.ItemClass) with { Owner = player };
+                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats, stun: stun);
+                ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
+                    playerStats, gem.Stats, takenRules);
                 hits++;
             }
         }

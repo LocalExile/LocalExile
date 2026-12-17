@@ -952,6 +952,83 @@ public static partial class Game
     static readonly RuleTable<Item, ScaledJewel> AdornedJewels = new();
     static readonly RuleTable<Item, ScaledJewel> ScaledQuivers = new();
 
+    /// <summary>Why this jewel exceeds a unique-jewel quantity limit given the other jewels already socketed in
+    /// passive-tree/cluster sockets, or null. Shared by socket placement, save normalization and imported builds so a
+    /// loaded or imported duplicate cannot keep contributing stats.</summary>
+    internal static string? SocketedJewelLimitRefusal(ItemCatalog catalog, UniqueCatalog uniques,
+        IReadOnlyList<InventoryItem> otherPlaced, Item item)
+    {
+        var jewelMods = catalog.Mods;
+        var limits = catalog.Limits;
+        bool spectrum = GrandSpectrum.IsSpectrum(item, jewelMods);
+        if (spectrum)
+        {
+            int limit = limits.Get("grand_spectrum", 3);
+            if (limit > 0 && otherPlaced.Count(placed => GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
+                return $"only {limit} Grand Spectrum jewels can be socketed";
+        }
+        if (TimelessJewelCatalog.IsHistoric(item, catalog))
+        {
+            int limit = limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
+            int existing = otherPlaced.Count(placed => TimelessJewelCatalog.IsHistoric(placed.Item, catalog));
+            if (limit > 0 && existing + 1 > limit)
+                return limit == 1 ? "only one Historic jewel can be socketed" : $"only {limit} Historic jewels can be socketed";
+        }
+        var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
+        var radiusEntry = RadiusJewelCatalogue.EntryOf(item, jewelMods);
+        bool impossibleEscape = ImpossibleEscapeCatalogue.Read(item, jewelMods) is not null;
+        if (!spectrum && radius is not { TattooEffectPct: > 0 } && radiusEntry is null && !impossibleEscape
+            && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
+        {
+            var limitedJewel = uniques.All.FirstOrDefault(d => d.JewelLimit > 0 && uniques.NameWord(d) == nameWord);
+            if (limitedJewel is not null && otherPlaced.Count(j =>
+                j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(nameWord)) >= limitedJewel.JewelLimit)
+                return $"only {limitedJewel.JewelLimit} {limitedJewel.Name} can be socketed";
+        }
+        if (impossibleEscape)
+        {
+            int limit = limits.Get("impossible_escape", SystemSettings.Default.ImpossibleEscapeLimit);
+            if (limit > 0)
+            {
+                int held = otherPlaced.Count(i => ImpossibleEscapeCatalogue.Read(i.Item, jewelMods) is not null);
+                if (held >= limit) return limit == 1
+                    ? "only 1 Impossible Escape can be socketed"
+                    : $"only {limit} Impossible Escape can be socketed";
+            }
+        }
+        if (radius is { TattooEffectPct: > 0 })
+        {
+            int limit = limits.Get("radius:Warrior's Tale", 1);
+            if (limit > 0 && otherPlaced.Count(placed =>
+                RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
+                return $"only {limit} Warrior's Tale can be socketed";
+        }
+        if (radiusEntry is { } limited)
+        {
+            int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
+            int limit = limits.Get($"radius:{limited.Name}", baseLimit);
+            if (limit > 0 && otherPlaced.Count(i => RadiusJewelCatalogue.IsSameEntry(i.Item, item, jewelMods)) >= limit)
+                return $"only {limit} {limited.Name} can be socketed";
+        }
+        if (IsSurvivalJewel(item, jewelMods) && otherPlaced.Any(i => IsSurvivalJewel(i.Item, jewelMods)))
+            return "only 1 Survival jewel can be socketed";
+        return null;
+    }
+
+    // Stats.dat marks local_is_survival_jewel with IsLocal = 0, so ItemModStats.Local omits it; scan the mods directly.
+    static bool IsSurvivalJewel(Item item, ModCatalog mods)
+    {
+        if (item.Rarity != ItemRarity.Unique) return false;
+        foreach (var mod in item.Mods)
+        {
+            if (mods.ByHash(mod.Hash) is not { } row) continue;
+            for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                if (row.Stats[i].Id == Stat.LocalIsSurvivalJewel && mod.Values[i] != 0)
+                    return true;
+        }
+        return false;
+    }
+
     /// <summary>Why a held item cannot go into PassiveJewels1 at (x, y), or null: the slot must be an ordinary large
     /// jewel socket whose passive node is allocated, or a cluster jewel's expansion socket whose jewel is socketed,
     /// and the item a normal jewel (a large cluster jewel goes into a tree socket only).</summary>
@@ -994,13 +1071,6 @@ public static partial class Game
         }
         var jewelMods = ItemsFor(player).Mods;
         bool spectrum = GrandSpectrum.IsSpectrum(item, jewelMods);
-        if (spectrum)
-        {
-            int limit = ItemsFor(player).Limits.Get("grand_spectrum", 3);
-            if (limit > 0 && ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-                .Count(placed => placed.X != x && GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
-                return $"only {limit} Grand Spectrum jewels can be socketed";
-        }
         if (TimelessJewelCatalog.IsHistoric(item, ItemsFor(player)))
         {
             if (expansion && TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
@@ -1008,46 +1078,10 @@ public static partial class Game
             if (HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: x), 1) is { } historicRefusal)
                 return historicRefusal;
         }
-        var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
-        if (!spectrum && radius is not { TattooEffectPct: > 0 } && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
-        {
-            var uniques = UniquesFor(player);
-            var limitedJewel = uniques.All.FirstOrDefault(d => d.JewelLimit > 0 && uniques.NameWord(d) == nameWord);
-            if (limitedJewel is not null && ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-                .Count(j => j.X != x && j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(nameWord)) >= limitedJewel.JewelLimit)
-                return $"only {limitedJewel.JewelLimit} {limitedJewel.Name} can be socketed";
-        }
-        if (ImpossibleEscapeCatalogue.Read(item, ItemsFor(player).Mods) is not null)
-        {
-            int limit = ItemsFor(player).Limits.Get("impossible_escape", SystemSettings.Default.ImpossibleEscapeLimit);
-            if (limit > 0)
-            {
-                var items = ItemsOf(player);
-                int held = items.Items(PlayerInventories.PassiveJewels)
-                    .Count(i => i.X != x && ImpossibleEscapeCatalogue.Read(i.Item, ItemsFor(player).Mods) is not null);
-                if (held >= limit) return limit == 1
-                    ? "only 1 Impossible Escape can be socketed"
-                    : $"only {limit} Impossible Escape can be socketed";
-            }
-        }
-        if (radius is { TattooEffectPct: > 0 })
-        {
-            int limit = ItemsFor(player).Limits.Get("radius:Warrior's Tale", 1);
-            if (limit > 0 && ItemsOf(player).Items(PlayerInventories.PassiveJewels).Count(placed =>
-                placed.X != x && RadiusJewelCatalogue.ReadConversion(placed.Item, jewelMods) is { TattooEffectPct: > 0 }) >= limit)
-                return $"only {limit} Warrior's Tale can be socketed";
-        }
-        // A radius jewel may sit in a socket a cluster jewel adds, where its radius (and a Passage bypass) does nothing:
-        // the client only warns (PassiveNodeExpansionJewelRadiusWarning), and the radius passes skip expansion cells.
-        if (RadiusJewelCatalogue.EntryOf(item, ItemsFor(player).Mods) is { } limited)
-        {
-            int baseLimit = limited.Limit > 0 ? limited.Limit : SystemSettings.Default.RadiusJewelDefaultLimit;
-            int limit = ItemsFor(player).Limits.Get($"radius:{limited.Name}", baseLimit);
-            var items = ItemsOf(player);
-            if (limit > 0 && items.Items(PlayerInventories.PassiveJewels)
-                .Count(i => i.X != x && RadiusJewelCatalogue.IsSameEntry(i.Item, item, ItemsFor(player).Mods)) >= limit)
-                return $"only {limit} {limited.Name} can be socketed";
-        }
+        var otherPlaced = ItemsOf(player).Items(PlayerInventories.PassiveJewels)
+            .Where(placed => placed.X != x).ToArray();
+        if (SocketedJewelLimitRefusal(ItemsFor(player), UniquesFor(player), otherPlaced, item) is { } limitRefusal)
+            return limitRefusal;
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
@@ -1205,14 +1239,32 @@ public static partial class Game
         static int SocketDepth(int cell) =>
             Passives.JewelNodeForSlot(cell) is not null || Passives.CharmNodeForSlot(cell) is not null ? 0
             : Passives.ClusterParent(cell) is int p && Passives.JewelNodeForSlot(p) is not null ? 1 : 2;
-        foreach (var item in items.Items(PlayerInventories.PassiveJewels).OrderBy(i => SocketDepth(i.X)).ToArray())
+        var catalog = ItemsFor(player);
+        var uniques = UniquesFor(player);
+        var pane = items.Items(PlayerInventories.PassiveJewels).ToList();
+        int wornHistoric = ActiveHistoricJewelCount(player)
+            - pane.Count(i => TimelessJewelCatalog.IsHistoric(i.Item, catalog));
+        int historicKept = 0;
+        var accepted = new List<InventoryItem>(pane.Count);
+        foreach (var item in pane.OrderBy(i => SocketDepth(i.X)).ThenBy(i => i.X).ToArray())
         {
             bool valid = item.Item.Identified && (Passives.CharmNodeForSlot(item.X) is { } charmNode
                 ? IsCharm(item.Item) && allocated.Contains(charmNode)
                 : Passives.ClusterNodeForSlot(item.X) is not null
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
+                        && !TimelessJewelCatalog.IsTimeless(item.Item, catalog)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
-            if (valid) continue;
+            bool historic = valid && TimelessJewelCatalog.IsHistoric(item.Item, catalog);
+            if (historic && HistoricLimitRefusal(player, wornHistoric + historicKept, 1) is not null)
+                valid = false;
+            if (valid && SocketedJewelLimitRefusal(catalog, uniques, accepted, item.Item) is not null)
+                valid = false;
+            if (valid)
+            {
+                accepted.Add(item);
+                if (historic) historicKept++;
+                continue;
+            }
             if (ShapeOf(item.Item) is not { } shape
                 || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {
@@ -2131,9 +2183,15 @@ public static partial class Game
                 return Result(ok, stashInvId, leftId);
             }
             if (stashType.Id == Regret)
-                return Result(await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType), stashInvId, use.ItemId);
+            {
+                var (ok, leftId) = await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType);
+                return Result(ok, stashInvId, leftId);
+            }
             if (stashType.Id == CurrencyEffects.OrbOfUnmaking)
-                return Result(await UseOrbOfUnmakingFromStash(player, stash, stashTab, stashItem, stashType), stashInvId, use.ItemId);
+            {
+                var (ok, leftId) = await UseOrbOfUnmakingFromStash(player, stash, stashTab, stashItem, stashType);
+                return Result(ok, stashInvId, leftId);
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= use item {use}: {stashType.Name} from stash tab {stashTab} is not handled: {hex}");
             return Refuse(stashInvId);
         }
@@ -2176,7 +2234,10 @@ public static partial class Game
         if (type.Name == SkillBook)
             return Result(await UseSkillBook(player, items, r, item, type), rowInvId, use.ItemId);
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
-            return Result(await UseOrbOfUnmaking(player, items, r, item, type), rowInvId, use.ItemId);
+        {
+            var (ok, leftId) = await UseOrbOfUnmakingWithLeftId(player, items, r, item, type);
+            return Result(ok, rowInvId, leftId);
+        }
         if (IsStackedOpen(type))
         {
             var (ok, leftId) = await UseStackedDecks(player, items, r, item, type, use.Flag);
@@ -2196,7 +2257,7 @@ public static partial class Game
             if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
-            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points);
+            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points, freshId: type.Id == Regret);
             if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
             return (Points: points, Taken: used);
         });
@@ -2219,26 +2280,33 @@ public static partial class Game
         if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
+        if (type.Id == Regret) await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);
     }
 
     // Orb of Unmaking (C→S 0x58, right-click; CurrencyItems Action atlas_skill_point_respec, "Grants an atlas passive
     // skill refund point"): one Atlas passive respec point, which a refund (C→S 0x3f) spends; the orb is consumed.
-    public static async Task<bool> UseOrbOfUnmaking(Player player,
+    // Orbs of Regret and Unmaking repeat like a Stacked Deck while Ctrl + right-click is held: the client allows it for
+    // CurrencyItems rows with CurrencyUseType 1 and __col21 set (0x1402de7c0), and fires each repeat once the remaining
+    // stack has a new id, so every use gives the leftover stack a fresh id and the 0x0174 flash names that id.
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmakingWithLeftId(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type)
     {
-        PlayerInventories.Consumption? taken;
-        ushort respec;
-        respec = AtlasRespecPoints(player);
-        if (respec == ushort.MaxValue)
+        var consumed = Saves.Atomically<(PlayerInventories.Consumption? Taken, ushort Respec, bool AtCap)>(() =>
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: Atlas respec points are already at the maximum");
-            return false;
+            ushort respec = AtlasRespecPoints(player);
+            if (respec == ushort.MaxValue) return (null, respec, true);
+            if (items.ConsumeOne(row, item.Id, freshId: true) is not { } taken) return (null, respec, false);
+            SetAtlasRespecPoints(player, ++respec);
+            return (taken, respec, false);
+        });
+        if (consumed.Taken is not { } taken)
+        {
+            if (consumed.AtCap)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: Atlas respec points are already at the maximum");
+            return (false, null);
         }
-        if (items.ConsumeOne(row, item.Id) is not { } consumed) return false;
-        taken = consumed;
-        SetAtlasRespecPoints(player, ++respec);
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player,
             InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
@@ -2246,13 +2314,19 @@ public static partial class Game
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
-        return true;
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedAtlasRespecPoint1, type.Name);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {consumed.Respec} Atlas respec point(s)");
+        return (true, taken.Left?.Id);
     }
 
-    static async Task<bool> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
+    // Kept with its earlier signature for compiled mods.
+    public static async Task<bool> UseOrbOfUnmaking(Player player,
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type) =>
+        (await UseOrbOfUnmakingWithLeftId(player, items, row, item, type)).Ok;
+
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
-        if (HardcoreProgressBlocked(player)) return false;
+        if (HardcoreProgressBlocked(player)) return (false, null);
         bool unlocked = false;
         var consumed = Saves.Atomically<(ushort Points, InventoryItem? Left, bool Consumed)>(() =>
         {
@@ -2267,7 +2341,7 @@ public static partial class Game
             }
             else
             {
-                if (stash.Shrink(tab, item.Id, 1) is not { } shrunk) return (held, null, false);
+                if (stash.Shrink(tab, item.Id, 1, freshId: true) is not { } shrunk) return (held, null, false);
                 left = shrunk;
             }
             ushort next = (ushort)Math.Min(ushort.MaxValue, held + 1);
@@ -2275,22 +2349,23 @@ public static partial class Game
             unlocked = RecordCurrencyUse(player, current.Item.TypeHash);
             return (next, left, true);
         });
-        if (!consumed.Consumed) return false;
+        if (!consumed.Consumed) return (false, null);
         player.Character.RefundPoints = consumed.Points;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, consumed.Points);
-        await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
+        await SendTabChange(player, stash, tab, [item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
-        return true;
+        return (true, consumed.Left?.Id);
     }
 
-    static async Task<bool> UseOrbOfUnmakingFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmakingFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
-        if (HardcoreProgressBlocked(player)) return false;
+        if (HardcoreProgressBlocked(player)) return (false, null);
         var consumed = Saves.Atomically<(ushort Respec, InventoryItem? Left, bool Consumed)>(() =>
         {
             if (stash.IsPublic(tab)) return (0, null, false);
@@ -2304,22 +2379,29 @@ public static partial class Game
             }
             else
             {
-                if (stash.Shrink(tab, item.Id, 1) is not { } shrunk) return (respec, null, false);
+                if (stash.Shrink(tab, item.Id, 1, freshId: true) is not { } shrunk) return (respec, null, false);
                 left = shrunk;
             }
             ushort next = (ushort)(respec + 1);
             SetAtlasRespecPoints(player, next);
             return (next, left, true);
         });
-        if (!consumed.Consumed) return false;
-        await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
+        if (!consumed.Consumed) return (false, null);
+        await SendTabChange(player, stash, tab, [item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedAtlasRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
-        return true;
+        return (true, consumed.Left?.Id);
     }
+
+    // S→C 0x0018 BackendErrors ReceivedRespecPoint1 / ReceivedAtlasRespecPoint1: the localized chat line for every Orb
+    // of Regret or Unmaking used, single or held repeat.
+    static Task SendRespecNotice(Player player, ushort notice, string name) =>
+        Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, notice),
+            $"0x0018 {name} respec point received");
 
     public const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
     // Veiled Scarab (CurrencyItems action create_random_scarab, "Right Click to reveal a random Scarab"): opened like a
@@ -2894,7 +2976,7 @@ public static partial class Game
             {
                 if (CurrencyEffects.Mirror(target.Item, RollsFor(player)) is not { } copy || items.Items(PlayerInventories.Cursor).Count > 0)
                 {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (unidentified / corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
                     return;
                 }
                 if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name, null, copy) is not { Held: { } held }) return;
@@ -2946,12 +3028,8 @@ public static partial class Game
 
             async Task<Item?> RollCurrency()
             {
-                if (foreseeing) return CurrencyResult(player, target.Item, used.Item, random);
-                foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
-                {
-                    if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
-                        () => { paidCraft = run(player, target.Item, used.Item.TypeHash, random); }) && paidCraft is not null) break;
-                }
+                paidCraft = PreparePaidCraft(player, target.Item, used.Item.TypeHash, random);
+                if (foreseeing && paidCraft is null) return CurrencyResult(player, target.Item, used.Item, random);
                 var crafted = paidCraft?.Result ?? await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random);
                 if (crafted is null) return CurrencyResult(player, target.Item, used.Item, random);
                 // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
@@ -2974,6 +3052,7 @@ public static partial class Game
             return;
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
+            && type?.Id is not (CurrencyEffects.OrbOfChance or CurrencyEffects.JewellersOrb or CurrencyEffects.OrbOfFusing or CurrencyEffects.ChromaticOrb)
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
             && foresightReq.TargetInventoryId == use.TargetInventoryId && foresightReq.InventoryId == use.InventoryId
             && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
@@ -3083,7 +3162,8 @@ public static partial class Game
             ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent,
+            freshTargetId: RepeatsOnTarget(player, type.Id, targetSpot, result))
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -3258,23 +3338,25 @@ public static partial class Game
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified
     // target with 0x4bc. The actions that do take one are identify, the quality orbs (the Hellscape ones included),
     // transmute_to_* (Transmutation, Alchemy, Chance), reroll_implicit_mod (Blessed), reroll_variable_defences (Sacred),
-    // the flask enchant orbs, duplicate (Mirror), Eldritch Ichors/Embers, and the map chisels.
+    // the flask enchant orbs, Eldritch Ichors/Embers, and the map chisels. duplicate (Mirror) checks Identified in its
+    // own validator 0x1421f3080.
     static readonly HashSet<string> RefusesUnidentifiedTarget =
     [
         "add_deepwater_hazard_belt_mod", "add_deepwater_tattoo_enchant", "add_eldritch_implicit_amulet",
         "add_influence_mod_to_rare", "add_mod_and_corrupt_rare_abyss_jewel", "add_mod_to_magic", "add_mod_to_rare",
         "add_mod_to_rare_eldritch", "add_mod_to_rare_hellscape", "add_pantheon_aspect", "conflict_orb",
         "consume_zana_influence_upgrade_mods", "convert_to_normal", "corrupt_item", "delve_currency_reroll",
-        "fracture_random_mod", "hinekoras_lock", "incursion_corrupt", "inital_imprint", "legion_cocoon_unique",
-        "mutated_add_mod_to_magic", "mutated_add_mod_to_rare", "mutated_upgrade_magic_to_rare", "remove_random_mod",
-        "remove_random_mod_eldritch", "replace_rare_mod_veiled", "reroll", "reroll_cluster_type_enchant_mod_action",
-        "reroll_deepwater_chart", "reroll_magic", "reroll_map_type", "reroll_mod_values",
-        "reroll_mod_values_outside_ranges_hellscape", "reroll_rare_eldritch", "reroll_rare_hellscape",
-        "reroll_rare_infamous", "reroll_rare_veiled", "reroll_single_attribute_modifier", "reroll_socket_colours",
-        "reroll_socket_colours_hellscape", "reroll_socket_links", "reroll_socket_links_hellscape",
-        "reroll_socket_numbers", "reroll_socket_numbers_hellscape", "reroll_unique", "special_corrupt_item",
-        "split_to_single_explicit", "transfer_item_influence", "upgrade_influence_mod", "upgrade_magic_to_rare",
-        "upgrade_map_tier", "upgrade_mod_tier_hellscape", "upgrade_to_unique_hellscape", "use_essence", "use_high_essence",
+        "duplicate", "fracture_random_mod", "hinekoras_lock", "incursion_corrupt", "inital_imprint",
+        "legion_cocoon_unique", "mutated_add_mod_to_magic", "mutated_add_mod_to_rare", "mutated_upgrade_magic_to_rare",
+        "remove_random_mod", "remove_random_mod_eldritch", "replace_rare_mod_veiled", "reroll",
+        "reroll_cluster_type_enchant_mod_action", "reroll_deepwater_chart", "reroll_magic", "reroll_map_type",
+        "reroll_mod_values", "reroll_mod_values_outside_ranges_hellscape", "reroll_rare_eldritch",
+        "reroll_rare_hellscape", "reroll_rare_infamous", "reroll_rare_veiled", "reroll_single_attribute_modifier",
+        "reroll_socket_colours", "reroll_socket_colours_hellscape", "reroll_socket_links",
+        "reroll_socket_links_hellscape", "reroll_socket_numbers", "reroll_socket_numbers_hellscape", "reroll_unique",
+        "special_corrupt_item", "split_to_single_explicit", "transfer_item_influence", "upgrade_influence_mod",
+        "upgrade_magic_to_rare", "upgrade_map_tier", "upgrade_mod_tier_hellscape", "upgrade_to_unique_hellscape",
+        "use_essence", "use_high_essence",
     ];
 
     // A refused currency use, as retail sends it (3.30 capture, 2026-12-10): S→C 0x18 BackendErrors FailedToApplyCurrency
@@ -3324,6 +3406,31 @@ public static partial class Game
         return true;
     }
 
+    // The regular quality currencies repeat while the player holds Ctrl and the left button on an item, the currency on the
+    // cursor: the client sends the use again each time the item in that cell comes back with a new id (its repeat for
+    // currency used on an item), so the changed item gets a fresh id. At maximum quality the use is refused and the repeat
+    // stops. Worn items keep their id (skills and the flask bar refer to it).
+    static bool RepeatsOnTarget(Player player, string currency, ItemMoves.Spot target, Item result)
+    {
+        if (target.Tab is null && target.Row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory))
+            return false;
+        if (currency is CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.GlassblowersBauble
+            or CurrencyEffects.GemcuttersPrism or CurrencyEffects.CartographersChisel)
+            return true;
+        if (currency is not (CurrencyEffects.JewellersOrb or CurrencyEffects.OrbOfFusing)
+            || ItemsFor(player).ByHash(result.TypeHash) is not { } type)
+            return false;
+        int max = CurrencyEffects.MaximumSockets(result, type);
+        // Jeweller's Orb: the held repeat stops once the item has as many sockets as it can roll.
+        if (currency == CurrencyEffects.JewellersOrb) return result.Sockets.Count < max;
+        // Orb of Fusing: it stops only at a full five- or six-link on a body armour or weapon; anything
+        // else is relinked for as long as the button is held. Keeping the item id ends the client's repeat
+        // without refusing a single use.
+        int abyss = result.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+        bool fullyLinked = (result.Links?.Count ?? result.Sockets.Count) - abyss < 2;
+        return !(fullyLinked && result.Sockets.Count >= 5 && (type.Class == "Body Armour" || type.Tags.Contains("weapon")));
+    }
+
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
@@ -3332,7 +3439,8 @@ public static partial class Game
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
         IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
-        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null)
+        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null,
+        bool freshTargetId = false)
     {
         PlayerInventories.Consumption? payment = null;
         bool unlocked = false;
@@ -3342,7 +3450,7 @@ public static partial class Game
         {
             applied = Saves.Atomically(() =>
             {
-                var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected);
+                var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected, freshTargetId);
                 if (moved is null) return null;
                 if (paidCraft is { } craft)
                 {

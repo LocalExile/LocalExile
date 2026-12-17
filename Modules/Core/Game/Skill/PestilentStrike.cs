@@ -7,7 +7,7 @@ public static partial class Game
     const int PestilentStrikeRadius = 27;
     const string PestilentStrikeNova = "Metadata/Effects/Spells/mamba_strike/mamba_nova.ao";
 
-    sealed record PestilentMark(Player Caster, double Until, double Seconds, int Radius, int PoisonPercentPerMinute,
+    sealed record PestilentMark(Player Caster, uint Source, double Until, double Seconds, int Radius, int PoisonPercentPerMinute,
         KillLootSupport Loot);
     static readonly RuleTable<SpawnedMonster, PestilentMark> PestilentMarks = new();
     static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
@@ -18,7 +18,7 @@ public static partial class Game
     static bool HasPestilentDamage(GameArea area) => PestilentDots.TryGetValue(area, out var dots) && dots.Count > 0;
 
     static void MarkPestilentStrike(Player player, uint id, SpawnedMonster monster, int effect,
-        IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> playerStats, double now)
+        IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> playerStats, double now, uint? sourceId = null)
     {
         int SkillStat(uint stat) => skill.GetValueOrDefault(stat);
         int PlayerStat(uint stat) => playerStats.GetValueOrDefault(stat);
@@ -27,12 +27,14 @@ public static partial class Game
         double damageTime = SkillDurationModifiers.Seconds(SkillStat(Stat.BaseSecondarySkillEffectDuration), PlayerStat,
             SkillStat, SkillDurationModifiers.Kinds.Secondary);
         if (percent <= 0 || markTime <= 0 || damageTime <= 0) return;
-        if (PestilentMarks.TryGetValue(monster, out var previous) && previous.Caster != player)
-            player.Area.Buffs.Clear(id, PestilentStrikeMarkRow, previous.Caster.Id);
-        int radius = SkillRadius(player, PestilentStrikeRadius, skill, spell: false, effect, playerStats);
+        uint source = sourceId ?? player.Id;
+        if (PestilentMarks.TryGetValue(monster, out var previous) && previous.Source != source)
+            player.Area.Buffs.Clear(id, PestilentStrikeMarkRow, previous.Source);
+        int radius = sourceId is null ? SkillRadius(player, PestilentStrikeRadius, skill, spell: false, effect, playerStats)
+            : SkillArea.Radius(PestilentStrikeRadius, key => ActorScale.Add(key, PlayerStat(key), SkillStat(key)), spell: false);
         double rate = monster.RecipientDebuffRate;
-        PestilentMarks.AddOrUpdate(monster, new(player, now + markTime / rate, damageTime, radius, percent, KillLootSupport.Read(skill)));
-        player.Area.Buffs.Set(id, new(PestilentStrikeMarkRow, player.Id, U68: Buff.Seconds(markTime), F6c: (float)rate));
+        PestilentMarks.AddOrUpdate(monster, new(player, source, now + markTime / rate, damageTime, radius, percent, KillLootSupport.Read(skill)));
+        player.Area.Buffs.Set(id, new(PestilentStrikeMarkRow, source, U68: Buff.Seconds(markTime), F6c: (float)rate));
     }
 
     static void RetimePestilentStrike(Player player, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
@@ -41,7 +43,7 @@ public static partial class Game
         {
             double until = RecipientEffectTime.RetimedDeadline(mark.Until, now, oldRate, rate);
             PestilentMarks.AddOrUpdate(monster, mark with { Until = until });
-            player.Area.Buffs.Set(id, new(PestilentStrikeMarkRow, mark.Caster.Id,
+            player.Area.Buffs.Set(id, new(PestilentStrikeMarkRow, mark.Source,
                 U68: Buff.Seconds((until - now) * rate), F6c: (float)rate));
         }
         if (PestilentDots.TryGetValue(player.Area, out var dots) && dots.TryGetValue(id, out var dot)
@@ -58,9 +60,17 @@ public static partial class Game
         using var mutation = ProjectileMutation(player, advance: false);
         if (!PestilentMarks.TryGetValue(monster, out var mark) || !PestilentMarks.Remove(monster)) return;
         var area = player.Area;
-        area.Buffs.Clear(id, PestilentStrikeMarkRow, mark.Caster.Id);
-        if (monster.Poisons.RemainingAtDeath(now) is not { Remaining: > 0 } death || death.At >= mark.Until)
-            return;
+        area.Buffs.Clear(id, PestilentStrikeMarkRow, mark.Source);
+        var poisonAtDeath = monster.Poisons.RemainingAtDeath(now);
+        if ((poisonAtDeath?.At ?? now) >= mark.Until) return;
+        var session = ProjectilesFor(player);
+        if (!monster.CorpseConsumed && area.Monsters.GetValueOrDefault(id) == monster)
+        {
+            monster.CorpseConsumed = true;
+            area.Monsters.Remove(id);
+            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], "Pestilent Strike consumes corpse", remove: true);
+        }
+        if (poisonAtDeath is not { Remaining: > 0 } death) return;
         double dps = death.Remaining * mark.PoisonPercentPerMinute / 6000d;
         var at = monster.Walk.Position(death.At);
         var cast = new MonsterContagion.Cast(dps, mark.Seconds, mark.Radius, Caster: mark.Caster) { Loot = mark.Loot };
@@ -74,13 +84,6 @@ public static partial class Game
                 dots[targetId] = dot = new(target, new());
             dot.Damage.Apply(death.At, cast with { Seconds = mark.Seconds / target.RecipientDebuffRate }, trackContagion: false);
             PresentPestilentDamage(player, targetId, target, dot.Damage, now);
-        }
-        var session = ProjectilesFor(player);
-        if (!monster.CorpseConsumed && area.Monsters.GetValueOrDefault(id) == monster)
-        {
-            monster.CorpseConsumed = true;
-            area.Monsters.Remove(id);
-            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], "Pestilent Strike consumes corpse", remove: true);
         }
         session.EnqueueLater(() => ShowContagionSpread(player, at, mark.Radius, PestilentStrikeNova, "Pestilent Strike"));
     }

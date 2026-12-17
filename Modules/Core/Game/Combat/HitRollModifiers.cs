@@ -217,9 +217,10 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         RollBeforeCritical(hit, random, criticalDoubleDamage, out lightningLuck, out _);
 
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage,
-        out PreCriticalLightningRoll lightningLuck, out DamagePacket rolledRange)
+        out PreCriticalLightningRoll lightningLuck, out DamagePacket rolledRange, bool deferPairedRoll = false)
     {
         lightningLuck = default;
+        if (deferPairedRoll) return rolledRange = DamagePacket.Empty;
         bool nonCritLucky = NeedsNonCritLightningLuck;
         if (criticalDoubleDamage == 0 && !nonCritLucky) return RollOutgoingHit(hit, random, out rolledRange);
         double factor = DamageFactor * RollAreaMoreFactor(random);
@@ -297,6 +298,27 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         return RollHitPacket(range, random);
     }
 
+    internal (DamagePacket Main, DamagePacket Off) RollPairedHit(DamagePacket main, DamagePacket off, Random random,
+        int mainCriticalMultiplier, int offCriticalMultiplier, bool mainCritical, bool offCritical, long criticalDoubleDamage)
+    {
+        double factor = DamageFactor * RollAreaMoreFactor(random);
+        int extraChaos = RollChaosGain(main.Add(off), random);
+        int triple = RandomRolls.Chance(TripleDamageChance, 100, random) ? 3 : 1;
+        int doubleRoll = triple != 3 && !AlwaysDoubleDamage
+            && (DoubleDamageChance > 0 || criticalDoubleDamage > 0) ? random.Next(100) : 100;
+        var rules = this;
+        DamagePacket Roll(DamagePacket packet, int criticalMultiplier, bool critical)
+        {
+            if (packet.IsZero) return packet;
+            long doubleChance = rules.DoubleDamageChance + (critical ? criticalDoubleDamage : 0);
+            int multiple = triple == 3 ? 3 : rules.AlwaysDoubleDamage || doubleRoll < doubleChance ? 2 : 1;
+            var roll = !critical && rules.NeedsNonCritLightningLuck ? rules with { LightningExtraRolls = 1 } : rules;
+            return roll.RollHitPacket(packet.WithPendingChaosGained(extraChaos).Scale(factor * multiple), random)
+                .Scale(criticalMultiplier / 100d);
+        }
+        return (Roll(main, mainCriticalMultiplier, mainCritical), Roll(off, offCriticalMultiplier, offCritical));
+    }
+
     /// <summary>A hit rolled without the double/triple damage multiplier: Brands and their placed area hits, reservation
     /// skill hits and placed/Arc skills (with their own luck through <see cref="WithSkillLuck"/>) apply it once their
     /// critical strike is known; item triggers do not apply it yet. The per-hit chances that change the packet itself
@@ -322,15 +344,20 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     // Harness the Void: each chance rolls on its own and the hit gains the sum of the rolled percentages, before the
     // damage roll. PlayerHitDamage.Resolve put the modified chaos of a 100% gain on the packet (zero when prohibited).
-    DamagePacket WithRolledChaosGain(DamagePacket hit, Random random)
+    DamagePacket WithRolledChaosGain(DamagePacket hit, Random random) =>
+        ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0
+            ? hit
+            : hit.WithPendingChaosGained(RollChaosGain(hit, random));
+
+    int RollChaosGain(DamagePacket hit, Random random)
     {
         if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0 || hit.PendingChaosGain.IsZero)
-            return hit;
+            return 0;
         int extraPct = 0;
         if (ExtraChaos25Chance > 0 && RandomRolls.Chance(ExtraChaos25Chance, 100, random)) extraPct += 25;
         if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
         if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
-        return hit.WithPendingChaosGained(extraPct);
+        return extraPct;
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.

@@ -6,6 +6,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
+  damage and who receives each debuff when a projectile lands after its attacker leaves the area.
+
+- Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+  Check the Berserking ragestorm from a second player's view during movement and area changes.
+
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
   and area transitions.
 
@@ -15,15 +21,29 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
+  Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
+- In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
+  the same enemy. Compare attack and spell poison when the enemy already has stacks.
+
+- Compare a bow clone with and without inherited gloves that hold an Abyss jewel. Check the guardian's
+  attribute bonuses when the owner swaps shields with Necromantic Aegis active.
+
 - In a party, compare guardian recovery at each mask threshold with full and depleted energy shield.
   Check companion and bow clone hits as the target starts bleeding and recovers.
+
+- Compare guardian life and energy shield in a party as a blocked hit triggers recovery and a linked
+  guardian takes poison or aggravated bleeding. Check charge expiry on both clients.
 
 - Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
   Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
-- Check guardian hits and life recovery as charges reach their cap and expire in a party.
-  Compare a hired mercenary with the same charge bonuses before and after changing equipment.
+- In a party, switch a mercenary's charge conversion belt while a guardian and a beast share charges.
+  Check hit recovery and ally bonuses as charges expire and the summons leave the area.
+
+- Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
+  temporary leech and recent hit bonuses without losing permanent equipment effects.
 
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
@@ -138,7 +158,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
     projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
   - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
-  - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
+  - Attributes: check signed equipment cycles, conversions and mercenary gates after swapping attribute gear.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,

@@ -5,6 +5,18 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    public static void SetWeaponConditionFlags(Dictionary<string, bool> flags, WeaponProfile weapons)
+    {
+        flags["_while_unarmed"] = weapons.Unarmed;
+        flags["_while_wielding_staff"] = weapons.Staff;
+        flags["_while_holding_staff"] = weapons.Staff;
+        flags["_while_wielding_sword"] = weapons.Sword;
+        flags["_while_wielding_bow"] = weapons.Bow;
+        flags["_while_holding_bow"] = weapons.Bow;
+        flags["_while_wielding_wand"] = weapons.Wand;
+        flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
+    }
+
     const string NearbyRareOrUniqueFlag = "_if_rare_or_unique_enemy_nearby";
 
     public readonly record struct LifeReservationConditionSnapshot(int MaximumLife, int EfficiencyPct,
@@ -100,7 +112,7 @@ public static partial class Game
         };
         var activeRings = activeItems?.ToArray() ?? EquipmentForStats(player)
             .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
-        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
+        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings, ItemsFor(player).Mods).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
@@ -109,15 +121,7 @@ public static partial class Game
         flags["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr;
         // The uniques spell the life/mana states with "when"; the same state answers both keys.
         foreach (var (when, whileKey) in WhenFlags) flags[when] = flags[whileKey];
-        var weapons = WeaponProfileFor(player);
-        flags["_while_unarmed"] = weapons.Unarmed;
-        flags["_while_wielding_staff"] = weapons.Staff;
-        flags["_while_holding_staff"] = weapons.Staff;
-        flags["_while_wielding_sword"] = weapons.Sword;
-        flags["_while_wielding_bow"] = weapons.Bow;
-        flags["_while_holding_bow"] = weapons.Bow;
-        flags["_while_wielding_wand"] = weapons.Wand;
-        flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
+        SetWeaponConditionFlags(flags, WeaponProfileFor(player));
         bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
                 || HasMagebloodActiveFlask(player, lowLifeSources))
             && !UtilityFlasksDisabled(player, lowLifeSources);

@@ -100,7 +100,13 @@ goes over the extra room pool's rows (generator +0x88, §3b): a row naming a wor
 (`0x14204da40`; a row with rooms passes its first room as the topology, which names no Topologies row, so the world
 area's topologies are drawn from: `Next(count)`, `Next(840)`; its further rooms add records of their own, not
 ported). MapWorldsGorge 758818886 (HarvestEncounter → HarvestLeague, `night_garden.dgr` as record 1; 2026-10-26).
-Then a sub-area named by stat 0x13ae (not ported).
+Then a sub-area named by stat 0x13ae (not ported). Then, with stat 0x1a13 (`map_elder_boss_variation`, an Elder
+Guardian map), `0x14204e21e` adds one of the guardian's arenas: the `ElderBossArenas` rows whose +0x10 is the
+variation, sorted by row (`0x14205b740`), `Next(count)`, then `0x14204d8e0` with the row's WorldAreas key, so the
+arena is a secondary record of the map's own level. MapWorldsStrand 1074361697 with 52 area stats: tile hash
+2141956186 on both sides (2026-12-17). Then stat 0x36eb (`map_contains_citadel`, a Conqueror
+map) is an AtlasExiles row + 1: `0x14204e41b` adds the WorldArea (+0x10) of that Conqueror's `AtlasExileBossArenas` row the
+same way (no pick draw).
 
 **Secondary records** (`0x14204e6a0`, `DungeonTiler.PlaceSecondaries`): each record after the first gets parent
 +0x92 = its index ("Secondary graph: {}") and goes to a corner among those right of (x + w + 1, y) and below (x,

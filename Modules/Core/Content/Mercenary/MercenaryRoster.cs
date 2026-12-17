@@ -420,7 +420,8 @@ public sealed partial class MercenaryModule
             {
                 Name = displayName,
                 Team = MercenaryWire.AlliedTeam,
-                IsMinion = true,
+                // Town/hideout waiting mercenaries must stay selectable for dialogue/loadout (client 0x140166320 and
+                // 0x1415e08f0 reject mouse targeting and hide interaction labels when Positioned+0x1e0 bit 15 is set).
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
                 HasDialogue = true,
@@ -952,11 +953,15 @@ public sealed partial class MercenaryModule
             bool esRecharging = false;
             var nearby = MercenaryEquipment.Presence.None;
             (int Endurance, int Frenzy, int Power) charges = default;
+            IReadOnlySet<string> recent = new HashSet<string>();
+            var wearer = MercenaryEquipment.Wearer.None;
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
+                    recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
+                    wearer = ReadCompanionWearer(player, reached, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -967,8 +972,8 @@ public sealed partial class MercenaryModule
                         nearby = PresenceAtLocked(player, reached.Monster.Walk.Position(now), now, watched);
                     }
                 }
-            var computed = MercenaryEquipment.ComputeActive(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging, nearby, charges);
+            var computed = MercenaryEquipment.ComputeInCombat(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
+                merc.Skills, received, esRecharging, nearby, charges, recent, wearer);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
@@ -997,18 +1002,46 @@ public sealed partial class MercenaryModule
                 if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
 
                 // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
+                if (activeComp is not null && monster.Variety is { MovementSpeed: > 0 } movingVariety)
+                {
+                    double before = monster.Mods.Effects.MovementSpeed(movingVariety.MovementSpeed);
+                    double after = computed.Mods.Effects.MovementSpeed(movingVariety.MovementSpeed);
+                    if (before > 0 && before != after)
+                    {
+                        monster.Walk.SetSpeed(monster.Walk.Speed * after / before, AreaTime(player));
+                        if (monster.Ailments.WalkFactor <= 0) monster.WalkSpeedAtZeroFactor *= after / before;
+                    }
+                }
                 monster.Mods = computed.Mods;
                 RefreshMonsterChargeStatsLocked(player.Area, entityId, monster, AreaTime(player));
                 monster.MaxLife = computed.MaxLife;
                 if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
                 life = monster.Life;
                 maxLife = monster.MaxLife;
+                if (activeComp is not null && activeComp.Computed.Feast != computed.Feast)
+                    activeComp.FeastReadyAt = AreaTime(player) + FeastOfFleshIntervalMs / 1000d;
                 variety = monster.Variety;
                 if (activeComp is not null)
                 {
+                    bool emptyShield = computed.StartsWithEmptyShield && !activeComp.Computed.StartsWithEmptyShield;
                     activeComp.Computed = computed;
+                    bool rebuiltOnslaught = false;
+                    for (int i = 0; i < activeComp.ActiveSelfBuffs.Count; i++)
+                        if (activeComp.ActiveSelfBuffs[i].Effect == CompanionOnslaughtKey)
+                        {
+                            activeComp.ActiveSelfBuffs[i] = activeComp.ActiveSelfBuffs[i] with
+                            {
+                                Stats = BuildCompanionOnslaughtBuffStats(computed.Mods.Effects),
+                            };
+                            rebuiltOnslaught = true;
+                        }
+                    if (rebuiltOnslaught)
+                        RebuildCompanionBuffStatsLocked(activeComp);
+                    activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    if (emptyShield) activeComp.ShieldPool.Empty();
+                    activeComp.HitRecovery.PoolsChanged(monster, activeComp.ShieldPool, AreaTime(player));
                     activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
                     if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
                     {

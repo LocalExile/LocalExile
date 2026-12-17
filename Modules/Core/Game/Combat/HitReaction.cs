@@ -27,6 +27,9 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public bool PreRolledWon { get; init; }
     /// <summary>The stun was already rolled for this hit and failed (see <see cref="Game.StunCullsLocked"/>).</summary>
     public bool Failed { get; init; }
+    /// <summary>"Ignites from Stunning Melee Hits deal X% more Damage" (Concussive Force) for this melee hit: set, the
+    /// stun is rolled ahead of the hit (<see cref="Game.StunCullsLocked"/>) so the hit's own ignite knows it stunned.</summary>
+    public int StunningMeleeIgniteMorePct { get; init; }
 }
 
 /// <summary>
@@ -44,10 +47,17 @@ public static class HitReaction
     /// <summary>The hit's damage as the stun chance counts it, by Metadata/Characters/Character.ot:
     /// melee_hit_damage_stun_multiplier_+% 25, non_physical_hit_damage_stun_multiplier_+% -25 and
     /// non_melee_hit_damage_stun_multiplier_+%_final -25. The client reads none of them: the formula is the server's.</summary>
-    public static double StunningDamage(double damage, double physicalShare, bool melee)
+    public static double StunningDamage(double damage, double physicalShare, bool melee) =>
+        StunningDamage(damage, physicalShare, melee, 0, 0);
+
+    /// <summary><see cref="StunningDamage(double, double, bool)"/> with "Hits Stun as though dealing X% more Melee Fire
+    /// Damage" (passive_skill_hits_stun_as_if_dealing_melee_fire_damage_+%_final): a melee hit's fire share counts X% more.</summary>
+    public static double StunningDamage(double damage, double physicalShare, bool melee, double fireShare, int meleeFireMorePct)
     {
         double inherent = melee ? 1.25 : 1;
-        return damage * (physicalShare * inherent + (1 - physicalShare) * (inherent - .25)) * (melee ? 1 : .75);
+        double fireMore = melee ? Math.Max(0, 1 + meleeFireMorePct / 100d) : 1;
+        double nonPhysical = 1 - physicalShare + fireShare * (fireMore - 1);
+        return damage * (physicalShare * inherent + nonPhysical * (inherent - .25)) * (melee ? 1 : .75);
     }
 
     static readonly string[] s_stunChanceInputs = ["damage", "threshold", "reduction", "guaranteed"];
@@ -183,10 +193,11 @@ public static class HitReaction
         // (Game.TakeHitPacket), which is a later one when the hit was committed ahead of its output (a projectile's).
         if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
-        if (m.SwingGeneration == m.ActionGeneration && !m.StageRunning) m.BusyUntil = now;
+        Game.ReleaseInterruptedAction(m, now);
         m.ActionGeneration++;
         // The marker goes even when no area resolves below: an ownerless stun with no target has no area to cancel by.
         m.SwingGeneration = null;
+        m.QueuedActionGeneration = null;
         // Minions/explosions pass no owner; the monster's target still names the area whose executor it used.
         if ((hit.Owner?.Area ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
         m.FlinchUntil = nextUntil;
@@ -220,12 +231,14 @@ public static partial class Game
 
     /// <summary>"Hits that Stun Enemies have Culling Strike": the stun is rolled here, ahead of the hit's damage, so the
     /// same hit can cull. A success makes the stun certain and lifts the cull threshold to 10%; a failure cancels it.
-    /// Returns the cull to apply. Call under the Monsters lock.</summary>
+    /// A melee hit with <see cref="StunHit.StunningMeleeIgniteMorePct"/> is rolled here too, for its ignite
+    /// (<see cref="StunningMeleeIgnite"/>). Returns the cull to apply. Call under the Monsters lock.</summary>
     public static Cull StunCullsLocked(ref StunHit stun, Cull cull, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, double now, Random random)
     {
-        if (playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) <= 0
-            || stun.Damage <= 0 || stun.Failed || stun.Blocked || cull.PreventsKill(m, now))
+        bool culls = playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) > 0
+            && !cull.PreventsKill(m, now);
+        if ((!culls && stun.StunningMeleeIgniteMorePct == 0) || stun.Damage <= 0 || stun.Failed || stun.Blocked)
             return cull;
         bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
             && m.Effects[Stat.KeystoneEldritchBattery] == 0;
@@ -237,8 +250,14 @@ public static partial class Game
             return cull;
         }
         stun = stun with { PreRolledWon = true };
-        return cull with { Threshold = Math.Max(cull.Threshold, 10) };
+        return culls ? cull with { Threshold = Math.Max(cull.Threshold, 10) } : cull;
     }
+
+    /// <summary>The hit's ignite, X% more when <paramref name="stun"/> is a melee hit's that already won its stun roll
+    /// (<see cref="StunCullsLocked"/>): "Ignites from Stunning Melee Hits deal X% more Damage".</summary>
+    internal static MonsterIgnites.Settings StunningMeleeIgnite(MonsterIgnites.Settings ignite, in StunHit stun) =>
+        stun.PreRolledWon && stun.StunningMeleeIgniteMorePct != 0
+            ? RepeatAilment(ignite, Math.Max(0, 1 + stun.StunningMeleeIgniteMorePct / 100d)) : ignite;
 
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
@@ -251,7 +270,8 @@ public static partial class Game
             && Get(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0 && !MonsterElementalAilments.CannotInflict("freeze", Get)
             && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
         double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
-            : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee);
+            : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee,
+                taken[DamageType.Fire].Max / total, Get(Stat.PassiveSkillHitsStunAsIfDealingMeleeFireDamagePlusPctFinal));
         int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
         uint preLife = lifeBefore ?? m.Life;
@@ -329,6 +349,8 @@ public static partial class Game
             AggravateBleedChance = aggravateBleedChance,
             AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,
             HasEnergyShield = hasEnergyShield,
+            StunningMeleeIgniteMorePct = melee && stunning > 0
+                ? Get(Stat.PassiveSkillIgnitesFromStunningMeleeHitsDealDamagePlusPctFinal) : 0,
         };
     }
 

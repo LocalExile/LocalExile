@@ -163,7 +163,7 @@ public static partial class Game
             int lowest = ElementalResonance.LowestAt(player, now);
             int more = (lowest / 5) * skill.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPer5LowestResonance);
             if (more != 0)
-                packet = packet.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(1 + more / 100d) : range);
+                packet = packet.ScaleElementalOrigin(1 + more / 100d);
             if (lowest >= 25 && mods.CannotPenetrateOrIgnore == 0)
             {
                 int extra = skill.GetValueOrDefault(Stat.DamagePenetratesPctElementalResistancesWhileAllResonanceIs25);

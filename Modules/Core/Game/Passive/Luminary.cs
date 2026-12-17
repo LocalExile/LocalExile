@@ -145,7 +145,7 @@ public static partial class Game
 
     // ---- Active companion helpers ----
 
-    internal static bool CompanionAliveInArea(Player player, ActiveCompanion? companion) =>
+    public static bool CompanionAliveInArea(Player player, ActiveCompanion? companion) =>
         companion is not null
         && player.Area.Monsters.TryGetValue(companion.EntityId, out var held)
         && ReferenceEquals(held, companion.Monster)
@@ -170,7 +170,7 @@ public static partial class Game
         if (comp.Monster.Life <= player.PlayerLife) return 0;
         int share = (int)((long)damage * pct / 100);
         if (share <= 0) return 0;
-        if (comp.ApplyDamageLocked is { } apply)
+        if (comp.DivertDamageToLifeLocked is { } apply)
             return Math.Clamp(apply(player, share, now), 0, share);
         // Fallback when no module damage handler is attached (e.g. unit tests): directly subtract from companion Life.
         int loss = (int)Math.Min(share, (long)comp.Monster.Life);
@@ -431,13 +431,20 @@ public static partial class Game
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
     public static (double Life, double EnergyShield) CompanionRegenerationPerMinute(
-        SpawnedMonster body, uint maxShield, double now)
+        SpawnedMonster body, uint maxShield, double now, int groundRegen = 0)
     {
         var effects = body.Effects;
         long flat = effects[Stat.BaseLifeRegenerationRatePerMinute]
             + (long)body.Level * effects[Stat.LifeRegenerationRatePerMinutePerLevel];
-        long percent = effects[Stat.LifeRegenerationRatePerMinutePct]
+        long percent = (long)groundRegen + effects[Stat.LifeRegenerationRatePerMinutePct]
             + (long)(maxShield / 500) * effects[Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield];
+        if (effects[Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou] is int perKind and not 0)
+        {
+            int kinds = System.Numerics.BitOperations.PopCount((uint)ElementalHitAilmentsOn(body, now));
+            if (body.Bleeds.BurningAt(now)) kinds++;
+            if (body.Poisons.Stacks(now) > 0) kinds++;
+            percent += (long)kinds * perKind;
+        }
         if (maxShield >= 500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield];
         if (maxShield >= 1000) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield];
         if (maxShield >= 1500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield];
@@ -471,7 +478,7 @@ public static partial class Game
 
     static long CompanionGlobalDefences(MonsterModEffects effects) =>
         (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct]
-        + effects[Stat.CombinedArmourAndEvasionRatingPlusPct];
+        + effects[Stat.CombinedArmourAndEvasionRatingPlusPct] + effects[Stat.EvasionAndPhysicalDamageReductionRatingPlusPct];
 
     public static double CompanionArmour(MonsterModEffects effects, bool emptyShield) =>
         CompanionArmour(effects, emptyShield, 0, 0);
@@ -489,13 +496,14 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100d);
     }
 
-    static double CompanionArmourAt(ActiveCompanion companion, double now)
+    static double CompanionArmourAt(ActiveCompanion companion, double now, bool projectile = false)
     {
         var body = companion.Monster;
         var effects = body.Effects;
         bool moving = body.Walk.Moving(now);
         long flat = moving ? 0 : effects[Stat.ArmourWhileStationary];
         long increased = moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary];
+        if (projectile) increased += effects[Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles];
         if (now - companion.AttackBlockedAt is >= 0 and <= RecentEvents.WindowSeconds
             || now - companion.SpellBlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
             flat += effects[Stat.XArmourIfYouHaveBlockedRecently];
@@ -505,6 +513,14 @@ public static partial class Game
             increased += DamageModel.Overcap(fire.Value, fire.Maximum);
         }
         return CompanionArmour(effects, companion.CurrentEnergyShield?.Invoke() == 0, flat, increased);
+    }
+
+    static double CompanionHitArmour(ActiveCompanion companion, double rating, bool ranged, double now, Random random)
+    {
+        CompanionDefences.TryGetValue(companion, out var defence);
+        return AllyHitArmour(companion.Monster.Effects, rating, ranged, true,
+            defence?.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now) == true,
+            defence?.Shield.Maximum ?? 0, defence?.Shield.Current ?? 0, random);
     }
 
     static int CompanionEvasionAt(ActiveCompanion companion, double now)
@@ -529,46 +545,8 @@ public static partial class Game
         return effects.Evasion(basis, ActorScale.Saturate(increased));
     }
 
-    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now)
-    {
-        var resistance = MonsterHitResistance(m, type, default, now);
-        if (type == DamageType.Physical) return resistance;
-        bool elemental = DamageTypes.IsElemental(type);
-        bool zeroed = (elemental && (m.Effects[Stat.ZeroElementalResistance] != 0
-                || m.ZeroElementalResistanceUntil is { } zero && zero[(int)type] > now))
-            || (type switch
-            {
-                DamageType.Fire => m.Effects[Stat.ZeroFireResistance],
-                DamageType.Cold => m.Effects[Stat.ZeroColdResistance],
-                DamageType.Lightning => m.Effects[Stat.ZeroLightningResistance],
-                DamageType.Chaos => m.Effects[Stat.ZeroChaosResistance],
-                _ => 0,
-            }) != 0;
-        int maxResWithoutEndurance = m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] is not 0 and var noEnduranceMaxRes
-            && MonsterEffectiveCharges(m, ChargeType.Endurance) == 0
-            ? noEnduranceMaxRes : 0;
-        int typedMaxRes = type switch
-        {
-            DamageType.Fire => m.Effects[Stat.BaseMaximumFireDamageResistancePct],
-            DamageType.Cold => m.Effects[Stat.BaseMaximumColdDamageResistancePct],
-            DamageType.Lightning => m.Effects[Stat.BaseMaximumLightningDamageResistancePct],
-            DamageType.Chaos => m.Effects[Stat.BaseMaximumChaosDamageResistancePct],
-            _ => 0,
-        };
-        long rawMax = MonsterModEffects.MaxResistance
-            + (long)m.Effects[Stat.AdditionalMaximumAllResistancesPct]
-            + (elemental ? m.Effects[Stat.AdditionalMaximumAllElementalResistancesPct] : 0)
-            + typedMaxRes + maxResWithoutEndurance
-            - (elemental && m.Effects[Stat.KeystonePrismaticBulwark] != 0 ? 15 : 0);
-        int conditional = zeroed ? 0
-            : type == DamageType.Fire && MonsterOnLowLife(m) ? m.Effects[Stat.FireDamageResistancePctWhenOnLowLife]
-            : type == DamageType.Chaos && !m.Walk.Moving(now) ? m.Effects[Stat.ChaosDamageResistancePctWhenStationary] : 0;
-        return resistance with
-        {
-            Value = ActorScale.Saturate((long)resistance.Value + conditional),
-            Maximum = (int)Math.Clamp(rawMax, 0, DamageModel.MaxResistCap),
-        };
-    }
+    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now) =>
+        MonsterHitResistance(m, type, default, now);
 
     static int CompanionElementalReduction(SpawnedMonster m, double now)
     {
@@ -589,33 +567,39 @@ public static partial class Game
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
+            || BastionProtectionStat(player.Area, comp.Monster, BastionInvulnerabilityBuffRow, now) != 0
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
-        double armourAtImpact = CompanionArmourAt(comp, now);
+        double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = Get(Stat.KeystoneAcrobatics) != 0;
-        int suppression = ActorScale.Saturate((long)Get(Stat.BaseSpellSuppressionChancePct)
-            + (long)Get(Stat.BaseSpellSuppressionChance150PctOfValue) * 3 / 2);
+        bool suppressedRecently = (Get(Stat.SpellSuppressionChancePctIfSuppressedSpellRecently) != 0
+            || Get(Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently) != 0)
+            && CompanionDefences.TryGetValue(comp, out var events)
+            && events.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now);
+        int suppression = ActorScale.Saturate(MinionSuppressionChance(effects, suppressedRecently));
         if (projectileContact && MonsterAvoidsProjectile(m, random)) return false;
         int spellDodge = (int)Math.Clamp((long)Get(Stat.ChanceToDodgeSpellsPct)
             + (acrobatics ? Math.Max(0, suppression) / 2 : 0), 0, DamageModel.SpellDodgeChanceCap);
         if (spellHit && !attack.CannotBeBlockedDodgedOrSuppressed && spellDodge > 0
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
-        if (!attack.Spell && !attack.Secondary && effects[Stat.KeystoneUnwaveringStance] == 0
-            && effects[Stat.CannotEvade] == 0 && effects[Stat.BaseCannotEvade] == 0
-            && effects[Stat.AttacksAlwaysHitYou] == 0
-            && source.Effects[Stat.GlobalAlwaysHit] == 0 && source.Effects[Stat.ResoluteTechnique] == 0
-            && source.Effects[Stat.MapMonstersAlwaysHit] == 0)
+        int hitChance = 100;
+        bool attackHit = !attack.Spell && !attack.Secondary;
+        bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
+        if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
+        if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
+            if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
             accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
-            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
+            hitChance = MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy));
+            if (random.Next(100) >= hitChance) return false;
         }
         var currentPlayer = PlayerStatValues(player);
         var linkDef = CompanionLinkDefenceAt(player, comp, currentPlayer, now);
@@ -650,7 +634,7 @@ public static partial class Game
         if (attack.Spell)
         {
             maxBlock = Cap(Stat.BaseMaximumSpellBlockPct);
-            block = (long)effects[Stat.BaseSpellBlockPct] + effects[Stat.AdditionalSpellBlockPct];
+            block = (long)effects[Stat.BaseSpellBlockPct] + effects[Stat.AdditionalSpellBlockPct] + (comp.ExtraSpellBlock?.Invoke() ?? 0);
             if (MonsterOnLowLife(m)) block += effects[Stat.SpellBlockPctWhileOnLowLife];
             if (blockedAttackRecently)
                 block += effects[Stat.SpellBlockPctIfBlockedAnAttackRecently];
@@ -675,6 +659,23 @@ public static partial class Game
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
                 blockLuck > 0, blockLuck < 0);
+        void RecordIncoming(bool tookDamage, bool suppressedSpell, long lifeDamage)
+        {
+            if (!CompanionDefences.TryGetValue(comp, out var binding)) return;
+            var recent = binding.Recovery.Recent;
+            recent.Record(StatConditions.BeenHit, now);
+            if (blocked)
+            {
+                recent.Record(StatConditions.Blocked, now);
+                recent.Record(spellHit ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
+            }
+            if (suppressedSpell) recent.Record(StatConditions.SuppressedSpell, now);
+            if (!tookDamage) return;
+            recent.Record(StatConditions.TakenDamage, now);
+            if (spellHit) recent.Record(StatConditions.TakenSpellDamage, now);
+            if (lifeDamage > 0 && lifeDamage * 100L >= 15L * m.MaxLife)
+                recent.Record(StatConditions.TakenSavageHit, now);
+        }
         void ChillAttackerWhenHit()
         {
             if (comp.IsPermanent && source is { Hostile: true, Dead: false, Life: > 0 }
@@ -682,17 +683,40 @@ public static partial class Game
             {
                 int SourceStat(uint key) => m.Effects[key];
                 InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
+                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30),
+                    countAsInflicted: true, ownAilment: false);
+            }
+            if (comp.IsPermanent && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
+                && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
+            {
+                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                source.PresentationChanged?.Invoke();
             }
         }
         if (blocked)
         {
+            CompanionDefences.TryGetValue(comp, out var defence);
+            var equipment = defence?.Equipment() ?? default;
+            int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
+            (uint stat, string curse) = attack.Spell
+                ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+                : projectileContact ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+                : !attack.Ranged && attack.Projectile is null ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment")
+                : (0u, "");
+            if (stat != 0 && m.Effects[stat] != 0 && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                ApplyItemCurseLocked(player, source, curse, 15, now, m.Effects.Stats, ignoresLimit: true, casterId: comp.EntityId);
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
+            comp.OnBlockLocked?.Invoke(now);
+            comp.OnBlockedHitLocked?.Invoke(attacker, source, now);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
                     + Math.Max(0, linkDef.ProtectiveRecoverLifeOnBlock) + effects[Stat.RecoverXLifeOnBlock] + effects[Stat.LifeGainedOnBlock];
+                if (equipment.Staff && !spellHit)
+                    recover += (long)m.MaxLife * Math.Max(0, Get(Stat.RecoverPctLifeWhenYouBlockAttackDamageWhileWieldingAStaff)) / 100;
                 if (recover > 0)
                 {
                     m.Life = (uint)Math.Min(MonsterRecoveryCeiling(m, m.Life, m.MaxLife), m.Life + recover);
@@ -702,47 +726,76 @@ public static partial class Game
             if (comp.RecoverEnergyShieldLocked is { } recoverShield && m.Effects[Stat.CannotRecoverEnergyShield] == 0
                 && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
             {
-                int fromArmour = m.Effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
-                double recovery = m.Effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? armourAtImpact * fromArmour / 100 : 0);
+                double recovery = Math.Max(0, Get(Stat.EnergyShieldGainedOnBlock))
+                    + Math.Floor(armourAtImpact * Math.Max(0, Get(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock)) / 100)
+                    + (long)evasionAtImpact * Math.Max(0, Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock)) / 100;
+                long maxShield = defence?.Shield.Maximum ?? 0;
+                recovery += maxShield * Math.Max(0, Get(Stat.EnergyShieldPctGainedOnBlock)) / 100;
+                if (spellHit)
+                {
+                    recovery += Math.Max(0, Get(Stat.RecoverXEnergyShieldOnSpellBlock));
+                    if (equipment.Staff)
+                        recovery += maxShield * Math.Max(0, Get(Stat.RecoverPctEnergyShieldWhenYouBlockSpellDamageWhileWieldingAStaff)) / 100;
+                }
                 if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
-            if (!attack.Spell && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
-                && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
-                && m.Effects[Stat.MinimumPhysicalDamageToReturnOnBlock] is > 0 and var reflectMin)
+            if (defence is not null)
             {
-                int reflectMax = Math.Max(reflectMin, m.Effects[Stat.MaximumPhysicalDamageToReturnOnBlock]);
-                int reflected = reflectMin == reflectMax ? reflectMin : (int)AreaRng(player).NextInt64(reflectMin, (long)reflectMax + 1);
-                ApplyMeleeThornsDamageLocked(player, attacker, source,
-                    DamagePacket.Of(DamageType.Physical, reflected, reflected), now, byMinion: true);
+                // Glancing Blows can lower a pool immediately after the block filled it.
+                defence.Recovery.PoolsChanged(m, defence.Shield, now);
+                if (Get(Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock) is > 0 and var regen)
+                    defence.Recovery.StartBlockRegen(now, armourAtImpact * regen / 100, Get);
+                if (Get(Stat.KeystoneEternalYouth) == 0 && RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, random))
+                    defence.Shield.StartRecharge(now, Get);
             }
+            if (comp.Ward.Broken && RandomRolls.Chance(Get(Stat.RestoreWardOnBlockPct), 100, random))
+                comp.Ward.Restore();
+            if (equipment.Shield && Get(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) > 0
+                && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+                ApplyIntimidateLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate,
+                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
+            if (actorSource) AllyReturnOnBlockLocked(player, attacker, source, effects, now, random);
             if (!glancing && effects[Stat.BaseBlockPctDamageTaken] <= 0 && effects[Stat.BlockPctDamageTakenFromElemental] <= 0)
             {
+                if (actorSource && melee) AllyMeleeThornsLocked(player, attacker, source, effects, now, 0);
+                RecordIncoming(false, false, 0);
+                CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, false, random, now);
                 ChillAttackerWhenHit();
                 return false;
             }
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
-                extraRolls: 0, extraRollType: DamageType.Lightning,
-                typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
-            m.Life, m.MaxLife, random, out bool critical, now: now,
-            selfCriticalReduction: () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
+        var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
+            random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
-                : m.Effects[stat]),
-            cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
-            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
-            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
-                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+                : m.Effects[stat]), out bool critical)
+            .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
+                * SigilEnemyDamageFactor(player, source, now));
+        rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
+        int fireConversion = source.Ignites.ActivePhysicalConversion(now);
+        int coldConversion = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+        int lightningConversion = source.Ailments.ShockPhysicalConversion(now);
+        if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
+        {
+            var conversions = new Dictionary<uint, int>();
+            AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
+            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+        }
+        rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;
+        bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
-        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
-        bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
+        double fortificationFactor = Math.Min(EnemyFortificationHitFactor(m, now), Math.Max(0, 1 - sharedFortification / 100d));
         double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
-            + m.Ailments.ChillDamageTakenPct(now);
+            + m.Ailments.ChillDamageTakenPct(now) + m.Ailments.FrozenDamageTakenPct(now)
+            + (double)Get(Stat.DamageTakenPlusPctFromHits)
+            + (actorSource ? DamageTakenFromMonster(source, effects.Stats) : 0);
+        if (spellHit || attackHit) increased += HitDebuffTaken(m, spellHit, now);
+        bool targetWasFullLife = MonsterOnFullLife(m);
+        if (targetWasFullLife) increased += Get(Stat.DamageTakenPlusPctOnFullLife);
         if (fullShield) increased += Get(Stat.DamageTakenPlusPctWhileEsFull);
-        if (MonsterOnLowLife(m)) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
+        bool lowLifeBefore = MonsterOnLowLife(m);
+        if (lowLifeBefore) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
         if (area) increased += Get(Stat.AreaDamageTakenFromHitsPlusPct);
         if (spellHit && m.Effects[Stat.SpellDamageTakenPlusPctFromBlindedEnemies] is int blindedSpell and not 0
             && Blinded(player, attacker, now))
@@ -750,39 +803,57 @@ public static partial class Game
         if (!acrobatics && suppression > 0 && spellHit && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
         {
-            int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
-            suppressionFactor -= prevented / 100d;
+            suppressionFactor -= AllySuppressionEffect(effects, suppressedRecently) / 100d;
+            if (actorSource) AllySuppressedSpellLocked(player, comp.EntityId, attacker, source, effects, now);
+            suppressed = true;
         }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out _);
         double finalFactor = spellHit ? DamageFactor(Get(Stat.RareMonsterModSpellDamageTakenPlusPctFinal)) : 1;
+        if (Get(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) is int first and not 0
+            && !(CompanionDefences.TryGetValue(comp, out var history)
+                && history.Recovery.Recent.Happened(StatConditions.BeenHit, now)))
+            finalFactor *= DamageFactor(first);
         if (area && RandomRolls.Chance(Get(Stat.TakeHalfAreaDamageFromHitPctChance), 100, random)) finalFactor *= .5;
         if (area && RandomRolls.Chance(Get(Stat.VirtualTake20PctLessAreaDamageFromHitsPctChance), 100, random)) finalFactor *= .8;
+        int ninetyChance = Get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct);
+        bool ninety = ninetyChance > 0 && shifted.Components.Any(component => DamageTypes.IsElemental(component.Type))
+            && RandomRolls.Chance(ninetyChance, 100, random);
         int elementalReduction = CompanionElementalReduction(m, now);
         int physReduction = Get(Stat.NoPhysicalDamageReduction) != 0 ? 0
             : effects.PhysicalReduction
                 + (m.Walk.Moving(now) ? 0 : Get(Stat.PhysicalDamageReductionRatingPctWhileNotMoving))
                 - CrushReduction(m, now);
+        double? hitArmour = null;
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = CompanionHitResistance(m, type, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreResistance = type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0;
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min), 0, int.MaxValue);
-            int share = PlayerHitMitigation.ArmourPercent(type, Get, Get(Stat.BaseArmourAppliesToChaosDamage) != 0);
+            int share = type == DamageType.Physical ? PlayerHitMitigation.ArmourPercent(type, Get, false)
+                : MinionArmourShare(effects, type, blockedAttackRecently || blockedSpellRecently);
+            if (DamageTypes.IsElemental(type))
+                share += BastionProtectionStat(player.Area, m, BastionPrismplateBuffRow, now);
+            if (share > 0 && value > 0)
+                hitArmour ??= CompanionHitArmour(comp, armourAtImpact, attackHit && !melee, now, random);
             value = PlayerHitMitigation.AfterResistance(type, value, physReduction,
-                elementalReduction, (int)Math.Min(int.MaxValue, armourAtImpact), share, Get(Stat.KeystoneSacredBastion) != 0,
+                elementalReduction, (int)Math.Min(int.MaxValue, hitArmour ?? 0), share, Get(Stat.KeystoneSacredBastion) != 0,
                 source.Effects[Stat.EnemyPhysReductionPctPenaltyVsHit]);
-            bool attackHit = !attack.Spell && !attack.Secondary;
             long flat = PlayerDamageTaken.Flat(type, attackHit, Get);
+            if (type == DamageType.Physical && actorSource && Get(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
+                && source.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
+                flat += beastFlat;
             if (spellHit) flat += (long)Get(Stat.SpellDamageTakenPlusPerBarkskinStack) * Math.Max(0, Get(Stat.CurrentBarkskinStacks));
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
             if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attackHit && !melee, Get);
-            double taken = Math.Max(0, 1 + (increased + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
+            double taken = Math.Max(0, 1 + (increased + AllyHitDebuffIncrease(m, type, now)
+                + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
             value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * taken
-                * suppressionFactor * fortificationFactor * finalFactor * PlayerDamageTaken.TypedFinalFactor(type, Get)
+                * suppressionFactor * fortificationFactor * finalFactor * AllyFinalHitFactor(m, type, now)
                 * (blocked ? PlayerDamageTaken.BlockedPct(type, Get) / 100d : 1)), 0, int.MaxValue);
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {
@@ -801,11 +872,34 @@ public static partial class Game
         int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
         int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
         int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
+        // Preserve the typed hit before Aegis, Ward and resource routing divide it into separate payments.
+        if (finalDamage > 0 && CompanionDefences.TryGetValue(comp, out var connected))
+            connected.Recovery.Recoup(m, connected.Shield, mitigated, now, suppressed, critical, source.Hostile);
+        double physicalRemaining = mitigated[DamageType.Physical].Min;
+        if (comp.PhysicalAegis.Exists && physicalRemaining > 0)
+        {
+            int physMitigated = (int)Math.Clamp(Math.Round(mitigated[DamageType.Physical].Min), 0, int.MaxValue);
+            int absorbedAegis = physMitigated - comp.PhysicalAegis.Absorb(physMitigated, now);
+            if (absorbedAegis > 0)
+            {
+                nonChaosDamage = Math.Max(0, nonChaosDamage - absorbedAegis);
+                physicalRemaining -= absorbedAegis;
+                nonChaosTotal = Math.Max(0, nonChaosTotal - absorbedAegis);
+                finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
+            }
+        }
         int absorbedWard = finalDamage - comp.Ward.Damage(finalDamage, now, stat => m.Effects[stat]);
         int wardNonChaos = Math.Min(nonChaosDamage, absorbedWard);
         nonChaosDamage -= wardNonChaos;
         chaosDamage -= absorbedWard - wardNonChaos;
         finalDamage -= absorbedWard;
+        if (finalDamage > 0 && comp.ModifyTakenHitLocked is { } modify)
+        {
+            int remaining = Math.Clamp(modify(finalDamage, now), 0, finalDamage);
+            chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
+            nonChaosDamage = remaining - chaosDamage;
+            finalDamage = remaining;
+        }
         if (finalDamage > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
         {
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);
@@ -834,8 +928,10 @@ public static partial class Game
                 finalDamage = remaining;
             }
         }
+        long lifeDamage = 0;
         if (finalDamage > 0)
         {
+            uint lifeBeforeDamage = m.Life;
             if (fireHits is not null && source.Hostile && mitigated[DamageType.Fire].Min > 0)
             {
                 int fire = (int)Math.Clamp(Math.Round(finalDamage * (mitigated[DamageType.Fire].Min / (nonChaosTotal + chaosTotal))), 0, finalDamage);
@@ -860,28 +956,45 @@ public static partial class Game
                 if (m.Life == 0) m.Dead = true;
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
+            lifeDamage = lifeBeforeDamage > m.Life ? lifeBeforeDamage - m.Life : 0;
+        }
+        if (suppressed && !m.Dead && m.Life > 0)
+        {
+            long recovery = Math.Max(0, Get(Stat.RecoverXLifeOnSuppressingSpell))
+                + m.MaxLife * (long)Math.Max(0, Get(Stat.RecoverPctMaximumLifeOnSuppressingSpell)) / 100;
+            if (recovery > 0 && m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(Get))
+            {
+                m.Life = (uint)Math.Min(MonsterRecoveryCeiling(m, m.Life, m.MaxLife), m.Life + recovery);
+                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+            }
+            if (Get(Stat.RecoverXEnergyShieldOnSuppressingSpell) is > 0 and var restore
+                && Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
+                comp.RecoverEnergyShieldLocked?.Invoke(player, (uint)restore);
         }
         ChillAttackerWhenHit();
+        RecordIncoming(finalDamage > 0, suppressed, lifeDamage);
+        // One charge event per accepted hit, even when the shield and life take separate portions.
+        CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
         {
-            var sourceEffects = source.Effects;
-            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
-            int Attacker(uint stat) => stat switch
-            {
-                Stat.NeverChill when settings.NeverChill => 1,
-                Stat.NeverFreeze when settings.NeverFreeze => 1,
-                Stat.NeverShock when settings.NeverShock => 1,
-                Stat.ChanceToFreezePct => settings.FreezeChance,
-                Stat.ChanceToShockPct => settings.ShockChance,
-                Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
-                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
-                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
-                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
-                _ => settings.SourceStat(stat),
-            };
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
+            if (!blocksAilments)
+                AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
+            if (!attack.Secondary)
+                AllyContactDebuffsLocked(player, comp.EntityId, m, source, attack, MergeMonsterModAilments(attack.Ailments, source),
+                    mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
         }
+        if (!blocked && actorSource)
+        {
+            // After Aegis, the remaining defences route physical and elemental damage together.
+            double physical = nonChaosTotal > 0 ? nonChaosDamage * (physicalRemaining / nonChaosTotal) : 0;
+            EnemyHitAllyLocked(player, attacker, source, attack, effects, finalDamage, physical, chaosDamage, now);
+        }
+        if (actorSource && melee)
+            AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+        if (!blocked && !attack.Secondary) ApplyPunishmentOnHitLocked(player, source, now);
+        if (!blocked && actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
         if (!actorSource) return true;
@@ -925,7 +1038,7 @@ public static partial class Game
         long effect = 100L
             + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
             + companion.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
-        if (link is not null) effect += LinkTimingEffectIncrease(player, link, casterStats, now);
+        if (link is not null) effect += LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now);
         if (companion.IsPermanent
             && casterStats.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
             effect += AdditiveLightRadiusPct(player, casterStats);
@@ -934,7 +1047,8 @@ public static partial class Game
 
     internal static long LinkBuffEffectPercentForLink(Player player, LinkSkills.Link link, Func<uint, int> casterStat)
     {
-        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct);
+        long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(player, link, casterStat, AreaTime(player));
         if (player.Companion is { IsPermanent: true } comp && comp.EntityId == link.Target
             && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
         {
@@ -949,7 +1063,12 @@ public static partial class Game
 
     /// <summary>Offence bonuses granted to a linked companion by Destructive Link or Flame Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkOffence(int FireMin = 0, int FireMax = 0, int Ignite = 0,
-        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0);
+        int? MainHandCrit = null, int CritMultiplier = 0, int Accuracy = 0)
+    {
+        // The mercenary adds these at contact after resolving the owner's link bonuses.
+        public int OwnerMeleeMore { get; init; }
+        public int Trauma { get; init; }
+    }
 
     public static CompanionLinkOffence CompanionLinkOffenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)

@@ -98,7 +98,7 @@ public static partial class Game
 
     // Saturation lands a pair at a time. From the second pair onward one arrow can choose an unused enemy
     // inside the current annulus; the other samples the ground. Later pairs expand the annulus by less.
-    static IEnumerable<(ProjectileVector At, int Step)> RainSaturationRings(ProjectileVector aim, int count,
+    public static IEnumerable<(ProjectileVector At, int Step)> RainSaturationRings(ProjectileVector aim, int count,
         double areaScale, IReadOnlyList<ProjectileVector> enemies, Func<ProjectileVector, bool> clear, Random random)
     {
         yield return (aim, 0);
@@ -144,7 +144,7 @@ public static partial class Game
         }
     }
 
-    static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
+    public static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
         bool cross, bool focus, double range, IReadOnlyList<ProjectileVector> enemies)
     {
         if (focus)
@@ -168,11 +168,18 @@ public static partial class Game
 
     // Each arrow's impact radius and how far from the aim the arrows land: Blast Rain's land within its own impact radius.
     public static (int Radius, double Spread) RainArea(Player player, string id, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, bool playerCaster = true)
     {
         bool toxic = IsToxicRain(id), blast = IsBlastRain(id);
-        int radius = SkillRadius(player, toxic ? 18 : blast ? 20 : 10, own, false, effect, playerStats);
-        return (radius, blast ? radius * .85 : SkillRadius(player, 24, own, false, effect, playerStats));
+        int baseRadius = toxic ? 18 : blast ? 20 : 10;
+        int radius = playerCaster
+            ? SkillRadius(player, baseRadius, own, false, effect, playerStats)
+            : NonPlayerSkillRadius(player, baseRadius, own, false, effect, playerStats);
+        double spread = blast ? radius * .85
+            : playerCaster
+                ? SkillRadius(player, 24, own, false, effect, playerStats)
+                : NonPlayerSkillRadius(player, 24, own, false, effect, playerStats);
+        return (radius, spread);
     }
 
     internal static void ReleaseArrowRain(ProjectileSession session, ushort skill,
@@ -367,6 +374,8 @@ public static partial class Game
         if (totem is not null && dps > 0)
             dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));
+        if (totem is not null && dps > 0 && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int perTotem and not 0)
+            dps *= TotemDamageMorePerAllowance(player, shot.Effect, own, MergeSkillStats(playerStats, own), perTotem);
         double? withered = Own(Stat.ToxicRainSporesApplyWithered) != 0
             ? WitheredPct * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d) : null;
         int witheredResistances = withered is null ? 0 : Math.Min(0, Get(Stat.EnemiesYouWitherHaveAllResistancesPct));
@@ -482,16 +491,16 @@ public static partial class Game
         return more;
     }
 
-    static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
+    public static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false) =>
         ChaosGroundDps(get, own, Stat.ToxicRainDamagePlusPct, totem, trap, mine, recentMine);
 
     // A projectile attack's chaos damage over time in an area: Toxic Rain's pods and Caustic Arrow's ground.
     // skillIncrease: the skill's own increased damage stat, if it has one.
-    static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
+    public static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false)
     {
-        if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
@@ -511,4 +520,3 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Chaos, get);
     }
 }
-

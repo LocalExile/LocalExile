@@ -102,8 +102,7 @@ public static partial class Game
         }
         if (immune) return 0;
         double since = Math.Max(0, from - affliction.Started);
-        double taken = damageTaken * MonsterDotTaken(body, DamageType.Physical, to) * ((100 - body.Effects.PhysicalReduction) / 100d)
-            * MinionSoulEaterDamageTaken(minion, to);
+        double taken = damageTaken * MinionDotTaken(minion, DamageType.Physical, to);
         double damage = affliction.Carry + (AfflictionDamageUnits(elapsed) - AfflictionDamageUnits(since)) * baseRate * taken;
         double whole = Math.Floor(damage);
         affliction.Carry = damage - whole;
@@ -140,14 +139,35 @@ public static partial class Game
         return !minion.Monster.Dead;
     }
 
-    static bool MinionHasOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats, double now,
-        IReadOnlyDictionary<uint, int>? stats = null) =>
-        now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
-        || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
-            && AfflictedMinions.TryGetValue(minion, out _)
-        || GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
-            && minion.Monster is { } wearer && MonsterOnLowLife(wearer)
-        || MinionAtMaximumEnduranceOnslaught(minion, ownerStats, stats);
+    static bool MinionHasOnslaught(Player player, GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats,
+        double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
+            || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
+                && AfflictedMinions.TryGetValue(minion, out _)
+            || MinionAtMaximumEnduranceOnslaught(minion, ownerStats, stats))
+            return true;
+        if (stats is not null)
+            return GolemStat(stats, Stat.BaseShouldHaveOnslaughtFromStat) != 0
+                || GolemStat(stats, Stat.GainOnslaughtWhileOnLowLife) != 0
+                    && minion.Monster is { } wearer && MonsterOnLowLife(wearer);
+        var shield = NecromanticShieldStats(player, ownerStats);
+        if (GolemStat(minion.Gear, Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || GolemStat(minion.Own, Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || GolemStat(minion.Auras, Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || GolemStat(minion.InheritedMods.Effects.Stats, Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || (MinionStatBuffSets.TryGetValue(minion, out var statBuffs)
+                && GolemStat(statBuffs.Combined, Stat.BaseShouldHaveOnslaughtFromStat) != 0)
+            || (shield is not null && GolemStat(shield, Stat.BaseShouldHaveOnslaughtFromStat) != 0))
+            return true;
+        if ((GolemStat(minion.Gear, Stat.GainOnslaughtWhileYouHaveFortify) != 0
+                || shield is not null && GolemStat(shield, Stat.GainOnslaughtWhileYouHaveFortify) != 0)
+            && GuardianFortified(player, minion, now))
+            return true;
+        return (GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
+                || shield is not null && GolemStat(shield, Stat.GainOnslaughtWhileOnLowLife) != 0)
+            && minion.Monster is { } body && MonsterOnLowLife(body);
+    }
 
     static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats,
         IReadOnlyDictionary<uint, int>? stats = null)

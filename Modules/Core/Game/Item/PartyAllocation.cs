@@ -60,9 +60,10 @@ public static partial class Game
             if (opener is not null) return new GroundAllocation(opener, long.MaxValue);
         }
 
-        byte mode = player.PartyAllocationMode;
         uint party = player.PartyId;
-        if (mode == AllocationFreeForAll || party == 0 || !IsAllocatedKind(ground)) return null;
+        if (party == 0 || !IsAllocatedKind(ground)) return null;
+        byte mode = instance.CapturePartyAllocationMode(player.PartyAllocationMode);
+        if (mode == AllocationFreeForAll) return null;
         double now = AreaTime(player);
         double range2 = AllocationRangeCells.Value * AllocationRangeCells.Value;
         int count = 0;

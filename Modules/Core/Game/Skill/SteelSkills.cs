@@ -67,12 +67,25 @@ public static partial class Game
     static int DetonateCalledImpales(ProjectileSession session, SupportedGem source, IReadOnlyDictionary<uint, int> stats)
     {
         var player = session.Player;
+        double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+        var area = SkillAreaStats(player, source.Stats, source.Effect, stats);
+        return DetonateCalledImpales(session, player.Walk.Position(now), stats, area.GetValueOrDefault, playerKill: true);
+    }
+
+    public static bool CompanionCanCallSteel(Player player, SpawnedMonster source, (int X, int Y) center, double now)
+    {
+        int radius = SkillArea.Radius(SteelCollectionRadius, key => source.Effects[key], spell: false);
+        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden
+            && m.Impale.LiveStacks(now) > 0 && Dist(m.Walk.Position(now), center) <= radius);
+    }
+
+    public static int DetonateCalledImpales(ProjectileSession session, (int X, int Y) center,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int> AreaStat, bool playerKill)
+    {
+        var player = session.Player;
         long at = session.Runtime.Now;
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
-        var center = player.Walk.Position(now);
         int increase = stats.GetValueOrDefault(Stat.SteelStealAreaOfEffectPlusPct);
-        var area = SkillAreaStats(player, source.Stats, source.Effect, stats);
-        int AreaStat(uint key) => area.GetValueOrDefault(key);
         int BlastStat(uint key) => key == SkillArea.Increase
             ? ActorScale.Saturate((long)AreaStat(key) + increase) : AreaStat(key);
         int collection = SkillArea.Radius(SteelCollectionRadius, AreaStat, spell: false);
@@ -98,13 +111,14 @@ public static partial class Game
             {
                 if (enemy.Dead || enemy.Life == 0 || enemy.Invulnerable || Dist(position, origin) > blast) continue;
                 int damage = MonsterImpaleDamage(enemy, reflected, now);
-                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: origin,
+                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage,
+                    playerStats: playerKill ? stats : null, allyAt: origin,
                     singleType: DamageType.Physical) is not { } hit)
                     continue;
                 uint id = enemy.ObjectId;
                 session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life), "Call of Steel reflected impale damage");
                 if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-                if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player));
+                if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill: playerKill);
             }
         return removed;
     }
@@ -253,15 +267,18 @@ public static partial class Game
     }
 
     static ProjectileUse AimLancingSteelCluster(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense.LancingSteelHitSeries series)
+        => AimLancingSteelCluster(context.Session, use, context.Get(Stat.LancingSteelTargetingRangePlusPct), series.Targets.Contains);
+
+    public static ProjectileUse AimLancingSteelCluster(ProjectileSession session, ProjectileUse use,
+        int targetingRangePct, Func<ProjectileActorKey, bool> alreadyHitTarget)
     {
-        var session = context.Session;
         var ray = use.Aim - use.Origin;
         var forward = ray.Unit;
         // A small forward offset gives the cluster its own origin. Keep the cast origin if the offset meets terrain.
         var origin = use.Origin + forward * Math.Min(4, ray.Length / 2);
         if (session.TraceTerrain(use.Origin, origin) is not null) origin = use.Origin;
         double range = use.Profile.Range;
-        double search = range * Math.Clamp(1 + context.Get(Stat.LancingSteelTargetingRangePlusPct) / 100d, 0, 2);
+        double search = range * Math.Clamp(1 + targetingRangePct / 100d, 0, 2);
         return use with { Origin = origin, InitialAim = Select };
 
         ProjectileVector? Select(ProjectileVector from)
@@ -278,7 +295,7 @@ public static partial class Game
                 double distance = offset.Length;
                 if (distance <= 0 || distance > search || (offset.Dot(forward) < 0 && !TargetAccuracy.InCloseRange(distance)))
                     continue;
-                bool alreadyHit = series.Targets.Contains(target.Key);
+                bool alreadyHit = alreadyHitTarget(target.Key);
                 if (best is not null && (alreadyHit && !seen || alreadyHit == seen && distance >= nearest)) continue;
                 if (session.TraceTerrain(from, aim) is not null) continue;
                 (best, nearest, seen) = (aim, distance, alreadyHit);

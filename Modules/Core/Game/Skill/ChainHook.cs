@@ -96,7 +96,8 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.Advance();
         var source = SupportedSkill(player, skillId);
-        double began = swingAt ?? AreaTime(player);
+        double first = swingAt ?? AreaTime(player);
+        int repeats = MeleeAttackRepeats(player, skillId);
         var hand = AttackHandFor(player, skillId, sequence);
         double seconds = SupportedAttackSeconds(player, skillId, hand);
         bool Current() => session.Active && PlayerStateAllowsAction(player) && player.ActionCount == action
@@ -104,7 +105,10 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, skillId))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
 
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
+        Swing(0, first);
+        return Task.CompletedTask;
+
+        void Swing(int repeat, double began) => session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
         {
             if (!Current()) return;
 
@@ -131,6 +135,14 @@ public static partial class Game
                 if (Dist(origin, at) <= range && ChainHookSight(player, origin, at))
                     (anchorId, anchor) = (targetId, at);
             }
+            bool hydroAnchor = false;
+            if (anchorId == 0 && session.AvailableHydrosphere() is { } sphere
+                && (sphere.Id == targetId || targetId == 0 && aim == sphere.Position)
+                && Dist(origin, sphere.Position) <= range && ChainHookSight(player, origin, sphere.Position))
+            {
+                (anchorId, anchor) = (sphere.Id, sphere.Position);
+                hydroAnchor = true;
+            }
             if (anchorId == 0)
             {
                 double best = double.PositiveInfinity;
@@ -146,7 +158,11 @@ public static partial class Game
                 }
             }
 
-            if (anchorId == 0 && Dist(origin, aim) > 12) return;
+            if (anchorId == 0 && Dist(origin, aim) > 12)
+            {
+                if (repeat < repeats) Swing(repeat + 1, began + seconds);
+                return;
+            }
             if (anchorId != 0 && origin != anchor) direction = GroundSlamWave.Direction(origin, anchor);
             double distanceToAnchor = anchorId == 0 ? 0 : Dist(origin, anchor);
             bool pull = distanceToAnchor > closeRange;
@@ -170,13 +186,24 @@ public static partial class Game
             session.Runtime.Schedule(Math.Max(session.Runtime.Now, due), () =>
             {
                 if (!Current()) return;
+                if (repeat < repeats)
+                    Swing(repeat + 1, Math.Max(began + seconds, ProjectileWorldTime(player) + 0.001));
                 using var hitScope = new PlayerStatScope(player, fresh: true);
                 double at = ProjectileWorldTime(player);
                 var centre = player.Walk.Position(at);
                 if (pull)
                 {
-                    if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return;
-                    var point = hooked!.Walk.Position(at);
+                    (int X, int Y) point;
+                    if (hydroAnchor)
+                    {
+                        if (session.AvailableHydrosphere() is not { } current || current.Id != anchorId) return;
+                        point = current.Position;
+                    }
+                    else
+                    {
+                        if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return;
+                        point = hooked!.Walk.Position(at);
+                    }
                     if (!ChainHookSight(player, centre, point) || Dist(centre, point) > range) return;
                     var landing = ChainHookLanding(player, centre, point, direction);
                     if (landing == centre || Dist(landing, point) > closeRange) return;
@@ -189,7 +216,8 @@ public static partial class Game
                 // A victim in both the outer sector and the inner sweep receives one contact.
                 int inner = SkillArea.Radius(15, stat => stat == Stat.ActiveSkillBaseRadiusPlus ? 0 : StatValue(stat), false);
                 var hit = AreaSkillHitForUse(null, player, skillId, gem, centre, centre, immediate: true,
-                    sequence: sequence, criticalRoll: critical, radiusOverride: Math.Max(inner, radius),
+                    sequence: sequence, criticalRoll: critical, repeat: repeat,
+                    damageMore: MeleeRepeatDamageMore(player, skillId, repeat), radiusOverride: Math.Max(inner, radius),
                     triggeredCurrent: Current, scheduledSession: session, cryExerted: cryExerted,
                     rallyingDamage: rallyingDamage, nearbyOnly: true, targetFilter: (id, targetAt) =>
                     {
@@ -203,7 +231,6 @@ public static partial class Game
                 hit.GetAwaiter().GetResult();
             });
         });
-        return Task.CompletedTask;
     }
 
     static Task ScheduleAnglingChainHook(Player player, ushort skillId,
@@ -214,7 +241,8 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.Advance();
         var source = SupportedSkill(player, skillId);
-        double began = swingAt ?? AreaTime(player);
+        double first = swingAt ?? AreaTime(player);
+        int repeats = MeleeAttackRepeats(player, skillId);
         var hand = AttackHandFor(player, skillId, sequence);
         double seconds = SupportedAttackSeconds(player, skillId, hand);
         bool Current() => session.Active && PlayerStateAllowsAction(player) && player.ActionCount == action
@@ -222,7 +250,10 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, skillId))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
 
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
+        Swing(0, first);
+        return Task.CompletedTask;
+
+        void Swing(int repeat, double began) => session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
         {
             if (!Current()) return;
 
@@ -260,7 +291,11 @@ public static partial class Game
             for (int i = 0; i < candidates.Count && selected.Count < maxTargets; i++)
                 selected.Add(candidates[i]);
 
-            if (selected.Count == 0) return;
+            if (selected.Count == 0)
+            {
+                if (repeat < repeats) Swing(repeat + 1, began + seconds);
+                return;
+            }
             double maxDistance = selected.Max(s => s.Distance);
             double rawAttack = seconds * PlayerActionFactor(player);
             double delay = maxDistance > ChainHookMaximumCloseRange
@@ -275,6 +310,8 @@ public static partial class Game
             session.Runtime.Schedule(Math.Max(session.Runtime.Now, due), () =>
             {
                 if (!Current()) return;
+                if (repeat < repeats)
+                    Swing(repeat + 1, Math.Max(began + seconds, ProjectileWorldTime(player) + 0.001));
                 using var hitScope = new PlayerStatScope(player, fresh: true);
                 double at = ProjectileWorldTime(player);
                 var centre = player.Walk.Position(at);
@@ -295,7 +332,8 @@ public static partial class Game
                 }
                 if (activeIds.Count == 0) return;
                 var hit = AreaSkillHitForUse(null, player, skillId, gem, centre, centre, immediate: true,
-                    sequence: sequence, criticalRoll: critical, radiusOverride: range,
+                    sequence: sequence, criticalRoll: critical, repeat: repeat,
+                    damageMore: MeleeRepeatDamageMore(player, skillId, repeat), radiusOverride: range,
                     triggeredCurrent: Current, scheduledSession: session, cryExerted: cryExerted,
                     rallyingDamage: rallyingDamage, nearbyOnly: true,
                     targetFilter: (id, _) => activeIds.Contains(id));
@@ -303,6 +341,5 @@ public static partial class Game
                 hit.GetAwaiter().GetResult();
             });
         });
-        return Task.CompletedTask;
     }
 }

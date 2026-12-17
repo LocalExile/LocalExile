@@ -32,7 +32,7 @@ public static partial class Game
         int limit = Math.Max(1, Own(Stat.Of("rage_slash_maximum_vortices")));
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
         double speedFactor = Math.Max(1.0, 1 + Own(Stat.Of("rage_slash_vortex_attack_speed_+%_final")) / 100d);
-        double cadence = Math.Max(TickSeconds, Math.Max(TickSeconds, attackSeconds) / speedFactor);
+        double cadence = Math.Max(TickSeconds, WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor);
 
         int baseRadius;
         double duration;
@@ -82,9 +82,10 @@ public static partial class Game
     {
         sealed class RageVortexStorm(Visual visual, ProjectileVector origin, ProjectileVector destination, long start,
             long travelTime, long expires, int radius, bool followsPlayer, double startedAt,
-            double baseDrainPerSec, double accelPctPerSec)
+            double baseDrainPerSec, double accelPctPerSec, int effect)
         {
             public readonly Visual Visual = visual;
+            public readonly int Effect = effect;
             public readonly ProjectileVector Origin = origin;
             public readonly ProjectileVector Destination = destination;
             long motionAt = start;
@@ -125,6 +126,7 @@ public static partial class Game
         }
 
         List<RageVortexStorm>? rageVortices;
+        HashSet<Visual>? rageVortexObjects;
 
         internal int ActiveRageVortices => rageVortices?.Count ?? 0;
 
@@ -158,11 +160,13 @@ public static partial class Game
             long travelTime = !followsPlayer && destination != origin
                 ? ProjectileRuntime.Time(Dist(origin, destination) / travelPace) : 0;
             var storm = new RageVortexStorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
-                radius, followsPlayer, now, baseDrainPerSec, accelPctPerSec);
+                radius, followsPlayer, now, baseDrainPerSec, accelPctPerSec, gem.Effect);
             rageVortices.Add(storm);
+            (rageVortexObjects ??= []).Add(visual);
 
             var effect = new EffectObject(origin.X, origin.Y, "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao")
             {
+                Parent = followsPlayer ? Player.Id : 0,
                 Flags0 = EffectObject.FixedRotation,
                 Scale = radius / 20f,
             };
@@ -248,8 +252,9 @@ public static partial class Game
                         {
                             double t0 = Math.Max(0, storm.LastDrainAt - storm.StartedAt);
                             double t1 = t0 + dt;
+                            double acceleration = storm.AccelPctPerSec / 100d;
                             double drained = storm.BaseDrainPerSec
-                                * (dt + (storm.AccelPctPerSec / 100d) * 0.5 * (t1 * t1 - t0 * t0));
+                                * (AcceleratingRageDrainTime(t1, acceleration) - AcceleratingRageDrainTime(t0, acceleration));
                             storm.LastDrainAt = atSec;
                             storm.DrainCarry += drained;
                             int whole = (int)Math.Floor(storm.DrainCarry + 1e-9);
@@ -268,6 +273,7 @@ public static partial class Game
                     }
 
                     var centre = storm.Position(Player, when);
+                    var pulseAttack = storm.FollowsPlayer ? attack with { Weapon = HandWeapon(Player, attack.Hand) } : attack;
                     var hit = AreaSkillHitStrike(Player, gem.Id, gem, centre, centre, immediate: true, sequence,
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0,
                         criticalRoll: CaptureSkillCriticalRoll(Player, gem.Id), channelGeneration: null, targetId: 0,
@@ -275,7 +281,7 @@ public static partial class Game
                         swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0, firstContactAt: null,
                         ruthlessUse: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
                         onHit: null, scheduledSession: this, cryExerted, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
-                        retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
+                        retainedAttack: pulseAttack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Rage Vortex hit must not yield.");
                     hit.GetAwaiter().GetResult();
                     SchedulePulse(when + cadence);
@@ -285,13 +291,21 @@ public static partial class Game
 
         void ClearRageVortices()
         {
-            if (rageVortices is not { } active) return;
-            foreach (var storm in active)
-            {
-                storm.Visual.Ended = true;
-                RetireSkillEffectObject(storm.Visual.Id);
-            }
+            if (rageVortexObjects is { } visuals)
+                foreach (var visual in visuals.ToArray())
+                {
+                    visual.Ended = true;
+                    PurgeRageVortexObject(visual);
+                }
+            if (rageVortices is { } active)
+                foreach (var storm in active)
+                    if (!storm.Visual.Ended)
+                    {
+                        storm.Visual.Ended = true;
+                        PurgeRageVortexObject(storm.Visual);
+                    }
             rageVortices = null;
+            rageVortexObjects = null;
         }
 
         void RemoveRageVortex(RageVortexStorm storm)
@@ -300,11 +314,36 @@ public static partial class Game
             if (visual.Ended) return;
             visual.Ended = true;
             rageVortices?.Remove(storm);
+            if (!Active)
+            {
+                PurgeRageVortexObject(visual);
+                return;
+            }
             WorldRecords(visual.Id, () =>
             {
                 Player.UntrackProjectileObject(visual.Id);
+                rageVortexObjects?.Remove(visual);
                 return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
             }, remove: true);
+        }
+
+        // A leaving session's detach records are skipped, so a kept instance would keep replaying the storm (and, when
+        // attached to a Berserking player, a parent that left). Remove it from the area's object records as well.
+        void PurgeRageVortexObject(Visual visual)
+        {
+            Player.UntrackProjectileObject(visual.Id);
+            rageVortexObjects?.Remove(visual);
+            if (!visual.Created) return;
+            var area = Player.Area;
+            var remove = InstanceProtocol.RemoveObject(visual.Id);
+            string log = $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves";
+            if (area.Owned)
+            {
+                area.Delta.RemoveSharedObject(visual.Id, remove, log);
+                return;
+            }
+            area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
+            if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
         }
     }
 }

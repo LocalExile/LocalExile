@@ -332,6 +332,9 @@ public static partial class Game
             bool current = player.Area.Monsters.TryGetValue(minion.Id, out var held) && ReferenceEquals(held, m);
             if (current && !m.Dead && now < Math.Min(minion.Until, until)) continue;
             player.Minions.Remove(minion.Id);
+            player.Minions.StatRevision++;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.Golems);
             if (!current) continue;
             m.Aggro = false; m.Dead = true; m.Life = 0;
             player.Minions.Bodies.Add((minion.Id, m, now + 1));
@@ -410,6 +413,9 @@ public static partial class Game
                 m.Aggro = true;
                 player.Minions.Add(new(id, m, summon.Skill, variety.Name)
                     { Until = summon.Until, Fights = true, SpiritChieftain = true });
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                MarkPlayerStats(player, PlayerStatStep.Golems);
             }, ownedCurrent: () => player.PlayerLife > 0 && ReferenceEquals(player.SpiritChieftains.Pending, summon)
                 && AreaTime(player) < summon.Until && CanHaveOtherMinions(player)
                 && DarkMonarchAllows("SpiritChieftain", StatSourceValues(player)));

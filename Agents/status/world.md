@@ -295,6 +295,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A Betrayal fort (the Fortification job, stat 8609 = 1, on The Vastiri Desert) is laid in from the extra room pool's
   tiles; verified live (2026-12-07, level 61): the client's tile hash equals the server's on every seed tried, and the
   fort's walls stop the player. Nothing sets the job stat yet (#1877).
+  Elder Guardian and Conqueror maps add their arena as a secondary record (live check for an Elder map, offline
+  for Conqueror; [011](../docs/re/011-level-generation.md)).
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3
@@ -459,8 +461,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Unstable wave packs check the wake zone of nearby living players before placement.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
-  Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance
-  the bar by experience and rarity. Killing the marked rares can summon Vruun and three Flesh Bells.
+  Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,
+  and kills advance the bar by experience and rarity. Stabilising always releases its final rares (2, or 4 with Clawed
+  Open), and the Breach closes after them; killing them can summon Vruun and three Flesh Bells.
   The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
   are estimates for 3.29 based on 3.30 captures.
   Unstable Breach, Hive and Fortress monster drops (bosses and summons too) are held to the end and stacked.
@@ -476,7 +479,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
-  instance; the generator removes the matching `VaalSideArea` pool row.
+  instance; the generator removes the matching `VaalSideArea` pool row. Campaign areas without a Vaal destination
+  suppress the shared entrance chance on both the client and server.
   Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
 
 ## Not working yet

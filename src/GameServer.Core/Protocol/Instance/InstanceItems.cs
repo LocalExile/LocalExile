@@ -730,7 +730,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
 }
 
 /// <summary>A monster variety captured inside a Blood-filled Vessel (RitualEncounter component 157).</summary>
-public sealed record RitualEncounterMonster(ushort VarietyHash, ushort Count);
+public sealed record RitualEncounterMonster(ushort VarietyHash, ushort Count)
+{
+    public byte? SavedRarity { get; init; }
+}
 
 /// <summary>The RitualEncounter item component (157, Blood-filled Vessel): captured monster level, source area HASH16,
 /// and monster variety counts.</summary>

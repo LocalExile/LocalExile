@@ -8,7 +8,7 @@ public static partial class Game
         effect is "VoltaxicBurst" or "VoltaxicBurstAltX" or "VoltaxicBurstAltY";
 
     public const string VoltaxicBurstAo = "Metadata/Effects/Spells/void_burst/explosion.ao";
-    const double VoltaxicBurstArtSeconds = 1.5;
+    public const double VoltaxicBurstArtSeconds = 1.5;
     const double VoltaxicBurstDebuffSeconds = 0.5;
     const int VoltaxicBurstBaseRadius = 26;
 
@@ -26,17 +26,20 @@ public static partial class Game
         public long NextCastId;
     }
 
-    internal sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
+    public sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
         IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports, double DamageMore = 1,
-        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0, bool PlayerOwned = true);
+        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0, bool PlayerOwned = true)
+    {
+        public Action<VoltaxicBurstDeath, double>? CompanionBlast { get; init; }
+    }
 
-    internal sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
+    public sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
         (int X, int Y) At, long Time);
 
     static readonly Store<Player, VoltaxicBurstPlayerState> VoltaxicBursts = new();
     static readonly RuleTable<SpawnedMonster, VoltaxicBurstMark> VoltaxicBurstMarks = new();
 
-    static double VoltaxicBurstDelaySeconds(Player player, int effect, IReadOnlyDictionary<uint, int> own,
+    public static double VoltaxicBurstDelaySeconds(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> caster)
     {
         int baseDurationMs = own.GetValueOrDefault(Stat.BaseSkillEffectDuration);
@@ -48,22 +51,30 @@ public static partial class Game
         caster.GetValueOrDefault(Stat.DischargeAndVoltaxicBurstNovaSpellsCastAtTargetLocation) != 0
         || caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0;
 
-    static int VoltaxicBurstRadius(Player player, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyDictionary<uint, int> caster)
+    public static int VoltaxicBurstRadius(Player player, int effect, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, bool playerCaster = true)
     {
         int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
-        return SkillRadius(player, baseRadius > 0 ? baseRadius : VoltaxicBurstBaseRadius, own,
-            spell: true, effect, caster);
+        int basis = baseRadius > 0 ? baseRadius : VoltaxicBurstBaseRadius;
+        return playerCaster
+            ? SkillRadius(player, basis, own, spell: true, effect, caster)
+            : NonPlayerSkillRadius(player, basis, own, spell: true, effect, caster);
     }
 
-    static double VoltaxicBurstStackMore(int waitingStacks, IReadOnlyDictionary<uint, int> own)
+    public static double VoltaxicBurstStackMore(int waitingStacks, IReadOnlyDictionary<uint, int> own) =>
+        StackMultiplier(waitingStacks, own.GetValueOrDefault(Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack));
+
+    static double StackMultiplier(int waitingStacks, double pct) => 1 + Math.Max(0, waitingStacks) * Math.Max(0, pct) / 100d;
+
+    static double VoltaxicBurstStackMore(Player player, int waitingStacks, int effect, int quality, IReadOnlyDictionary<uint, int> own)
     {
         if (waitingStacks <= 0) return 1;
-        int perStackPct = Math.Max(0, own.GetValueOrDefault(Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack));
-        return perStackPct <= 0 ? 1 : 1 + (double)waitingStacks * perStackPct / 100d;
+        const uint stat = Stat.VoltaxicBurstHitAndAilmentDamagePlusPctFinalPerStack;
+        double perStackPct = own.GetValueOrDefault(stat) + SkillsFor(player).FractionalQualityStat(effect, quality, stat);
+        return StackMultiplier(waitingStacks, perStackPct);
     }
 
-    static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
+    public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
         long nowQuanta, long dueQuanta, bool syncClient)
     {
         var state = VoltaxicBursts.GetOrCreateValue(player);
@@ -89,7 +100,7 @@ public static partial class Game
         return castId;
     }
 
-    static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
+    public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
         long nowQuanta, bool syncClient, out int remainingStacks)
     {
         remainingStacks = 0;
@@ -132,6 +143,22 @@ public static partial class Game
         });
     }
 
+    /// <summary>Clears waiting Voltaxic Burst casts and buff state for one actor (e.g. a mercenary companion).</summary>
+    public static void ClearVoltaxicBurstActor(Player player, uint actorId)
+    {
+        if (!VoltaxicBursts.TryGetValue(player, out var state)) return;
+        bool removed = false;
+        lock (state.Gate)
+        {
+            if (ReferenceEquals(state.Area, player.Area))
+                removed = state.Actors.Remove(actorId);
+        }
+        if (!removed) return;
+        player.Area.Stats.Set(actorId, Stat.VoltaxicBurstStackCount, 0);
+        ushort row = BuffRows.Find("voidburst_delayed_explosion");
+        if (row != 0) player.Area.Buffs.Clear(actorId, row, actorId);
+    }
+
     /// <summary>Clears waiting Voltaxic Burst casts and buff state when leaving an area.</summary>
     internal static void EndAreaVoltaxicBurst(Player player)
     {
@@ -158,8 +185,9 @@ public static partial class Game
         }
     }
 
-    static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1, bool playerOwned = true)
+    public static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1, bool playerOwned = true,
+        Action<VoltaxicBurstDeath, double>? companionBlast = null)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
@@ -168,7 +196,11 @@ public static partial class Game
         var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
         int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
         VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports,
-            damageMore, skillId, effect, baseCrit, playerOwned));
+            damageMore, skillId, effect, baseCrit, playerOwned)
+        {
+            CompanionBlast = companionBlast,
+        });
+        if (companionBlast is not null && monster.Dead) QueueVoltaxicBurstDeath(monsterId, monster, now, session);
     }
 
     /// <summary>Queues Voltaxic Burst's corpse explosion when an enemy killed by or shortly after its hit dies.</summary>
@@ -195,7 +227,7 @@ public static partial class Game
         internal void ScheduleVoltaxicBurst((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, Func<bool> current, ushort sequence, int repeat,
-            double damageMore, SpawnedMonster? brandedTarget, double beidatMore)
+            double damageMore, SpawnedMonster? brandedTarget, double beidatMore, (int X, int Y)? triggeredOrigin)
         {
             if (!Active || !current()) return;
             double delay = VoltaxicBurstDelaySeconds(Player, gem.Effect, own, caster);
@@ -211,8 +243,18 @@ public static partial class Game
                 var liveSource = SupportedSkill(Player, gem.Id);
                 double now = ProjectileWorldTime(Player);
                 var centre = VoltaxicBurstTargetsCursor(liveCaster) ? aim : Player.Walk.Position(now);
-                int radius = VoltaxicBurstRadius(Player, gem.Effect, liveSource.Stats, liveCaster);
+                int RepeatAreaStat(uint stat) => liveSource.Stats.GetValueOrDefault(stat)
+                    + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? liveCaster.GetValueOrDefault(stat) : 0);
+                int repeatArea = RepeatSpellAreaIncrease(RepeatAreaStat, repeat, repeat == SpellRepeats(Player, gem.Id, gem.Effect));
+                IReadOnlyDictionary<uint, int> areaStats = liveSource.Stats;
+                if (repeatArea != 0)
+                    areaStats = new Dictionary<uint, int>(areaStats)
+                    { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+                int radius = VoltaxicBurstRadius(Player, gem.Effect, areaStats, liveCaster);
                 double stackMore = VoltaxicBurstStackMore(remainingStacks, liveSource.Stats);
+                if (triggeredOrigin is { } origin && !VoltaxicBurstTargetsCursor(liveCaster)) centre = origin;
+                if (remainingStacks > 0 && liveSource.Quality > 0)
+                    stackMore = VoltaxicBurstStackMore(Player, remainingStacks, liveSource.Effect, liveSource.Quality, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                     sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
@@ -246,13 +288,15 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, spell.Stats, caster);
-                double stackMore = VoltaxicBurstStackMore(remainingStacks, spell.Stats);
+                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks, spell.Effect, spell.Quality, spell.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
+                double corpseMore = Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                    * (double)TotemAllowance(Player, gem.Effect, spell.Stats, caster) / 100);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
-                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
+                        damageMore: corpseMore * Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
                         playerOwned: false));
             });
         }
@@ -274,14 +318,16 @@ public static partial class Game
                 var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : placed.At;
                 int radius = VoltaxicBurstRadius(Player, placed.Effect, placed.Own, caster);
-                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(remainingStacks, placed.Own);
+                var gem = SupportedSkill(Player, placed.Skill);
+                double totalMore = placement.DamageMore * VoltaxicBurstStackMore(Player, remainingStacks,
+                    placed.Effect, gem.Quality, placed.Own);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
-                var supports = SupportedSkill(Player, placed.Skill).Supports;
+                var supports = gem.Supports;
                 PlacedAreaDamageLocked(Player, placed, centre, radius, now, totalMore, currentSkill: true,
                     spellDamage: true, spatialSpell: true,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius,
-                        playerOwned: false),
+                        damageMore: placement.DamageMore, playerOwned: false),
                     ailmentDamageMore: totalMore);
             });
         }
@@ -302,6 +348,11 @@ public static partial class Game
             double now = ProjectileWorldTime(Player);
             if (Player.Connection.Connected && TakeExplosionArt(Player, now))
                 Effect(death.At.X, death.At.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), mark.Radius);
+            if (mark.CompanionBlast is { } blast)
+            {
+                blast(death, now);
+                return;
+            }
             var stats = mark.PlayerOwned ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
             int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));
             double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)mark.LifePercent / 100;

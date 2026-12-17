@@ -28,7 +28,7 @@ public sealed class PhysicalAegisState
     public sealed record Carried(WornGrantedSkills.Grant Source, int Maximum, int Current, int Variation,
         double RechargeDelay, double Remaining);
 
-    public bool Exists => Source is not null && Maximum > 0;
+    public bool Exists => Maximum > 0;
     public bool Depleted => Exists && Current == 0;
     public bool Active => Exists && Current > 0;
 
@@ -39,6 +39,11 @@ public sealed class PhysicalAegisState
     {
         Owner = owner;
         Source = source;
+        Install(maximum, rechargeDelay, variation);
+    }
+
+    public void Install(int maximum, double rechargeDelay, int variation)
+    {
         Maximum = Math.Max(0, maximum);
         Current = Maximum;
         Variation = variation;
@@ -71,7 +76,7 @@ public sealed class PhysicalAegisState
         return amount - absorbed;
     }
 
-    public Carried? Capture(double at) => Exists
+    public Carried? Capture(double at) => Exists && Source is not null
         ? new(Source!.Value, Maximum, Current, Variation, RechargeDelay,
             double.IsPositiveInfinity(RestoresAt) ? double.PositiveInfinity : Math.Max(0, RestoresAt - at))
         : null;

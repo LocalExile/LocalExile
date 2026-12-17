@@ -114,6 +114,31 @@ public static class StrongboxLoot
         }
     }
 
+    static ItemCatalog.BaseType[] DroppableVaalGems(ItemCatalog catalog, int level) =>
+        catalog.All.Where(t => t.Supported && t.DropLevel <= level
+            && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
+            && t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+            && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
+
+    static List<ItemDrops.Drop> RollAtziriVessel(Player player, int level, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var vaal = DroppableVaalGems(catalog, level);
+        var fragments = Enumerable.Range(1, 4).Select(i => catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{i}"))
+            .OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
+        var contents = new List<ItemDrops.Drop>(8);
+        for (int i = 0; i < 8; i++)
+        {
+            // shortcut: the two reward categories have no published split, replace the equal chance if measured.
+            bool gem = vaal.Length > 0 && (fragments.Length == 0 || rng.Next(2) == 0);
+            var pool = gem ? vaal : fragments;
+            if (pool.Length == 0) break;
+            var type = pool[rng.Next(pool.Length)];
+            contents.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)(gem ? 1 : level), Corrupted = gem }, type));
+        }
+        return contents;
+    }
+
     /// <param name="corrupted">The box is corrupted (a Vaal Orb, <c>map_strongboxes_are_corrupted</c>): its non-stackable
     /// contents roll Vaal corruption outcomes (including white sockets, Vaal implicits, bricked rares with a 1/144
     /// corrupted 6-link chance on eligible 6-socket bases, corrupted maps, and corrupted/Vaal gems).</param>
@@ -121,6 +146,8 @@ public static class StrongboxLoot
     public static List<ItemDrops.Drop> Roll(Player player, Definition box, Func<string, int> boxStat, int level,
         MapMods stats, Random rng, bool corrupted = false, (int X, int Y)? at = null)
     {
+        if (box.Row == FindUnique(AtziriVessel)?.ChestRow) return RollAtziriVessel(player, level, rng);
+
         int Stat(string name) => Stats.Key(name) is uint key ? stats.Get(key) : 0;
         var catalog = ItemsFor(player);
         var drops = DropsFor(player);
@@ -202,9 +229,9 @@ public static class StrongboxLoot
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
         int rare = boxStat("chest_drop_additional_rare_items_up_to") + Stat("map_strongboxes_drop_x_additional_rare_items");
-        for (int i = 0; i < normal; i++) if (Equipment(Bases(_ => true), ItemRarity.Normal) is { } d) result.Add(d);
-        for (int i = 0; i < magic; i++) if (Equipment(Bases(_ => true), ItemRarity.Magic) is { } d) result.Add(d);
-        for (int i = 0; i < rare; i++) if (Equipment(Bases(_ => true), ItemRarity.Rare) is { } d) result.Add(d);
+        for (int i = 0; i < normal; i++) if (ExtraItem(ItemRarity.Normal) is { } d) result.Add(d);
+        for (int i = 0; i < magic; i++) if (ExtraItem(ItemRarity.Magic) is { } d) result.Add(d);
+        for (int i = 0; i < rare; i++) if (ExtraItem(ItemRarity.Rare) is { } d) result.Add(d);
         int uniques = boxStat("chest_drop_additional_unqiue_items"), poolUniques = boxStat("chest_drop_additional_number_of_uniques_of_drop_pool_types");
         for (int i = 0; i < uniques; i++) if (Unique(_ => true) is { } d) result.Add(d);
         for (int i = 0; i < poolUniques; i++) if (Unique(KindClass) is { } d) result.Add(d);
@@ -238,9 +265,7 @@ public static class StrongboxLoot
             var type = flasks[rng.Next(flasks.Length)];
             result.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)level }, type));
         }
-        var vaal = catalog.All.Where(t => t.Supported && t.DropLevel <= level
-            && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
-            && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
+        var vaal = DroppableVaalGems(catalog, level);
         for (int i = 0; i < boxStat("chest_drops_extra_vaal_gems") && vaal.Length > 0; i++)
         {
             var type = vaal[rng.Next(vaal.Length)];
@@ -271,8 +296,7 @@ public static class StrongboxLoot
                     int low = gem.ExperienceFor(gemLevel), high = gemLevel < top ? gem.ExperienceFor(gemLevel + 1) : low + 1;
                     result[i] = result[i] with { Item = result[i].Item with { GemExperience = low + rng.Next(Math.Max(1, high - low)) } };
                 }
-        // Deshret's Storm, "Contained Weapons are Animated": its weapons drop identified, ready for Animate Weapon (the
-        // user's account of the retail box: "considered identified and animated upon opening").
+        // The strongbox animates these weapons on release; the original identified item is recovered on their death.
         bool animated = boxStat("weapons_drop_animated") != 0;
         if (animated)
             for (int i = 0; i < result.Count; i++)
@@ -434,7 +458,10 @@ public static class StrongboxLoot
             [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && ItemDrops.EquipmentClasses.Contains(t.Class) && kind(t))];
 
         // A generic map key honoring Voidstones, Atlas completion bonus, map drop rarity, 8-mod corruption, and Nightmare conversion.
-        ItemDrops.Drop? Map()
+        ItemDrops.Drop? ExtraItem(ItemRarity rarity) => box.Kind == Contents.Map
+            ? Map(rarity) : Equipment(Bases(_ => true), rarity);
+
+        ItemDrops.Drop? Map(ItemRarity? forcedRarity = null)
         {
             int tier = MapRunOf(player)?.Area.Tier is int open and > 0 ? open : Math.Clamp(level - 67, 1, 16);
             int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
@@ -448,7 +475,8 @@ public static class StrongboxLoot
                 uniqueMapPermillage: uniqueMapPermillage,
                 nightmareDroppedInArea: LootStateIfAny(player.Instance)?.NightmareMapsDropped ?? 0,
                 goldQuantityFactor: boxLoot.AreaQuantityFactor, goldIncreasedRarity: boxLoot.AreaIirPct,
-                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
+                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null,
+                forcedRarity: forcedRarity);
         }
     }
 }

@@ -8,6 +8,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
+- Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
 - Verify the six Chimeral landings against the clip's 41 contacts and time the Spiker channel in encounter footage.
 - **Known:** spawning, levels, rarity, names, team, life, StateMachine / Transitionable types, walking, chasing and
@@ -72,7 +74,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Mercenaries have in-place wild duels (`0x01be` team 70 -> 1), rolled `0x8080+` actor skills, allied follower
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
+  Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.
+  Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
+  Calibrate Tunnelslam travel speed against reference timings at known distances.
   Check hired follower collision in narrow passages with a late-joining party member in both movement modes.
+  Compare hired follower attack timing and ground effects with rendered encounters at different attack speeds.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
   Corpse consumers still need authoritative final-death registration and identity; one-use consumption exists only as

@@ -48,6 +48,7 @@ public static partial class Game
 
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
+        public int DescendancyCount = -1;
         public int NodeHash;
         public bool HardMode;
         public bool HasGrant;
@@ -83,24 +84,29 @@ public static partial class Game
     static readonly RuleTable<Player, BarkskinState> BarkskinStates = new();
     static readonly RuleTable<Player, UnboundAvatarState> UnboundAvatarStates = new();
 
-    // ---- Barkskin (Mother's Teachings + Lesson of the Seasons) -------------------------------------------------------
+    // ---- Barkskin (Mother's Teachings / Wildwood Blessing + Lesson of the Seasons) ---------------------------------
 
     static bool HasBarkskinGrant(Player player, BarkskinState state)
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        var descendancy = player.Character.DescendancyNodes;
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
         bool hardMode = LeagueFor(player).HardMode;
         int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
+        foreach (ushort node in descendancy) hash = unchecked(hash * 31 + node);
         if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
-            && state.NodeHash == hash && state.HardMode == hardMode)
+            && state.DescendancyCount == descendancy.Count && state.NodeHash == hash && state.HardMode == hardMode)
             return state.HasGrant;
 
         state.PassivesCount = passives.Count;
         state.AscendancyCount = ascendancy.Count;
+        state.DescendancyCount = descendancy.Count;
         state.NodeHash = hash;
         state.HardMode = hardMode;
-        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
+        ushort[] nodes = forbidden == 0
+            ? [.. passives, .. ascendancy, .. descendancy]
+            : [.. passives, .. ascendancy, .. descendancy, forbidden];
         var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .FirstOrDefault(g => g.EffectId == BarkskinEffect);
         state.HasGrant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId);
@@ -129,7 +135,7 @@ public static partial class Game
         return accepted;
     }
 
-    /// <summary>Toggles Barkskin on or off (ZeroReservation instant skill from Mother's Teachings).</summary>
+    /// <summary>Toggles Barkskin on or off (ZeroReservation instant skill from Mother's Teachings or Wildwood Blessing).</summary>
     public static bool ToggleBarkskinLocked(Player player, ushort skillId, double now)
     {
         if (player.PlayerLife == 0) return false;
@@ -186,7 +192,7 @@ public static partial class Game
         if (next == state.Stacks) return;
         state.StacksBeforeHit = next > 0 ? state.Stacks : 0;
         state.Stacks = next;
-        state.NextGainAt = now + BarkskinGainIntervalSeconds;
+        if (attackHit) state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -439,7 +445,7 @@ public static partial class Game
         state.Charges = 0;
         state.SkillId = skillId;
         state.UnboundActive = true;
-        state.UnboundUntil = now + state.DurationSeconds;
+        state.UnboundUntil = now + state.DurationSeconds / RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         HoldSkillCooldownLocked(player, skillId, SkillsFor(player).EffectRow(AilmentBearerEffect), now,
             out state.CooldownKey, out state.CooldownVersion);
         PresentUnboundBuffsLocked(player, state, now);
@@ -538,13 +544,15 @@ public static partial class Game
     public static DamagePacket UnboundAvatarOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster _, DamagePacket rolled)
     {
-        if (!UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive)
-            return rolled;
-        if (AreaTime(player) >= state.UnboundUntil) return rolled;
-        int more = playerStats.GetValueOrDefault(Stat.AilmentBearerElementalDamagePlusPctFinal);
-        if (more == 0) return rolled;
-        double factor = Math.Max(0, 1.0 + more / 100.0);
-        return rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
+        double factor = UnboundAvatarElementalMore(player, playerStats);
+        return factor == 1 ? rolled : rolled.ScaleElementalOrigin(factor);
+    }
+
+    static double UnboundAvatarElementalMore(Player player, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (!UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive
+            || AreaTime(player) >= state.UnboundUntil) return 1;
+        return Math.Max(0, 1 + playerStats.GetValueOrDefault(Stat.AilmentBearerElementalDamagePlusPctFinal) / 100d);
     }
 
     static bool TickUnboundAvatarLocked(Player player, double now)

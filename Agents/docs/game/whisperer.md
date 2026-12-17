@@ -4,8 +4,9 @@ Whisperer is the Phrecia `Deadeye@3.29.3b` capability in the mod `phreciaascenda
 `Classes/Whisperer`.
 The actual Ascendancy catalog row is 4, Characters row 3 (Ranger), BaseClass 2, ClassNo 2, start 56856.
 The displayed name is not its stable ID; normal Deadeye remains a separate family.
-Admission requires `phreciaascendancies` in the league and `Game_VERIFIED_WHISPERER=1`.
-The existing policy verifies the reviewed ordinary/combined graph hashes in `data/game-files.zip` read-only.
+Admission requires `phreciaascendancies` in the league and the known reviewed graph bytes.
+The policy verifies the ordinary and original/combined graph hashes in `data/game-files.zip` read-only; the mod's
+LECE client half supplies the combined graph through its read-only overlay.
 That extracted pack attests its captured bytes, not a subsequently modified native installation.
 No runtime GGPK decoder, client directory, archive installation or archive repair is introduced.
 Idols remains independent.

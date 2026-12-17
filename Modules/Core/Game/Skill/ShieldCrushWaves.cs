@@ -1,4 +1,4 @@
-internal readonly record struct ShieldCrushWaves((int X, int Y) Origin, double FacingX, double FacingY, int SideRadius, int CentreRadius)
+public readonly record struct ShieldCrushWaves((int X, int Y) Origin, double FacingX, double FacingY, int SideRadius, int CentreRadius)
 {
     public const ushort Action = 0x0ee3;
     const int BaseRadius = 29;

@@ -35,11 +35,14 @@ public sealed partial class MercenaryModule
         return pool[AreaRng(player).Next(pool.Length)];
     }
 
+    static bool CompanionHasColdAilment(SpawnedMonster target, double now) =>
+        target.Ailments.Magnitude(Ailment.Chill, now) > 0 || target.Ailments.Magnitude(Ailment.Freeze, now) > 0;
+
     bool StrikeFollowUpLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
-        SpawnedMonster target, (int X, int Y) at, double now)
+        SpawnedMonster target, (int X, int Y) at, double now, bool hadColdAilment = false, bool landedMelee = false)
     {
         int effect = pending.Skill.Effect;
-        string? active = SkillPoisonStats.ActiveSkillId(effect);
+        string? active = effect == 1511 ? "lightning_strike" : SkillPoisonStats.ActiveSkillId(effect);
         if (active is not ("frost_blades" or "lightning_strike" or "molten_strike" or "vaal_molten_strike" or "wild_strike" or "elemental_hit"))
             return false;
         var catalog = SkillsFor(player);
@@ -61,7 +64,6 @@ public sealed partial class MercenaryModule
                 return true;
             case "molten_strike" or "vaal_molten_strike":
                 if (BossKits.ArtShot(catalog, effect, level) is { } ball)
-                    // shortcut: Vaal's ground chains are left out; add them with Vaal skill use.
                     Volley(ball with
                     {
                         Lobbed = true, SpreadRadians = Math.Tau,
@@ -135,7 +137,8 @@ public sealed partial class MercenaryModule
             // The follow-up is a projectile of the skill: its supports' projectile terms apply (Evaluate: isProjectile).
             LaunchCompanionProjectileLocked(player, comp, effect, baseAttack with { Projectile = shot }, shot, origin, aim, now,
                 pending.UseOffHand, useOverrideBase: true, excludeTarget: molten ? 0 : pending.TargetId, volleyAngles: angles,
-                flightVisual: art, landings: molten ? Balls : null, sequence: pending.Sequence);
+                flightVisual: art, landings: molten ? Balls : null, sequence: pending.Sequence,
+                ignoreProjectileEvasion: effect == 1511 && landedMelee);
         }
 
         void WildStrike()
@@ -200,12 +203,13 @@ public sealed partial class MercenaryModule
             bool ailing = element switch
             {
                 0 => target.Ignites.IgnitedAt(now),
-                1 => target.Ailments.Magnitude(Ailment.Chill, now) > 0 || target.Ailments.Magnitude(Ailment.Freeze, now) > 0,
+                1 => effect == 290 ? hadColdAilment : CompanionHasColdAilment(target, now),
                 _ => target.Ailments.Magnitude(Ailment.Shock, now) > 0,
             };
             if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;
             ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
-                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
+                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence,
+                intimidatingExert: pending.IntimidatingExert);
             PresentAreaImpact(player, ElementalHitArt[element], from, at, radius);
         }
     }

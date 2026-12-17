@@ -84,12 +84,12 @@ public readonly record struct TargetStateSnapshot(
         bool cursed = curseCount > 0;
         bool isMarked = marked || (target.HasCurses
             && (playerId != 0 ? target.Curses.HasMark(playerId, now) : target.Curses.HasMark(now)));
-        bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
+        bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now || target.AbyssalHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now))
             || Game.CurseHinder(target, now).Pct > 0;
         bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
-        bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
+        bool taunted = Game.IsTauntedForHit(target, now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
         bool withered = HasActiveWither(target, now);
         bool lightningExposure = Game.MonsterExposure(target, DamageType.Lightning, now) < 0;

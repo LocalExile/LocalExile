@@ -114,6 +114,15 @@ public static partial class Game
         }
     }
 
+    static int BannerAllyRegeneration(Player owner, SpawnedMonster ally, double now)
+    {
+        if (owner.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed)) return 0;
+        var at = ally.Walk.Position(now);
+        return placed.Values.Where(banner => now < banner.Until && Dist(at, banner.At) <= banner.Radius)
+            .GroupBy(banner => banner.Row)
+            .Sum(group => group.Max(banner => banner.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct)));
+    }
+
     static void BannerRecipientChanged(Player recipient, PlacedBanner banner)
     {
         // A higher-effect banner of the same kind can displace a resistance grant even if it grants none itself.
@@ -131,23 +140,29 @@ public static partial class Game
 
     static void StepBannerAuraLocked(Player owner, PlacedBanner banner, double now)
     {
+        bool selfOnly = SkillsFor(owner).IsAura(banner.Gem.Effect)
+            && CharacterPlayerStats(owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0;
+        bool Eligible(Player recipient) => (!selfOnly || ReferenceEquals(owner, recipient))
+            && BannerReachesRecipient(recipient, banner, now);
+
         void For(Player recipient)
         {
-            if (!BannerReachesRecipient(recipient, banner, now)) return;
+            if (!Eligible(recipient)) return;
             if (!banner.Recipients.Add(recipient)) return;
             owner.Area.Buffs.Set(recipient.Id, BuffRows.Spec(banner.Row, banner.Object, banner.Stats));
             BannerRecipientChanged(recipient, banner);
         }
 
         foreach (var recipient in banner.Recipients.ToArray())
-            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReachesRecipient(recipient, banner, now))
+            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !Eligible(recipient))
             {
                 owner.Area.Buffs.Clear(recipient.Id, banner.Row, banner.Object);
                 banner.Recipients.Remove(recipient);
                 BannerRecipientChanged(recipient, banner);
             }
         For(owner);
-        foreach (var ally in owner.Instance.PlayersExcept(owner.Id)) For(ally);
+        if (!selfOnly)
+            foreach (var ally in owner.Instance.PlayersExcept(owner.Id)) For(ally);
     }
 
     static void AddBannerEnemyZone(Player player, PlacedBanner banner, Func<uint, int> get)
@@ -192,7 +207,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
+    internal static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
         || monster.HasSourceValues && monster.SourceValues(BannerMaim).Any();
 
     static int BannerDamageTaken(SpawnedMonster monster) => monster.HasSourceValues
@@ -248,8 +263,9 @@ public static partial class Game
         if (!banner.AffectsOwner || linger <= 0) return;
         if (state.Lingering.TryGetValue(banner.Row, out var existing) && existing.Until > now
             && existing.Banner.AuraEffect > banner.AuraEffect) return;
-        state.Lingering[banner.Row] = (banner, now + linger);
-        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, linger));
+        double seconds = linger / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        state.Lingering[banner.Row] = (banner, now + seconds);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, seconds));
         BannerRecipientChanged(player, banner);
     }
 
@@ -341,6 +357,7 @@ public static partial class Game
                 var stats = CharacterPlayerStats(player);
                 int Own(uint id) => gem.Stats.GetValueOrDefault(id);
                 int Combined(uint id) => ActorScale.Saturate((long)Own(id) + stats.GetValueOrDefault(id));
+                if (ClampValour(player, state, MaximumValour(stats)) < 1) return (false, false);
                 double now = AreaTime(player), valour = Math.Floor(state.Valour);
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
                     id => stats.GetValueOrDefault(id), Own, DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Banner);
@@ -453,11 +470,17 @@ public static partial class Game
                 if (player.PlayerLife == 0 || now >= entry.Until
                     || !GemSourceLifetimeCurrentLocked(player, entry.Banner.Skill, entry.Banner.Gem.Effect, entry.Banner.Source))
                     ClearBannerLinger(player, state, row);
-            if (state.Valour > 0 && (player.PlayerLife == 0 || !HasBannerSource(player)))
-            {
-                state.Valour = 0;
-                ShowValour(player, state);
-            }
+            if (state.Valour > 0)
+                ClampValour(player, state, player.PlayerLife == 0 || !HasBannerSource(player)
+                    ? 0 : MaximumValour(CharacterPlayerStats(player)));
         }
+    }
+
+    static double ClampValour(Player player, BannerState state, long maximum)
+    {
+        if (state.Valour <= maximum) return state.Valour;
+        state.Valour = maximum;
+        ShowValour(player, state);
+        return state.Valour;
     }
 }

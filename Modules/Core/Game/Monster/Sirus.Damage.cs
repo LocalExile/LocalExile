@@ -80,36 +80,11 @@ static partial class Sirus
                     : PlayerDamageTaken.ShiftOverTime(Ground(p, p.Walk.Position(now), false, now), Get);
                 SetDesolation(p, e, p.PlayerLife > 0 && !InGracePeriod(p) && patches.Any(g => g.Covers(p.Walk.Position(now), now)));
                 var immune = PlayerImmunities(p);
-                if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
-                    p.TakingHazardFireUntil = Math.Max(p.TakingHazardFireUntil, now + seconds * 1.5);
                 double shieldBefore = p.EnergyShield.Current;
                 uint lifeBefore = p.PlayerLife;
                 uint reservedBefore = p.PlayerReservedLife;
                 uint manaBefore = p.PlayerMana;
-                int lifeDamage = 0;
-                foreach (var type in DamageTypes.ConversionOrder)
-                {
-                    int slot = (int)type;
-                    double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
-                        : Math.Min(Resistance(p, type) + (type == DamageType.Chaos
-                            ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
-                    int conditional = type == DamageType.Physical && p.Walk.Moving(now)
-                        ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
-                        : type == DamageType.Chaos && p.InCausticCloud
-                            ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
-                    double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                        + Get(global::Stat.DegenEffectPlusPct) + conditional
-                        + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                        * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.CategoriesAt(now).Life);
-                    double earned = e.DotCarry[slot];
-                    if (raw[type].Min > 0 && !immune.Contains(type))
-                        earned += raw[type].Min * Math.Max(0, 1 - resistance / 100d)
-                            * GuardDamageOverTime(p, type).Seconds(now - seconds, now) * factor;
-                    int damage = (int)Math.Min(int.MaxValue, Math.Floor(earned)); e.DotCarry[slot] = earned - damage;
-                    lifeDamage += type == DamageType.Chaos
-                        ? DamagePlayerChaosOverTime(p, damage, now, stats)
-                        : DamagePlayerNonChaosOverTime(p, type, damage, now, Get);
-                }
+                int lifeDamage = ApplyPlayerHazard(p, raw, stats, immune, now, seconds, e.DotCarry);
                 lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, lifeDamage, now, stats);
                 uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - lifeDamage), now);
                 RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);
@@ -137,14 +112,7 @@ static partial class Sirus
                     foreach (var (type, range) in hit.Components)
                     {
                         if (g.Monster.Effects.IsImmuneTo(type) || elementalImmune && DamageTypes.IsElemental(type)) continue;
-                        double taken = range.Min * damageSeconds;
-                        if (type == DamageType.Physical)
-                            taken *= (100 - g.Monster.Effects.PhysicalReduction) / 100d;
-                        else
-                        {
-                            var res = MonsterHitResistance(g.Monster, type, default, now);
-                            taken = DamageModel.Mitigate(taken, res.Value, res.Maximum);
-                        }
+                        double taken = range.Min * damageSeconds * MinionDotTaken(g, type, now);
                         int slot = (int)type;
                         double exact = slots[slot] + taken;
                         double whole = Math.Floor(exact);

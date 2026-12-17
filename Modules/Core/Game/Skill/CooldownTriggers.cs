@@ -484,11 +484,6 @@ public static partial class Game
             {
                 if (landing != aim) player.Walk.TeleportForSkill(landing.X, landing.Y, now);
                 RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId, triggered: true);
-                if (SkillsFor(player).IsTravel(gem.Effect))
-                {
-                    QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
-                    LoyaltyTravelSkillTriggered(player);
-                }
                 var usedTicket = committedTicket;
                 session.Enqueue(async () =>
                 {

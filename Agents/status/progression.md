@@ -12,6 +12,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §2.
 - Passive masteries, with Block, Fire and Wand Mastery effects. Docs: [15](../docs/protocol/15-progression.md) §2.
   Attack Mastery's attack speed per enemy in close range counts living hostile enemies within 20 cells.
+- Notables Mark the Prey, Concussive Force, Snowforged and Storm Weaver, Wildwood Blessing's Barkskin and Bitter
+  Lash's main-hand Cruelty (#2436).
 - A passive node's conditional stats (`..._while_dual_wielding`, `..._if_..._recently`) count only while their
   condition holds, on the same conditions items use, and an attack's hit and its damaging ailments take the tree's
   "with &lt;weapon type&gt;" rows (mace, axe, sword, claw, dagger, staff, wand). Resolute Technique (hits cannot be
@@ -39,17 +41,28 @@ Part of [Status](../Status.md); what to build next in this area is in
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewel items, alternate nodes and Devotion mods. See [timeless jewels](../docs/game/timeless-jewels.md).
-- Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
-  migration) and 33 threshold rows with skill consumers. Native tooltip and ally checks remain.
+- Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
+  Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.
+  See [timeless jewels](../docs/game/timeless-jewels.md).
+- Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, legacy save
+  migration, unallocated-node transforms for Unnatural Instinct and the scaling/conversion jewels, and jewel-allocated
+  nodes in the radius pipeline) and 33 threshold rows with skill consumers; unique-jewel limits are enforced when
+  socketing, loading saves and importing builds. Native tooltip and ally checks remain.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
 - Impossible Escape and Rational Doctrine. Docs: [radius jewels](../docs/game/radius-jewels.md),
   [13](../docs/protocol/13-items.md), "What some flasks and Rational Doctrine make".
 - Watcher's Eye, Bound By Destiny, Sublime Vision, The Balance of Terror and Megalomaniac items; their drops and
-  conditional consumers are partial. Docs: [unique jewels](../docs/game/unique-jewels.md).
+  conditional consumers are partial. Replica Pure Talent's seven class rewards, Hungry Abyss's chaos life leech,
+  The Anima Stone's golem limit and Lord of Steel's impale/Call of Steel rows are implemented; the remaining
+  conditional jewels are listed in the unique-jewels catalogue. Docs: [unique jewels](../docs/game/unique-jewels.md).
 - Ordinary ascendancy selection, point awards, allocations, paid refunds (refund points or gold) and saves; changing
   class at the Altar once no main ascendancy node is allocated.
   Docs: [ascendancies](../docs/game/ascendancies.md).
+- Phrecia ascendancy selection through the native Labyrinth selector in a league listing the mod: its names, art and
+  combined passive graph are presented before the choice, C→S 0x39 saves the Phrecia identity, and tree, points and
+  saves follow it (checked live 2026-12-16: Phrecia league selector, Altar after Izaro, Gambler chosen, legal 8-point
+  build allocated and stats read; LECE served the combined graph read-only).
+  Docs: [Phrecia modules](../docs/game/phrecia-modules.md), [ascendancies](../docs/game/ascendancies.md).
 - Descendancy (the Bloodline and Wildwood classes) and the Wildwood Primalist's nodes; the charm modifiers chain
   projectiles off terrain, add physical damage after a recent critical strike and explode bleeding kills (phasing on
   kill waits for the client to be told it phases); Primal Wisps found waits for the Wildwood Wisp system. Docs: [15](../docs/protocol/15-progression.md) §2,
@@ -112,6 +125,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Blight stash tab (`0x026b`), including Tainted and Reflective Oils.
 - Behemoth through the `phreciaascendancies` mod. Docs: [Behemoth](../docs/game/behemoth.md).
 - Whisperer through the same mod. Docs: [Whisperer](../docs/game/whisperer.md).
+- Scavenger's Soul Taker node and the unique Soul Taker: melee attacks remain usable with insufficient Mana (paying
+  what Mana is left); Tabula Rasa has no client stats and remains inert.
 - Aristocrat (not checked live). Docs: [Aristocrat](../docs/game/aristocrat.md).
 - Ancestral Commander (not checked live). Docs: [Ancestral Commander](../docs/game/ancestral-commander.md).
 - Paladin (not checked live). Docs: [Paladin](../docs/game/paladin.md).

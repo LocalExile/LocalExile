@@ -190,6 +190,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadEssenceAurasData();
         Rules.LoadEssenceSummonsData();
         Rules.LoadEssenceProjectiles();
+        global::DominusEncounter.LoadProjectileOverrides();
         Rules.LoadRemnantAuraData();
         Rules.LoadSelfBuffSkillsData();
         Rules.LoadPactConditionData();
@@ -245,7 +246,9 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupNearbyChills());
         module.Lifetime.Own(Rules.CleanupMalignantMadness());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { Rules.ClearUniqueCombatEffects(player); return Task.CompletedTask; });
-        module.Lifetime.Own(Rules.CleanupMania());
+        module.Lifetime.Own(Rules.Mania.Cleanup());
+        module.Lifetime.Own(Rules.Barnacles.Cleanup());
+        module.Lifetime.Own(Rules.CleanupBrineRot());
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
@@ -314,6 +317,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);
+        GameEvents.AreaStarted.Add(module.Manifest.Id, Rules.RestartAstralDaemons);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -833,6 +838,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
         Rules.ClearGrantedSkillAuras(player);
+        Rules.EndRighteousFireOnLeave(player);
         Rules.ClearTimedBuffsOnDeath(player);
         Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.

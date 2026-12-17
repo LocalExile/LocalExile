@@ -35,6 +35,9 @@ static class DivinationEquipmentRewards
 
     internal static bool Eligible(Member member, Rule? rule, int count, ItemCatalog items, ItemRolls rolls)
     {
+        if (rule?.Special == "vestigial")
+            return member.Kind == "unique" && items.ById(member.Base) is { Supported: true } typeOfUnique
+                && VestigialClass(typeOfUnique.Class);
         if (member.Kind != "base" || rule is null) return true;
         if (items.Find(member.Id) is not { Supported: true, Name.Length: > 0 } type || count > type.MaxStack) return false;
         var item = ItemCatalog.Create(type) with { Influences = rule.Special == "elevated" ? (ItemInfluence)63 : rule.Influences };
@@ -81,7 +84,7 @@ static class DivinationEquipmentRewards
             item = item with { Sockets = [.. Enumerable.Range(0, rule.Links).Select(_ => new ItemSocket(
                 SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random)))], Links = [(byte)rule.Links] };
         }
-        if (rule.Special == "vestigial") item = item with { Vestigial = true };
+        if (rule.Special == "vestigial") return ApplyVestigial(item, type, items, random);
         if (rule.Special == "vaal_aspect") item = item with { Rarity = ItemRarity.Unique };
         if (rule.Special == "foulborn")
         {
@@ -169,6 +172,43 @@ static class DivinationEquipmentRewards
         }
         if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random, hardMode);
         return item;
+    }
+
+    static bool VestigialClass(string itemClass) => itemClass is "Boots" or "Gloves" or "Helmet" or "Body Armour" or "Shield";
+
+    static Item? ApplyVestigial(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random)
+    {
+        if (item.Rarity != ItemRarity.Unique || !VestigialClass(type.Class)) return null;
+
+        // Mods.dat in 3.29 groups Vestigial rows by donor class, with four late rows appended.
+        var (start, end) = type.Class switch
+        {
+            "Boots" => (39589, 39669),
+            "Gloves" => (39669, 39759),
+            "Helmet" => (39759, 39879),
+            "Body Armour" => (39879, 39980),
+            _ => (39980, 40062),
+        };
+        int[] late = type.Class switch
+        {
+            "Helmet" => [40063],
+            "Body Armour" => [40062, 40065],
+            "Shield" => [40064, 40066],
+            _ => [],
+        };
+        var original = item.Mods.Select(mod => items.Mods.ByHash(mod.Hash)).OfType<ModCatalog.Mod>().ToArray();
+        var pool = Enumerable.Range(start, end - start).Concat(late)
+            .Select(items.Mods.Row).OfType<ModCatalog.Mod>()
+            .Where(mod => mod.Id.StartsWith("Divergent", StringComparison.Ordinal)
+                && !original.Any(existing => existing.Families.Intersect(mod.Families).Any()
+                    && existing.Stats.Select(stat => stat.Id).SequenceEqual(mod.Stats.Select(stat => stat.Id))))
+            .ToArray();
+        if (pool.Length == 0) return null;
+
+        // shortcut: choose eligible donor rows uniformly until the card's native weights are available.
+        var donor = pool[random.Next(pool.Length)];
+        item = item with { Vestigial = true, Mods = [.. item.Mods, donor.Roll(ModSection.Implicit, random)] };
+        return UniqueCatalog.WithUniqueSockets(item, type, items, random, fixedOnly: true);
     }
 
     static IEnumerable<ModCatalog.Mod> RequiredMods(Rule rule, ItemCatalog.BaseType type, Item item, ItemCatalog items, ItemRolls rolls)

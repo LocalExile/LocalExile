@@ -11,13 +11,14 @@ public static partial class Game
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
         int Radius, int Hinder, int DamageTaken, HinderModifiers Modifiers, double Start, double End, Func<bool> Current)
     {
-        public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0;
+        public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0 && Current();
     }
 
     static readonly RuleTable<GameArea, Dictionary<uint, VoidSphere>> VoidSpheres = new();
 
     static int VoidSphereHinder(GameArea area, SpawnedMonster target, double now)
     {
+        if (!double.IsFinite(now)) return 0;
         if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null
             || target.Effects[Stat.ImmuneToHinder] != 0 || target.Effects[Stat.YouCannotBeHindered] != 0) return 0;
@@ -32,6 +33,7 @@ public static partial class Game
     // The enchantment follows distance like the slow, but does not require the target to be hindered.
     static int VoidSphereDamageTaken(SpawnedMonster target, double now)
     {
+        if (!double.IsFinite(now)) return 0;
         if (target.ActiveArea is not { } area || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || target is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null }) return 0;
         double taken = 0;
@@ -44,6 +46,7 @@ public static partial class Game
     static HinderModifiers VoidSphereHinderModifiers(GameArea area, SpawnedMonster target, double now)
     {
         HinderModifiers strongest = default;
+        if (!double.IsFinite(now)) return strongest;
         if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null) return strongest;
         double effect = Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d);
@@ -89,15 +92,18 @@ public static partial class Game
         readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, int DamageTaken,
             HinderModifiers Modifiers, bool Delayed);
 
-        VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own)
+        VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int>? caster = null)
         {
-            var stats = CharacterPlayerStats(Player);
+            var stats = caster ?? CharacterPlayerStats(Player);
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 stats.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect));
             int milliseconds = own.GetValueOrDefault(Stat.BaseBlackholeTickRateMs);
             int baseRadius = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
-            int radius = baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
-                : SkillRadius(Player, 38, own, spell: true, effect);
+            int radius = caster is null
+                ? (baseRadius > 0 ? SkillRadius(Player, own, spell: true, effect)
+                    : SkillRadius(Player, 38, own, spell: true, effect))
+                : NonPlayerSkillRadius(Player, baseRadius > 0 ? baseRadius : 38, own, spell: true, effect, caster);
             if (duration <= 0 || milliseconds <= 0 || radius <= 0) return null;
             double rate = 1 + ((double)stats.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;
@@ -108,10 +114,11 @@ public static partial class Game
                 SkillsFor(Player).EffectId(effect) == "VoidSphereAltX");
         }
 
-        internal void ReleaseVoidSphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
-            (int X, int Y) centre, Func<bool> current, Action<(int X, int Y), int, double> hit)
+        public void ReleaseVoidSphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) centre, Func<bool> current, Action<(int X, int Y), int, double> hit,
+            IReadOnlyDictionary<uint, int>? casterStats = null)
         {
-            if (CaptureVoidSphere(effect, own) is { } pattern)
+            if (CaptureVoidSphere(effect, own, casterStats) is { } pattern)
                 ReleaseVoidSphere(caster, pattern, centre, current, hit);
         }
 
@@ -189,6 +196,14 @@ public static partial class Game
                         damageMore, hitAndAilmentMore * suspension.More));
                 return Task.FromResult(end);
             });
+        }
+
+        public void RemoveVoidSphereForCaster(uint caster)
+        {
+            if (VoidSpheres.TryGetValue(Player.Area, out var spheres)
+                && spheres.TryGetValue(caster, out var sphere)
+                && sphere.Source == this)
+                RemoveVoidSphere(spheres, sphere, retire: false);
         }
 
         void RemoveVoidSphere(Dictionary<uint, VoidSphere> spheres, VoidSphere sphere, bool retire)

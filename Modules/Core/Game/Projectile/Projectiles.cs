@@ -412,7 +412,7 @@ public static partial class Game
                 });
         }
 
-        internal void ScheduleContact(long at, Func<bool> valid, Action contact)
+        public void ScheduleContact(long at, Func<bool> valid, Action contact)
         {
             if (!Active) return;
             Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
@@ -1390,8 +1390,11 @@ public static partial class Game
                 shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
-            if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
-                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+            if (contact.IsArea && shot.ExplosiveBlast is { } blast)
+            {
+                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical, BurningTarget(Player, target, at)) };
+                immolateResolved = true;
+            }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
                 shot = shot.ScaleDamage(steel.RepeatMultiplier);
@@ -1406,7 +1409,7 @@ public static partial class Game
             double chainsMore = Math.Max(0, 1 + (double)shot.RemainingChainDamagePercent * contact.Projectile.ChainsRemaining / 100);
             if (shot.CompletedChainDamagePercent != 0)
                 chainsMore *= Math.Max(0, 1 + (double)shot.CompletedChainDamagePercent
-                    * (contact.Projectile.Profile.Chain - contact.Projectile.ChainsRemaining) / 100);
+                    * contact.Projectile.CompletedChains / 100);
             // One stat build per contact: every input below reads the same owner state (about 120 µs per build).
             var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
@@ -1646,7 +1649,7 @@ public static partial class Game
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
             if (!immune && shot.SomaticApplications is not null)
                 ApplySomaticShell(contact, target, shot, player, targetSurvived: hit.Value.Life > 0);
-            Player.RecentEvents.RecordCriticalOutcome(at, critical);
+            if (ownHit) Player.RecentEvents.RecordCriticalOutcome(at, critical);
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).
@@ -1798,16 +1801,18 @@ public static partial class Game
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
-                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
+                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed,
+                    ailmentOwned: playerAilmentOwned);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
-                    || !shot.Spell && CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)))
+                    || !shot.Spell && (CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)
+                        || shotExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(player, shot.SkillStats) > 0)))
                 BleedOnHitLocked(this, contact.Target.Id, target,
                     ApplyPiercingArrowBleedChance(bleed, player, shot.WeaponAttack && shot.WeaponClass == "Bow" && PiercesThisTarget()),
                     critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                    attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken,
+                    attackHit: shot.DirectAttackContact, exerted: shotExertWarcries > 0, ownHit: ownHit, impaleToken: impaleToken,
                     ignitedBleedChance: ignitedBleedChance);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
@@ -1817,6 +1822,8 @@ public static partial class Game
             if (ownHit)
                 ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
                     primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+            else if (shot.FromTotem && critical && !immune && target.Hostile)
+                ChargesOf(Player).Enqueue(new ChargeEvent.TotemCritical());
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
@@ -1854,6 +1861,8 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (valid && value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ObjectProjectileOffense { OnSpawn: { } spawned })
+                spawned(p);
             if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
             if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
                 VaalCausticTrailEvent(value, trail, valid);
@@ -1934,8 +1943,11 @@ public static partial class Game
                 if (value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain
                     && p.Use.Payload is ProjectileOffense { VoidShotArrival: { } arrive })
                     arrive((x, y), value.At / (double)ProjectileRuntime.QuantaPerSecond);
-                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
-                    CatchVenomGyre(p.Use, caught);
+                if (value.Reason == ProjectileEndReason.Returned)
+                {
+                    if (p.Use.Payload is ProjectileOffense { VenomGyre: { } caught }) CatchVenomGyre(p.Use, caught);
+                    if (p.Use.Payload is ObjectProjectileOffense { OnReturn: { } objectReturn }) objectReturn(p);
+                }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })

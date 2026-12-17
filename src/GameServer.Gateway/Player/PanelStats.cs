@@ -632,7 +632,9 @@ public static class PanelStats
         Stat.LifeRegenerationRatePerMinutePct => moving
             ? get(Stat.LifeRegenerationRatePerMinutePctWhileMoving)
             : get(Stat.LifeRegenerationRatePerMinutePctWhileStationary),
-        Stat.ManaRegenerationRatePlusPct => moving ? get(Stat.ManaRegenerationRatePlusPctWhileMoving) : 0,
+        Stat.ManaRegenerationRatePlusPct => moving
+            ? get(Stat.ManaRegenerationRatePlusPctWhileMoving)
+            : get(Stat.ManaRegenerationRatePlusPctWhileStationary),
         _ => 0,
     };
 

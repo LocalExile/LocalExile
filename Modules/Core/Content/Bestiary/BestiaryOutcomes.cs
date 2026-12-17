@@ -444,10 +444,10 @@ public static class BestiaryOutcomes
             return Result.Refused("Place a Watcher's Eye in the Blood Altar.");
         if (slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified) return Result.Refused("This item cannot be modified.");
         if (ctx.Uniques.Create(definition, ctx.Random) is not { } fresh) return Result.Refused("No Watcher's Eye modifier could be rerolled.");
-        // Keep the maximum Life / Mana / Energy Shield mods; swap one aura mod for one it lacks.
-        bool Fixed(ItemMod m) => ctx.Catalog.Mods.ByHash(m.Hash)?.Id is { } id
-            && (Has(id, "MaximumLife") || Has(id, "MaximumMana") || Has(id, "MaximumEnergyShield") || Has(id, "EnergyShieldPercent")
-                || Has(id, "LifePercent") || Has(id, "ManaPercent"));
+        // Keep the maximum Life / Mana / Energy Shield mods; swap one aura mod for one it lacks. Match the exact
+        // fixed Mods rows: substring checks (e.g. MaximumEnergyShield) also caught Zealotry's ES-leech aura option.
+        bool Fixed(ItemMod m) => ctx.Catalog.Mods.ByHash(m.Hash)?.Id is "IncreasedEnergyShieldPercentUnique__2_"
+            or "MaximumLifeUnique__9" or "MaximumManaUnique__4";
         var rerollable = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit && !Fixed(p.m)).ToList();
         var offered = fresh.Mods.Where(m => m.Section == ModSection.Explicit && !Fixed(m) && !slot.Mods.Any(x => x.Hash == m.Hash)).ToList();
         if (rerollable.Count == 0 || offered.Count == 0) return Result.Refused("No Watcher's Eye modifier could be rerolled.");

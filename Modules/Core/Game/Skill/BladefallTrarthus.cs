@@ -141,10 +141,10 @@ public static partial class Game
     // When a falling blade strikes the ground: blade_fell_audio.ao (MiscAnimated BladefallGroundBladeAudio) plays its
     // impact particles (rain_of_blade_02/impact.pet) at 0.1963 of its 1000 ms "start" fall (rig.amd), so the hit comes
     // then; the fall itself, and the blade's Landed update, still take the whole second.
-    const double ImpactSeconds = 0.1963;
+    public const double BladefallTrarthusImpactSeconds = 0.1963;
     // The burst where a blade strikes (MiscAnimated TrarthanBladefallImpact: a particle effect, its fxRIG "impact" one
     // second long). A live recording (2026-12-07, 177k maximum mana, a volley every 19 ms) shows it on every blade.
-    const string ImpactArt = "Metadata/Effects/Spells/bladeburst/trarthan_impact.ao";
+    public const string BladefallTrarthusImpactArt = "Metadata/Effects/Spells/bladeburst/trarthan_impact.ao";
     // The worn skill effect's burst: MiscAnimatedArtVariations bladefall_aoe (0 trarthan_impact.ao → 1 Golden, 2
     // Demonic, 3 Sawblade, 4 and 6 Illusionist, 5 and 7 VoidEmperor). A variation with no row keeps the default.
     const string ImpactArtTable = "bladefall_aoe";
@@ -428,7 +428,7 @@ public static partial class Game
         var soundRows = Art.AnimatedRows("bladefall_ground_blade_audio", variation);
         bool worn = variation != 0 && bladeRows.Length > 0;
         int? defaultRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt);
-        string impactArt = variation == 0 ? ImpactArt : Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
+        string impactArt = variation == 0 ? BladefallTrarthusImpactArt : Art.Animated(ImpactArtTable, variation) ?? BladefallTrarthusImpactArt;
         var at = player.Walk.Position(now);
         int count = Math.Max(0, Own(Stat.BladefallCreateXLingeringBladesPerVolley));
         if (count == 0) return;
@@ -462,10 +462,10 @@ public static partial class Game
         var epoch = player.ProjectileEpoch;
         bool Current() => CurrentGameWork && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch
             && GemSourceLifetimeCurrentLocked(player, state.Skill, gem.Effect, sourceLifetime);
-        // The volley's blades strike together ImpactSeconds into their fall (not when the fall ends): each plays its burst
+        // The volley's blades strike together BladefallTrarthusImpactSeconds into their fall (not when the fall ends): each plays its burst
         // where it lands, and the enemies within a blade's radius of any of them take the volley's one hit, so a kill
         // comes with the blades that land on the enemy.
-        double strikesAt = now + ImpactSeconds;
+        double strikesAt = now + BladefallTrarthusImpactSeconds;
         session.ScheduleContact(ProjectileRuntime.Time(strikesAt), Current, () =>
         {
             // A blade that lands after the skill ended still hits (it was in the air at the end), but it no longer plays

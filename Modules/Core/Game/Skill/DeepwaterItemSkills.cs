@@ -57,6 +57,7 @@ public static partial class Game
         if (!session.Active) return 0;
 
         uint matchingHost = 0;
+        AttackHand matchingHand = AttackHand.Main;
         SkillCatalog.Unarmed? matchingWeapon = null;
         CheckHand(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
         if (matchingHost == 0 && secondWeapon is not null) CheckHand(PlayerInventories.Offhand1, secondWeapon);
@@ -123,6 +124,20 @@ public static partial class Game
             Range = range,
         };
 
+        var accuracy = SupportedAccuracy(player, source.Id, matchingHand);
+        int? weaponCritical = matchingHand == AttackHand.Off ? HandWeaponCritical(player, matchingHand, playerStats) : null;
+        int criticalChance = SupportedCriticalChanceFor(player, source.Id, release: true, weaponCritical: weaponCritical);
+        var criticalRoll = CaptureSkillCriticalRoll(player, source.Id);
+        var leech = HitLeechSources(playerStats, attack: true, gem.Stats, matchingWeapon.LocalSources);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        string ailmentHand = matchingHand == AttackHand.Off ? "off_hand" : "main_hand";
+        var ailmentContext = new AilmentPanelStats.Context(ailmentHand, Spell: false)
+            { WeaponStats = matchingWeapon.LocalSources };
+        var conversion = DamageStats.Conversion(stats, Stats, attack: true);
+        var ignite = WithIgniteSpread(IgniteWithTargetCondition(
+                AilmentPanelStats.Ignite(ailmentContext, basePacket, conversion, Get, additionalIncreased: 0),
+                ailmentContext, basePacket, conversion, Get, Get, 0, player: player),
+            playerStats, gem.Stats, spell: false, ailmentHand);
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -139,12 +154,17 @@ public static partial class Game
                 {
                     EnemyContactsFrom = stats.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                         ? TargetAccuracy.CloseRangeCells : 0,
-                    Payload = new ProjectileOffense(packet, false, 10000, 500, 150, GhostCannonsEffect)
+                    Payload = new ProjectileOffense(packet, false, accuracy.Rating, criticalChance, 150, GhostCannonsEffect)
                     {
                         Effect = gem.Effect,
                         Level = gem.Level,
                         SourceSkill = source.Id,
                         WeaponAttack = false,
+                        AccuracyProfile = accuracy,
+                        CriticalRoll = criticalRoll,
+                        SkillStats = gem.Stats,
+                        Leech = leech,
+                        Ignite = ignite,
                     },
                 });
             fired++;
@@ -164,6 +184,7 @@ public static partial class Game
             if (ItemsOf(player).Items(row).FirstOrDefault() is { } host && !IsInactive(player, host.Id))
             {
                 matchingHost = host.Id;
+                matchingHand = row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main;
                 matchingWeapon = swinging;
             }
         }
@@ -243,15 +264,6 @@ public static partial class Game
     /// <summary>Computes Savage Barnacle's physical damage packet scaled by the equipped shield's Armour + Evasion.</summary>
     public static DamagePacket BarnacleSnapDamagePacket(Player player, SupportedGem gem)
     {
-        int Own(uint k) => gem.Stats.GetValueOrDefault(k);
-        var shield = ActiveShieldDefences(player);
-        long per15 = shield is { } s ? (long)((s.Armour + s.Evasion) / 15) : 0;
-        int min = ActorScale.Saturate(Own(Stat.OffHandLocalMinimumAddedPhysicalDamage)
-            + per15 * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
-        int max = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedPhysicalDamage)
-            + per15 * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
-        if (min <= 0) min = 4;
-        if (max < min) max = Math.Max(min, 6);
         var playerStats = CharacterPlayerStats(player);
         double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
@@ -262,7 +274,23 @@ public static partial class Game
         int technique = playerStats.GetValueOrDefault(Stat.KeystonePreciseTechnique);
         double more = technique == 0 ? 1 : PlayerHitDamage.PreciseTechniqueMore(technique,
             WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed * more);
+        var raw = BarnacleSnapBasePacket(player, gem).Scale(Math.Max(0.1, inc) * general * typed * more);
+        var conversion = DamageStats.Conversion(MergeSkillStats(playerStats, gem.Stats), Stats, attack: true);
+        return conversion.Apply(raw);
+    }
+
+    static DamagePacket BarnacleSnapBasePacket(Player player, SupportedGem gem)
+    {
+        int Own(uint k) => gem.Stats.GetValueOrDefault(k);
+        var shield = ActiveShieldDefences(player);
+        long per15 = shield is { } s ? (long)((s.Armour + s.Evasion) / 15) : 0;
+        int min = ActorScale.Saturate(Own(Stat.OffHandLocalMinimumAddedPhysicalDamage)
+            + per15 * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
+        int max = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedPhysicalDamage)
+            + per15 * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating));
+        if (min <= 0) min = 4;
+        if (max < min) max = Math.Max(min, 6);
+        return DamagePacket.Of(DamageType.Physical, min, max);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)
@@ -308,6 +336,13 @@ public static partial class Game
             }
             if (hitMonsters.Count == 0) continue;
             snaps++;
+            var own = barnacle.Gem.Stats;
+            var combined = MergeSkillStats(playerStats, own);
+            int Get(uint stat) => combined.GetValueOrDefault(stat);
+            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
+            var ailmentRows = AilmentPanelStats.Compute(new("off_hand", Spell: false),
+                BarnacleSnapBasePacket(player, barnacle.Gem), conversion, Get);
+            var poison = PoisonSettingsFrom(ailmentRows, "off_hand", Get, player: player);
             var session = ProjectilesFor(player);
             int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
                 extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -320,8 +355,11 @@ public static partial class Game
             foreach (var (id, monster) in hitMonsters)
             {
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
-                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                    out bool critical, out var resisted, out _, out _) is not { } accepted)
                     continue;
+                if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
+                    PoisonOnHitLocked(player, monster, resisted, false, critical, playerStats, own, poison, now, rng);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);

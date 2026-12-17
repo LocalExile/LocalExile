@@ -5,6 +5,19 @@ public static partial class Game
         : ActorScale.Saturate((long)repeat * get(SkillArea.IncreasedPerRepeat)
             + (finalRepeat ? get(Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct) : 0));
 
+    static IReadOnlyDictionary<uint, int> WithRepeatSpellArea(Player player, ushort skill, int effect,
+        IReadOnlyDictionary<uint, int> own, int repeat)
+    {
+        if (repeat <= 0) return own;
+        int Get(uint stat) => ActorScale.Saturate((long)own.GetValueOrDefault(stat)
+            + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? PlayerStat(player, stat) : 0));
+        int area = RepeatSpellAreaIncrease(Get, repeat, repeat == SpellRepeats(player, skill, effect));
+        return area == 0 ? own : new Dictionary<uint, int>(own)
+        {
+            [SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased) + area),
+        };
+    }
+
     // The player's final stats for a skill's area (SkillArea): the panel total skill_area_of_effect_+% already holds the
     // base_skill_area_of_effect_+% of passives, items, /god and /set_aoe (PanelStats), so the base form is left out
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased
@@ -130,6 +143,38 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var stats = SkillAreaStats(player, own, effect, playerStats);
+        return SkillArea.Radius(baseRadius, key => stats.GetValueOrDefault(key), spell);
+    }
+
+    // Non-player actors (mercenaries, minions) keep base_skill_area_of_effect_+% directly in caster stats and must not
+    // inherit the player's weapons, stationary walk timer, death bonuses, or light radius.
+    public static Dictionary<uint, int> NonPlayerSkillAreaStats(Player player, IReadOnlyDictionary<uint, int> own, int effect,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        var stats = MergeSkillStats(caster, own);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var skills = SkillsFor(player);
+        bool known = effect >= 0;
+        var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
+            known && skills.IsWarcry(effect), known && skills.IsVaal(effect),
+            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0)
+        {
+            Bow = known && skills.HasType(effect, "Bow"),
+        };
+        int typed = SkillArea.TypedIncrease(Get, types);
+        if (Get(Stat.RetaliationSkillAreaOfEffectPlusPct) is int retaliationArea and not 0 && known && skills.IsRetaliation(effect))
+            typed = ActorScale.Saturate((long)typed + retaliationArea);
+        if (known && skills.HasType(effect, "Chaos") && Get(Stat.ChaosSkillsAreaOfEffectPlusPct) is int chaosArea and not 0)
+            typed = ActorScale.Saturate((long)typed + chaosArea);
+        if (typed != 0)
+            stats[SkillArea.Increase] = ActorScale.Saturate((long)stats.GetValueOrDefault(SkillArea.Increase) + typed);
+        return stats;
+    }
+
+    public static int NonPlayerSkillRadius(Player player, int baseRadius, IReadOnlyDictionary<uint, int> own, bool spell, int effect,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        var stats = NonPlayerSkillAreaStats(player, own, effect, caster);
         return SkillArea.Radius(baseRadius, key => stats.GetValueOrDefault(key), spell);
     }
 }

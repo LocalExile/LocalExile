@@ -370,6 +370,8 @@ public static class ValdoMaps
         if (player.Instance is not { } instance || global::Game.MapRunOf(player) is not { } run || RewardOf(run) is not { } reward)
             return;
         if (ValdoRuinFailed(player)) return;
+        // A Mirage plays its source's map run, but Valdo's reward is the source map's alone (poewiki Mirage).
+        if (global::Game.IsRecreatedArea(player)) return;
         var state = Clears.GetValue(instance, _ => new ClearState());
         double now = AreaTime(player);
         int living = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)

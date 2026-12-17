@@ -4,27 +4,68 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
+// An effect may settle before the recovery owner reads the player's stats. Store
+// exposure under each destination's guard window, then shift once when paying it.
+internal sealed class SelfFireExposure
+{
+    internal readonly double[] Guarded = new double[5], Carry = new double[5];
+    internal double Bypass;
+    internal bool Pending => Guarded.Any(amount => amount > 0);
+
+    internal void Accrue(Player player, double from, double until, double rate)
+    {
+        if (until <= from || rate <= 0) return;
+        foreach (var type in DamageTypes.ConversionOrder)
+            Guarded[(int)type] += Game.GuardDamageOverTime(player, type).Seconds(from, until) * rate;
+    }
+
+    internal void Clear()
+    {
+        Array.Clear(Guarded);
+        Array.Clear(Carry);
+        Bypass = 0;
+    }
+}
+
 public sealed class HerEmbraceState
 {
     public object? Rules;
     public int Epoch;
     public int GainMilliseconds, Degeneration;
     public uint[] Hosts = [];
-    public double Until, At, PerSecond, Pending, TakenCarry, BypassCarry, ShownUntil;
+    public double Until, At, PerSecond, ShownUntil;
+    public double Pending
+    {
+        get => Exposure.Guarded[(int)DamageType.Fire];
+        set => Array.Fill(Exposure.Guarded, value);
+    }
+    public double TakenCarry
+    {
+        get => Exposure.Carry[(int)DamageType.Fire];
+        set => Exposure.Carry[(int)DamageType.Fire] = value;
+    }
+    public double BypassCarry
+    {
+        get => Exposure.Bypass;
+        set => Exposure.Bypass = value;
+    }
+    internal readonly SelfFireExposure Exposure = new();
+    public double ExpiryRate = 1;
     public ushort Buff;
     public readonly HashSet<ushort> Retired = [];
-    public void Settle(double now) => Settle(now, default);
-
-    internal void Settle(double now, DamageTakenWindow damageTime)
+    public void Settle(double now)
     {
         double end = Math.Min(now, Until);
-        if (end > At) Pending += damageTime.Seconds(At, end) * PerSecond;
+        if (end > At)
+            for (int i = 0; i < Exposure.Guarded.Length; i++) Exposure.Guarded[i] += (end - At) * PerSecond;
         At = Math.Max(At, now);
     }
     public void Clear()
     {
+        Exposure.Clear();
         if (Buff != 0) Retired.Add(Buff);
-        Buff = 0; Hosts = []; Until = At = PerSecond = Pending = TakenCarry = BypassCarry = ShownUntil = 0;
+        Buff = 0; Hosts = []; Until = At = PerSecond = ShownUntil = 0;
+        ExpiryRate = 1;
     }
 }
 
@@ -35,11 +76,17 @@ public static partial class Game
     public const ushort HerEmbraceBuffRow = 979;
     static readonly Store<Player, HerEmbraceState> HerEmbraces = new();
     public static HerEmbraceState HerEmbraceOf(Player player) => HerEmbraces.GetOrCreateValue(player);
-    public sealed record CarriedHerEmbrace(uint[] Hosts, double Seconds, double Pending, double TakenCarry, double BypassCarry);
+    public sealed record CarriedHerEmbrace(uint[] Hosts, double Seconds, double Pending, double TakenCarry, double BypassCarry)
+    {
+        internal double[]? Guarded { get; init; }
+        internal double[]? TypedCarry { get; init; }
+    }
 
-    static void SettleHerEmbrace(Player player, HerEmbraceState state, double now) =>
-        state.Settle(now, state.PerSecond > 0 && Math.Min(now, state.Until) > state.At
-            ? GuardDamageOverTime(player, DamageType.Fire) : default);
+    static void SettleHerEmbrace(Player player, HerEmbraceState state, double now)
+    {
+        state.Exposure.Accrue(player, state.At, Math.Min(state.Until, now), state.PerSecond);
+        state.At = Math.Max(state.At, now);
+    }
 
     static IReadOnlyDictionary<string, bool> RequalifyHerEmbrace(Player player, IReadOnlyDictionary<string, bool> flags,
         IEnumerable<Item>? activeItems = null, IReadOnlyDictionary<uint, int>? raw = null)
@@ -74,7 +121,10 @@ public static partial class Game
         int duration = state.GainMilliseconds;
         if (duration <= 0 || state.Hosts.Length == 0) return;
         SettleHerEmbrace(player, state, now);
-        state.Until = Math.Max(state.Until, now + duration / 1000d);
+        double rate = RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
+        state.Until = Math.Max(RecipientEffectTime.RetimedDeadline(state.Until, now, state.ExpiryRate, rate),
+            now + duration / (1000d * rate));
+        state.ExpiryRate = rate;
         player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
         state.PerSecond = Math.Max(0, state.Degeneration) * (double)player.Pools.Level
             * ((double)player.PlayerMaxLife + player.Pools.EnergyShield) / 6000d;
@@ -104,23 +154,46 @@ public static partial class Game
     public static int AdvanceHerEmbraceDamageLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (!HerEmbraces.TryGetValue(player, out var state) || state.Hosts.Length == 0
-            || state.Until <= 0 && state.Pending <= 0) return 0;
+            || state.Until <= 0 && !state.Exposure.Pending) return 0;
         RequalifyHerEmbrace(player, new Dictionary<string, bool>());
-        double raw = state.Pending; state.Pending = 0;
-        return TakeSelfFireDamage(player, now, stats, raw, ref state.TakenCarry, ref state.BypassCarry);
+        double rate = RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        if (rate != state.ExpiryRate && state.Until > now)
+        {
+            state.Until = RecipientEffectTime.RetimedDeadline(state.Until, now, state.ExpiryRate, rate);
+            state.ExpiryRate = rate;
+            System.Diagnostics.Debug.Assert(state.Until >= now);
+            if (state.Until > now)
+                player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        SettleHerEmbrace(player, state, now);
+        return TakeSelfFireDamage(player, now, stats, state.Exposure);
     }
 
     static int TakeSelfFireDamage(Player player, double now, IReadOnlyDictionary<uint, int> stats,
-        double raw, ref double takenCarry, ref double bypassCarry)
+        SelfFireExposure exposure)
     {
-        if (raw <= 0 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)) return 0;
+        if (!exposure.Pending) return 0;
         int Get(uint name) => GolemStat(stats, name);
-        if (DamageImmunities.From(Get).Contains(DamageType.Fire)) return 0;
-        double resistance = Math.Clamp(Resistance(player, DamageType.Fire), -200, MaxResistance(player, DamageType.Fire));
-        int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref takenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-            typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.FireDamageTakenPlusPct) + Get(Stat.ElementalDamageTakenPlusPct)));
-        int life = DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, now, Get, ref bypassCarry);
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player) || InTown(player)
+            || player.Immune || HardcoreProgressBlocked(player) || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            Array.Clear(exposure.Guarded);
+            return 0;
+        }
+        var immune = PlayerImmunities(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Fire, 1, 1), Get);
+        int life = 0;
+        foreach (var (type, portion) in split.Components)
+        {
+            double raw = exposure.Guarded[(int)type] * portion.Min;
+            if (raw <= 0 || immune.Contains(type)) continue;
+            int loss = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction,
+                ref exposure.Carry[(int)type], ref exposure.Bypass);
+            life = ActorScale.Saturate((long)life + loss);
+        }
+        Array.Clear(exposure.Guarded);
         life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }
@@ -130,15 +203,20 @@ public static partial class Game
     public static CarriedHerEmbrace? CaptureHerEmbrace(Player player, double at)
     {
         var state = HerEmbraceOf(player); SettleHerEmbrace(player, state, at);
-        return state.Hosts.Length > 0 && (state.Until > at || state.Pending > 0)
-            ? new([.. state.Hosts], Math.Max(0, state.Until - at), state.Pending, state.TakenCarry, state.BypassCarry) : null;
+        return state.Hosts.Length > 0 && (state.Until > at || state.Exposure.Pending)
+            ? new([.. state.Hosts], Math.Max(0, state.Until - at) * state.ExpiryRate, state.Pending, state.TakenCarry, state.BypassCarry)
+            { Guarded = [.. state.Exposure.Guarded], TypedCarry = [.. state.Exposure.Carry] } : null;
     }
     public static void RestoreHerEmbrace(Player player, CarriedHerEmbrace value, double at)
     {
         var state = HerEmbraceOf(player); state.Clear();
         state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch; state.Hosts = [.. value.Hosts];
-        state.At = at; state.Until = at + value.Seconds; state.Pending = value.Pending;
-        state.TakenCarry = value.TakenCarry; state.BypassCarry = value.BypassCarry;
+        state.At = at; state.Until = at + value.Seconds;
+        if (value.Guarded is not null) value.Guarded.CopyTo(state.Exposure.Guarded, 0);
+        else state.Pending = value.Pending;
+        if (value.TypedCarry is not null) value.TypedCarry.CopyTo(state.Exposure.Carry, 0);
+        else state.TakenCarry = value.TakenCarry;
+        state.BypassCarry = value.BypassCarry;
     }
     public static void RetireHerEmbrace(Player player)
     {

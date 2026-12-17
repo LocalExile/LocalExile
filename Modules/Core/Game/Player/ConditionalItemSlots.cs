@@ -31,8 +31,12 @@ public static partial class Game
         }
     }
 
+    // Kept for compiled mods: the two-parameter entry point before reflected ring lookup.
     public static ConditionalRingSlots ConditionalRings(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        IReadOnlyCollection<Item>? active = null)
+        IReadOnlyCollection<Item>? active) => ConditionalRings(equipment, active, mods: null);
+
+    public static ConditionalRingSlots ConditionalRings(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        IReadOnlyCollection<Item>? active = null, ModCatalog? mods = null)
     {
         Item? left = null, right = null;
         int leftCount = 0, rightCount = 0;
@@ -44,6 +48,12 @@ public static partial class Game
             if (e.Row == 6) { if (leftCount++ == 0 && enabled) left = e.Item.Item; }
             if (e.Row == 7) { if (rightCount++ == 0 && enabled) right = e.Item.Item; }
         }
+        if (mods is not null && left is not null && right is not null)
+        {
+            bool leftReflects = ReflectsOtherRing(left, mods), rightReflects = ReflectsOtherRing(right, mods);
+            if (leftReflects && !rightReflects) left = ReflectedRing(right);
+            if (rightReflects && !leftReflects) right = ReflectedRing(left);
+        }
         if (leftCount <= 1 && rightCount <= 1) return new(left, right);
         Item?[] At(byte row) => [.. equipment.Where(e => e.Row == row).Select(e =>
             active is null || active.Any(item => ReferenceEquals(item, e.Item.Item)) ? e.Item.Item : null)];
@@ -51,7 +61,7 @@ public static partial class Game
         return new(left, right)
         {
             Layers = [.. Enumerable.Range(0, Math.Max(leftLayers.Length, rightLayers.Length))
-                .Select(i => (leftLayers.ElementAtOrDefault(i), rightLayers.ElementAtOrDefault(i)))],
+                .Select(i => i == 0 ? (left, right) : (leftLayers.ElementAtOrDefault(i), rightLayers.ElementAtOrDefault(i)))],
         };
     }
 

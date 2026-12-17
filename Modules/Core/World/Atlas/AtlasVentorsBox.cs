@@ -10,8 +10,8 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// Ventor's Strongbox (Gambling District, 3.29.1; poewiki, R7.2): the first open costs 250 Gold, each next one more, at most
 /// five opens, one random reward each; the open count and next cost are saved on the account. Lockpick spends the box without Gold.
-/// A Vaal Orb corrupts the box, and what it can corrupt then drops corrupted. The cost step,
-/// the reward weights and the confirming click before a dear open are estimated.
+/// A Vaal Orb corrupts the box, and what it can corrupt then drops corrupted. A Divine Orb breaks its Gold price: only the
+/// Lockpick opens it then. The cost step, the reward weights and the confirming click before a dear open are estimated.
 /// </summary>
 public static partial class AtlasAnomalies
 {
@@ -25,6 +25,9 @@ public static partial class AtlasAnomalies
     const string BoxSpent = "Atlas/ventorsBoxSpent";
     // On the instance: poewiki (Gambling District) has a new instance of the area lose the box's corruption and keep its cost.
     const string BoxCorrupted = "Atlas/ventorsBoxCorrupted";
+    // The Divine Orb rolls the mod VentorsStrongboxGoldCost again, whose range in the Mods table is -1 to -1: the client writes
+    // that price as "???". Kept on the instance like the corruption (ESTIMATED: the wiki does not say what a new instance does).
+    const string BoxPriceBroken = "Atlas/ventorsBoxPriceBroken";
 
     // A module reload drops the encounter store, but the area still has the original chest and its updates.
     static EncounterState VentorEncounter(Player player, InstanceState instance) =>
@@ -62,13 +65,16 @@ public static partial class AtlasAnomalies
     static bool CurrentBox(Player player, BoxProgress box) =>
         MapDevice.ForInstance(player)?.ContentData?.GetValueOrDefault(BoxKey) == box.Discovery;
 
+    static int DisplayedCost(Player player, BoxProgress box) =>
+        player.Instance?.HasState(BoxPriceBroken) == true ? -1 : checked((int)box.Cost);
+
     // UniqueChests supplies the name, model and four modifiers. The cost and remaining reopens
     // describe this particular contraption, so replace those two rolls with its saved progress.
     static QuestObject VentorAppearance(Player player, QuestObject obj, BoxProgress box)
     {
         if (StrongboxCatalog.FindUnique("VentorsStrongbox") is not { } unique) return obj;
         int remaining = Math.Max(0, BoxMaxOpens - 1 - box.Opens);
-        int cost = checked((int)box.Cost);
+        int cost = DisplayedCost(player, box);
         var mods = new List<ItemMod>();
         foreach (int row in unique.ModRows)
         {
@@ -104,7 +110,7 @@ public static partial class AtlasAnomalies
         [
             InstanceEntities.StatsUpdate(id, obj.Stats),
             InstanceEntities.ComponentUpdate(id, (byte)index, magic.ToArray()),
-        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}",
+        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {DisplayedCost(player, box)}",
             still: () => state.Cleared == (box.Opens >= BoxMaxOpens));
     }
 
@@ -131,12 +137,12 @@ public static partial class AtlasAnomalies
         (uint)Math.Min(uint.MaxValue, (long)paid * rng.Next(BoxCostFactorMin, BoxCostFactorMax + 1));
 
     /// <summary>One random reward of the box: Ventor's Gamble, a random unique, a random Memory Thread, 20 Threads, an
-    /// exceptional support gem of level 1 to 3 (Empower, Enlighten, Enhance); equal weights (ESTIMATED: the wiki list goes on
-    /// past these and gives no weights, and what it adds is not verified). Null when nothing could be built.</summary>
+    /// exceptional support gem of level 1 to 3 (Empower, Enlighten, Enhance), or six Divine Orbs (ESTIMATED weights: the wiki lists more
+    /// rewards and gives no weights). Null when nothing could be built.</summary>
     internal static List<Item>? RollBoxReward(Player player, Random rng)
     {
         var catalog = ItemsFor(player);
-        int roll = rng.Next(5);
+        int roll = rng.Next(6);
         switch (roll)
         {
             case 0:
@@ -145,14 +151,13 @@ public static partial class AtlasAnomalies
                 return RollOffer(player, twiceCorrupted: false, rng, count: 1) is [var unique] ? [unique] : null;
             case 2:
             case 3:
-                if (catalog.Find(MemoryThreadIds[rng.Next(MemoryThreadIds.Length)]) is not { Supported: true } thread) return null;
-                {
-                    // 20 Threads as stacks of the base's stack size (10), so two ground items.
-                    int stack = Math.Max(1, (int)thread.MaxStack), left = roll == 2 ? 1 : 20;
-                    var stacks = new List<Item>();
-                    for (; left > 0; left -= stack) stacks.Add(ItemCatalog.Create(thread) with { StackSize = (ushort)Math.Min(stack, left) });
-                    return stacks;
-                }
+            case 5:
+                string id = roll == 5 ? "Metadata/Items/Currency/CurrencyModValues" : MemoryThreadIds[rng.Next(MemoryThreadIds.Length)];
+                if (catalog.Find(id) is not { Supported: true } currency) return null;
+                int stack = Math.Max(1, (int)currency.MaxStack), left = roll == 2 ? 1 : roll == 3 ? 20 : 6;
+                var stacks = new List<Item>();
+                for (; left > 0; left -= stack) stacks.Add(ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Min(stack, left) });
+                return stacks;
             default:
                 if (catalog.Find(ExceptionalSupports[rng.Next(ExceptionalSupports.Length)]) is not { Supported: true } type
                     || catalog.Gem(type) is not { MaxLevel: > 0 } gem) return null;
@@ -185,8 +190,9 @@ public static partial class AtlasAnomalies
             ? Task.FromResult(false)
             : UseCurrencyOnVentorsBox(player, new(InstanceItems.ReadUseItemTypeOnObject(message)));
 
-    /// <summary>A Vaal Orb corrupts the box for the rest of this instance. No other currency changes it (a Divine Orb only
-    /// breaks its price in the real game, which is not reproduced).</summary>
+    /// <summary>For the rest of this instance a Vaal Orb corrupts the box, and a Divine Orb breaks its price (poewiki: the Gold
+    /// cost becomes "???", no amount of Gold opens it, the Lockpick still works, and more Divine Orbs change nothing). No other
+    /// currency changes it.</summary>
     static async Task<bool> UseCurrencyOnVentorsBox(Player player, WorldObjectCurrency use)
     {
         if (player.Layout.Id != VentorsStrongboxArea || player.Instance is not { } instance) return false;
@@ -206,10 +212,13 @@ public static partial class AtlasAnomalies
             return await use.Refuse(player, "You are too far from the strongbox.");
         if (use.Find(player) is not { } stack)
             return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
-        if (ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id != CurrencyEffects.VaalOrb)
+        string? orb = ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id;
+        if (orb is not (CurrencyEffects.VaalOrb or CurrencyEffects.DivineOrb))
             return await use.Refuse(player, "This currency does nothing to the strongbox.");
-        // Validate box liveness, spend the orb, and mark BoxCorrupted together with CommitBoxOpen under Saves.Atomically
-        // so concurrent opens/lockpicks or duplicate party clicks cannot waste a Vaal Orb or drop uncorrupted rewards.
+        // As with Lockpick, only the owner may give up the remaining paid opens in this instance.
+        if (orb == CurrencyEffects.DivineOrb && player != owner)
+            return await use.Refuse(player, "Only the owner of this Anomaly can change the Gold price.");
+        // Validate the box and spend the orb under the same lock as CommitBoxOpen.
         Func<Task>? notify = null;
         string? refusal = null;
         Saves.Atomically(() =>
@@ -233,12 +242,13 @@ public static partial class AtlasAnomalies
                 refusal = "Target is corrupted.";
                 return;
             }
-            if (use.Pay(player, stack, $"Vaal Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } paid)
+            bool vaal = orb == CurrencyEffects.VaalOrb;
+            if (use.Pay(player, stack, $"{(vaal ? "Vaal" : "Divine")} Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } paid)
             {
                 refusal = "The item is no longer available.";
                 return;
             }
-            instance.SetState(BoxCorrupted);
+            instance.SetState(vaal ? BoxCorrupted : BoxPriceBroken);
             notify = paid;
         });
         if (notify is null)
@@ -267,6 +277,11 @@ public static partial class AtlasAnomalies
             return;
         }
         var tell = PlayerOf(player);
+        if (player.Instance.HasState(BoxPriceBroken))
+        {
+            await tell.Tell("No amount of Gold opens the box any more. Its lock can still be picked.");
+            return;
+        }
         uint cost = box.Cost;
         // A dear open is shown first and paid with the payer's next click (ESTIMATED: the client's confirmation is not
         // captured); each party member confirms for themselves.
@@ -343,7 +358,7 @@ public static partial class AtlasAnomalies
                 || !Instances.TryGetValue(player.Instance, out var current) || current != state
                 || RunOwner(player) != owner || !stash.LeagueQuestFlags.Contains(state.AnomalyLqf)
                 || LoadBox(stash) != expected) return false;
-            if (payment is not null && payment.TrySpendGold(expected.Cost) is null) return false;
+            if (payment is not null && (player.Instance.HasState(BoxPriceBroken) || payment.TrySpendGold(expected.Cost) is null)) return false;
             wasCorrupted = player.Instance.HasState(BoxCorrupted);
             stash.ChangeModuleData(BoxKey, _ => next is null ? "" : JsonSerializer.Serialize(next));
             if (next is null)

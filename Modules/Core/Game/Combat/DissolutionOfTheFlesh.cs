@@ -145,7 +145,7 @@ public static class DissolutionOfTheFlesh
         long maxLife = player.PlayerMaxLife;
         long newDissolution = Math.Min(maxLife, s.ReservedLife + lifeDamage);
         bool keepOneLife = leaveOneLife || Game.DeathProtected(player, now);
-        if ((newDissolution < maxLife || keepOneLife) && normalReserved + newDissolution >= maxLife && player.Auras.Count > 0)
+        if ((newDissolution < maxLife || keepOneLife) && normalReserved + newDissolution >= maxLife)
         {
             while (normalReserved + newDissolution >= maxLife)
             {
@@ -156,6 +156,13 @@ public static class DissolutionOfTheFlesh
                         || Game.IsTemporaryAura(player, aura)) continue;
                     if (cancellable is null || aura.SkillId > cancellable.SkillId)
                         cancellable = aura;
+                }
+                if (player.PetrifiedBlood is { Active: true, ReservesLife: true } blood
+                    && (cancellable is null || blood.SkillId > cancellable.SkillId))
+                {
+                    Game.CancelPetrifiedBloodReservation(player);
+                    normalReserved = Game.LifeReservationFor(player, player.Auras.Values).Reserved;
+                    continue;
                 }
                 if (cancellable is null || !player.Auras.Remove(cancellable.SkillId))
                     break;

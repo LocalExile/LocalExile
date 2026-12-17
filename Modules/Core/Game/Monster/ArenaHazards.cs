@@ -6,7 +6,7 @@ using static Program;
 /// <summary>Arena ground contacts: typed degeneration, ordinary hit defences and shared native actors.</summary>
 public static class ArenaHazards
 {
-    internal static bool Untargetable(Player c, SpawnedMonster m) =>
+    public static bool Untargetable(Player c, SpawnedMonster m) =>
         c.Layout.Id == Yugul.Area && m.Variety?.Id is "Metadata/Monsters/Frog/FrogGod/SilverOrb" or "Metadata/Monsters/Frog/FrogGod/SilverPoolTurret"
         || c.Layout.Id == SolarisLunaris.Area && SolarisLunaris.IsCelestial(m.Variety);
     public sealed class Exposure
@@ -94,7 +94,7 @@ public static class ArenaHazards
         Func<uint, bool>? contact = null)
     {
         MonsterHitOutcome? outcome = null;
-        await SendWorldRecord(p, id, [], null, atGate: () =>
+        await SendWorldBatch(p, [], admission =>
         {
             if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
                 || p.Paused || InGracePeriod(p)) return null;
@@ -108,10 +108,18 @@ public static class ArenaHazards
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
                 && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false)
                 CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true, actorSource: actorSource);
-            if (p.PlayerLife == 0 || !inside(p.Walk.Position(now)) || contact?.Invoke(p.Id) == false) return null;
-            outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
-                source.Walk.Position(now), false, p.NextActionSequence());
-            return outcome is null ? null : actorSource ? outcome.HitPacket : [];
+            var bytes = new WorldRecordBuilder(p, admission);
+            if (affectsMinions && attack.Damage.MaxTotal > 0)
+                foreach (var trap in p.Placed.All.Values.ToArray())
+                    if (!trap.Mine && trap.Landed && now >= trap.TrapProtectedUntil && now < trap.Until && inside(trap.At))
+                        RemovePlacedLocked(p, trap, bytes);
+            if (p.PlayerLife > 0 && inside(p.Walk.Position(now)) && contact?.Invoke(p.Id) != false)
+            {
+                outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
+                    source.Walk.Position(now), false, p.NextActionSequence());
+                if (actorSource && outcome is not null) bytes.World(id, outcome.HitPacket);
+            }
+            return bytes.Count > 0 ? bytes.Build() : null;
         });
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }
@@ -129,30 +137,8 @@ public static class ArenaHazards
             var raw = p.PlayerLife == 0 || p.Immune || Get(global::Stat.BaseCannotBeDamaged) != 0 ? DamagePacket.Empty
                 : PlayerDamageTaken.ShiftOverTime(rawAt(p.Walk.Position(now), false), Get);
             var immune = PlayerImmunities(p); uint before = p.PlayerLife; uint reservedBefore = p.PlayerReservedLife; double shield = p.EnergyShield.Current;
-            // Half a step longer than the step: the next one is never a frame too late to go on with it.
-            if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
-                p.TakingHazardFireUntil = Math.Max(p.TakingHazardFireUntil, now + seconds * 1.5);
             uint manaBefore = p.PlayerMana;
-            int loss = 0;
-            foreach (var type in DamageTypes.ConversionOrder)
-            {
-                int slot = (int)type;
-                double resistance = type == DamageType.Physical ? PlayerDamageReduction(p, stats).Physical
-                    : Math.Min(Resistance(p, type) + (type == DamageType.Chaos ? Get(global::Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(p, type));
-                int conditional = type == DamageType.Physical && p.Walk.Moving(now) ? Get(global::Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving)
-                    : type == DamageType.Chaos && p.InCausticCloud ? Get(global::Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0;
-                double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
-                    + Get(global::Stat.DegenEffectPlusPct) + conditional
-                    + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                    * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.CategoriesAt(now).Life);
-                double takenSeconds = type == DamageType.Fire
-                    ? default(DamageTakenWindow).Without(p.LastStoppedTakingFireAt, p.NoBurningDamageUntil).Seconds(now - seconds, now) : seconds;
-                double amount = (immune.Contains(type) ? 0 : raw[type].Min * Math.Max(0, 1 - resistance / 100d) * takenSeconds * factor) + e.Carry[slot];
-                int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); e.Carry[slot] = amount - damage;
-                loss += type == DamageType.Chaos
-                    ? DamagePlayerChaosOverTime(p, damage, now, stats)
-                    : DamagePlayerNonChaosOverTime(p, type, damage, now, Get);
-            }
+            int loss = ApplyPlayerHazard(p, raw, stats, immune, now, seconds, e.Carry);
             loss = PlayerDamageTaken.ApplyDissolutionLifeDamage(p, loss, now, stats);
             uint lifeAfter = VaalImmortalCallLife(p, (uint)Math.Max(0, (long)p.PlayerLife - loss), now);
             RecordRechargeLifeDamage(p, (long)p.PlayerLife - lifeAfter, now, stats);
@@ -178,6 +164,8 @@ public static class ArenaHazards
                 if (g.Monster.Life == 0)
                 {
                     e.TypedMinionCarry.Remove(g.Id);
+                    if (lifeDamage > 0 && g.Definition.Id == MistyReflectionEffect)
+                        MistyReflectionKilled(p, g, now);
                     GolemDieLocked(p, g, now);
                 }
             }

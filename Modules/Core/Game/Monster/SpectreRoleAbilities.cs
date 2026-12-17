@@ -42,7 +42,7 @@ public static partial class Game
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
         or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell or SpectreTarMortar;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -163,16 +163,30 @@ public static partial class Game
         return true;
     }
 
+    const int SpectreTarMortar = 5211;
+
+    const int SpectrePhaseRun = 1099;
+    static readonly object SpectrePhaseRunSource = new();
+
     internal static bool ReleaseSpectreRoleLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
     {
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
         {
             var source = SupportedSkill(player, fighter.Source);
-            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, now - fighter.BlockedAt is >= 0 and <= 4);
+            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, MinionBlockRecent(fighter.BlockedAt, now));
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
         if (action.Ability.Effect == EldritchEyeChannel) return true;
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
+        if (action.Ability.Effect == SpectrePhaseRun)
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+                key => fighter.Monster.Effects[key], Own);
+            AddMinionStatBuff(player, fighter, SpectrePhaseRunSource, PhaseRunBuffRow, fighter.Id,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct) }, seconds);
+            return true;
+        }
         if (action.Ability.Effect == MonsterSkills.ProximityShieldEffect)
         {
             double duration = SkillDurationModifiers.Seconds(GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration),
@@ -389,9 +403,7 @@ public static partial class Game
             {
                 PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
                     after <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(ChargeType.Endurance), now);
-                if (consumed > 0)
-                    RecoverMinionLifeLocked(player, fighter, (long)consumed
-                        * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+                MinionChargeLossLocked(player, fighter, ChargeType.Endurance, consumed, now);
                 if (after == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
                     && charges.Held(ChargeType.Power) == 0
                     && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)

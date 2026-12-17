@@ -65,7 +65,11 @@ public static partial class Game
             cooldownState = new(player.ProjectileEpoch, new(now, plan.RecoveryRate));
             LivingLightningCooldowns.AddOrUpdate(player, cooldownState);
         }
-        if (!cooldownState.State.TryUse(now, plan)) return;
+        var state = cooldownState.State;
+        state.RefreshForPlan(now, plan.RecoveryRate);
+        state.Capacity(plan.Uses);
+        if (!state.Ready) return;
+        if (!CooldownResetTriggered(player, effect, null, AreaRng(player)) && !state.TryUse(now, plan)) return;
         player.Summons.HitSummons.Add(new(id, target, source, gem.Effect, gem.SourceGem, false,
             Kind: LivingLightningFamily, Supports: SummonSupportStamp(gem, livingLightning: true)) { WornGrant = gem.WornGrant });
     }

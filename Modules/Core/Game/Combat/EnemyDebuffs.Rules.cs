@@ -55,9 +55,12 @@ public static partial class Game
         bool fromWarcry = false, IReadOnlyDictionary<uint, int>? tauntStats = null)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
-            || target.Effects[Stat.CannotBeTaunted] != 0) return false;
+            || !target.CanFight(player) || target.Effects[Stat.CannotBeTaunted] != 0) return false;
         if (target.TauntingPlayerId is uint previous && previous != player.Id)
+        {
+            if (target.TauntedUntil > now && TauntingPlayer(player, previous) is not null) return false;
             ClearPlayerTauntLocked(player.Area, target.ObjectId, target, previous);
+        }
         ClearWarcryTaunted(target);
         target.TauntedUntil = now + seconds / target.RecipientDebuffRate;
         target.TauntingPlayerId = player.Id;
@@ -148,6 +151,7 @@ public static partial class Game
         MaddeningPresenceOf.Remove(player);
         KeepChillingAreaLightning(player, 0);
         ForgetAscendancyBuffs(player);
+        ForgetDrowningDomain(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
@@ -172,7 +176,9 @@ public static partial class Game
             RemovePlayerCursesOnMonsterLocked(player, m.ObjectId, m, allOwned: true);
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
-            ForgetManiaSource(player, m, now);
+            Mania.ForgetSource(player, m, now);
+            Barnacles.ForgetSource(player, m, now);
+            ForgetBrineRot(player, m);
             RemovePassiveEnemyAuraStats(m, player.Id);
             if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
             {
@@ -925,6 +931,7 @@ public static partial class Game
                 .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>(),
                 .. cursing ? flaskCurses.Select(c => (c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
+        SyncDrowningDomain(player, cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayTriggerBrineRotAuraOnGainSkill) != 0, here);
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
         var hash = new HashCode();
@@ -1152,7 +1159,8 @@ public static partial class Game
             m.UnnervedUntil = double.NegativeInfinity;
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
-        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
+        double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil),
+            Math.Max(m.AbyssalHinderedUntil, BlightHinder(m, now).Until));
         hinderUntil = Math.Max(hinderUntil, CurseHinder(m, now).Until);
         if (m.WitherHinders is { } witherHinders)
         {
@@ -1356,7 +1364,7 @@ public static partial class Game
         // Its next timed change: a debuff or curse ending.
         void Next(double until) { if (until > now && until < wake) wake = until; }
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
-        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil);
+        Next(m.MaimedUntil); Next(m.HinderedUntil); Next(m.TotemHinderedUntil); Next(m.AbyssalHinderedUntil);
         Next(BlightHinder(m, now).Until);
         if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);
@@ -1366,7 +1374,8 @@ public static partial class Game
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
-        Next(ManiaStepLocked(id, m, now));
+        Next(Mania.StepLocked(id, m, now));
+        Next(Barnacles.StepLocked(id, m, now));
         if (impaleStacks > 0) Next(impaleEarliest);
         foreach (var curse in m.Curses.Applications)
         {
@@ -1450,11 +1459,38 @@ public static partial class Game
             PhysicalEnemyAuras.Remove(monster);
     }
 
+    readonly record struct CompanionPride(Player Owner, uint Id, int Radius, int Min, int Max, double Entered);
+    static readonly RuleTable<SpawnedMonster, Dictionary<SpawnedMonster, CompanionPride>> CompanionPrideSources = new();
+
+    public static void SetCompanionPrideLocked(Player owner, uint id, SpawnedMonster source, SpawnedMonster target,
+        int radius, int minimum, int maximum, double now)
+    {
+        if (maximum <= 0)
+        {
+            if (CompanionPrideSources.TryGetValue(target, out var active) && active.Remove(source) && active.Count == 0)
+                CompanionPrideSources.Remove(target);
+            return;
+        }
+        var sources = CompanionPrideSources.GetOrCreateValue(target);
+        double entered = sources.TryGetValue(source, out var previous) ? previous.Entered : now;
+        sources[source] = new(owner, id, radius, minimum, maximum, entered);
+    }
+
     static (double Pride, int Flesh) PhysicalEnemyAuraTaken(SpawnedMonster monster, double now, bool hit)
     {
         // Keep fixed scalar modifiers that a caller set independently of a player aura.
         double pride = SpectrePrideTaken(monster, now, double.IsNaN(monster.PrideSince) ? monster.PridePhysicalMore : 0);
         int flesh = hit && monster.FleshFrom is null ? monster.TakenFromPlayer.Physical : 0;
+        if (CompanionPrideSources.TryGetValue(monster, out var companions))
+            foreach (var (source, aura) in companions)
+            {
+                var owner = aura.Owner;
+                if (source.Dead || owner.Closed || owner.LeavingArea || owner.PlayerLife == 0
+                    || owner.Companion?.EntityId != aura.Id || !ReferenceEquals(owner.Area.Monsters.GetValueOrDefault(aura.Id), source)) continue;
+                double at = double.IsNaN(now) ? AreaTime(owner) : now;
+                if (Dist(source.Walk.Position(at), monster.Walk.Position(at)) <= aura.Radius)
+                    pride = Math.Max(pride, AuraCatalog.PridePhysicalMore(aura.Min, aura.Max, at - aura.Entered));
+            }
         if (!PhysicalEnemyAuras.TryGetValue(monster, out var sources)) return (pride, flesh);
 
         foreach (var (source, aura) in sources)

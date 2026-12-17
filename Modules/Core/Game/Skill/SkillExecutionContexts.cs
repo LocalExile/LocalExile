@@ -147,6 +147,7 @@ public static partial class Game
         // spell-totemified proxy.
         if (skills.HasType(effect, TotemSkillType) || TotemAuras.ContainsKey(effectId) || NativeProjectileTotem(player, effect))
             return false;
+        if (effectId == WitheringStepEffect) return true;
         if (IsProxyMovementEffectId(player, effect) && !IsProxyMovementExecutableId(player, effect)) return false;
         if (skills.IsAura(effect) || skills.IsGuard(effect) || skills.IsWarcry(effect)
             || IsSelfBuffProxyUnsupported(player, effect)
@@ -162,7 +163,7 @@ public static partial class Game
             || IsFallingStorm(player, effect) || CremationEffect(effectId)
             || DetonateDeadEffect(effectId) || VolatileDeadEffect(effectId)
             || CurseCatalog.All.ContainsKey(effectId) || IsContagionEffect(effectId)
-            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId)
+            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId) || IsBrandsurge(player, effect)
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect)
             || effectId is WitherEffect or ForceWallEffect or FlameWallEffect or FrostShieldEffect or SigilOfPowerEffect
                 or CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
@@ -221,9 +222,9 @@ public static partial class Game
         }
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
-        if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return "this clone arrow skill has no spell-totem executor";
+        if (id == WitheringStepEffect) return null;
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))
@@ -254,7 +255,6 @@ public static partial class Game
             return "This Vaal minion skill has no executor for the linked proxy";
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
-        if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
         if (id is "VaalFlameblast" or VaalBlightEffect) return $"this Vaal skill has no {kind} executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return $"this clone arrow skill has no {kind} executor";
@@ -270,6 +270,7 @@ public static partial class Game
         if (skills.IsWarcry(effect)) return $"warcry skills have no {kind} executor";
         if (skills.IsRetaliation(effect)) return $"retaliation skills have no {kind} executor";
         if (IsSelfBuffProxyUnsupported(player, gem)) return $"self-buff skills have no {kind} executor";
+        if (IsSearingBond(player, effect)) return null;
         // Dedicated totem skills cannot be delivered through a trap or mine until a proxy totem placement exists.
         if (skills.HasType(effect, TotemSkillType) || skills.HasType(effect, "SummonsTotem")
             || TotemAuras.ContainsKey(id) || GolemStat(gem.Stats, Stat.IsTotem) != 0)
@@ -281,7 +282,7 @@ public static partial class Game
             || IsDesecrateEffect(id) || IsOfferingEffect(id)
             || CurseCatalog.All.ContainsKey(id) || IsContagionEffect(id)
             || IsAfflictionEffect(id) || IsDarkBargain(player, effect) || id == TrarthanBargain
-            || TriggerBrandSpell(player, effect)
+            || TriggerBrandSpell(player, effect) || IsBrandsurge(player, effect)
             || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
             || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)

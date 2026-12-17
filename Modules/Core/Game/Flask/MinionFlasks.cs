@@ -171,10 +171,13 @@ public static partial class Game
         int MinionStat(uint stat) => MinionFlaskStat(minion, character, stat);
         double mapEffect = MapFlaskEffectMultiplier(player);
         var (stats, seconds) = ItemUtilityFlaskFor(utility, flask.Item, local, MinionStat, finalMultiplier: mapEffect);
-        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+        int heal = local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife);
+        int selfChaos = local.GetValueOrDefault(Stat.LocalUniqueFlaskChaosDamagePctOfMaximumLifeToDealPerMinuteWhileHealing);
+        int flatSelfChaos = local.GetValueOrDefault(Stat.LocalChaosDamageTakenPerMinuteDuringFlaskEffect);
+        double power = heal > 0 || selfChaos > 0 || flatSelfChaos > 0 ? FlaskEffectScaling.Multiplier(MinionStat,
+            localIncrease: local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: mapEffect) : 1;
+        if (heal > 0)
         {
-            double power = FlaskEffectScaling.Multiplier(MinionStat,
-                localIncrease: local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: mapEffect);
             long amount = (long)Math.Min(long.MaxValue, Math.Floor(minion.Monster.MaxLife * (double)heal * power / 100));
             RecoverMinionLifeLocked(player, minion, amount);
         }
@@ -189,9 +192,15 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new([], "minion flask removes life", minion.Id, minion.Monster, PlayerMinions.OutputKind.Life));
         }
         var effects = minion.UtilityFlasks ??= new();
+        AccrueUtilityFlaskDamage(effects, minion.Monster.MaxLife, now);
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,
-            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds) { LocalStats = local };
+            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
+        {
+            LocalStats = local,
+            SelfChaosDamageLifePctPerMinute = UtilityFlasks.Scale(Math.Max(0, selfChaos), power),
+            SelfChaosDamageFlatPerMinute = UtilityFlasks.Scale(Math.Max(0, flatSelfChaos), power),
+        };
         effects.Start(effect);
         uint duration = Buff.Seconds(seconds);
         player.Area.Buffs.Set(minion.Id, new(utility.BuffRow, player.Id, U68: duration, Tag: effect.Buff));
@@ -230,8 +239,24 @@ public static partial class Game
     static void EndMinionUtilityFlasksLocked(Player player, GolemState.Golem minion, double now, bool all = false)
     {
         if (minion.UtilityFlasks is not { } effects) return;
+        if (!all) AccrueUtilityFlaskDamage(effects, minion.Monster.MaxLife, now);
         foreach (var effect in effects.End(now, all, out bool _)) ClearMinionUtilityFlaskBuffs(player, minion, effect);
+        if (all || !effects.Any && effects.SelfDamage.Pending <= 0) minion.UtilityFlasks = null;
+    }
+
+    static int MinionUtilityFlaskChaosDamage(GolemState.Golem minion, double now, double factor)
+    {
+        if (minion.UtilityFlasks is not { } effects) return 0;
+        AccrueUtilityFlaskDamage(effects, minion.Monster.MaxLife, now);
+        var damage = effects.SelfDamage;
+        double raw = damage.Pending;
+        damage.Pending = 0;
         if (!effects.Any) minion.UtilityFlasks = null;
+        if (raw <= 0 || factor <= 0) return 0;
+        double exact = damage.TakenCarry + raw * factor;
+        double whole = Math.Floor(exact);
+        damage.TakenCarry = exact - whole;
+        return (int)Math.Min(int.MaxValue, whole);
     }
 
     static void ClearMinionUtilityFlaskBuffs(Player player, GolemState.Golem minion, UtilityFlasks.Active effect)

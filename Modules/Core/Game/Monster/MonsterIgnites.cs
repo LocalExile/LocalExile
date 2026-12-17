@@ -46,7 +46,9 @@ public static partial class Game
     {
         if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
-            || attacker(Stat.NeverDamagingAilments) != 0) return null;
+            || attacker(Stat.NeverAnyAilment) != 0 || attacker(Stat.NeverDamagingAilments) != 0
+            || attacker(Stat.DealNoIgniteDamageOverTime) != 0
+            || DamageStats.ProhibitedOverTime(DamageType.Fire, attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)
@@ -80,7 +82,7 @@ public static partial class Game
         if (PlayerStat(player, Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0) m.Ignites.SetLastTakenAsChaos();
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
-        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
+        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
         if (m.Hostile)
         {
             if (PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
@@ -182,7 +184,7 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
             WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
-                playerStats, skill.Stats, spell, hand));
+                playerStats, skill.Stats, spell, hand), inputs);
     }
 
     static MonsterIgnites.Settings WithControlledBlazeIgnite(MonsterIgnites.Settings settings,
@@ -400,14 +402,15 @@ public static partial class Game
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
         if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
-            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], now + settings.Seconds);
+            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite],
+                now + settings.Seconds / target.Ignites.ExpiryRate);
     }
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
@@ -433,8 +436,10 @@ public static partial class Game
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
         bool notChilledBefore = PreHitNotChilledLocked(target, now);
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds, countAsInflicted: true,
-            playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
+        // The ignite lasts its duration over the monster's debuff expiry rate, and so do its marks (as bleeding's do).
+        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
+            countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore,
+            ownAilment: ailmentOwned);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
@@ -524,11 +529,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         bool playerIgnite, bool ownIgnite,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
         if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
-            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit) is { Count: > 0 } packets)
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit, ailmentOwned) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
     }
 

@@ -97,14 +97,14 @@ public static partial class Game
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Glimpse of Eternity triggered when hit"));
     }
 
-    internal static void SpawnGlimpseOfEternityZoneLocked(Player player, ushort skillId, (int X, int Y) centre,
-        int radius, int slowPct, double duration, double now)
+    public static void SpawnGlimpseOfEternityZoneLocked(Player player, ushort skillId, (int X, int Y) centre,
+        int radius, int slowPct, double duration, double now, uint? sourceId = null)
     {
         if (radius <= 0 || slowPct <= 0 || duration <= 0) return;
         var zone = new TemporalAnomalyZone
         {
             Area = player.Area,
-            SourceId = player.Id,
+            SourceId = sourceId ?? player.Id,
             SkillId = skillId,
             Centre = centre,
             Radius = radius,

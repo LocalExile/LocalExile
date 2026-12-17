@@ -7,8 +7,8 @@ public static partial class Game
     internal const int CleaveBaseRadius = 20;
     const int CleaveNearbyRadius = 20;
     const int CleaveNearbyBonusLimit = 10;
-    const ushort VaalCleaveStolenModsBuffRow = 2138; // vaal_cleave_stolen_mods_buff
-    const ushort VaalCleaveExecutionerBuffRow = 2139; // vaal_cleave_executioner_buff
+    public const ushort VaalCleaveStolenModsBuffRow = 2138; // vaal_cleave_stolen_mods_buff
+    public const ushort VaalCleaveExecutionerBuffRow = 2139; // vaal_cleave_executioner_buff
 
     static readonly uint VaalCleaveStealModsOnKillStat = Stat.Of("vaal_cleave_steal_mods_on_kill");
     static readonly uint VaalCleaveExecutionerAoeStat = Stat.Of("vaal_cleave_executioner_area_of_effect_+%");
@@ -97,7 +97,8 @@ public static partial class Game
         double now = area.Time;
         int execMs = skill.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration);
         if (execMs <= 0) execMs = 20000;
-        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault);
+        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault)
+            / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         if (execSec > 0)
         {
             int aoeMore = skill.GetValueOrDefault(VaalCleaveExecutionerAoeStat);
@@ -119,19 +120,7 @@ public static partial class Game
         }
 
         if (victim.Rarity != MonsterRarity.Rare || skill.GetValueOrDefault(VaalCleaveStealModsOnKillStat) == 0) return;
-        var catalog = ItemsFor(player).Mods;
-        var eligible = StolenMods.EligibleAffixes(victim.Mods, catalog).ToArray();
-        if (eligible.Length == 0) return;
-        var stats = new Dictionary<uint, int>();
-        foreach (var affix in eligible)
-        {
-            if (catalog.ByHash(affix.Hash) is not { } mod) continue;
-            for (int i = 0; i < Math.Min(mod.Stats.Count, affix.Values.Count); i++)
-            {
-                uint id = mod.Stats[i].Id;
-                stats[id] = ActorScale.Saturate((long)stats.GetValueOrDefault(id) + affix.Values[i]);
-            }
-        }
+        var stats = VaalCleaveStolenStats(player, victim);
         if (stats.Count == 0) return;
         int stealMs = skill.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         if (stealMs <= 0) stealMs = 20000;
@@ -150,6 +139,22 @@ public static partial class Game
         stolen!.Until = now + stealSec;
         area.SetStatBuff(new EntityId(player.Id), stolen, stats);
         area.Buffs.Set(stolen.Owner, new(VaalCleaveStolenModsBuffRow, stolen.Owner, U68: Buff.Seconds(stealSec)));
+    }
+
+    public static Dictionary<uint, int> VaalCleaveStolenStats(Player player, SpawnedMonster victim)
+    {
+        var catalog = ItemsFor(player).Mods;
+        var stats = new Dictionary<uint, int>();
+        foreach (var affix in StolenMods.EligibleAffixes(victim.Mods, catalog))
+        {
+            if (catalog.ByHash(affix.Hash) is not { } mod) continue;
+            for (int i = 0; i < Math.Min(mod.Stats.Count, affix.Values.Count); i++)
+            {
+                uint key = mod.Stats[i].Id;
+                stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), affix.Values[i]);
+            }
+        }
+        return stats;
     }
 
     internal static bool VaalCleaveExecutionerCullingActive(Player player, double now) =>

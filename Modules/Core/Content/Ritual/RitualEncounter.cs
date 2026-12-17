@@ -41,8 +41,17 @@ public sealed class RitualEncounter
     const double ScanSeconds = 0.5;
     const double RevealSeconds = 0.25;
     const ushort WispMoveSkillId = 0x2909;
+    const ushort ColdBeamSkillId = 0x4000, DeathlyChillBuffRow = 1711;
     const double WispFirstMoveDelaySeconds = 1.5;
     static readonly string[] OwnerFlags = [MapOwnerFlag], NoFlags = [];
+
+    public sealed class CorpseReward(ItemCatalog.BaseType item, int monsterRow)
+    {
+        public ItemCatalog.BaseType Item { get; } = item;
+        public int MonsterRow { get; } = monsterRow;
+        public SpawnedMonster? Monster;
+        public bool Defeated;
+    }
 
     public sealed class Altar
     {
@@ -56,6 +65,7 @@ public sealed class RitualEncounter
         public bool Bottled;
         public readonly HashSet<uint> Tied = [];
         public readonly HashSet<uint> Dead = [];
+        public readonly List<CorpseReward> CorpseRewards = [];
         public readonly List<(string Path, MonsterRarity Rarity)> Credit = [];
         public readonly List<uint> Pools = [];
         public readonly List<(uint Pool, double At)> Faded = [];
@@ -95,6 +105,7 @@ public sealed class RitualEncounter
         public readonly List<uint> Daemons = [];
         public int DaemonsDue;
         public double NextHazardAt;
+        internal ColdBeam? Beam;
         public uint Wisp;
         public PlayerWalk? WispWalk;
         public double NextWispMoveAt;
@@ -109,9 +120,25 @@ public sealed class RitualEncounter
         public (int X, int Y)? WispPosition(double now) => Wisp != 0 ? WispWalk?.Position(now) : null;
     }
 
+    internal sealed record ColdBeam(uint Id, (int X, int Y) Origin, double StartsAt, int Count, double Rotation,
+        double DebuffSeconds, IReadOnlyDictionary<uint, int> Damage)
+    {
+        public readonly Dictionary<uint, double> NextDebuffAt = [];
+
+        public bool Touches((int X, int Y) cell, double now)
+        {
+            if (now < StartsAt) return false;
+            double x = cell.X - Origin.X, y = cell.Y - Origin.Y;
+            double angle = Math.IEEERemainder(Math.Atan2(y, x) - (now - StartsAt) * Rotation, Math.Tau / Count);
+            // shortcut: two-cell contact half-width until the beam bounds can be calibrated against the client.
+            return Math.Abs(Math.Sin(angle)) * Math.Sqrt(x * x + y * y) <= 2;
+        }
+    }
+
     public sealed class State
     {
         public readonly List<Altar> Altars = [];
+        public readonly Guid DeferredArea = Guid.NewGuid();
         public string Owner = "";
         public int Seed;
         public int Level;
@@ -125,6 +152,7 @@ public sealed class RitualEncounter
         // Cached area/Atlas/Scarab stats for this instance.
         public int TributePct;
         public int TributeMorePct;           // Immutable Dogma: map_ritual_tribute_+%_final_from_atlas_keystone
+        public int AstrolabeRewardPct;
         public int UniqueTributeMorePct;     // Answered Appeals: map_unique_monster_tribute_multiplier_final_+%
         public int AdditionalRerolls;        // map_ritual_additional_reward_rerolls
         public int FreeRerolls;              // map_ritual_number_of_free_rerolls
@@ -141,7 +169,7 @@ public sealed class RitualEncounter
         public int MaxAlivePct;              // map_ritual_maximum_monsters_alive_at_once_+%
         public int VesselDropChancePct;      // map_ritual_%_chance_to_drop_vessel_from_final_encounter
         public bool SpawnWisp;               // ritual_altars_spawn_wisp (ScarabRitual2)
-        public int ExtraCorpses;             // map_ritual_x_additional_itemised_corpses_encountered (ScarabRitual4)
+        public int FaridunRewardPct;         // map_ritual_faridun_%_chance_faridun_reward (Mirage)
         public bool OpenedWithBloodVessel;
         public int VesselCount;
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
@@ -155,6 +183,8 @@ public sealed class RitualEncounter
         // reroll for players who already received it.
         public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
+        public uint DirectionBeam;
+        public double DirectionBeamUntil;
         public double ScanAt;
         public double RevealAt;
         public Run? Run;
@@ -178,7 +208,7 @@ public sealed class RitualEncounter
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
 
-    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete";
+    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete", AltarsKey = "Ritual/altars";
     public bool AllAltarsCompleted(Player player) =>
         player.Instance?.ContentState.ContainsKey(AllAltarsCompleteKey) == true
         || Of(player) is { Done: true, Altars.Count: > 0 };
@@ -291,7 +321,9 @@ public sealed class RitualEncounter
         int campaignForced = RitualTables.CampaignForcedAltars(player.Layout.Id);
         if (!isMap)
         {
-            if (campaignForced > 0) return (1, campaignForced, "campaign MapActsRitualSpawn");
+            if (campaignForced > 0 && (CampaignForcedFlag(player.Layout.Id) is not { } usedFlag
+                || !ClientHasQuestFlag(player, usedFlag)))
+                return (1, campaignForced, "campaign MapActsRitualSpawn");
             return (0, 0, "campaign area without Ritual");
         }
         // 3. Map roll via native ExtraTerrainFeatures.LeagueCount (handles WorldAreaLeagueChances, Atlas, Scarabs, Secular Focus).
@@ -306,6 +338,13 @@ public sealed class RitualEncounter
             new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
             LeagueChances.Ritual), 0, "the area's roll");
     }
+
+    static string? CampaignForcedFlag(string areaId) => areaId switch
+    {
+        "1_2_8" => "ForcedRitualUsedNorthernForest",
+        "1_2_13" => "ForcedRitualUsedDreadThicket",
+        _ => null,
+    };
 
     public string? Populate(AreaPopulated area)
     {
@@ -375,12 +414,29 @@ public sealed class RitualEncounter
         string owner = instance.Map?.Owner is { Length: > 0 } mapOwner ? mapOwner : CharacterName(player);
         bool immutableDogma = S(Stat.AtlasKeystoneImmutableDogma) != 0;
         bool arbitraryTenets = S(Stat.AtlasKeystoneArbitraryTenets) != 0;
+        int astrolabeTier = S(Stat.MapAstrolabeRitualMonsterRewardAndDifficulty) * S(Stat.MapAtlasMissionNumCompletedMapsInRegion);
+        // Use the existing Runic Astrolabe tuning for each completed Shaped Region map.
+        int astrolabeRewardPct = astrolabeTier * 25;
+        var modSet = RitualTables.RuneModSet(rune, level);
+        if (astrolabeTier > 0)
+        {
+            var baseMods = modSet ?? MonsterModSet.None;
+            modSet = baseMods with
+            {
+                Effects = baseMods.Effects
+                    .Plus(MonsterModCatalog.EncounterLifeStat, astrolabeTier * 30)
+                    .Plus(Stat.DamagePlusPct, astrolabeTier * 20)
+                    .Plus(Stat.BaseItemFoundQuantityPlusPct, astrolabeRewardPct)
+                    .Plus(Stat.BaseItemFoundRarityPlusPct, astrolabeRewardPct),
+            };
+        }
         var state = new State
         {
             Owner = owner,
             Seed = area.Seed,
             Level = level,
-            ModSet = RitualTables.RuneModSet(rune, level),
+            ModSet = modSet,
+            AstrolabeRewardPct = astrolabeRewardPct,
             TributePct = S(Stat.MapRitualTributePlusPct),
             TributeMorePct = S(Stat.MapRitualTributePlusPctFinalFromAtlasKeystone) + (immutableDogma ? 100 : 0),
             UniqueTributeMorePct = S(Stat.MapUniqueMonsterTributeMultiplierFinalPlusPct),
@@ -399,7 +455,7 @@ public sealed class RitualEncounter
             MaxAlivePct = S(Stat.MapRitualMaximumMonstersAliveAtOncePlusPct),
             VesselDropChancePct = S(Stat.MapRitualPctChanceToDropVesselFromFinalEncounter),
             SpawnWisp = S(Stat.RitualAltarsSpawnWisp) > 0,
-            ExtraCorpses = Math.Max(0, S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered)),
+            FaridunRewardPct = Math.Clamp(S(Stat.MapRitualFaridunPctChanceFaridunReward), 0, 100),
             OpenedWithBloodVessel = vessels.Count > 0,
             VesselCount = vessels.Count,
             Area = player.Area,
@@ -417,14 +473,39 @@ public sealed class RitualEncounter
                 foreach (var m in v.Monsters)
                     if (byHash16.TryGetValue(m.VarietyHash, out var variety))
                         for (int c = 0; c < Math.Min((int)m.Count, 20); c++)
-                            state.VesselMonsters.Add((variety.Id, MonsterRarity.Normal));
+                            state.VesselMonsters.Add((variety.Id, m.SavedRarity is byte rarity
+                                && Enum.IsDefined((MonsterRarity)rarity) ? (MonsterRarity)rarity : MonsterRarity.Normal));
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
+        // Where the altars stand, kept with the instance's other encounters ("Ambush/boxes", "Essence/monoliths"): a JSON
+        // array of { X, Y } cells, absent in instances made before it was written. A Mirage's region takes them in, so all
+        // of them stand inside it, as in 3.30 (3.28's Favour multiplier for the altars a Mirage left out is not needed).
+        instance.ContentState[AltarsKey] = JsonSerializer.Serialize(cells.Select(c => new { c.X, c.Y }));
+        int extraCorpses = S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered);
+        if (extraCorpses > 0)
+        {
+            var catalog = ItemsFor(player);
+            var corpses = new List<(ItemCatalog.BaseType Item, int MonsterRow)>();
+            foreach (var row in ClientTables.TableOrEmpty("ItemisedCorpse"))
+            {
+                int monster = row.Int("MonsterVariety");
+                if (catalog.Row(row.Int("BaseItem")) is { Supported: true } item && item.DropLevel <= level
+                    && (uint)monster < (uint)Monsters.All.Count && Monsters.All[monster].Supported)
+                    corpses.Add((item, monster));
+            }
+            if (corpses.Count > 0)
+                foreach (var altar in state.Altars)
+                    for (int i = 0; i < extraCorpses; i++)
+                    {
+                        var (item, monster) = corpses[rng.Next(corpses.Count)];
+                        altar.CorpseRewards.Add(new(item, monster));
+                    }
+        }
         bool isOwner = IsOwner(player, state);
         if (isOwner)
         {
-            RitualFavours.TickDeferredCooldowns(player);
+            RitualFavours.AdvanceDeferredArea(state.Owner);
             state.OwnerDeferredApplied = true;
         }
         RitualFavours.EnsureOffers(player, state, includeDeferred: isOwner);
@@ -486,12 +567,24 @@ public sealed class RitualEncounter
 
     // ---- Entering & Re-entry Replay ------------------------------------------------------------------------------------
 
-    public void Leaving(Player player)
+    public async Task Leaving(Player player)
     {
         if (Of(player) is not { } state) return;
         lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
         lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+        if (state.Run is null) return;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Run is { } run && !HasLivingParticipant(player, state.Altars[run.Altar], player))
+                await Finish(player, state, run, failed: true);
+        }
+        finally { state.Gate.Release(); }
     }
+
+    bool HasLivingParticipant(Player player, Altar altar, Player? leaving = null) =>
+        InstanceClients(player).Any(p => p != leaving && Current(p) && p.PlayerLife > 0
+            && Distance(p.Walk.Position(AreaTime(p)), altar.Cell) <= RitualTables.RadiusCells);
 
     public async Task Entered(Player player)
     {
@@ -579,6 +672,12 @@ public sealed class RitualEncounter
                 run.AliveEntities.Remove(id);
             }
             run.Daemons.Clear();
+            if (run.Beam is not null)
+            {
+                run.Beam = null;
+                run.DaemonsDue = 0;
+                run.NextHazardAt = 0;
+            }
             double areaNow = AreaTime(player);
             var wispCell = run.WispWalk?.Position(areaNow) ?? state.Altars[run.Altar].Cell;
             ClearWispBlessings(player, run);
@@ -593,13 +692,16 @@ public sealed class RitualEncounter
 
     public async Task Advance(Player runner, double seconds)
     {
-        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || state.Done || !IsMonsterRunner(runner) || !Current(runner)) return;
+        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || !IsMonsterRunner(runner) || !Current(runner)) return;
         if (!await state.Gate.WaitAsync(0)) return;
         try
         {
-            if (state.Done || !Current(runner)) return;
-            await Sync(runner, state);
+            if (!Current(runner)) return;
             state.Now += Math.Max(0, seconds);
+            if (state.DirectionBeam != 0 && state.Now >= state.DirectionBeamUntil)
+                await ClearDirectionBeam(runner, state);
+            if (state.Done) return;
+            await Sync(runner, state);
             double now = AreaTime(runner);
             if (state.Now >= state.RevealAt && HasUnshownAltar(state.Altars))
             {
@@ -672,10 +774,8 @@ public sealed class RitualEncounter
             if (!ClientHasQuestFlag(peer, RitualFoundFlag)) flags.Add(RitualFoundFlag);
             if (!ClientHasQuestFlag(peer, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
             if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) flags.Add(RitualProgress1Flag);
-            if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(peer, "ForcedRitualUsedNorthernForest"))
-                flags.Add("ForcedRitualUsedNorthernForest");
-            else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(peer, "ForcedRitualUsedDreadThicket"))
-                flags.Add("ForcedRitualUsedDreadThicket");
+            if (CampaignForcedFlag(player.Layout.Id) is { } usedFlag && !ClientHasQuestFlag(peer, usedFlag))
+                flags.Add(usedFlag);
             if (flags.Count > 0) await SetQuestFlags(peer, flags);
         }
     }
@@ -724,6 +824,13 @@ public sealed class RitualEncounter
         SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob), log,
             wake: (blob[0] & 0x02) == 0, awaitBirth: false);
 
+    static async Task ClearDirectionBeam(Player player, State state)
+    {
+        if (state.DirectionBeam == 0) return;
+        await SendWorldRemoval(player, state.DirectionBeam, "0x2bd Ritual direction beam");
+        state.DirectionBeam = 0;
+    }
+
     static Task CreatePool(Player player, Altar altar, uint pool, (int X, int Y) at) =>
         Create(player, pool, PoolType, RitualWire.Pool(at, 0, altar.Interactable), $"0x2bb Ritual BloodPool 0x{pool:x} for 0x{altar.Interactable:x}");
 
@@ -750,15 +857,29 @@ public sealed class RitualEncounter
                 int row = pack[m];
                 var c = Snap(layout, (at.X + rng.Next(-RitualTables.GuardScatter, RitualTables.GuardScatter + 1),
                     at.Y + rng.Next(-RitualTables.GuardScatter, RitualTables.GuardScatter + 1))) ?? at;
-                // Promote first monster of pack 0 to Magic/Rare with ScarabRitual4 or naturally for richer tribute.
-                var rarity = p == 0 && m == 0 && state.ExtraCorpses > 0 ? MonsterRarity.Rare
-                    : m == 0 && rng.Next(4) == 0 ? MonsterRarity.Magic
-                    : MonsterRarity.Normal;
+                var rarity = m == 0 && rng.Next(4) == 0 ? MonsterRarity.Magic : MonsterRarity.Normal;
                 uint id = await Spawn(player, state, row, rarity, c, mine: false, rune: altar.Rune);
                 if (id == 0) continue;
                 state.Tie[id] = (k, Monsters.All[row].Id, rarity);
                 altar.Tied.Add(id);
             }
+        }
+        for (int i = 0; i < altar.CorpseRewards.Count; i++)
+        {
+            var reward = altar.CorpseRewards[i];
+            double angle = rng.NextDouble() * Math.Tau;
+            var proposed = ((int)Math.Round(altar.Cell.X + Math.Cos(angle) * RitualTables.GuardDistanceMin),
+                (int)Math.Round(altar.Cell.Y + Math.Sin(angle) * RitualTables.GuardDistanceMin));
+            var at = Snap(layout, proposed) ?? altar.Cell;
+            var variety = Monsters.All[reward.MonsterRow];
+            uint id = await SpawnEncounterMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100),
+                MonsterRarity.Rare, at.Item1, at.Item2, state.ModSet ?? MonsterModSet.None, () => Current(player), spawned =>
+                {
+                    if (player.Area.Monsters.TryGetValue(spawned, out var monster)) reward.Monster = monster;
+                });
+            if (id == 0) continue;
+            state.Tie[id] = (k, variety.Id, MonsterRarity.Rare);
+            altar.Tied.Add(id);
         }
     }
 
@@ -800,10 +921,29 @@ public sealed class RitualEncounter
             var altar = state.Altars[k];
             if (altar.Dead.Contains(id) || Alive(player, id)) continue;
             altar.Dead.Add(id);
+            if (player.Area.Monsters.TryGetValue(id, out var monster)
+                && Distance(monster.Walk.Position(AreaTime(player)), altar.Cell) > radius)
+                continue;
             (died ??= []).Add((k, path, rarity));
         }
         if (died is not null)
             foreach (var (k, path, rarity) in died) await Credit(player, state, k, path, rarity);
+
+        bool revealCorpse = false;
+        foreach (var altar in state.Altars)
+            foreach (var reward in altar.CorpseRewards)
+                if (!reward.Defeated && reward.Monster is { Dead: true, Life: 0 })
+                {
+                    reward.Defeated = true;
+                    reward.Monster = null;
+                    revealCorpse = true;
+                }
+        if (revealCorpse)
+        {
+            await RitualFavours.RevealForProgress(player, state, InstanceClients);
+            await Broadcast(player, RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state),
+                state.Altars.Count, state.Completed), "0x166 Ritual corpse favours");
+        }
     }
 
     async Task Credit(Player player, State state, int k, string path, MonsterRarity rarity)
@@ -1013,18 +1153,19 @@ public sealed class RitualEncounter
     {
         if (ItemsFor(player).Find(RitualTables.BloodFilledVesselId) is not { Supported: true } type) return null;
         var mvRows = ClientTables.TableOrEmpty("MonsterVarieties");
-        var counts = new Dictionary<ushort, int>();
-        foreach (var (path, _) in altar.Credit)
+        var counts = new Dictionary<(ushort Hash, MonsterRarity Rarity), int>();
+        foreach (var (path, rarity) in altar.Credit)
         {
             if (Monsters.Find(path) is not { } variety || variety.Row < 0 || variety.Row >= mvRows.Count) continue;
             if (mvRows[variety.Row].IntOrNull("HASH16") is not int hash16) continue;
-            ushort h = (ushort)hash16;
-            counts[h] = counts.GetValueOrDefault(h) + 1;
+            var key = ((ushort)hash16, rarity);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
         }
         var monsters = counts
             .OrderByDescending(kv => kv.Value)
             .Take(16)
-            .Select(kv => new RitualEncounterMonster(kv.Key, (ushort)Math.Clamp(kv.Value, 1, ushort.MaxValue)))
+            .Select(kv => new RitualEncounterMonster(kv.Key.Hash, (ushort)Math.Clamp(kv.Value, 1, ushort.MaxValue))
+                { SavedRarity = (byte)kv.Key.Rarity })
             .ToList();
         return ItemCatalog.Create(type) with
         {
@@ -1126,8 +1267,7 @@ public sealed class RitualEncounter
         }
         if (run.Arena.Abandoned(state.Now, occupied))
         {
-            await Retire(player, run, run.Alive.Keys.ToArray());
-            await Finish(player, state, run);
+            await Finish(player, state, run, failed: true);
             return;
         }
         if (!occupied) return;
@@ -1140,9 +1280,10 @@ public sealed class RitualEncounter
             await UpdateWispBlessings(player, run, areaNow);
         }
 
-        // 1. Daemon spawning & combat hazard pulses.
+        // 1. Daemon spawning and hazards.
         if (altar.Rune.Daemon is { Varieties.Count: > 0, EveryMs: > 0 } daemon)
         {
+            bool isColdBeam = daemon.Id is "ColdRotatingBeam" or "ColdRotatingBeamUber";
             while (run.DaemonsDue < Math.Max(1, daemon.Max) && t >= run.DaemonsDue * daemon.EveryMs / 1000.0)
             {
                 var spots = RitualTables.LocatorsOf(altar.Rune.Ao).Daemon;
@@ -1150,7 +1291,12 @@ public sealed class RitualEncounter
                 run.DaemonsDue++;
                 if (Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, xy), run.Arena) is not { } c) continue;
                 int row = daemon.Varieties[run.Rng.Next(daemon.Varieties.Count)];
-                if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
+                if (isColdBeam)
+                {
+                    run.Beam = await StartColdBeam(player, state, row, c, t);
+                    if (run.Beam is { } beam) run.Daemons.Add(beam.Id);
+                }
+                else if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
                     && RitualTables.IsMonsterType(variety)
                     && await Spawn(player, state, row, MonsterRarity.Normal, c, mine: true, rune: altar.Rune, altar: run.Altar) is uint monster and not 0)
                 {
@@ -1160,7 +1306,9 @@ public sealed class RitualEncounter
                 else if (await CreateDaemon(player, state, row, c) is uint id and not 0)
                     run.Daemons.Add(id);
             }
-            if (run.Daemons.Count > 0 && t >= run.NextHazardAt)
+            if (run.Beam is { } coldBeam && t >= coldBeam.StartsAt)
+                await StepColdBeam(player, altar, coldBeam, t);
+            if (!isColdBeam && run.Daemons.Count > 0 && t >= run.NextHazardAt)
             {
                 double period = Math.Clamp(daemon.EveryMs / 1000.0, 2.5, 6.0);
                 run.NextHazardAt = t + period;
@@ -1231,6 +1379,8 @@ public sealed class RitualEncounter
                 double gained = baseTribute * Math.Max(0, 100 + incPct) / 100.0;
                 if (state.TributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.TributeMorePct) / 100.0;
+                if (state.AstrolabeRewardPct > 0)
+                    gained *= (100 + state.AstrolabeRewardPct) / 100.0;
                 if (m.Rarity == MonsterRarity.Unique && state.UniqueTributeMorePct != 0)
                     gained *= Math.Max(0, 100 + state.UniqueTributeMorePct) / 100.0;
                 state.Tribute += (int)gained;
@@ -1261,11 +1411,47 @@ public sealed class RitualEncounter
                 altar.Faded.RemoveAt(i);
             }
         }
-        if (run.Next >= run.Monsters.Count && run.Alive.Count == 0 && run.Waves.Count > 0 && t >= first)
+        if (!HasLivingParticipant(player, altar))
+            await Finish(player, state, run, failed: true);
+        else if (run.Next >= run.Monsters.Count && run.Alive.Count == 0 && run.Waves.Count > 0 && t >= first)
             await Finish(player, state, run);
     }
 
     /// <summary>Executes the rune's daemon arena hazard (elemental/chaos/physical pulses, or golden coin tribute).</summary>
+    async Task<ColdBeam?> StartColdBeam(Player player, State state, int row, (int X, int Y) cell, double now)
+    {
+        if (row < 0 || row >= Monsters.All.Count
+            || Monsters.All[row] is not { Supported: true, GrantedEffects.Count: > 0 } variety) return null;
+        int effect = variety.GrantedEffects[0];
+        var catalog = SkillsFor(player);
+        byte level = (byte)Math.Clamp(state.Level, 1, 100);
+        if (!GolemData.TrySkill(catalog, effect, level, out var native)) return null;
+        var stats = native.Stats;
+        if (stats.GetValueOrDefault(Stat.ArchitectBloodBeamCount) is not (> 0 and var count)
+            || stats.GetValueOrDefault(Stat.ArchitectBloodBeamRotationPctPerSecond) is not (> 0 and var rotation)
+            || stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) is not (> 0 and var duration)
+            || stats.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) is not (> 0 and var damage)
+            || catalog.FindByRow(ColdBeamSkillId, effect, level, stats.Select(pair => (pair.Key, pair.Value)).ToArray()) is not { } skill)
+            return null;
+
+        uint id = await CreateDaemon(player, state, row, cell, blocking: false, skill: skill);
+        return id == 0 ? null : new(id, cell, now + catalog.CastTimeMs(effect) / 1000.0, count,
+            rotation * Math.Tau / 100, duration / 1000.0, new Dictionary<uint, int> { [Stat.BaseColdDamageTakenPerMinute] = damage });
+    }
+
+    async Task StepColdBeam(Player player, Altar altar, ColdBeam beam, double now)
+    {
+        foreach (var target in InstanceClients(player))
+        {
+            if (target.PlayerLife <= 0 || target.Immune || InGracePeriod(target)
+                || now < beam.NextDebuffAt.GetValueOrDefault(target.Id)) continue;
+            var at = target.Walk.Position(AreaTime(target));
+            if (Distance(at, altar.Cell) > RitualTables.RadiusCells || !beam.Touches(at, now)) continue;
+            await AddPlayerDebuff(target, DeathlyChillBuffRow, beam.Id, beam.Damage, beam.DebuffSeconds);
+            beam.NextDebuffAt[target.Id] = now + beam.DebuffSeconds / 2;
+        }
+    }
+
     async Task PulseDaemonHazard(Player player, State state, Altar altar, Run run)
     {
         string id = altar.Rune.Id;
@@ -1340,9 +1526,10 @@ public sealed class RitualEncounter
         if (removed) await SendRemainingMonsters(player);
     }
 
-    async Task Finish(Player player, State state, Run run)
+    async Task Finish(Player player, State state, Run run, bool failed = false)
     {
         var altar = state.Altars[run.Altar];
+        if (failed) await Retire(player, run, run.Alive.Keys.ToArray());
         altar.State = Done;
         state.Completed++;
 
@@ -1381,6 +1568,19 @@ public sealed class RitualEncounter
         foreach (var peer in InstanceClients(player))
             await SendCharacterStats(peer, PlayerStatChange.Build);
 
+        await ClearDirectionBeam(player, state);
+        if (state.Altars.Where(a => a.State < Done).MinBy(a => Distance(a.Cell, altar.Cell)) is { } next
+            && ClientTables.TableOrEmpty("MiscBeams").FirstOrDefault(r => r.TextOrNull("Id") == "RitualDirectionBeam")
+                is { Index: >= 0 and < ushort.MaxValue } beamRow)
+        {
+            var direction = new BeamEffectObject(altar.Cell.X, altar.Cell.Y, altar.Object,
+                next.Cell.X * BeamEffectObject.WorldPerCell, next.Cell.Y * BeamEffectObject.WorldPerCell,
+                next.Object, (ushort)beamRow.Index);
+            state.DirectionBeam = player.TakeObjectId();
+            state.DirectionBeamUntil = state.Now + 6;
+            await Create(player, state.DirectionBeam, BeamEffectObject.TypePath, direction.Blob(), "Ritual direction beam");
+        }
+
         // Final altar completion: Sacrificial Due Atlas passive (15% chance to drop a Blood-filled Vessel).
         bool allDone = state.Altars.All(a => a.State >= Done);
         if (allDone)
@@ -1388,9 +1588,12 @@ public sealed class RitualEncounter
             state.Done = true;
             if (state.Altars.Count > 0 && MapModsOf(player)?.Get(Stat.MapReliquaryMustCompleteRituals) > 0)
                 player.Instance.ContentState.TryAdd(AllAltarsCompleteKey, "1");
-            if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
+            if (!failed && state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
+            {
+                altar.Bottled = true;
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
+            }
             foreach (var peer in InstanceClients(player))
                 if (!ClientHasQuestFlag(peer, "RitualCompleteAll"))
                     await SetQuestFlags(peer, ["RitualCompleteAll"]);
@@ -1651,7 +1854,8 @@ public sealed class RitualEncounter
         run.NextWispMoveAt = AreaTime(player) + WispFirstMoveDelaySeconds;
     }
 
-    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell, bool blocking = true)
+    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell, bool blocking = true,
+        GrantedSkill? skill = null)
     {
         var all = Monsters.All;
         if (row < 0 || row >= all.Count || all[row] is not { Supported: true } variety || !InMap(player.Layout, cell)) return 0;
@@ -1682,13 +1886,22 @@ public sealed class RitualEncounter
         }
         uint id = player.TakeObjectId();
         state.Mine.Add(id);
-        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine)
+        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
+            Skills: skill is null ? null : [skill])
         {
             Blocking = blocking,
         }.Blob();
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob),
-            $"0x2bb Ritual daemon 0x{id:x} {variety.Id.Split('/')[^1]}", wake: true, awaitBirth: false);
-        return id;
+        bool created = await SendWorldCreate(player, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob),
+            $"0x2bb Ritual daemon 0x{id:x} {variety.Id.Split('/')[^1]}", wake: true, awaitBirth: false,
+            afterCreation: skill is null ? null : () =>
+            [
+                InstanceProtocol.ActionStarted(id, cell.X, cell.Y, cell.X + 1, cell.Y, skill.Id,
+                    player.NextActionSequence(), player.MonsterOrderFlags)
+            ]);
+        if (created) return id;
+        state.Mine.Remove(id);
+        return 0;
     }
 
     static bool Alive(Player player, uint id) =>

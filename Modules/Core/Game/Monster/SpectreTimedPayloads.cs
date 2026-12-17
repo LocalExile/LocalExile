@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int SpectreIceRuneTrap = 8464;
     const int SpectreCausticTrap = 2146;
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
@@ -139,6 +140,32 @@ public static partial class Game
     static bool ReleaseSpectreTimedPayloadLocked(Player player, GolemState.Golem spectre, GolemState.Action action, double now)
     {
         int effect = action.Ability.Effect;
+        if (effect is 5276 or 5285)
+        {
+            var ability = action.Ability;
+            int Own(uint key) => GolemStat(ability.Stats, key);
+            int count = Math.Clamp(1 + Own(Stat.NumberOfAdditionalArrows)
+                + spectre.Monster.Effects[Stat.NumberOfAdditionalArrows], 1, 16);
+            double spacing = Math.Max(0, Own(Stat.BlastRainArrowDelayMs)) / 1000d;
+            const double fallTime = .35;
+            var points = RainLandings("BlastRain", ProjectileSession.Vector(action.Aim), count,
+                Math.Max(0, ability.Radius - 1), [], AreaRng(player));
+            for (int i = 0; i < points.Count; i++)
+            {
+                var cell = ((int)Math.Round(points[i].X), (int)Math.Round(points[i].Y));
+                double due = now + fallTime + i * spacing;
+                spectre.Pulses.Add(new(ability, cell, due, 1, Once: true) { Next = due });
+            }
+            return true;
+        }
+        if (effect == SpectreIceRuneTrap)
+        {
+            var ability = action.Ability;
+            var attack = ability.Attack with { Effect = effect };
+            ProjectilesFor(player).Enqueue(() => ThrowMonsterTraps(player, spectre.Id, spectre.Monster,
+                attack, attack, action.Aim, (spectre, ability)));
+            return true;
+        }
         if (effect == SpectreCausticTrap)
         {
             var ability = action.Ability;
@@ -170,11 +197,22 @@ public static partial class Game
             ProjectilesFor(player).ReleaseSpectreFrostBomb(spectre, action.Ability, action.Aim);
             return true;
         }
-        if (effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation or SpectreDelayedBlast)) return false;
+        bool stormCall = effect is 3062 or 3063;
+        if (!stormCall && effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation or SpectreDelayedBlast)) return false;
         if (!GolemCurrent(player, spectre)) return true;
         var markers = SpectreTimedPayloads.GetOrCreateValue(spectre);
         int group = ++markers.Group;
         var at = action.Aim;
+        if (stormCall)
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double delay = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => spectre.Monster.Effects[key], Own);
+            var (loop, _) = StormCallArt(Own(Stat.SkillArtVariation));
+            System.Diagnostics.Debug.Assert(Own(Stat.BaseSkillEffectDuration) == 1000);
+            Place(at, effect, delay, loop ?? "Metadata/Effects/Spells/monsters_effects/storm_call/stormcall_idle.ao",
+                duration: Math.Max(MarkerLifetime, delay + 1));
+            return true;
+        }
         if (effect == CannibalCremation)
         {
             var ability = action.Ability;

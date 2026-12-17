@@ -256,6 +256,12 @@ public sealed class SkillCatalog
         void Put(uint name, int value) { if (name is var k) stats[k] = value; }
     }
 
+    public double FractionalQualityStat(int effect, int quality, uint stat) =>
+        quality > 0 && _tables is { } tables && tables.Quality.TryGetValue(effect, out var rows)
+            ? rows.Where(row => (uint)row.Item1 + 1 == stat)
+                .Sum(row => (long)row.Item2 * quality % 1000) / 1000d
+            : 0;
+
     /// <summary>
     /// A skill's base hit damage by type, from its per-level stats (<c>spell_minimum_base_fire_damage</c> and so on).
     /// The packet keeps the types separate so conversion and mitigation can be applied per type. Added damage and

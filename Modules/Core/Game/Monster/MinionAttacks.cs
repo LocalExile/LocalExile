@@ -19,6 +19,10 @@ public static partial class Game
     internal static void TrackFriendlyAttackDamage(MonsterAttack attack, DamagePacket raw, MonsterModEffects mods,
         byte level, double effectiveness) =>
         FriendlyAttackDamageInputs.Add(attack, new(raw, mods, level, effectiveness));
+    public static void SetInitialAlliedFighterTarget(SpawnedMonster fighter, SpawnedMonster target) =>
+        InitialAlliedFighterTargets.AddOrUpdate(fighter, target);
+
+    static readonly RuleTable<SpawnedMonster, SpawnedMonster> InitialAlliedFighterTargets = new();
 
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire = default, int damageIncrease = 0)
@@ -52,6 +56,37 @@ public static partial class Game
     /// effect. The server's hit stays the swing's; the action only shows it. Takes the place of
     /// <see cref="MinionContactArt"/> for the same swing.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ushort> MinionContactSkill = new();
+
+    // Contact damage can include extra components added after the attack was built.
+    // Check the final packet before mitigation, keeping non-damaging hit effects intact.
+    static DamagePacket LimitMonsterHitTypes(DamagePacket hit, MonsterAttack attack, MonsterModEffects effects,
+        IReadOnlyDictionary<uint, int>? skill = null, bool? offHand = null)
+    {
+        if (effects.Stats.Count == 0 && skill is not { Count: > 0 }) return hit;
+        int Get(uint key) => effects[key] != 0 || (skill?.GetValueOrDefault(key) ?? 0) != 0 ? 1 : 0;
+        int excluded = 0;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            if (hit[type].IsZero) continue;
+            if (DamageStats.HitProhibited(type, Get, attack.Spell, attack.Secondary)
+                || !attack.Spell && !attack.Secondary && offHand is bool off && HandProhibited(type, off))
+                excluded |= 1 << (int)type;
+        }
+        return excluded == 0 ? hit : hit.Select((type, range) => (excluded & (1 << (int)type)) != 0 ? default : range);
+
+        bool HandProhibited(DamageType type, bool off) =>
+            Get(off ? Stat.BaseDealNoOffHandDamage : Stat.BaseDealNoMainHandDamage) != 0
+            || Get(off ? Stat.DealNoOffHandDamage : Stat.DealNoMainHandDamage) != 0
+            || Get(type switch
+            {
+                DamageType.Physical => off ? Stat.DealNoOffHandPhysicalDamage : Stat.DealNoMainHandPhysicalDamage,
+                DamageType.Fire => off ? Stat.DealNoOffHandFireDamage : Stat.DealNoMainHandFireDamage,
+                DamageType.Cold => off ? Stat.DealNoOffHandColdDamage : Stat.DealNoMainHandColdDamage,
+                DamageType.Lightning => off ? Stat.DealNoOffHandLightningDamage : Stat.DealNoMainHandLightningDamage,
+                DamageType.Chaos => off ? Stat.DealNoOffHandChaosDamage : Stat.DealNoMainHandChaosDamage,
+                _ => 0u,
+            }) != 0;
+    }
 
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
@@ -128,12 +163,14 @@ public static partial class Game
         var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
         double nearestPick = double.MaxValue;
+        InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
             if (targetId == id || !MinionMayTarget(t)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
-            bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
+            bool prey = ReferenceEquals(initial, t) && d <= range
+                || stats is not null && IsPrey(player, stats, targetId, t, now);
             if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
@@ -197,6 +234,54 @@ public static partial class Game
             ? rolled : DamagePacket.Of(DamageType.Cold, cold);
     }
 
+    // Melee splash shares a supported ability. Piercing and split shots share a launch snapshot.
+    static readonly RuleTable<object, SkillCriticalRoll> BeastChargeUses = new();
+
+    static void RecoverBeastLifeLocked(Player player, BeastCompanions.ActiveBeast beast, long gain)
+    {
+        var m = beast.Monster;
+        uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+        if (m.Life >= ceiling) return;
+        m.Life = (uint)Math.Min(ceiling, m.Life + gain);
+        if (m.Life == m.MaxLife && !KeepsMinionLifeLeech(m)) MonsterLifeLeeches.Remove(m);
+        player.Minions.OutputQueue.Add(new([], null, beast.Id, m, PlayerMinions.OutputKind.Life));
+    }
+
+    static void BeastChargesOnContact(Player player, BeastCompanions.ActiveBeast beast, SpawnedMonster target,
+        MonsterModEffects effects, GolemState.Ability ability, object action, bool melee, bool critical,
+        Random random, double now)
+    {
+        bool primary = !BeastChargeUses.TryGetValue(action, out var use);
+        if (primary) BeastChargeUses.Add(action, use = new(0));
+        var hit = CompanionCharges.ChargeHit(beast.Id, beast.Monster, target, ability.Stats,
+            ability.Attack.Spell, melee, critical, primary, use, now);
+        ApplyBeastChargeEvent(player, beast, effects, hit, random, now);
+        var at = beast.Monster.Walk.Position(now);
+        AllyGrantsNearbyChargesLocked(player, beast.Id, effects, at, now, random, kill: false);
+        if (target.Life == 0)
+        {
+            ApplyBeastChargeEvent(player, beast, effects, CompanionCharges.ChargeKill(target, ability.Stats, now), random, now);
+            AllyGrantsNearbyChargesLocked(player, beast.Id, effects, at, now, random, kill: true);
+            BeastKillBuffs(player, beast, effects, random, now);
+        }
+    }
+
+    static void ApplyBeastChargeEvent(Player player, BeastCompanions.ActiveBeast beast, MonsterModEffects effects,
+        ChargeEvent trigger, Random random, double now)
+    {
+        foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], default, random))
+            ApplyBeastChargeGain(player, beast, gain, now);
+    }
+
+    static void ApplyBeastChargeGain(Player player, BeastCompanions.ActiveBeast beast, ChargeGains.Gain gain, double now)
+    {
+        if (gain.Count < 0)
+            LoseBeastChargesLocked(player, beast, gain.Type,
+                gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
+        else
+            GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
+    }
+
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
@@ -211,7 +296,13 @@ public static partial class Game
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
         bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
-        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        // Another contact may have granted a charge after the last companion tick.
+        if (activeBeast) RefreshBeastModifiers(player, player.Beasts.Active!, now);
+        bool attackHit = !a.Spell && !a.Secondary;
+        if (attackHit && t.Effects[Stat.AttacksNeverHitYou] != 0) return null;
+        if ((m.TemporarilyAllied || activeBeast) && attackHit && !TargetCannotEvade(t.Effects.Stats)
+            && !AttackAccuracyProfile.AlwaysHits(m.Effects.Stats, beastAttack?.Stats)
+            && !TauntPreventsAttackEvasion(player, t, now))
         {
             bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
             int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy
@@ -221,11 +312,10 @@ public static partial class Game
         }
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
-        bool markedByBeast = beast is not null && TargetStateModifiers.CannotBeBlockedOrSuppressed(
-            t, now, id, m.Effects.Stats, supported?.Stats);
-        bool blocked = !a.Secondary && !markedByBeast && (beast is not null && supported is not null
-            ? MonsterBlocks(t, random, a.Spell, now, beast.Own, m.Effects.Stats, projectileContact, id)
-            : MonsterBlocks(t, random, spell: a.Spell));
+        bool cannotBlockOrSuppress = a.CannotBeBlockedDodgedOrSuppressed
+            || TargetStateModifiers.CannotBeBlockedOrSuppressed(t, now, id, m.Effects.Stats, supported?.Stats);
+        bool blocked = !a.Secondary && !cannotBlockOrSuppress && MonsterBlocks(t, random, a.Spell, now,
+            beast is not null && supported is not null ? beast.Own : supported?.Stats, m.Effects.Stats, projectileContact, id);
         double baseStunSeconds = 0;
         if (supported is not null)
         {
@@ -286,7 +376,6 @@ public static partial class Game
                 && !a.Spell && !a.Secondary && MinionMelee(player, supported);
             recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(beast, supported.Effect, now) : 0;
             if (controlledBlaze) ailmentFactor *= ControlledBlazeDamageFactor(beast.Own, recentIgnites);
-            ailmentFactor *= 1 + .04 * frenzy;
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
@@ -296,7 +385,7 @@ public static partial class Game
             critical = CanCritTarget(t, effects.Stats, now) && !GolemCannotCrit(supported, m.Mods)
                 && (effects[Stat.AlwaysCrit] != 0 || AlwaysCritShockedTarget(t, effects.Stats, supported.Stats, now)
                     || roll < GolemCriticalChanceCore(supported, m.Mods,
-                        ActorScale.Saturate(against.CritChanceIncreased + MinionPowerChargeCritIncrease * powerCharges
+                        ActorScale.Saturate(against.CritChanceIncreased
                             + IcicleMineCriticalChance(t, now) + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct)),
                         ActorScale.Saturate(against.BaseCritPermyriad + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
                         against.CritChanceMoreFactor) + BrittleCriticalChance(t, now));
@@ -344,6 +433,7 @@ public static partial class Game
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
         bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
+        rolled = LimitMonsterHitTypes(rolled, a, effects, supported?.Stats);
         int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
         DamagePacket mitigated;
         HitTakenRules takenRules;
@@ -351,7 +441,7 @@ public static partial class Game
         if (beast is not null && supported is not null)
         {
             (damage, _, mitigated, takenRules) = ResolveMinionDamage(beast, supported, profile, beast.Own, beast.Player,
-                t, now, rolled, critical, markedByBeast, against, ensnaredTaken, random);
+                t, now, rolled, critical, cannotBlockOrSuppress, against, ensnaredTaken, random);
         }
         else
         {
@@ -363,7 +453,9 @@ public static partial class Game
                 cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
                 invertElemental: invert);
             bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
-            damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
+            damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random,
+                cannotSuppress: cannotBlockOrSuppress || m.Effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                    || (supported?.Stats.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
@@ -378,6 +470,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(t).Current > 0,
         };
+        if (beast is not null && supported is not null)
+            stun = AllyStunModifiers(stun, effects, supported.Stats, MonsterLifeIsFull(t, t.Life), critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);
@@ -411,11 +505,16 @@ public static partial class Game
         var ailmentHit = supported is not null && beast is not null
             ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, targetWasFullLife, chaosDamage,
                 key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
-            : default;
+            : m.TemporarilyAllied
+                ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell && !a.Secondary,
+                    critical, targetWasFullLife, chaosDamage, key => ActorScale.Saturate((long)effects[key]
+                        + (a.Ailments.SourceStats?.Invoke(key) ?? 0)))
+                : default;
         var curseStats = beast is not null && !a.Spell && !a.Secondary && damage > 0 && t.HasCurses
             ? t.Curses.StatsAt(now) : null;
         bool canRecover = beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife;
         double beastLeech = canRecover && !Enervated(m, now)
+            && effects[Stat.KeystoneGhostReaver] == 0 && effects[Stat.LeechEnergyShieldInsteadOfLife] == 0
             && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
             && (effects[Stat.CannotLeechWhenOnLowLife] == 0 || !MonsterOnLowLife(m))
             ? MinionHitLeech(profile?.Recovery, t, now, mitigated, damage, critical,
@@ -431,18 +530,33 @@ public static partial class Game
             long gain = LifeRecovery.NonLeechBlocked(key => effects[key]) ? 0
                 : MinionLifeOnHit(player, beast, profile?.Recovery, targetId, t, now,
                     curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+            if (hit.Life == 0 && t.Hostile && !LifeRecovery.NonLeechBlocked(key => effects[key]))
+            {
+                var curse = t.CurseStatsAtDeath ?? t.ExistingCurses?.StatsAt(now);
+                gain += Math.Max(0, curse?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
+                gain += MinionLifeOnKill(player, beast, t, now);
+            }
             if ((gain > 0 || beastLeech > 0) && player.Beasts.Active is { } recipient && recipient.Id == id
                 && ReferenceEquals(recipient.Monster, m) && HasSourceValidBeastMinion(player))
             {
-                uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
-                if (gain > 0 && m.Life < ceiling)
-                {
-                    m.Life = (uint)Math.Min(ceiling, m.Life + gain);
-                    if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
-                    player.Minions.OutputQueue.Add(new([], null, id, m, PlayerMinions.OutputKind.Life));
-                }
+                if (gain > 0) RecoverBeastLifeLocked(player, recipient, gain);
                 // BeastSupportedAttack rebuilds its combat inputs on every hit. Keep recovery on the persistent body.
-                if (beastLeech > 0 && m.Life < m.MaxLife) GrantMonsterLifeLeech(m, now, beastLeech);
+                if (beastLeech > 0 && m.Life < m.MaxLife)
+                {
+                    double common = effects[Stat.LeechIsInstant] != 0 ? 100 : effects[Stat.LeechPctIsInstant];
+                    double power = (double)(profile?.Recovery?.InstantLeechPerEnemyPower ?? 0) * WarcryPower(t.Rarity);
+                    double pct = InstantMinionLifeLeech(effects, profile?.Recovery, critical, melee, false, false, common, power);
+                    double instant = GrantMonsterLifeLeech(m, now, beastLeech, pct);
+                    if (instant > 0 && effects[Stat.KeystoneStrengthOfBlood] == 0
+                        && m.Life < MonsterRecoveryCeiling(m, m.Life, m.MaxLife))
+                    {
+                        double total = RecoveryPool.SnapWholePoint(m.Regen + instant);
+                        long whole = (long)total;
+                        m.Regen = total - whole;
+                        if (whole > 0) RecoverBeastLifeLocked(player, recipient, whole);
+                        if (m.Life >= MonsterRecoveryCeiling(m, m.Life, m.MaxLife)) m.Regen = 0;
+                    }
+                }
             }
         }
         if (leeches)
@@ -462,22 +576,30 @@ public static partial class Game
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
-            if (critical && !t.Invulnerable && player.Beasts.Active is { } powerBeast
-                && powerBeast.Id == id && ReferenceEquals(powerBeast.Monster, m)
-                && RandomRolls.Chance(GolemStat(beast.Own, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
-                GrantBeastChargeLocked(player, powerBeast, ChargeType.Power, 1, now);
-            if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
+            if (!t.Invulnerable && player.Beasts.Active is { } sourceBeast
+                && sourceBeast.Id == id && ReferenceEquals(sourceBeast.Monster, m))
+                BeastChargesOnContact(player, sourceBeast, t, effects, supported,
+                    projectileContact ? a : beastAttack ?? supported, melee, critical, random, now);
+            if (player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
             {
-                // The support is linked to the summon, not the monster's native attack.
-                var summon = SupportedSkill(player, active.SourceSkill).Stats;
-                int gain = GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
-                    : GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStunPct);
-                if (gain > 0)
-                    stun = stun with { OnStun = () =>
-                    {
-                        if (ReferenceEquals(player.Beasts.Active, active) && !m.Dead && RandomRolls.Chance(gain, 100, random))
-                            GrantBeastChargeLocked(player, active, ChargeType.Endurance, 1, now);
-                    } };
+                // Only a successful stun grants charges. A support on the summon may already be
+                // in the body stats, so use the source gem only for missing support values.
+                var summon = melee ? SupportedSkill(player, active.SourceSkill).Stats : null;
+                int Skill(uint key)
+                {
+                    if (summon is not null && effects[key] == 0
+                        && key is Stat.GainEnduranceChargeOnMeleeStun or Stat.GainEnduranceChargeOnMeleeStunPct)
+                        return GolemStat(summon, key);
+                    return GolemStat(supported.Stats, key);
+                }
+                int gain = stun.LifeGainedOnStun;
+                stun = stun with { OnStun = () =>
+                {
+                    if (!ReferenceEquals(player.Beasts.Active, active) || m.Dead || m.Life == 0) return;
+                    ApplyBeastChargeEvent(player, active, effects, new ChargeEvent.Stun(melee, Skill), random, now);
+                    if (gain > 0 && HasSourceValidBeastMinion(player) && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
+                        RecoverBeastLifeLocked(player, active, gain);
+                } };
             }
             PhantasmsOnHitLocked(player, t, beast.Source, now, random, beast);
             if (feedingFrenzy && (t.Life < lifeBefore || shieldBefore > 0 && MonsterEnergyShieldOf(t).Current < shieldBefore))
@@ -490,15 +612,22 @@ public static partial class Game
                         origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => ailmentHit.Adjust(stat, PanelStats.Of(stat, Raw));
-                if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                if (damage > 0)
+                {
+                    MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                    ExposureOnHitLocked(t, Get, mitigated, now, random, null, recordPlayerEvent: false);
+                }
                 double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
                     ? SkillArea.Modifier(Raw, a.Spell) : 1;
                 int blindChilled = Get(Stat.BlindChilledEnemiesOnHitPct);
                 if (blindChilled != 0 && t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0) blindChilled = 0;
                 t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
+                if (damage > 0 && mitigated.MinTotal > 0)
+                    AlternateAilmentsOnHitLocked(t, mitigated.Scale(damage / mitigated.MinTotal), critical, now,
+                        Get, random, attack: !a.Spell && !a.Secondary, source: id);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
-                WitherOnHitLocked(t, Get, now, random);
+                WitherOnHitLocked(t, Get, now, random, id);
                 var blind = BlindHitInput.Capture(Get);
                 if (blindChilled != 0) blind = blind with { GlobalChance = ActorScale.Saturate((long)blind.GlobalChance + blindChilled) };
                 InflictMonsterBlind(player, targetId, t, now, blind, a.Spell, critical, random, ownerStats: null);
@@ -517,7 +646,41 @@ public static partial class Game
             }
         }
         else if (m.TemporarilyAllied && !t.Dead && damage > 0)
-            t.Ailments.Inflict(mitigated, false, AilmentThresholdOf(t), now, stat => MonsterHitAilmentStat(effects, stat), stat => t.Effects[stat], random);
+        {
+            // Conversion changes allegiance, but the ally still uses its own skill and monster modifiers.
+            var settings = MergeMonsterModAilments(a.Ailments, m);
+            Func<uint, int> sourceStat = settings.SourceStat;
+            int Get(uint key) => ailmentHit.Adjust(key, key switch
+            {
+                Stat.ChanceToFreezePct => settings.FreezeChance,
+                Stat.ChanceToShockPct => settings.ShockChance,
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.NeverChill when settings.NeverChill => 1,
+                Stat.NeverShock when settings.NeverShock => 1,
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
+                _ => PanelStats.Of(key, sourceStat),
+            });
+            int ContactStat(uint key)
+            {
+                int native = key switch
+                {
+                    Stat.MaimOnHitPct => a.MaimChance,
+                    Stat.GlobalChanceToBlindOnHitPct => a.BlindChance,
+                    Stat.BaseInflictFireExposureOnHitPctChance => a.FireExposureChance,
+                    _ => 0,
+                };
+                // Some monster kits store the same skill chance on both the action and its stat reader.
+                return ailmentHit.Adjust(key, native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
+                    ? ActorScale.Saturate((long)sourceStat(key) + native) : sourceStat(key));
+            }
+            ExposureOnHitLocked(t, ContactStat, mitigated, now, random, null, recordPlayerEvent: false);
+            AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, ContactStat, random, id);
+            t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
+            AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);
+        }
         return new(hit, damage, HitCode(mitigated), critical, knockedBack, stun);
     }
 

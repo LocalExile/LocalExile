@@ -109,13 +109,14 @@ public static class SanctumRelics
         InventoryItem? uniqueEntry = null;
 
         // Only relics placed in the altar count (retail): a carried relic is neither used nor consumed.
+        var items = ItemsFor(player);
         var inv = ItemsOf(player);
         var relicEntries = new List<InventoryItem>();
         foreach (byte invId in new[] { RelicAltarInventoryId, SpecialRelicInventoryId })
         {
             foreach (var entry in inv.Items(invId))
             {
-                var bt = Items.ByHash(entry.Item.TypeHash);
+                var bt = items.ByHash(entry.Item.TypeHash);
                 if (bt is null || !bt.Id.StartsWith("Metadata/Items/Relics/SanctumRelic", StringComparison.OrdinalIgnoreCase))
                     continue;
 
@@ -123,7 +124,7 @@ public static class SanctumRelics
                 {
                     if (uniqueName is null)
                     {
-                        uniqueName = ResolveUniqueName(entry.Item);
+                        uniqueName = ResolveUniqueName(entry.Item, items);
                         uniqueEntry = entry;
                     }
                     continue;
@@ -137,63 +138,70 @@ public static class SanctumRelics
 
         bonuses.EquippedRelicCount = relicEntries.Count;
         foreach (var entry in relicEntries)
-            ApplyRelicMods(entry.Item, bonuses);
+            ApplyRelicMods(entry.Item, items.Mods, bonuses);
 
         return (bonuses, uniqueName, uniqueEntry);
     }
 
-    static string? ResolveUniqueName(Item item)
+    static string? ResolveUniqueName(Item item, ItemCatalog items)
     {
         if (!string.IsNullOrWhiteSpace(item.CustomName)) return item.CustomName;
         var modIds = item.Mods
-            .Select(m => Items.Mods.ByHash(m.Hash)?.Id)
+            .Select(m => items.Mods.ByHash(m.Hash)?.Id)
             .Where(id => !string.IsNullOrEmpty(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (modIds.Contains("SanctumUniqueRelicOriginalSin")) return SanctumTables.OriginalScriptureName;
-        var def = Uniques.All.FirstOrDefault(d => Items.Find(d.BaseTypeId) is { } bt && bt.Hash == item.TypeHash
+        var def = Uniques.All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } bt && bt.Hash == item.TypeHash
             && d.Mods.Length > 0 && d.Mods.Any(modIds.Contains));
         return def?.Name;
     }
 
-    static void ApplyRelicMods(Item relic, SanctumRun.RelicBonuses b)
+    /// <summary>Adds a Relic's modifiers to <paramref name="b"/>, each by its own stat.</summary>
+    static void ApplyRelicMods(Item relic, ModCatalog mods, SanctumRun.RelicBonuses b)
     {
         foreach (var mod in relic.Mods)
         {
-            if (Items.Mods.ByHash(mod.Hash) is not { } def) continue;
-            string id = def.Id;
-            int v0 = mod.Values.Count > 0 ? mod.Values[0] : 0;
-
-            if (def.Stats.Count == 0) continue;
-            switch (def.Stats[0].Id)
+            if (mods.ByHash(mod.Hash) is not { } def) continue;
+            for (int i = 0; i < def.Stats.Count && i < mod.Values.Count; i++)
             {
-                case Stat.SanctumStartingMaxResolvePlus: b.MaxResolve += v0; continue;
-                case Stat.SanctumStartingMaxResolvePlusPct: b.StartingMaxResolvePct += v0; continue;
-                case Stat.SanctumStartingShield: b.StartingInspiration += v0; continue;
-                case Stat.SanctumGainMaxResolveOnBossKill: b.MaxResolveOnBossKill += v0; continue;
-                case Stat.SanctumGainMaxResolveOnFountainUse: b.MaxResolveOnFountainUse += v0; continue;
-                case Stat.MapSanctumAvoidResolveDamageFromProjectileHitsPlusPct: b.ProjectileResolveAvoidancePct += v0; continue;
+                int value = mod.Values[i];
+                switch (def.Stats[i].Id)
+                {
+                    case Stat.SanctumStartingMaxResolvePlus: b.MaxResolve += value; break;
+                    case Stat.SanctumStartingMaxResolvePlusPct: b.StartingMaxResolvePct += value; break;
+                    case Stat.SanctumGainMaxResolveOnBossKill: b.MaxResolveOnBossKill += value; break;
+                    case Stat.SanctumGainMaxResolveOnFountainUse: b.MaxResolveOnFountainUse += value; break;
+                    case Stat.SanctumHealOnBossKill: b.ResolveOnBossKill += value; break;
+                    case Stat.SanctumHealOnFountainUse: b.ResolveOnFountainUse += value; break;
+                    case Stat.SanctumHealOnRoomCompletion: b.ResolveOnRoomCompletion += value; break;
+                    case Stat.SanctumHealthRecoveryPlusPct: b.IncreasedResolveRecoveryPct += value; break;
+                    case Stat.SanctumStartingShield: b.StartingInspiration += value; break;
+                    case Stat.GainSanctumShieldAtStartOfEachFloor: b.InspirationAtStartOfFloor += value; break;
+                    case Stat.GainSanctumShieldOnGainingCurse: b.InspirationOnAffliction += value; break;
+                    case Stat.SanctumAvoidAfflictionChancePct: b.AvoidAfflictionChancePct += value; break;
+                    case Stat.SanctumStartingGold: b.StartingAureus += value; break;
+                    case Stat.GainXSanctumGoldOnRoomCompletion: b.AureusOnRoomCompletion += value; break;
+                    case Stat.SanctumMonsterDoubleGoldPct: b.MonsterDoubleAureusChancePct += value; break;
+                    case Stat.SanctumChestDoubleGoldPct: b.ChestDoubleAureusChancePct += value; break;
+                    case Stat.SanctumMerchantAdditionalOptions: b.AdditionalMerchantChoices += value; break;
+                    case Stat.SanctumMerchantGoldCostPlusPct: b.ReducedMerchantPricesPct -= value; break;
+                    case Stat.SanctumMapRevealExtraRoomEachFloor: b.AdditionalRoomsRevealed += value; break;
+                    case Stat.MapSanctumRelicDropChancePlusPct: b.IncreasedRelicQuantityPct += value; break;
+                    case Stat.MapSanctumAvoidResolveDamageFromProjectileHitsPlusPct: b.ProjectileResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumAvoidResolveDamageFromMeleeHitsPlusPct: b.MeleeResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumAvoidResolveDamageIfHitRecentlyChancePct: b.RecentlyHitResolveAvoidancePct += value; break;
+                    case Stat.MapSanctumResolveDamageReductionBasedOnPlusPctOfArmour: b.MitigationArmourPct += value; break;
+                    case Stat.MapSanctumResolveDamageReductionDoubledWhenHitChancePct: b.DoubleMitigationChancePct += value; break;
+                    case Stat.MapSanctumResolveAegisAbsorptionPlusPct: b.IncreasedResolveAegisPct += value; break;
+                    case Stat.MapSanctumResolveAegisRecoveryRatePlusPct: b.AegisRecoveryRatePct += value; break;
+                    case Stat.MapSanctumMonsterDamageTakenPlusPct: b.MonsterDamageTakenPct += value; break;
+                    case Stat.MapSanctumGuardDamageTakenPlusPct: b.GuardDamageTakenPct += value; break;
+                    case Stat.MapSanctumBossDamageTakenPlusPct: b.BossDamageTakenPct += value; break;
+                    case Stat.MapSanctumMonsterSanctumDamagePlusPct: b.MonsterResolveDamagePct += value; break;
+                    case Stat.MapSanctumGuardSanctumDamagePlusPct: b.GuardResolveDamagePct += value; break;
+                    case Stat.MapSanctumBossSanctumDamagePlusPct: b.BossResolveDamagePct += value; break;
+                }
             }
-
-            if (id.Contains("StartingGold", StringComparison.OrdinalIgnoreCase) || id.Contains("AureusAtStart", StringComparison.OrdinalIgnoreCase))
-                b.StartingAureus += Math.Max(0, v0);
-            else if (id.Contains("ResolveOnBoss", StringComparison.OrdinalIgnoreCase) || id.Contains("BossKillResolve", StringComparison.OrdinalIgnoreCase))
-                b.ResolveOnBossKill += Math.Max(0, v0);
-            else if (id.Contains("InspirationOnAffliction", StringComparison.OrdinalIgnoreCase) || id.Contains("InspirationWhenGainingAffliction", StringComparison.OrdinalIgnoreCase))
-                b.InspirationOnAffliction += Math.Max(0, v0);
-            else if (id.Contains("Reveal", StringComparison.OrdinalIgnoreCase))
-                b.AdditionalRoomsRevealed += Math.Max(1, v0);
-            else if (id.Contains("MerchantChoice", StringComparison.OrdinalIgnoreCase) || id.Contains("AdditionalMerchant", StringComparison.OrdinalIgnoreCase))
-                b.AdditionalMerchantChoices += Math.Max(1, v0);
-            else if (id.Contains("MerchantPrice", StringComparison.OrdinalIgnoreCase) || id.Contains("ReducedMerchant", StringComparison.OrdinalIgnoreCase))
-                b.ReducedMerchantPricesPct += Math.Abs(v0);
-            else if (id.Contains("Gold", StringComparison.OrdinalIgnoreCase) || id.Contains("Aureus", StringComparison.OrdinalIgnoreCase))
-                b.IncreasedAureusPct += Math.Max(0, v0);
-            else if (id.Contains("Duplicate", StringComparison.OrdinalIgnoreCase))
-                b.DuplicateDeferredRewardChancePct += Math.Max(0, v0);
-            else if (id.Contains("RelicQuantity", StringComparison.OrdinalIgnoreCase) || id.Contains("RelicsDropped", StringComparison.OrdinalIgnoreCase))
-                b.IncreasedRelicQuantityPct += Math.Max(0, v0);
-            else if (id.Contains("ResolveMitigation", StringComparison.OrdinalIgnoreCase) || id.Contains("ResolveDamage", StringComparison.OrdinalIgnoreCase))
-                b.ResolveMitigationBonusPct += Math.Abs(v0);
         }
     }
 }

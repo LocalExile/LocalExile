@@ -27,15 +27,18 @@ public static partial class Game
         return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);
     }
 
-    static void AccrueUtilityFlaskDamage(Player player, double now, int? flaskChaosPerMinute = null)
+    static void AccrueUtilityFlaskDamage(Player player, double now, int? flaskChaosPerMinute = null) =>
+        AccrueUtilityFlaskDamage(player.UtilityFlaskEffects, player.PlayerMaxLife, now, player, flaskChaosPerMinute);
+
+    internal static void AccrueUtilityFlaskDamage(UtilityFlasks.Effects effects, uint maximumLife, double now,
+        Player? player = null, int? flaskChaosPerMinute = null)
     {
-        var effects = player.UtilityFlaskEffects;
         var progress = effects.SelfDamage;
         double from = progress.Through;
         if (now <= from) return;
         progress.Through = now;
         if (double.IsNaN(from)) return;
-        if ((effects.Any || HasLinkedPeerFlasks(player))
+        if (player is not null && (effects.Any || HasLinkedPeerFlasks(player))
             && (flaskChaosPerMinute ?? PlayerStat(player, Stat.ChaosDamagePerMinuteWhileAffectedByFlask)) > 0)
         {
             if (effects.Any)
@@ -61,8 +64,12 @@ public static partial class Game
                     flatRate = Math.Max(flatRate, effect.SelfChaosDamageFlatPerMinute);
                 }
             }
-            double perSecond = player.PlayerMaxLife * (double)percentRate / 6000 + flatRate / 60d;
-            progress.Pending += perSecond * (next - from);
+            double perSecond = maximumLife * (double)percentRate / 6000 + flatRate / 60d;
+            if (perSecond > 0)
+            {
+                progress.Pending += perSecond * (next - from);
+                if (player is not null) progress.DamageIntervals.Add((from, next, perSecond));
+            }
             from = next;
         }
     }
@@ -73,6 +80,8 @@ public static partial class Game
         progress.Through = now;
         progress.Pending = progress.TakenCarry = progress.BypassCarry = 0;
         progress.ClearFlaskCoverage();
+        progress.DamageIntervals.Clear();
+        Array.Clear(progress.TypedCarry);
     }
 
     static void AdvanceUtilityFlaskChaosDamageLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
@@ -81,18 +90,39 @@ public static partial class Game
         AccrueUtilityFlaskDamage(player, now, flaskChaosPerMinute);
         var progress = player.UtilityFlaskEffects.SelfDamage;
         // The character's penalty applies once whenever at least one flask effect is active.
-        double raw = progress.Pending + progress.TakeFlaskSeconds() * Math.Max(0, flaskChaosPerMinute) / 60;
+        var intervals = progress.DamageIntervals;
+        if (flaskChaosPerMinute > 0)
+            progress.TakeFlaskSeconds((start, end) => intervals.Add((start, end, flaskChaosPerMinute / 60d)));
+        else progress.ClearFlaskCoverage();
         progress.Pending = 0;
-        const DamageType type = DamageType.Chaos;
-        if (raw <= 0 || player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)
-            || HardcoreProgressBlocked(player) || PlayerImmunities(player, stats).Contains(type)) return;
+        if (intervals.Count == 0) return;
         int Get(uint stat) => stats.GetValueOrDefault(stat);
-        int resistance = ActorScale.Saturate((long)Resistance(player, type) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct));
-        double resisted = DamageModel.Mitigate(raw, resistance, MaxResistance(player, type));
-        int damage = PlayerTakenOverTime(player, resisted, Get, ref progress.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        int life = DamagePlayerChaosOverTime(player, damage, now, stats);
+        if (player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)
+            || HardcoreProgressBlocked(player) || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            intervals.Clear();
+            return;
+        }
+        // Retain actual coverage: a fire immunity expiring between two uses can protect
+        // only the part of the shifted damage that overlaps its window.
+        var immune = PlayerImmunities(player, stats);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Chaos, 1, 1), Get);
+        int life = 0;
+        foreach (var (type, portion) in split.Components)
+        {
+            if (immune.Contains(type)) continue;
+            var window = GuardDamageOverTime(player, type);
+            double raw = 0;
+            foreach (var (from, until, rate) in intervals)
+                raw += rate * window.Seconds(from, until);
+            if (raw <= 0) continue;
+            ref double carry = ref (type == DamageType.Chaos ? ref progress.TakenCarry : ref progress.TypedCarry[(int)type]);
+            int loss = TakeSelfDotComponent(player, type, raw * portion.Min, now, stats, Get,
+                type == DamageType.Chaos ? default : PlayerDamageReduction(player, stats, hit: false),
+                ref carry, ref progress.BypassCarry);
+            life = ActorScale.Saturate((long)life + loss);
+        }
+        intervals.Clear();
         life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, stats);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife > 0) return;

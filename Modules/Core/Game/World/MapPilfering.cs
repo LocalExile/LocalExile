@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -445,14 +446,17 @@ public static class MapPilfering
             if (!monster.Mods.AppliedSources.Contains(AppliedSource, StringComparer.Ordinal))
                 monster.Mods = monster.Mods with { AppliedSources = [.. monster.Mods.AppliedSources, AppliedSource] };
             monster.RebuildStats();
-            if (!RefreshTormentKit(player, monster) && addDamage > 0)
-            {
-                int currentDamagePct = monster.Mods.Effects[Stat.DamagePlusPct];
-                double baseFactor = Math.Max(0.0, 1 + mState.BaseDamagePct / 100.0);
-                double newFactor = Math.Max(0.0, 1 + currentDamagePct / 100.0);
-                if (baseFactor > 0 && newFactor != baseFactor)
-                    ScaleFromBase(monster, mState, newFactor / baseFactor);
-            }
+        }
+        player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin);
+        var skills = TormentSkills(player, monster, origin?.Object.Skills, delta.Count > 0, addDamage > 0 ? ScaleDamage : null);
+
+        void ScaleDamage()
+        {
+            int currentDamagePct = monster.Mods.Effects[Stat.DamagePlusPct];
+            double baseFactor = Math.Max(0.0, 1 + mState.BaseDamagePct / 100.0);
+            double newFactor = Math.Max(0.0, 1 + currentDamagePct / 100.0);
+            if (baseFactor > 0 && newFactor != baseFactor)
+                ScaleFromBase(monster, mState, newFactor / baseFactor);
         }
         mState.AppliedStolen = targetStolen;
         monster.Life = monster.MaxLife;
@@ -462,11 +466,20 @@ public static class MapPilfering
             world.Life.Set(id, AreaLife.LifePool, monster.Life);
             if (monster.Attack is { } attack) SetStats(player, id, attack.Stats());
         }
-        SyncOrigin(player, world, id, monster, shown);
+        if (origin is not null) SyncOrigin(player, world, id, monster, shown, origin, skills);
     }
 
     static void ScaleFromBase(SpawnedMonster monster, MonsterPilferState mState, double ratio)
     {
+        MonsterAttack Scale(MonsterAttack attack) => attack with
+        {
+            Damage = attack.Damage.Scale(ratio).Round(),
+            ComboSteps = attack.ComboSteps?.Select(step => step with
+            {
+                ChildAttack = step.ChildAttack with { Damage = step.ChildAttack.Damage.Scale(ratio).Round() },
+            }).ToImmutableArray(),
+        };
+
         if (mState.BaseKit is { Length: > 0 } baseKit)
         {
             ushort? activeSkillId = monster.Attack?.SkillId;
@@ -474,29 +487,28 @@ public static class MapPilfering
             MonsterAttack? activeAttack = null;
             for (int i = 0; i < baseKit.Length; i++)
             {
-                var scaled = baseKit[i].Attack with { Damage = baseKit[i].Attack.Damage.Scale(ratio).Round() };
+                var scaled = Scale(baseKit[i].Attack);
                 nextKit[i] = baseKit[i] with { Attack = scaled };
                 if (activeSkillId is ushort sid && scaled.SkillId == sid) activeAttack = scaled;
             }
-            monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack
-                ? baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() } : null));
+            var cooldowns = monster.KitReadyAtSlot;
+            monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack ? Scale(baseAttack) : null));
+            monster.KitReadyAtSlot = cooldowns;
         }
         else if (mState.BaseAttack is { } baseAttack)
-            monster.Attack = baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() };
+            monster.Attack = Scale(baseAttack);
     }
 
-    static void SyncOrigin(Player player, GameArea world, uint id, SpawnedMonster monster, bool shown)
+    static void SyncOrigin(Player player, GameArea world, uint id, SpawnedMonster monster, bool shown,
+        SharedMonsterOrigin origin, IReadOnlyList<GrantedSkill>? skills)
     {
-        var origins = player.Instance.World.MonsterOrigins;
-        if (!origins.TryGetValue(id, out var origin)) return;
-        var skills = TormentSkills(player, monster, origin.Object.Skills);
         var client = new List<(uint Key, int Value)>();
         if (monster.Attack is { } attack) client.AddRange(attack.Stats());
         var keys = client.Count == 0 ? null : client.Select(c => c.Key).ToHashSet();
         var obj = origin.Object with { Mods = monster.Mods.Mods, Life = monster.Life, Skills = skills };
         if (keys is not null)
             obj = obj with { Stats = [.. (origin.Object.Stats ?? []).Where(s => !keys.Contains(s.Key)), .. client] };
-        origins[id] = origin with { Object = obj };
+        player.Instance.World.MonsterOrigins[id] = origin with { Object = obj };
         if (!shown || !world.Owned) return;
         var magic = new BlobWriter();
         MagicProperties.Write(magic, (byte)monster.Rarity, identified: true, monster.Mods.Mods, monster.Mods.NameWords, origin.Object.Name);
@@ -504,7 +516,10 @@ public static class MapPilfering
         world.Delta.Add(id, InstanceEntities.ComponentUpdate(id, 2, magic.ToArray()),
             $"map pilfering boss 0x{id:x} mods");
         if (skills is { Count: > 0 })
-            foreach (var batch in InstanceEntities.PlayerSkillsChangeBatches(id, skills, []))
+        {
+            var removed = (origin.Object.Skills ?? []).Select(s => s.Id).Except(skills.Select(s => s.Id)).ToArray();
+            foreach (var batch in InstanceEntities.PlayerSkillsChangeBatches(id, skills, removed))
                 world.Delta.Add(id, batch, $"map pilfering boss 0x{id:x} skills");
+        }
     }
 }

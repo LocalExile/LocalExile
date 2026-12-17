@@ -1,3 +1,4 @@
+using GameServer.Core;
 using System.Text;
 
 namespace GameServer.Data.Dat;
@@ -15,6 +16,7 @@ namespace GameServer.Data.Dat;
 public sealed class DatFile
 {
     public const uint Null32 = 0xFEFEFEFE;
+    public const ulong Null64 = 0xFEFEFEFEFEFEFEFEUL;
     private const byte Magic = 0xBB;
     private const int MagicLength = 8;
     private const int StringTerminator = 4;
@@ -44,6 +46,7 @@ public sealed class DatFile
             throw new DatFormatException($"file too small ({file.Length} bytes; need >= 12)");
 
         int rowCount = (int)ReadU32(file, 0);
+        if (rowCount < 0) throw new DatFormatException("row count exceeds Int32");
         int boundary = FindAlignedMagic(file, 4, rowCount);
         if (boundary < 0)
             throw new DatFormatException("variable-data marker (8x 0xBB) not found");
@@ -96,26 +99,49 @@ public sealed class DatFile
         return rows;
     }
 
+    /// <summary>The extractor projects DatValue.ToClr before client_sql.py infers types. Use the same values,
+    /// preserving stock SQL fixes outside the modified rows when the merger identifies them.</summary>
+    public ClientTable ReadClientTable(SchemaTable table, ClientTable? stock = null, IReadOnlySet<int>? modified = null)
+    {
+        var rows = ReadRows(table);
+        return ClientTable.FromMergedRows(table.Name, rows.Count == 0 ? [] : rows[0].Keys, rows.Count,
+            (i, key) => rows[i][key].ToClr(), stock, modified);
+    }
+
+    /// <summary>Column-granular overload: preserves stock SQL fixes on untouched rows and untouched columns of modified rows.</summary>
+    public ClientTable ReadClientTable(SchemaTable table, ClientTable? stock, IReadOnlyDictionary<int, IReadOnlySet<string>>? modifiedColumns)
+    {
+        var rows = ReadRows(table);
+        return ClientTable.FromMergedRows(table.Name, rows.Count == 0 ? [] : rows[0].Keys, rows.Count,
+            (i, key) => rows[i][key].ToClr(), stock, modifiedColumns);
+    }
+
     private DatValue ReadValue(byte[] src, int offset, SchemaColumn c)
     {
         if (c.IsArray)
         {
-            uint len = ReadU32(src, offset);
-            if (len == 0)
+            ulong rawLen = ReadU64(src, offset);
+            ulong rawOffset = ReadU64(src, offset + 8);
+            if (rawLen == 0 || rawOffset is Null64 or Null32)
                 return DatValue.Array(Array.Empty<DatValue>());
 
-            int varOffset = checked((int)ReadU32(src, offset + 8));
+            if (rawOffset > (ulong)_variable.Length)
+                throw new DatFormatException($"array {c.Name} offset {rawOffset} exceeds variable section ({_variable.Length})");
+            int varOffset = (int)rawOffset;
+
+            // Reject corrupt lengths before allocating the decoded array.
+            int elementSize = c.Type == DatColumnType.Array ? 1 : AtomSize(c.Type);
+            ulong maxElements = (ulong)(_variable.Length - varOffset) / (ulong)elementSize;
+            if (rawLen > maxElements)
+                throw new DatFormatException($"array {c.Name} exceeds variable section");
 
             if (c.Type == DatColumnType.Array)
             {
-                // array with unknown element type: preserve length only.
-                var nulls = new DatValue[len];
-                for (int i = 0; i < len; i++)
-                    nulls[i] = DatValue.Null;
-                return DatValue.Array(nulls);
+                // Unknown element type: validated against variable bounds without allocating an amplification array.
+                return DatValue.Array(Array.Empty<DatValue>());
             }
 
-            int elementSize = AtomSize(c.Type);
+            int len = checked((int)rawLen);
             var items = new DatValue[len];
             for (int i = 0; i < len; i++)
                 items[i] = ReadAtom(_variable, checked(varOffset + i * elementSize), c.Type);
@@ -140,7 +166,14 @@ public sealed class DatFile
             case DatColumnType.Bool:
                 return DatValue.Bool(src[offset] != 0);
             case DatColumnType.String:
-                return DatValue.Str(ReadString(checked((int)ReadU32(src, offset))));
+            {
+                ulong strOff = ReadU64(src, offset);
+                if (strOff is Null64 or Null32)
+                    return DatValue.Null;
+                if (strOff > (ulong)_variable.Length)
+                    throw new DatFormatException($"string offset {strOff} out of variable bounds ({_variable.Length})");
+                return DatValue.Str(ReadString((int)strOff));
+            }
             case DatColumnType.I16:
                 return DatValue.Int(ReadI16(src, offset));
             case DatColumnType.U16:
@@ -151,16 +184,29 @@ public sealed class DatFile
                 return DatValue.UInt(ReadU32(src, offset));
             case DatColumnType.F32:
                 return DatValue.Float(ReadF32(src, offset));
-            case DatColumnType.Row:
             case DatColumnType.EnumRow:
             {
                 uint rid = ReadU32(src, offset);
                 return DatValue.Row(rid == Null32 ? null : rid);
             }
+            case DatColumnType.Row:
+            {
+                ulong rid = ReadU64(src, offset);
+                if (rid is Null64 or Null32)
+                    return DatValue.Row(null);
+                if (rid > uint.MaxValue)
+                    throw new DatFormatException($"row reference {rid} exceeds u32 range");
+                return DatValue.Row((uint)rid);
+            }
             case DatColumnType.ForeignRow:
             {
-                uint rid = ReadU32(src, offset);
-                return DatValue.ForeignRow(rid == Null32 ? null : rid);
+                ulong rid = ReadU64(src, offset);
+                _ = ReadU64(src, offset + 8); // validate full 16-byte cell lies within section bounds
+                if (rid is Null64 or Null32)
+                    return DatValue.ForeignRow(null);
+                if (rid > uint.MaxValue)
+                    throw new DatFormatException($"foreign row reference {rid} exceeds u32 range");
+                return DatValue.ForeignRow((uint)rid);
             }
             case DatColumnType.Array:
             default:
@@ -257,6 +303,12 @@ public sealed class DatFile
     {
         if (offset < 0 || offset + size > data.Length)
             throw new DatFormatException($"read of {size} byte(s) at offset {offset} exceeds section length {data.Length}");
+    }
+
+    private static ulong ReadU64(byte[] data, int offset)
+    {
+        Ensure(data, offset, 8);
+        return (ulong)ReadU32(data, offset) | ((ulong)ReadU32(data, offset + 4) << 32);
     }
 
     private static uint ReadU32(byte[] data, int offset)

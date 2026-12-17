@@ -119,6 +119,7 @@ public static partial class Game
     }
 
     sealed record AttackKillExplosion(int PhysicalChance, int WandChaosChance);
+    static readonly RuleTable<SpawnedMonster, object> ChestExplosions = new();
     static readonly RuleTable<SpawnedMonster, AttackKillExplosion> AttackKillExplosions = new();
     sealed record WarcryTaunt(uint Caster, double Until);
     static readonly RuleTable<SpawnedMonster, WarcryTaunt> WarcryTauntedUntil = new();
@@ -242,7 +243,8 @@ public static partial class Game
     {
         if (settings.Seconds <= 0 || !settings.CanIgnite(hitPacket)) return;
         IgniteOnHitLocked(player, targetId, target, settings, critical, now, default(AttackAilmentGains), out _,
-            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats);
+            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats,
+            ailmentOwned: playerOwned);
     }
 
     // Call it before the hit is applied.
@@ -298,7 +300,8 @@ public static partial class Game
         int Get(uint key) => ActorScale.Add(key, ownerStats.GetValueOrDefault(key),
             source?.Skill.GetValueOrDefault(key) ?? 0);
         var rolls = CorpseExplosionRolls(ownerStats);
-        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false);
+        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false,
+            elementalSkill: IsElementalSkill(player, source.Effect));
         var conversionUse = conversion ?? DamageStats.Conversion(ownerStats, Stats, attack: null);
         var blind = BlindHitInput.CaptureSecondary(ownerStats, source?.Skill);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
@@ -327,6 +330,7 @@ public static partial class Game
             bool invert = source is null ? rolls.InvertsResistance(rng)
                 : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
                     Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, enemy, contact);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestElemental, invertElemental: invert);
             int witheredElemental = WitheredElementalHitTaken(enemy, player.Id, now, witherElementalPerStack);
@@ -414,7 +418,8 @@ public static partial class Game
             if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: hitOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, rng, playerKill: hitOwned,
+                skillStats: hitOwned ? source?.Skill : null);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }
@@ -596,7 +601,12 @@ public static partial class Game
                 chaosChance += attack.WandChaosChance;
                 AttackKillExplosions.Remove(corpse);
             }
-            if (physicalChance > 0 && rng.Next(100) < physicalChance) percent += 10;
+            if (physicalChance > 0 && rng.Next(100) is var explosionRoll && explosionRoll < physicalChance)
+            {
+                percent += 10;
+                if (explosionRoll < Get(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePct))
+                    ChestExplosions.AddOrUpdate(corpse, new());
+            }
             // Quarter-life chaos sources share the same roll and damage; Al Dhih and Sporeguard add 8% / 10% chaos.
             int warcryTauntChance = WasWarcryTaunted(corpse, player.Id, now)
                 ? Get(Stat.EnemiesTauntedByWarcryExplodeOnDeathPctChanceDealing8PctLifeAsChaosDamage) : 0;
@@ -706,6 +716,7 @@ public static partial class Game
                         : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
                 }
                 if (damageFactor != 1) contact = contact.Scale(damageFactor);
+            if (!totemOnly) contact = GameEvents.WithOutgoingDamage(player, playerStats, m, contact);
                 contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
                 var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                     cannotPenetrate, lowestResist);
@@ -966,12 +977,13 @@ public static partial class Game
         GolemState.Golem zombie, double now)
     {
         int percent = CharacterPlayerStats(player).GetValueOrDefault(Stat.ZombieExplodeOnKillPctFireDamageToDeal);
-        ResolveOwnedKillExplosionLocked(player, corpseId, corpse, zombie, now, DamageType.Fire, percent,
-            KillExplosionAo, "zombie fire kill explosion", MinionFireRadius(zombie, 22));
+        ResolveOwnedKillExplosionLocked(player, corpseId, corpse, zombie.Monster, now, DamageType.Fire, percent,
+            KillExplosionAo, "zombie fire kill explosion", MinionFireRadius(zombie, 22), zombie);
     }
 
     static void ResolveOwnedKillExplosionLocked(Player player, uint corpseId, SpawnedMonster corpse,
-        GolemState.Golem fighter, double now, DamageType type, int percent, string art, string label, double radius)
+        SpawnedMonster source, double now, DamageType type, int percent, string art, string label, double radius,
+        GolemState.Golem? fighter = null)
     {
         if (percent <= 0 || !corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || HardcoreProgressBlocked(player) || corpse.CorpseConsumed
@@ -983,14 +995,14 @@ public static partial class Game
         if (player.Connection.Connected && TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, art, label);
         var playerStats = CharacterPlayerStats(player);
-        double factor = MinionAreaDamageFactor(fighter.Monster, type, fighter.Own)
-            * MinionNecromancerCorpseDamage(fighter.Monster.Effects)
-            * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, fighter.Monster.Effects.Stats, ChargeType.Frenzy));
+        double factor = MinionAreaDamageFactor(source, type, fighter?.Own);
+        factor *= fighter is null ? MonsterFrenzyDamageFactor(source)
+            : MinionNecromancerCorpseDamage(source.Effects) * (1 + 0.04 * MinionEffectiveCharges(fighter, playerStats, source.Effects.Stats, ChargeType.Frenzy));
         if (factor <= 0) return;
         double raw = corpse.MaxLife * (percent / 100d) * factor;
         var packet = DamagePacket.Of(type, raw, raw);
-        var penetration = Penetration.Of(fighter.Monster.Effects.Stats, Stats, attack: false, fighter.Own);
-        int cannotPenetrate = fighter.Monster.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
+        var penetration = Penetration.Of(source.Effects.Stats, Stats, attack: false, fighter?.Own);
+        int cannotPenetrate = source.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
@@ -1005,7 +1017,7 @@ public static partial class Game
                 hit = hit with { StageStarts = false };
             }
             CommitMinionHitLocked(player, targetId, target, hit, damage, now, label,
-                source: fighter.Monster, skill: fighter.Own, fighter: fighter, secondary: true);
+                source: source, skill: fighter?.Own, fighter: fighter, secondary: true);
         }
     }
 

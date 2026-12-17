@@ -49,6 +49,9 @@ public static partial class Game
         if (key == VaalSoulCost.NonAuraMultiplier)
             value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
                 + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+        // Priest of Yaomac: "Vaal Skills require 30% less Souls per Use", a multiplier of its own.
+        if (key == VaalSoulCost.FinalPercent)
+            value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
         if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
         {
             if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * RecentVaalUseCount(player);

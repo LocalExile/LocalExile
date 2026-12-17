@@ -12,6 +12,7 @@ public static partial class Game
         internal bool MirageProxy { get; init; }
         internal bool AmbushExerted { get; init; }
         internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
+        internal double? OverheatMore { get; init; }
     }
 
     static RetainedAreaAttack CaptureAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
@@ -26,6 +27,8 @@ public static partial class Game
             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
             hitMore, ailmentMore, phase)
         {
+            OverheatMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
+                ? OverheatAilmentMore(player, skillId) : 1,
             WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null,
                 allowUnarmedCritical: ShieldWeapon(player, skillId) is null && SkillsFor(player).IsMelee(gem.Effect),
@@ -66,17 +69,21 @@ public static partial class Game
     static (double Seconds, int Radius, double HitMore, double AilmentMore) EarthquakeAftershock(Player player, SupportedGem admitted, IReadOnlyDictionary<uint, int>? areaStats = null)
     {
         var stats = CharacterPlayerStats(player);
-        int PlayerStat(uint key) => stats.GetValueOrDefault(key);
-        int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
         var kind = SkillsFor(player).EffectId(admitted.Effect) == VaalEarthquakeEffect
             ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
-        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own, kind);
+        var area = SkillAreaStats(player, areaStats ?? admitted.Stats, admitted.Effect, stats);
+        return EarthquakeAftershock(admitted.Stats.GetValueOrDefault, stats.GetValueOrDefault, area.GetValueOrDefault, kind);
+    }
+
+    public static (double Seconds, int Radius, double HitMore, double AilmentMore) EarthquakeAftershock(
+        Func<uint, int> Own, Func<uint, int> source, Func<uint, int> area, SkillDurationModifiers.Kinds kind = SkillDurationModifiers.Kinds.None)
+    {
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), source, Own, kind);
         int steps = (int)Math.Floor(seconds * 10 + 1e-9);
         int commonMore = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
         double More(uint key) => Math.Max(0, 1 + (commonMore + Own(key) * (double)steps) / 100);
         double areaMore = Math.Max(0, 1 + Own(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * (double)steps / 100);
-        var area = SkillAreaStats(player, areaStats ?? admitted.Stats, admitted.Effect, stats);
-        int radius = SkillArea.Radius(28, key => area.GetValueOrDefault(key), spell: false, areaMore);
+        int radius = SkillArea.Radius(28, area, spell: false, areaMore);
         return (seconds, radius, More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration),
             More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration));
     }

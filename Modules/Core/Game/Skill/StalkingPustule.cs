@@ -82,7 +82,9 @@ public static partial class Game
         int maxChaos = gem.Stats.GetValueOrDefault(Stat.SpellMaximumBaseChaosDamage);
         if (maxChaos <= 0) return;
 
-        var basePacket = DamagePacket.Of(DamageType.Chaos, minChaos, maxChaos);
+        double effectiveness = AddedEffectiveness(player, gem.Effect, gem.Level);
+        var basePacket = DamageStats.RawAdded(DamagePacket.Of(DamageType.Chaos, minChaos, maxChaos),
+            Get, spell: true, effectiveness);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
         var modifiers = gem.Supports.SelectMany(s => s.Stats)
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
@@ -100,6 +102,10 @@ public static partial class Game
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
+        var ailmentRows = AilmentPanelStats.Compute(new("spell", Spell: true),
+            basePacket, conversion, Get);
+        var poison = PoisonSettingsFrom(ailmentRows, "spell", Get, player: player);
+        var leech = HitLeechSources(playerStats, attack: false, gem.Stats);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
         {
@@ -108,13 +114,22 @@ public static partial class Game
                 || !MonsterPresent(player, id, monster))
                 continue;
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
                 continue;
+            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts
+                && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
+                    gem.Stats, poison, now, rng, out _, out _))
+            {
+                player.Area.ActivePoisonMonsters.Add(id);
+                ShowPoisonBuff(player, id, monster, PoisonBuffToShow(player, monster, now));
+            }
             if (accepted.StageStarts)
             {
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                 accepted = accepted with { StageStarts = false };
             }
+            ChargesOnHit(player, monster, critical, spell: true, criticalUse: criticalRoll, effect: gem.Effect, level: gem.Level, skillStats: gem.Stats);
             CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Stalking Pustule", playerKill: true, skill: gem.Stats);
         }
     }

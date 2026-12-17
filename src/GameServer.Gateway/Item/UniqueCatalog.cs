@@ -339,8 +339,17 @@ public sealed partial class UniqueCatalog
     public uint? NameWord(Definition definition) =>
         Identity(definition)?.Word;
 
-    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable.</summary>
-    public Item? Create(string name, Random random) => Find(name) is { } definition ? Create(definition, random) : null;
+    /// <summary>The unique item for a name, or null when the name is not one or its base type is not writable. When
+    /// an exact unique name has several catalogued bases (Combat Focus, Grand Spectrum, Dissolution of the Flesh and
+    /// other multi-base uniques), a random one is chosen so callers by name reach the whole base pool.</summary>
+    public Item? Create(string name, Random random)
+    {
+        if (Find(name) is not { } definition) return null;
+        string key = NameKey(name);
+        var exact = All.Where(d => NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact.Length > 1) definition = exact[random.Next(exact.Length)];
+        return Create(definition, random);
+    }
 
     /// <summary>The item of one definition, which tells apart the bases of a unique with several.</summary>
     public Item? Create(Definition definition, Random random)
@@ -442,6 +451,21 @@ public sealed partial class UniqueCatalog
             mods.AddRange(Rolled(definition, hidden, ModSection.Hidden, random));
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
+        if (definition.Name == "Rational Doctrine")
+        {
+            var pool = items.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal)
+                && m.Id.Contains("Jewel", StringComparison.Ordinal) && !m.Id.Contains("AbyssJewel", StringComparison.Ordinal)
+                && m.Level <= item.ItemLevel && m.Stats.Count > 0).ToList();
+            mods.RemoveAll(m => m.Section == ModSection.Implicit);
+            for (int i = 0; i < 3; i++)
+            {
+                if (pool.Count == 0) return null;
+                var chosen = pool[random.Next(pool.Count)];
+                mods.Add(chosen.Roll(ModSection.Implicit, random));
+                pool.RemoveAll(m => m.Stats.Any(s => chosen.Stats.Any(value => value.Id == s.Id)));
+            }
+            item = item with { Synthesised = true };
+        }
         // A radius jewel's tree circle and Radius line are client-drawn from local_jewel_effect_base_radius, which some
         // conversion jewels (The Light of Meaning, The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
         // unique_item_mods rows. Gate on an active conversion effect and an exact fixed mod range so retired threshold

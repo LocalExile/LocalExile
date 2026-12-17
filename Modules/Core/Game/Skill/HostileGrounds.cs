@@ -128,8 +128,10 @@ public static partial class Game
                 uint ground = player.TakeObjectId();
                 if (count == 0) first = ground;
                 grounds[ground] = new(ground, owner, kind.BuffRow, stats, point,
-                    radius, now + seconds, drawn, kind.UseEffectObject);
+                    radius, now + seconds, drawn, kind.UseEffectObject) { CombatParticipants = source?.CombatParticipants };
                 count++;
+                if (kind.BuffRow == GroundTypes.GetValueOrDefault("Fire").Buff && grounds.TryGetValue(ground, out var fire))
+                    GroundStarts.Add(fire, new(now));
                 if (!drawn) continue;
                 if (kind.UseEffectObject)
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
@@ -232,9 +234,12 @@ public static partial class Game
     static readonly RuleTable<InstanceState, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> EncounterGrounds = new();
 
     internal static void PlaceEncounterGround(Player player, uint objectId, uint owner, GroundKind kind,
-        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double until) =>
-        EncounterGrounds.GetOrCreateValue(player.Instance)[objectId] =
-            new(objectId, owner, kind.BuffRow, stats, at, radius, until, false);
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double until)
+    {
+        var ground = new MonsterPlacedObjects.Ground(objectId, owner, kind.BuffRow, stats, at, radius, until, false);
+        if (kind.BuffRow == GroundTypes.GetValueOrDefault("Fire").Buff) GroundStarts.Add(ground, new(AreaTime(player)));
+        EncounterGrounds.GetOrCreateValue(player.Instance)[objectId] = ground;
+    }
 
     internal static void ClearEncounterGrounds(Player player, uint owner)
     {
@@ -388,6 +393,11 @@ public static partial class Game
             ?? AfterPoison(from, now) * Math.Max(0, 1 + rate / 100d);
     }
 
+    sealed record GroundStart(double Time);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MonsterPlacedObjects.Ground, GroundStart> GroundStarts = new();
+    sealed record BurningExposure(WeakReference<GameArea> Area, List<MonsterPlacedObjects.Ground> Grounds);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, BurningExposure> BurningGroundsForTotems = new();
+
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds
     /// holds each kind's buff with the strongest one's stats.</summary>
     static async Task HostileGroundsTick(Player player)
@@ -397,6 +407,7 @@ public static partial class Game
         var holders = GroundHolders.GetValue(player, _ => []);
         WickerBurns.TryGetValue(area, out var wickerBurns);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false }) BurningGroundsForTotems.Remove(player);
         if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
             && wickerBurns is not { IsEmpty: false } && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
@@ -444,6 +455,9 @@ public static partial class Game
             bool inCaustic = false;
             bool inSmoke = false;
             List<MonsterPlacedObjects.Ground>? consecrated = null;
+            // Totems share their owner's encounter eligibility, but test distance and resistance independently.
+            BurningGroundsForTotems.TryGetValue(player, out var exposure);
+            exposure?.Grounds.Clear();
             foreach (ushort row in holders.Keys) standing[row] = null;
             if (shared is not null)
                 foreach (var (id, ground) in shared)
@@ -452,12 +466,18 @@ public static partial class Game
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
             foreach (var ground in liveGrounds)
             {
-                if (now >= ground.Until) continue;
+                if (now >= ground.Until || ground.CombatParticipants?.Contains(CharacterName(player)) == false) continue;
                 if (consecrationRow != 0 && ground.BuffRow == consecrationRow
                     && ground.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct) > 0)
                 {
                     (consecrated ??= []).Add(ground);
                     continue;
+                }
+                if (fireRow != 0 && ground.BuffRow == fireRow && player.Totems.All.Count != 0)
+                {
+                    if (exposure is null || !exposure.Area.TryGetTarget(out var current) || !ReferenceEquals(current, area))
+                        BurningGroundsForTotems.AddOrUpdate(player, exposure = new(new(area), []));
+                    exposure.Grounds.Add(ground);
                 }
                 if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
                 if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;

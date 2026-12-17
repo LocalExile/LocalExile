@@ -817,7 +817,8 @@ public static partial class Game
         List<(uint Id, Quests.ChestRule Rule, GlyphQuest.Placement At)> chests;
         lock (player.QuestChests) chests = [.. player.QuestChests.Where(c => c.Value.Rule.OpensWith is { } f && effective.Contains(f)).Select(c => (c.Key, c.Value.Rule, c.Value.At))];
         foreach (var (id, rule, at) in chests)
-            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0 && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player, rule)))
+            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
+                && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)) && !PersonalChestComplete(player, rule))
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
                     $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}"));
     }
@@ -863,15 +864,16 @@ public static partial class Game
     // A quest chest's Positioned size (Chest.ot object_size 2, blocking).
     public const int QuestChestSize = 1;
 
-    static string? QuestChestOwner(Player player, Quests.ChestRule rule) => rule.Guards is null ? null : CharacterName(player);
+    // Every quest chest is this character's own copy, whether or not it has encounter guards: the instance keeps
+    // the opened state per character, so another player opening the chest in a shared instance does not consume it.
+    static string QuestChestOwner(Player player) => CharacterName(player);
 
     static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule) =>
         rule.UntilLeagueFlag is int lqf && player.Character.LeagueQuestFlags.Contains(lqf);
 
     static bool PersonalChestComplete(Player player, Quests.ChestRule rule) =>
         ChestDoneByLeagueFlag(player, rule)
-        || (rule.Guards is not null
-            && QuestMarkerCollected(player, rule.Item, QuestItems.Carried(ItemsOf(player)).Select(i => i.Item.Item.TypeHash).ToHashSet()));
+        || QuestMarkerCollected(player, rule.Item, QuestItems.Carried(ItemsOf(player)).Select(i => i.Item.Item.TypeHash).ToHashSet());
 
     public static bool QuestChestReady(Player player, Quests.ChestRule rule)
     {
@@ -938,7 +940,7 @@ public static partial class Game
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
                 await SendWorldRemoval(player, id, null);
                 await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ChestType),
-                    QuestChestBlob(player, rule, at, rule.Guards is not null || player.Instance.ChestOpened(at.X, at.Y), hideMinimapIcon: true)),
+                    QuestChestBlob(player, rule, at, opened: true, hideMinimapIcon: true)),
                         $"0x02bb quest chest 0x{next:x}: hide collected item marker ({rule.Item})", wake: true, awaitBirth: false);
             });
             hidden.Add(next);
@@ -955,7 +957,7 @@ public static partial class Game
                 await HideQuestObjectMinimapIcon(player, id, nest.Type);
                 await SendWorldRemoval(player, id, null);
                 await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(nest.Type),
-                    GlyphQuest.NestBlob(nest.At, player.Instance.ChestOpened(nest.At.X, nest.At.Y), hideMinimapIcon: true)),
+                    GlyphQuest.NestBlob(nest.At, player.Instance.ChestOpened(nest.At.X, nest.At.Y, CharacterName(player)), hideMinimapIcon: true)),
                         $"0x02bb Rhoa Nest 0x{next:x}: hide collected glyph marker", wake: true, awaitBirth: false);
             });
             hidden.Add(next);
@@ -965,22 +967,23 @@ public static partial class Game
     public static async Task CreateQuestChest(Player player, Quests.ChestRule rule, GlyphQuest.Placement at)
     {
         bool collected = PersonalChestComplete(player, rule);
-        bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player, rule));
+        bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player));
         uint id = player.TakeObjectId();
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
         player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
+        if (collected) HiddenQuestMarkers.GetOrCreateValue(player).Add(id);
         if (pending) PendingEncounterChests.GetOrCreateValue(player)[id] = rule;
     }
 
-    // C→S 0x24 on a quest chest: walk up, open it (once per instance; the opened chest replaces it under a new id, as
-    // Chest has no update reader), its used flags, and its item while the character needs it.
+    // C→S 0x24 on a quest chest: walk up, open it (once per character in the instance; the opened chest replaces it
+    // under a new id, as Chest has no update reader), its used flags, and its item while the character needs it.
     public static async Task OpenQuestChest(Player player, InstanceTransfer.UseSkillOnObject use,
         Quests.ChestRule rule, GlyphQuest.Placement at, double requestedAt)
     {
-        if (player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player, rule)) || PersonalChestComplete(player, rule)) return;
+        if (player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)) || PersonalChestComplete(player, rule)) return;
         if (rule.OpensWith is { } needs && !QuestChestReady(player, rule))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: cannot be opened before {needs}");
@@ -994,7 +997,7 @@ public static partial class Game
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
-        if (!GameServer.Core.World.PlayerWalk.InReach(stop, (at.X, at.Y), QuestChestSize, player.Layout.Walkable) || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player, rule)))
+        if (!GameServer.Core.World.PlayerWalk.InReach(stop, (at.X, at.Y), QuestChestSize, player.Layout.Walkable) || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: out of reach from ({stop.X}, {stop.Y})");
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);

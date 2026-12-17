@@ -99,7 +99,9 @@ public static partial class MapEssences
             double now = AreaTime(conn);
             // The burning ground remains even if the source cannot deal damage.
             bool burning = dot[DamageType.Fire].Max > 0;
-            if (!dot.IsZero && MonsterDamageSuppressed(source, now)) dot = DamagePacket.Empty;
+            if (!dot.IsZero)
+                dot = MonsterDamageSuppressed(source, now) ? DamagePacket.Empty
+                    : dot.Scale(Math.Max(0, 1 - MistyReflectionDamageTaken(source, now) / 100d));
             zones.Add(new(spot, radius, now + duration, id, dot, burning, ailment, ailmentMagnitude));
         }
         if (evicted != 0) RemoveEffect(conn, evicted);
@@ -124,6 +126,21 @@ public static partial class MapEssences
         if (light > 0) total = total.Add(DamageType.Lightning, new(light, light));
         if (chaos > 0) total = total.Add(DamageType.Chaos, new(chaos, chaos));
         return total;
+    }
+
+    public static GroundContact EssenceGroundContactAt(Player player, (int X, int Y) at, double now)
+    {
+        if (player.Instance is not { } instance || !GroundZones.TryGetValue(instance, out var zones)) return GroundContact.None;
+        var contact = GroundContact.None;
+        lock (zones)
+            foreach (var zone in zones)
+            {
+                if (now >= zone.Until || Dist(at, zone.At) > zone.Radius) continue;
+                if (zone.Burning) contact |= GroundContact.Burning;
+                if (zone.Ailment == PlayerElementalAilments.Kind.Chill) contact |= GroundContact.Chilled;
+                if (zone.Ailment == PlayerElementalAilments.Kind.Shock) contact |= GroundContact.Shocked;
+            }
+        return contact;
     }
 
     static async Task TickGroundZones(Player conn)

@@ -291,7 +291,10 @@ public static partial class Game
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
-                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+                CannotChainFromEnemies = SkillStat(Stat.SkillCannotChainFromEnemies) != 0
+                    || EffectStat(Stat.SkillCannotChainFromEnemies) != 0,
+                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct)
+                    + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
             };
@@ -714,7 +717,7 @@ public static partial class Game
     /// tornado_shot_num_of_secondary_projectiles secondary arrows around it, as the player's does
     /// (GatewayProjectileSkillProfiles.TornadoShotChildren). A monster's action draws none of its arrows, so these are
     /// the server's objects: before, its two arrows flew on past the aim and never split.</summary>
-    static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
+    public static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
     {
         int secondary = secondaryCount > 0 ? Math.Min(secondaryCount, 16) : 3;
         var child = arrow with
@@ -949,6 +952,7 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
+        if (!shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -1058,12 +1062,15 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    internal static double CloseRangeFactor(int penaltyPct, double distance) =>
+        1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
+
     public double ContactMultiplier(ProjectileDamage contact)
     {
         double factor = contact.Multiplier;
         if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
         if (CloseRangePenaltyPct != 0)
-            factor *= 1 - CloseRangePenaltyPct / 100d * Math.Clamp((35 - contact.Projectile.Distance) / 25, 0, 1);
+            factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
         if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
         return factor;
     }
@@ -1081,7 +1088,10 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileSession, ProjectileDamage, ProjectileHitResult> Hit)
 {
     public Action<(int X, int Y)>? OnLanding { get; init; }
+    public Action<ProjectileEntity>? OnSpawn { get; init; }
+    public Action<ProjectileEntity>? OnReturn { get; init; }
     public Action<ProjectileEvent>? OnEnd { get; init; }
+    public Game.EnsnareSpec? Ensnare { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>No release, visual or end lines in the log: the shot's own rule logs what matters (its hits).</summary>

@@ -185,12 +185,19 @@ public static class DamageModel
     /// <summary>Whether a block roll succeeds; <paramref name="roll"/> is 0..100. Lucky block rolls twice and keeps the
     /// better roll, so its effective chance is <c>1 - (1 - p)^2</c> (PoB CalcDefence's lucky block branch).</summary>
     public static bool Blocks(int chance, double roll, bool lucky = false, bool unlucky = false) =>
-        roll < EffectiveBlockChance(chance, lucky, unlucky);
+        Blocks(chance, roll, lucky, unlucky, stable: false);
+
+    public static bool Blocks(int chance, double roll, bool lucky, bool unlucky, bool stable) =>
+        roll < EffectiveBlockChance(chance, lucky, unlucky, stable);
 
     /// <summary>The chance after lucky/unlucky block (one extra roll each); capped by <see cref="BlockChanceCap"/>.</summary>
-    public static double EffectiveBlockChance(int chance, bool lucky = false, bool unlucky = false)
+    public static double EffectiveBlockChance(int chance, bool lucky = false, bool unlucky = false) =>
+        EffectiveBlockChance(chance, lucky, unlucky, stable: false);
+
+    public static double EffectiveBlockChance(int chance, bool lucky, bool unlucky, bool stable)
     {
         double p = Math.Clamp(chance, 0, BlockChanceCap) / 100.0;
+        if (stable && lucky != unlucky) return 100 * p * p * (3 - 2 * p);
         double code = lucky == unlucky ? p * 100 : lucky ? (1 - (1 - p) * (1 - p)) * 100 : p * p * 100;
         return !CoreQuantities.HasOverrides ? code
             : CoreQuantities.OfDouble("effective_block_chance", code, EffChanceInputs, [chance, lucky ? 1 : 0, unlucky ? 1 : 0]);

@@ -2269,7 +2269,7 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     internal static void WriteSkillList(BlobWriter w, IReadOnlyList<GrantedSkill> skills,
         IReadOnlyList<VaalSoulBudget>? souls = null)
     {
-        w.U8((byte)skills.Count);
+        w.U8(checked((byte)skills.Count));
         foreach (var s in skills) WriteSkillRecord(w, s);
         WriteSoulBudgets(w, souls);
         w.U32(0);

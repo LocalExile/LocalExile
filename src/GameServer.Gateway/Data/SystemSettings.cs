@@ -127,10 +127,10 @@ public sealed class SystemSettings
     public bool CampaignDoorsEnabled => GetIntOrDefault("campaign_doors_enabled", 1) != 0;
     public double CampaignPackMagicChancePct => Math.Clamp(GetOrDefault("campaign_pack_magic_chance_pct", 12.0), 0, 100);
     public double CampaignPackRareChancePct => Math.Clamp(GetOrDefault("campaign_pack_rare_chance_pct", 6.0), 0, 100);
-    // [ESTIMATE] A map pack's chance to be rare or magic, before map mods, scarabs and the Atlas tree: maps carry far
-    // more rares than the campaign; no source gives the exact share.
-    public double MapPackMagicChancePct => Math.Clamp(GetOrDefault("map_pack_magic_chance_pct", 20.0), 0, 100);
-    public double MapPackRareChancePct => Math.Clamp(GetOrDefault("map_pack_rare_chance_pct", 30.0), 0, 100);
+    // A map pack's chance to be magic or rare, before map mods, scarabs and the Atlas tree. Calibrated from official
+    // white/blue/yellow map monster counts: maps carry more rares than the campaign, but only about one rare pack in ten.
+    public double MapPackMagicChancePct => Math.Clamp(GetOrDefault("map_pack_magic_chance_pct", 12.0), 0, 100);
+    public double MapPackRareChancePct => Math.Clamp(GetOrDefault("map_pack_rare_chance_pct", 10.0), 0, 100);
 
     // Orb of Chance & T0 unique rarity tuning (estimated 3.29 defaults; editable in world.db system_settings + /reload).
     public double ChanceOrbBaseUniqueChancePct => Math.Clamp(GetOrDefault("chance_orb_base_unique_chance_pct", 0.4), 0, 100);

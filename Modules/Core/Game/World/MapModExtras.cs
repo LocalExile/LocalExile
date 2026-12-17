@@ -35,8 +35,20 @@ public static partial class Game
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool GroundsLaid;
         public double NextFlaskCharge = -1;
-        public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods)> Rising = [];
+        public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> Rising = [];
         public readonly HashSet<uint> Risen = [];
+
+        public void MarkRisen(uint id, SpawnedMonster monster)
+        {
+            lock (Risen) Risen.Add(id);
+        }
+
+        public void MarkRestlessDead(uint id, SpawnedMonster monster)
+        {
+            monster.NoRewards = true;
+            MarkRisen(id, monster);
+        }
+
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
         // A boss with a descent intro: when its grace ends (NaN until a player first comes near, 0 once over), by object id.
@@ -129,7 +141,7 @@ public static partial class Game
             // Kills add to these lists outside the gate (MapRestlessDead, MapSynthesisKill): take the due ones under their lock.
             if (state.Rising.Count > 0)
             {
-                List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods)> due;
+                List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> due;
                 lock (state.Rising)
                 {
                     due = [.. state.Rising.Where(r => now >= r.At)];
@@ -137,13 +149,8 @@ public static partial class Game
                 }
                 foreach (var r in due)
                 {
-                    uint id = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
-                            revived.NoRewards = true;
-                        lock (state.Risen) state.Risen.Add(id);
-                    }
+                    await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
+                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead);
                 }
             }
             if (state.Allies.Count > 0)
@@ -246,8 +253,24 @@ public static partial class Game
             || m.Variety is not { } variety || m.TemporarilyAllied
             || !MonsterModRolls.HasVarietyTag(variety.Row, "undead") || m.Rarity == MonsterRarity.Unique) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Remove(m.ObjectId)) return;
-        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods));
+        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false));
+    }
+
+    /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
+    const double ReviveOnceSeconds = 1;
+
+    /// <summary>The fallen monster stands up once more with its modifiers and gives its rewards again, when
+    /// <paramref name="pays"/> agrees. One that stood up before does not (and is not asked for).</summary>
+    public static void ReviveOnce(KillContext kill, Func<bool> pays)
+    {
+        var m = kill.Monster;
+        if (m.Variety is not { } variety) return;
+        var state = MapExtras.GetValue(kill.Player.Area, _ => new MapExtrasState());
+        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        if (!pays()) return;
+        lock (state.Rising)
+            state.Rising.Add((AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true));
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,
@@ -288,37 +311,45 @@ public static partial class Game
 
     // --- Synthesis ---
 
-    static IReadOnlyList<(uint Stat, int Value, int Weight, int Min, int Max)> synthesisPool = [];
+    static IReadOnlyList<(ModCatalog.Mod Mod, int Weight, int Min, int Max)> synthesisLocal = [], synthesisGlobal = [];
 
-    /// <summary>Builds the Synthesis global mod pool (SynthesisGlobalMods) when the module loads (GameModule.LoadData).</summary>
     internal static void LoadSynthesisPool()
     {
-        var mods = ClientTables.TableOrEmpty("Mods");
-        var list = new List<(uint, int, int, int, int)>();
-        foreach (var r in ClientTables.TableOrEmpty("SynthesisGlobalMods"))
-        {
-            if (r.IntOrNull("ModsKey") is not int k || k < 0 || k >= mods.Count || r.Int("Weight") <= 0) continue;
-            var mod = mods[k];
-            if (mod.IntOrNull("StatsKey1") is int s)
-                list.Add(((uint)s + 1, mod.Int("Stat1Max"), r.Int("Weight"), r.Int("MinLevel"), r.Int("MaxLevel")));
-        }
-        synthesisPool = list;
+        var mods = Program.Items.Mods;
+        synthesisLocal = [.. mods.All.Where(m => m.Domain == 18).Select(m =>
+            (m, Math.Max(1, m.SpawnWeights.FirstOrDefault().Weight), m.Level, m.MaxLevel))];
+        var global = new List<(ModCatalog.Mod, int, int, int)>();
+        foreach (var row in ClientTables.TableOrEmpty("SynthesisGlobalMods"))
+            if (row.IntOrNull("ModsKey") is int key && mods.Row(key) is { Domain: 19 } mod && row.Int("Weight") is > 0 and var weight)
+                global.Add((mod, weight, row.Int("MinLevel"), row.Int("MaxLevel")));
+        synthesisGlobal = global;
     }
 
-    /// <summary>The extra Synthesis mods of a map's stats, rolled from the instance seed, added to <paramref name="stats"/>.</summary>
+    /// <summary>Rolls the map's local and global Synthesis modifiers from the same seed used for display.</summary>
     public static void AddSynthesisExtraMods(Dictionary<uint, int> stats, int areaLevel, uint seed)
     {
-        int count = stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisMods) + stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisSpecialMods);
-        if (count <= 0) return;
-        var pool = synthesisPool.Where(p => areaLevel >= p.Min && areaLevel <= p.Max).ToList();
         var rng = new Random(unchecked((int)seed ^ 0x5717));
-        for (int n = 0; n < count && pool.Count > 0; n++)
+        Roll(synthesisLocal, stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisMods));
+        Roll(synthesisGlobal, stats.GetValueOrDefault(Stat.MapAddsXExtraSynthesisSpecialMods));
+
+        void Roll(IReadOnlyList<(ModCatalog.Mod Mod, int Weight, int Min, int Max)> source, int count)
         {
-            int roll = rng.Next(pool.Sum(p => p.Weight)), i = 0;
-            while (roll >= pool[i].Weight) roll -= pool[i++].Weight;
-            var pick = pool[i];
-            pool.RemoveAt(i);
-            stats[pick.Stat] = stats.GetValueOrDefault(pick.Stat) + pick.Value;
+            if (count <= 0) return;
+            var pool = source.Where(p => areaLevel >= p.Min && areaLevel <= p.Max).ToList();
+            for (int n = 0; n < count && pool.Count > 0; n++)
+            {
+                int roll = rng.Next(pool.Sum(p => p.Weight)), i = 0;
+                while (roll >= pool[i].Weight) roll -= pool[i++].Weight;
+                var mod = pool[i].Mod;
+                pool.RemoveAt(i);
+                if (source == synthesisLocal) pool.RemoveAll(p => mod.Families.Intersect(p.Mod.Families).Any());
+                var affix = mod.Roll(ModSection.Implicit, rng);
+                for (int j = 0; j < mod.Stats.Count; j++)
+                {
+                    uint key = mod.Stats[j].Id;
+                    stats[key] = stats.GetValueOrDefault(key) + affix.Values[j];
+                }
+            }
         }
     }
 

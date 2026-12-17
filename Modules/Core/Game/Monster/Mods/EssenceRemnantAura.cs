@@ -14,12 +14,13 @@ public static partial class Game
     sealed class RemnantAuraExposure
     {
         public readonly List<RemnantAuraSource> Sources = [];
-        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity, Carry, TakenCarry;
+        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity;
+        public readonly double[] Carry = new double[5];
         public ushort? Buff;
         public uint Source;
         public int SlowPct;
         public bool Taking;
-        public readonly Dictionary<uint, double> MinionCarry = [];
+        public readonly Dictionary<uint, double[]> MinionCarry = [];
     }
     static readonly RuleTable<Player, RemnantAuraExposure> RemnantAuraExposures = new();
     static RemnantAura? RemnantAuraDefinition;
@@ -134,27 +135,29 @@ public static partial class Game
         var source = conn.Closed || conn.LeavingArea || conn.PlayerLife == 0 || InGracePeriod(conn)
             ? null : RemnantAuraAt(conn, state, conn.Walk.Position(until), until);
         RemnantAuraIcon(conn, state, source);
-        if (source is null) { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
         int Get(uint key) => player.GetValueOrDefault(key);
-        if (conn.Immune || physicalImmune || Get(Stat.BaseCannotBeDamaged) != 0)
-        { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
+        if (source is null || conn.Immune || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
+        var immune = PlayerImmunities(conn, player);
+        if (physicalImmune) immune.Add(DamageType.Physical);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Physical, 1, 1), Get);
+        if (!split.Components.Any(part => !immune.Contains(part.Item1)))
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
         if (until <= from) return 0;
         if (!state.Taking) { state.Started = from; state.Taking = true; }
         double lethe = Get(Stat.KeystoneLetheShade) != 0 && until - Math.Max(otherDotStart, state.Started) < 1 ? .5 : 1;
         double raw = conn.PlayerMaxLife * source.Aura.PhysLifePerMinute / 6000d
             + conn.EnergyShield.Maximum * source.Aura.PhysEsPerMinute / 6000d;
-        double physReduction = PlayerDamageReduction(conn, player).Physical;
-        double amount = raw * GuardDamageOverTime(conn, DamageType.Physical).Seconds(from, until)
-            * Math.Max(0, 1 - physReduction / 100d)
-            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe * MonsterPrideTakenFactorLocked(conn, until) + state.Carry;
-        int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-        state.Carry = amount - damage;
-        damage = PlayerTakenOverTime(conn, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(conn.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        GameEvents.RunPlayerDamageOverTime(conn, DamageType.Physical, damage, until);
-        return DamagePlayerNonChaosOverTime(conn, DamageType.Physical, damage, until, Get,
-            ref conn.NonChaosDotBypassCarry, reportDamage: false);
+        return ApplyPlayerHazard(conn, split.Scale(raw * lethe), player, immune, until, until - from,
+            state.Carry, monsterAura: true);
     }
 
     public static void TickRemnantAurasLocked(Player conn, double now)
@@ -175,15 +178,20 @@ public static partial class Game
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.PhysLifePerMinute / 6000d
                 + g.ShieldPool.Maximum * source.Aura.PhysEsPerMinute / 6000d;
-            double amount = raw * Math.Max(0, 1 - m.Effects.PhysicalReduction / 100d)
-                * MonsterDotTaken(m, DamageType.Physical, now) * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
-            int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-            state.MinionCarry[g.Id] = amount - damage;
-            int life = g.ShieldPool.Damage(damage, false, now);
+            if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
+                state.MinionCarry[g.Id] = carry = new double[5];
+            var packet = DamagePacket.Of(DamageType.Physical, raw, raw);
+            var (life, healed, damaged) = ApplyMinionGroundPacket(conn, g, packet, seconds, now, carry);
+            if (damaged) PublishEnergyShieldLocked(conn, g);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(conn, g, now);
-            if (damage > 0) conn.Minions.OutputQueue.Add(new([], "Remnant aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(conn, g, now);
+            if (damaged || healed)
+                conn.Minions.OutputQueue.Add(new([], "Remnant aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
+            if (m.Life == 0)
+            {
+                state.MinionCarry.Remove(g.Id);
+                GolemDieLocked(conn, g, now);
+            }
         }
     }
 }

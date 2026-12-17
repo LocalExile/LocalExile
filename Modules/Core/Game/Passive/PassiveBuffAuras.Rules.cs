@@ -29,8 +29,13 @@ public static partial class Game
     ];
 
     // The inflicter supplies the conversion, even when the monster attacks a different party member or a minion.
-    static void AddAilmentConversions(Dictionary<uint, int> stats, int fire, int lightning)
+    static void AddAilmentConversions(Dictionary<uint, int> stats, int fire, int cold, int lightning)
     {
+        if (cold > 0)
+        {
+            const uint key = Stat.BasePhysicalDamagePctToConvertToCold;
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + cold);
+        }
         if (fire > 0)
         {
             const uint key = Stat.BasePhysicalDamagePctToConvertToFire;
@@ -67,7 +72,8 @@ public static partial class Game
                         passivePhysToFire = ActorScale.Saturate((long)passivePhysToFire + value);
                 }
         ApplyNearbyEnemyPhysicalToFire(stats, at, playerAt, stat, passivePhysToFire);
-        AddAilmentConversions(stats, m.Ignites.ActivePhysicalConversion(now), m.Ailments.ShockPhysicalConversion(now));
+        AddAilmentConversions(stats, m.Ignites.ActivePhysicalConversion(now), m.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold],
+            m.Ailments.ShockPhysicalConversion(now));
         var conversion = DamageStats.Conversion(stats, Stats, attack: true);
         return conversion.IsEmpty ? null : conversion;
     }
@@ -122,7 +128,7 @@ public static partial class Game
     }
 
     public static bool IsMonsterHindered(GameArea area, SpawnedMonster target, double at) =>
-        target.HinderedUntil > at || target.TotemHinderedUntil > at
+        target.HinderedUntil > at || target.TotemHinderedUntil > at || target.AbyssalHinderedUntil > at
         || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(area, target, at) > 0
         || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
         || VoidSphereHinder(area, target, at) > 0 || TornadoHinder(area, target, at) > 0;

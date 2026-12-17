@@ -95,7 +95,9 @@ public sealed class MonsterIgnites
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
             int additionalDurationPct)
         {
-            if (MonsterElementalAilments.CannotInflict("ignite", get) || get(Stat.NeverDamagingAilments) != 0) return None;
+            if (MonsterElementalAilments.CannotInflict("ignite", get) || get(Stat.NeverAnyAilment) != 0
+                || get(Stat.NeverDamagingAilments) != 0 || get(Stat.DealNoIgniteDamageOverTime) != 0
+                || DamageStats.ProhibitedOverTime(DamageType.Fire, get)) return None;
             var r = rows.ToDictionary(x => x.Stat, x => x.Value);
             bool attackHand = hand is "main_hand" or "off_hand";
             double faster = Faster(get, attackHand);
@@ -141,7 +143,7 @@ public sealed class MonsterIgnites
                 LightningCanIgnite = LightningIgniteAllowed(get),
                 PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
                 ChaosCanIgnite = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0,
-                CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0,
+                CriticalNeedsIgniteChance = get(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0 || get(Stat.CannotFreezeShockIgniteOnCritical) != 0,
             };
         }
     }
@@ -164,7 +166,7 @@ public sealed class MonsterIgnites
     /// <summary>The "deal damage faster" factor of the attacker's ignites (1 without one).</summary>
     public static double Faster(Func<uint, int> get) => Faster(get, attack: false);
 
-    static double Faster(Func<uint, int> get, bool attack)
+    internal static double Faster(Func<uint, int> get, bool attack)
     {
         double faster = (double)get(Stat.FasterBurnPct)
             + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
@@ -789,6 +791,10 @@ public sealed class MonsterIgnites
         }
         last = until;
         active.RemoveAll(i => i.Until <= until);
+        // A multiplier such as 3 * 0.15 can leave an integral tick just below its
+        // boundary. Snap only roundoff; a real fraction must wait for the next tick.
+        double nearest = Math.Round(damage);
+        if (nearest > damage && nearest - damage <= 1e-10) damage = nearest;
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
         return (int)Math.Min(int.MaxValue, (long)pending + whole);

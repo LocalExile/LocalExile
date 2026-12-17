@@ -85,8 +85,11 @@ public static partial class Game
         if (cold?.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit) is > 0 and var maximum)
         {
             int minimum = Math.Clamp(cold.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
-            EnqueueMonsterColdThorns(player, minimum, maximum);
+            EnqueueMonsterThorns(player, DamageType.Cold, minimum, maximum, "Cold Thorns");
         }
+        // Fire Enrage burns whoever hits the monster while it stands.
+        if (monster.Effects[Stat.MaximumFireDamageToReturnWhenHit] is > 0 and var most)
+            EnqueueMonsterThorns(player, DamageType.Fire, Math.Clamp(monster.Effects[Stat.MinimumFireDamageToReturnWhenHit], 0, most), most, "Fire Enrage");
         if (MonsterSkills.ActiveSkillBuff(monster, 2442, now) is not null)
             QueueLightningReprisalLocked(player, monster, now);
     }
@@ -134,7 +137,7 @@ public static partial class Game
             });
     }
 
-    static void EnqueueMonsterColdThorns(Player player, int minimum, int maximum)
+    static void EnqueueMonsterThorns(Player player, DamageType type, int minimum, int maximum, string source)
     {
         int epoch = player.IncomingHitEpoch;
         var session = ProjectilesFor(player);
@@ -147,14 +150,14 @@ public static partial class Game
                 manaBefore = player.PlayerMana;
                 int amount = minimum == maximum ? maximum
                     : (int)player.IncomingHitRandom.NextInt64(minimum, (long)maximum + 1);
-                ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Cold, amount, amount),
+                ApplySelfHitLocked(player, DamagePacket.Of(type, amount, amount),
                     AreaTime(player), reflectedElemental: true);
             }
             await SendPlayerEnergyShield(player);
-            if (player.PlayerMana != manaBefore) await SendPlayerMana(player, "mana after Cold Thorns");
+            if (player.PlayerMana != manaBefore) await SendPlayerMana(player, $"mana after {source}");
             if (player.PlayerLife == 0)
             {
-                await PlayerDied(player, "death from Cold Thorns");
+                await PlayerDied(player, $"death from {source}");
                 await CampaignBossHelpers.OnPlayerDiedInBossArea(player);
             }
             else player.Area.Life.Resend(player);

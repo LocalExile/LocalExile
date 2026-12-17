@@ -60,7 +60,7 @@ public static partial class Game
         return ids;
     }
 
-    internal sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
+    public sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
         Func<uint, (int X, int Y), bool> Covers, Action<uint> Hit);
 
     public sealed partial class ProjectileSession
@@ -95,7 +95,7 @@ public static partial class Game
                 () => ReferenceEquals(Player.Area, area), _ => { });
         }
 
-        internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+        public void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
             Func<bool> current, Action<FrostWallContact> damage)
         {
@@ -188,7 +188,7 @@ public static partial class Game
 
         /// <summary>Spawns a ring of temporary Frost Wall segments around <paramref name="centre"/> (e.g. Vaal Glacial
         /// Hammer's crystalline cage), reusing the same area blockers, projectile surfaces and expiry cleanup.</summary>
-        internal void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
+        public void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
             byte team, Func<bool> current)
         {
             if (seconds <= 0 || radius < FrostWallBlocker + 4 || !Active || !current()) return;

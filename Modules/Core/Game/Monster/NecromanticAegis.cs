@@ -19,10 +19,17 @@ public static partial class Game
     };
 
     static void AddNecromanticShieldStats(Player player, GolemState.Golem minion,
-        IReadOnlyDictionary<uint, int> owner, Dictionary<uint, int> recipient)
+        IReadOnlyDictionary<uint, int> owner, Dictionary<uint, int> recipient, double now)
     {
         if (NecromanticShieldStats(player, owner) is not { } projected) return;
         foreach (var (key, value) in projected) AddProjectedShieldStat(recipient, key, value);
+        if (GearConditions(projected) is { Effects.Length: > 0 } conditions)
+        {
+            var state = conditions.Read(player, minion, now, GearConditions(minion));
+            foreach (var effect in conditions.Effects)
+                if (((state & effect.When) != 0) != effect.Absent)
+                    AddProjectedShieldStat(recipient, effect.Target, projected[effect.Source]);
+        }
         // The shield is shared. Ahn's Heritage and Malachai's Loop depend on the recipient's
         // charges, including when it has no charge state yet. Never cache those totals on the item.
         using var leagueScope = new GameEvents.ItemLeagueScope(player);
@@ -52,7 +59,9 @@ public static partial class Game
         var catalog = ItemsFor(player);
         if (!NecromanticShieldCache.TryGetValue(shield, out var bonuses) || !ReferenceEquals(bonuses.Catalog, catalog))
         {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
             var stats = ItemModStats.Global([shield], catalog.Mods, Stats);
+            ItemStatAliases.Apply(stats);
             var projected = new Dictionary<uint, int>(stats.Count + 4);
             foreach (var (key, value) in stats)
                 AddProjectedShieldStat(projected, ProjectShieldStatKey(key), value);

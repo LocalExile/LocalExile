@@ -83,7 +83,7 @@ public static partial class Game
     /// and client burning visual) on nearby living hostile enemies within 2 m (20 cells).</summary>
     internal static int IgniteOnKillProliferateLocked(
         Player player, SpawnedMonster killed, IReadOnlyDictionary<uint, int> playerStats, double now,
-        List<uint>? deferredIgniteIds = null)
+        List<uint>? deferredIgniteIds = null, bool ownAilment = true)
     {
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
@@ -113,7 +113,9 @@ public static partial class Game
                 other.LastHitBy ??= player;
                 if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
                 else player.Area.ActiveIgniteMonsters.Add(mid);
-                InflictedLocked(player, other, AilmentType.Ignite, other.Ignites.Until);
+                // Marked for the ignite just added (the deadline Add gave it), not the latest of all of them.
+                InflictedLocked(player, other, AilmentType.Ignite, now + duration / other.Ignites.ExpiryRate,
+                    countAsInflicted: true, ownAilment: ownAilment);
                 ShowDotBuffLocked(player, mid, other.Ignites, IgnitedBuffRow, now);
                 ignited++;
             }
@@ -263,7 +265,7 @@ public static partial class Game
     }
 
     static bool PlaceTarGroundLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now,
-        int baseRadius, int durationMs, int slow)
+        int baseRadius, int durationMs, int slow, (int X, int Y)? landing = null, uint? source = null)
     {
         if (!double.IsFinite(now) || baseRadius <= 0 || durationMs <= 0 || slow <= 0) return false;
         double seconds = durationMs / 1000.0;
@@ -271,7 +273,8 @@ public static partial class Game
         double aoeFactor = Math.Sqrt(Math.Max(0.1, 1.0 + stats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) / 100.0));
         double radius = double.IsFinite(aoeFactor) ? Math.Max(1.0, baseRadius * aoeFactor) : baseRadius;
 
-        var at = player.Walk.Position(now);
+        var at = landing ?? player.Walk.Position(now);
+        uint owner = source ?? player.Id;
         uint id = player.TakeObjectId();
         var list = BlockTarGrounds.GetValue(player.Area, static _ => []);
         PruneExpiredBlockTarLocked(player, list, now);
@@ -281,7 +284,7 @@ public static partial class Game
         for (int i = 0; i < list.Count; i++)
         {
             var patch = list[i];
-            if (patch.OwnerId != player.Id) continue;
+            if (patch.OwnerId != owner) continue;
             ownedCount++;
             if (oldestOwned < 0 || patch.Until < list[oldestOwned].Until) oldestOwned = i;
             if (replaceIndex < 0 && Dist(at, patch.At) <= overlapDist) replaceIndex = i;
@@ -294,7 +297,7 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                 WorldId: old.ObjectId, RemovesObject: true));
         }
-        list.Add(new(id, player.Id, at, radius, now + seconds, slow));
+        list.Add(new(id, owner, at, radius, now + seconds, slow));
 
         if (GroundTypes is not null && GroundKindOf("Tar") is { Art.Length: > 0 } tar)
         {

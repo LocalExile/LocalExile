@@ -8,10 +8,43 @@ public static partial class Game
 {
     static readonly string[] StunAdrenalineInputs = ["stun_seconds", "ms_per_100"];
 
+    static void AddPactBossRewards(Player player, string bossId, int level, List<ItemDrops.Drop> drops, Random rng)
+    {
+        string? pact = bossId switch
+        {
+            "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonBoss" => "Ktash",
+            "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshBoss" => "Ghorr",
+            "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleBoss" => "Beidat",
+            "Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss" when level >= 80 => "Lycia",
+            _ => null,
+        };
+        if (pact is null) return;
+        // shortcut: PoE Wiki samples Beyond drops; tune the Lycia chances when equivalent samples are available.
+        double gemChance = pact == "Lycia" ? 0.02 : 0.043;
+        if (rng.NextDouble() < gemChance
+            && ItemsFor(player).Find("Metadata/Items/Gems/SkillGemPactOf" + pact) is { Supported: true } type)
+            drops.Add(new(ItemCatalog.Create(type) with { ItemLevel = 1 }, type));
+
+        if (rng.NextDouble() < 0.002
+            && ModDrop(player, "Unholy Accomplice", level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique)) is { } belt)
+            drops.Add(belt);
+    }
+
     /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
         m.NoRewards || BossMods.NoRewards(m.Variety);
+
+    // shortcut: the invitation rate is unpublished, replace this estimate when a measured rate is available.
+    internal static bool RollFearedBossUnique(Random rng) => rng.Next(10) == 0;
+
+    internal static ItemDrops.Drop? RollCortexReward(Player player, int level, Random rng)
+    {
+        // shortcut: this encounter-only chance is estimated, replace it when a measured rate is available.
+        if (rng.Next(20) != 0 || UniquesFor(player).NamedMap("Cortex", rng) is not { } item
+            || ItemsFor(player).ByHash(item.TypeHash) is not { } type) return null;
+        return new(item with { Identified = false, ItemLevel = (byte)Math.Clamp(level + 2, 80, 100) }, type);
+    }
 
     static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
@@ -239,19 +272,43 @@ public static partial class Game
     public static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill = false) => RollKillLoot(player, m, at, rng, firstBossKill, award: false);
 
+    static void AddMutewindBoots(Player player, string boss, int level, List<ItemDrops.Drop> drops, Random rng)
+    {
+        if (boss is not ("Metadata/Monsters/Wb/WbColdLeader1" or "Metadata/Monsters/Wb/WbColdLeader2"
+            or "Metadata/Monsters/Wb/WbColdLeader3")) return;
+        // shortcut: chance for the warband prefix is estimated until a retail sample is available.
+        if (rng.Next(100) >= 5) return;
+        var catalog = ItemsFor(player);
+        if (catalog.Mods.ById("CannotBeFrozenWarbands") is not { } prefix) return;
+        var bases = catalog.All.Where(type => type.Class == "Boots" && ItemDrops.Droppable(type)
+            && type.CanBeMirrored && type.DropLevel <= level).ToArray();
+        if (bases.Length == 0) return;
+        var type = ItemDrops.PickLevelWeighted(bases, level, rng);
+        byte itemLevel = (byte)Math.Clamp(level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100);
+        var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = itemLevel };
+        item = RollsFor(player).Roll(item, ItemRarity.Magic, rng, guaranteed: prefix) with { Identified = true };
+        drops.Add(new(item, type));
+    }
+
     static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill, bool award)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
-        if (MonsterGivesNoItems(m)
+        if (m.AnimatedStrongboxWeapon is null && (MonsterGivesNoItems(m)
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
-            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0 || !GameEvents.AllowsLoot(player))
+            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0) || !GameEvents.AllowsLoot(player))
         {
             if (!award) return [];
             List<ItemDrops.Drop> released = [];
             MapPilfering.ReleaseOnKill(player, m, released);
             return released.Count == 0 ? [] : ItemDrops.Stacked(released);
+        }
+        if (m.AnimatedStrongboxWeapon is { } weapon)
+        {
+            if (!award) return [weapon];
+            return Interlocked.Exchange(ref m.AnimatedStrongboxWeapon, null) is { } held ? [held] : [];
         }
 
         var lootStats = PlayerStatValues(player);
@@ -285,16 +342,24 @@ public static partial class Game
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
                 int bossDropStart = drops.Count;
+                AddMutewindBoots(player, boss.Id, m.Level, drops, rng);
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
                 if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
-                    drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
+                    drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current,
+                        uberForbidden: boss.Id is AtlasBosses.EaterOfWorlds or AtlasBosses.SearingExarch
+                            && IsUberBossDrop(boss.Id, map, DropDataProvider.Default.Current, player.Layout.Id, areaLevel)));
+                    AddPactBossRewards(player, boss.Id, m.Level, drops, rng);
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
                 // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
+                bool fearedSirus = player.Layout.Id == "MavenHub"
+                    && MapBossFights.Current.InvitationOf(MapRunOf(player)?.ItemRow ?? 0)?.Id == "Void5"
+                    && boss.Id == MapBossFights.WalkingSirus;
                 if (!hasDedicatedDrops)
                 {
+                    bool fearedUniques = !fearedSirus || RollFearedBossUnique(rng);
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
@@ -307,14 +372,18 @@ public static partial class Game
                     bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     foreach (var reward in DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: data, fragmentQuantityFactor: bossFragIiq))
-                        if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq, areaQuantityFactor: isUber ? 1 : loot.AreaQuantityFactor))
+                        if ((fearedUniques || reward.Item.Rarity != ItemRarity.Unique) && modded?.AllowsBossReward(reward.Type.Id) != false)
+                            drops.Add(reward);
                 }
                 if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
                     for (int i = drops.Count - 1; i >= bossDropStart; i--)
                         if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
                             && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
                             drops.RemoveAt(i);
+                if (player.Layout.Id is "Synthesis_MapGuardian1" or "Synthesis_MapGuardian2" or "Synthesis_MapGuardian3" or "Synthesis_MapGuardian4"
+                    && IsMapBoss(player, m) && RollCortexReward(player, m.Level, rng) is { } cortex)
+                    drops.Add(cortex);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
@@ -405,6 +474,8 @@ public static partial class Game
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
+        if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
+            EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
         if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
@@ -449,6 +520,20 @@ public static partial class Game
         return stacked;
     }
 
+    /// <summary>The Gold that drops in place of a piece of equipment, by the monster's level and the item's rarity.</summary>
+    public static ItemDrops.Drop EquipmentGold(ItemCatalog.BaseType goldType, ItemDrops.Drop equipment, int monsterLevel, Random rng)
+    {
+        double rarityScale = equipment.Item.Rarity switch
+        {
+            ItemRarity.Magic => 1.5,
+            ItemRarity.Rare => 2.5,
+            ItemRarity.Unique => 5.0,
+            _ => 1.0,
+        };
+        int amount = Math.Max(1, (int)Math.Round((8 + 2.5 * Math.Max(1, monsterLevel)) * rarityScale * (0.75 + 0.5 * rng.NextDouble())));
+        return new(ItemCatalog.Create(goldType) with { StackSize = (ushort)Math.Min(amount, ushort.MaxValue) }, goldType);
+    }
+
     static IEnumerable<ItemDrops.Drop> EquipmentSellPriceDrops(Player player, List<ItemDrops.Drop> drops)
     {
         var catalog = ItemsFor(player);
@@ -465,6 +550,22 @@ public static partial class Game
             foreach (var reward in quote.Rewards)
                 if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
                     yield return new ItemDrops.Drop(reward, currency);
+        }
+    }
+
+    // A Deserter's Touch (50%) or Grip (100%): "Equipment dropped is converted to Gold". Uniques stay items (an
+    // assumption: the client text does not say). The amount follows Deepwater's charted conversion.
+    static void EquipmentToGold(Player player, List<ItemDrops.Drop> drops, int pct, int level, Random rng)
+    {
+        if (ItemsFor(player).Find(ItemDrops.GoldId) is not { Supported: true } goldType) return;
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var item = drops[i].Item;
+            if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class) || item.Rarity == ItemRarity.Unique) continue;
+            if (pct < 100 && rng.Next(100) >= pct) continue;
+            double scale = item.Rarity switch { ItemRarity.Magic => 1.5, ItemRarity.Rare => 2.5, _ => 1.0 };
+            int amount = Math.Max(1, (int)Math.Round((8 + 2.5 * Math.Max(1, level)) * scale * (0.75 + 0.5 * rng.NextDouble())));
+            drops[i] = new(ItemCatalog.Create(goldType) with { StackSize = (ushort)Math.Min(amount, ushort.MaxValue) }, goldType);
         }
     }
 

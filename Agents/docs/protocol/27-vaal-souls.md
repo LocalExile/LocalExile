@@ -99,6 +99,9 @@ t = baseCost + trunc(baseCost * selectedMultiplier / 100)
 required = max(0, t + trunc(t * finalPercent / 100))
 ```
 
+Priest of Yaomac's "30% less Souls per Use" (stat 21814) has no key of its own in the getter.
+The server multiplies it into `finalPercent`, so the client's panel shows the same cost that the server takes.
+
 The server uses long arithmetic for the first stage and a widened product for the second stage.
 It saturates the result and the capacity to `int.MaxValue` instead of emulating signed native overflow.
 Native parity is not claimed for out-of-range developer inputs.

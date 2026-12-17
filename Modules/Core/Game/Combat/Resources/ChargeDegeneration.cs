@@ -10,7 +10,10 @@ public sealed class ChargeDegeneration
     public static readonly uint[] Coefficients = [Fire, Cold, Lightning];
     public static readonly DamageType[] Types = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];
     public double At = double.NaN, HitUntil, CritUntil;
-    public readonly double[] Pending = new double[3], TakenCarry = new double[3], BypassCarry = new double[3];
+    // Keep the first three slots compatible with carried sessions. Fire can also add
+    // physical damage, and every element can be taken as chaos.
+    internal static readonly DamageType[] Destinations = [.. Types, DamageType.Physical, DamageType.Chaos];
+    public readonly double[] Pending = new double[5], TakenCarry = new double[5], BypassCarry = new double[5];
     public int[] PerMinute = new int[3];
     public object? Rules;
     public int Epoch;
@@ -28,7 +31,7 @@ public sealed class ChargeDegeneration
     public void Advance(double now, ChargeSession session, Func<double, double, double> moving) =>
         Advance(now, session, moving, null);
 
-    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, Func<DamageType, DamageTakenWindow>? taken)
+    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, Func<DamageType, DamageTakenWindow>? taken, Func<uint, int>? stats = null)
     {
         if (double.IsNaN(At)) { At = now; return; }
         if (now <= At) return;
@@ -38,12 +41,23 @@ public sealed class ChargeDegeneration
             if (PerMinute[i] <= 0 || session.Converted(type)) continue;
             var limits = session.Limits(type);
             int minimum = limits.Minimum, count = session.Effective(type);
-            var damageTime = taken?.Invoke(Types[i]) ?? default;
             double end = Math.Min(now, i == 0 ? HitUntil : i == 2 ? CritUntil : double.PositiveInfinity);
-            double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
-            double seconds = minimum * Seconds(end)
-                + Math.Max(0, count - minimum) * Seconds(Math.Min(end, session.State.ExpiresAt(type)));
-            Pending[i] += seconds * PerMinute[i] / 60d;
+            if (end <= At || count <= 0 && minimum <= 0) continue;
+            // Only the original frenzy component requires movement. The final damage
+            // type determines the guard window, resistance and resource routing.
+            var packet = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(Types[i], PerMinute[i], PerMinute[i]),
+                stats ?? session.ObservedStat);
+            for (int slot = 0; slot < Destinations.Length; slot++)
+            {
+                var target = Destinations[slot];
+                double rate = packet[target].Min;
+                if (rate <= 0) continue;
+                var damageTime = taken?.Invoke(target) ?? default;
+                double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
+                double seconds = minimum * Seconds(end)
+                    + Math.Max(0, count - minimum) * Seconds(Math.Min(end, session.State.ExpiresAt(type)));
+                Pending[slot] += seconds * rate / 60d;
+            }
         }
         At = now;
     }
@@ -95,6 +109,26 @@ public static partial class Game
             || state.PerMinute[2] > 0 && now < state.CritUntil && !session.Converted(ChargeType.Power) && session.Effective(ChargeType.Power) > 0);
     }
 
+    // The source owns elapsed time and the guard window. The final type owns the
+    // resistance, damage multipliers and the resource from which the amount is paid.
+    static int TakeSelfDotComponent(Player player, DamageType type, double raw, double now,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int> Get, (int Physical, int Elemental) reduction,
+        ref double takenCarry, ref double bypassCarry)
+    {
+        double resistance = type == DamageType.Physical ? 0
+            : Math.Clamp((long)DamageTakenResistance(player, type) + (type == DamageType.Chaos
+                ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), -200, MaxResistance(player, type));
+        int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d) * TypedDotFinalFactor(type, Get),
+            Get, ref takenCarry, IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: TypedDotIncreasedPct(type, Get, player.InCausticCloud)
+                + (type == DamageType.Physical && player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
+            reductionPct: type == DamageType.Physical ? Math.Clamp(reduction.Physical, 0, DamageModel.DamageReductionCap)
+                : type == DamageType.Chaos ? 0 : Math.Clamp(reduction.Elemental, 0, DamageModel.DamageReductionCap),
+            finalTakenPct: DamageTypes.IsElemental(type) ? 0 : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+        return type == DamageType.Chaos ? DamagePlayerChaosOverTime(player, damage, now, stats)
+            : DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref bypassCarry);
+    }
+
     public static int AdvanceChargeDegenerationLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         var session = ChargesOf(player); var state = session.Degeneration;
@@ -102,22 +136,20 @@ public static partial class Game
             || player.Closed || player.LeavingArea || player.RageRetired || !CurrentGameWork)
         { state.Clear(now); return 0; }
         if (!state.Active && !state.Pending.Any(p => p > 0)) return 0;
-        session.SettleDegeneration(now);
         int Get(uint name) => GolemStat(stats, name);
+        state.Advance(now, session, player.Walk.MovingSeconds, session.DegenerationDamageTime, Get);
+        var immune = PlayerImmunities(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
         int total = 0;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < ChargeDegeneration.Destinations.Length; i++)
         {
             double raw = state.Pending[i]; state.Pending[i] = 0;
-            var type = ChargeDegeneration.Types[i];
+            var type = ChargeDegeneration.Destinations[i];
             if (raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || !CurrentGameWork
-                || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)
-                || DamageImmunities.From(Get).Contains(type)) continue;
-            double resistance = Math.Clamp(DamageTakenResistance(player, type), -200, MaxResistance(player, type));
-            int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d), Get, ref state.TakenCarry[i],
-                IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-                typedIncreasedPct: ActorScale.Saturate((long)Get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_taken_+%")) + Get(Stat.ElementalDamageTakenPlusPct)),
-                reductionPct: ChargeEffects.Reduction(Get).Elemental);
-            int life = DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref state.BypassCarry[i]);
+                || InGracePeriod(player) || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0 || HardcoreProgressBlocked(player)
+                || immune.Contains(type)) continue;
+            int life = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction,
+                ref state.TakenCarry[i], ref state.BypassCarry[i]);
             life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
             player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
             total = ActorScale.Saturate((long)total + life);

@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    enum CascadeBurst { None, Early, Final }
+    public enum CascadeBurst { None, Early, Final }
 
     sealed class CascadeKnockback
     {
@@ -13,7 +13,8 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, CascadeKnockback> CascadeKnockbacks = new();
 
     static bool GlacialCascadeEffect(string? effect) => effect is "GlacialCascade" or "GlacialCascadeAltX" or "GlacialCascadeRoyale";
-    static bool GlacialCascadeHasFinalBurst(string? effect) => effect is "GlacialCascade" or "GlacialCascadeRoyale";
+    static bool GlacialCascadeHasFinalBurst(string? effect) =>
+        effect is "GlacialCascade" or "GlacialCascadeRoyale" or "ChaosGlacialCascadeMercenary";
 
     // The number of bursts and travel speed come from the skill data. These collision values are local estimates.
     const int CascadeBaseSpacing = 12;
@@ -23,7 +24,7 @@ public static partial class Game
     static (int X, int Y) CascadeKnockbackOrigin((int X, int Y) target, (double X, double Y) direction) =>
         (target.X - (int)Math.Round(100 * direction.X), target.Y - (int)Math.Round(100 * direction.Y));
 
-    readonly record struct CascadePulse((int X, int Y) Centre, int Radius, (double X, double Y) Direction,
+    public readonly record struct CascadePulse((int X, int Y) Centre, int Radius, (double X, double Y) Direction,
         double DamageMore, CascadeBurst Burst)
     {
         public (int X, int Y) HitOrigin((int X, int Y) target, (int X, int Y) caster) =>
@@ -34,7 +35,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        void ScheduleGlacialCascade(string effect, (int X, int Y) from, (int X, int Y) aim,
+        public void ScheduleGlacialCascade(string effect, (int X, int Y) from, (int X, int Y) aim,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
             Func<int> skillRadius, Func<bool> current, Action<CascadePulse> contact)
         {

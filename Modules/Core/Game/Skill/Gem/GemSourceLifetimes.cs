@@ -84,6 +84,7 @@ public static partial class Game
     // therefore no unchanged read can keep this loop alive and no retired lifetime can be reactivated.
     public static void ReconcileEquipmentSourceLifetimesLocked(Player player, IReadOnlyList<PlayerSkillSource> before)
     {
+        if (player.ProjectileRuntime is ProjectileSession storms) storms.ReconcileStormWeapons();
         ReconcileSteelwormSourceLocked(player);
         ReconcileQueensHungerLocked(player);
         ReconcileFeastOfFleshLocked(player);

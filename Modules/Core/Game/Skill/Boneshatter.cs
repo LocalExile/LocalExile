@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 static partial class Game
 {
-    const ushort TraumaBuffRow = 1873;
+    public const ushort TraumaBuffRow = 1873;
     static readonly RuleTable<Player, TraumaState> TraumaStates = new();
 
     sealed class TraumaState(GameArea area, int epoch)
@@ -71,7 +71,8 @@ static partial class Game
         if (damagePerStack <= 0 || duration <= 0) return false;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), Own(key));
-        double secondsPerStack = SkillDurationModifiers.Seconds(duration, stats.GetValueOrDefault, Own, DurationKinds(player, source.Effect));
+        double secondsPerStack = SkillDurationModifiers.Seconds(duration, stats.GetValueOrDefault, Own, DurationKinds(player, source.Effect))
+            / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
         if (secondsPerStack <= 0) return false;
         use.Gained = true;
         int gained = IsBoneshatter(source.Effect)
@@ -234,7 +235,7 @@ static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        internal void BoneshatterPulse((int X, int Y) at, int radius, int variation)
+        public void BoneshatterPulse((int X, int Y) at, int radius, int variation)
         {
             const string art = "Metadata/Effects/Spells/trauma_strike/shockwave.ao";
             Effect(at.X, at.Y, Art.AnimatedInPlaceOf(art, variation), ProjectileRuntime.Time(.6), radius);

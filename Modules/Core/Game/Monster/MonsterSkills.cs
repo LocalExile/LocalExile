@@ -86,11 +86,14 @@ public static partial class MonsterSkills
         {
             "MassFrenzy" => ChargeType.Frenzy,
             "MassPower" => ChargeType.Power,
+            "MassEndurance" => ChargeType.Endurance,
             _ => null,
         };
 
     internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
     internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831;
+    internal const int MonsterSmokeMineEffect = 2806;
+    const int AxisLeapSlamFireEffect = 817, AxisLeapSlamFireDamageEffect = 818, AxisLeapSlamBurningGroundEffect = 5724;
     internal static bool IsCastProximityShield(int? effect) => effect is ProximityShieldEffect or LegionProximityShieldEffect;
 
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
@@ -100,7 +103,7 @@ public static partial class MonsterSkills
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
-        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike) return MonsterSkillShape.Travel;
+        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
@@ -114,7 +117,7 @@ public static partial class MonsterSkills
             return skills.HasType(effect, "Minion") ? null : skills.IsTravel(effect) ? MonsterSkillShape.Travel : MonsterSkillShape.Corpse;
         if (skills.HasType(effect, "Hex") || MonsterMark(effect) != 0) return MonsterSkillShape.Curse;
         // Classic non-channelled monster Cyclone (ActionType Cyclone, 0x00c8) spins along a walk to the target.
-        if (SkillCatalog.ActionTypeId(effect) == "Cyclone" && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
+        if (IsCyclone(effect) && !skills.IsChannelled(effect)) return MonsterSkillShape.Travel;
         // A travel that summons or channels plays as no simple move (Blink Arrow's clone, Charged Dash's hold).
         if (skills.IsTravel(effect) && !skills.IsChannelled(effect) && !skills.HasType(effect, "Minion")) return MonsterSkillShape.Travel;
         // A boss's own teleport and a monster-only movement skill carry it the same way (BossMoves).
@@ -125,6 +128,13 @@ public static partial class MonsterSkills
             return MonsterSkillShape.Self;
         return null;
     }
+
+    /// <summary>A Cyclone that spins along a walk to its target, or a whirling charge, the same walk over a longer way.</summary>
+    internal static bool IsCyclone(int effect) => SkillCatalog.ActionTypeId(effect) == "Cyclone" || IsWhirlingCharge(effect);
+
+    /// <summary>The action WhirlingCharge: the Bone Stalkers' and the Vaal constructs' spin, Vagan's, Kirac's, the Guardian of the
+    /// Phoenix' and the Cyclone of Lunaris and her sisters.</summary>
+    internal static bool IsWhirlingCharge(int effect) => SkillCatalog.ActionTypeId(effect) == "WhirlingCharge";
 
     /// <summary>Its use, with its stats at the monster's level and its look; null when the skill is a plain hit.</summary>
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
@@ -153,7 +163,7 @@ public static partial class MonsterSkills
                 ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfFrenzyChargesToGain))
                 : rally == ChargeType.Power
                     ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfPowerChargesToGain))
-                    : 1;
+                    : Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfEnduranceChargesToGain));
             return new(MonsterSkillShape.Self, 0, Math.Max(seconds ?? 8.0, 4.0), stats, Radius: 45,
                 RallyCharge: rally, RallyCount: count);
         }
@@ -188,7 +198,7 @@ public static partial class MonsterSkills
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
-                SkillCatalog.ActionTypeId(effect) == "Cyclone" ? 0 : TravelMinRange),
+                IsCyclone(effect) ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
             _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
             {
@@ -338,6 +348,7 @@ public static partial class MonsterSkills
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
+        && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
         && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
@@ -356,6 +367,13 @@ public static partial class MonsterSkills
         && Game.SiloStanceAllows(player, id, m, a.Effect)
         // A summon on its cooldown or at the cap of living summons waits too: chosen, the boss stood until it could.
         && Game.SummonReadyLocked(player, id, m, a, now, cachedAreaLists);
+
+    /// <summary>Whether the enrage that the skill gives already stands. The buff does not stack (MergeMode 3), and Y'ara'az has
+    /// two skills that give the same one.</summary>
+    static bool Enraged(SpawnedMonster monster, int effect, double now) =>
+        SkillCatalog.ActionTypeId(effect) is ("Enrage" or "FireEnrage") and var type
+        && MonsterBuffs.TryGetValue(monster, out var buffs)
+        && buffs.Active.Exists(b => b.Effect is int given && now < b.Until && SkillCatalog.ActionTypeId(given) == type);
 
     internal const int MonsterAllyBuffRange = 45;
 
@@ -554,6 +572,10 @@ public static partial class MonsterSkills
         {
             string name = Stats.Name(key);
             if (key == Stat.BaseSkillEffectDuration) { seconds = value / 1000.0; continue; }
+            // Skill-delivery prohibitions only say this use deals no hit of that kind; they must not become
+            // buff stats (a monster's warcry would otherwise suppress its own attacks and spells while active).
+            if (key is Stat.BaseDealNoAttackDamage or Stat.BaseDealNoSpellDamage or Stat.BaseDealNoSecondaryDamage
+                or Stat.BaseDealNoMainHandDamage or Stat.BaseDealNoOffHandDamage) continue;
             if (name.StartsWith("active_skill_", StringComparison.Ordinal) || name.Contains("area_of_effect", StringComparison.Ordinal)
                 || name.StartsWith("skill_", StringComparison.Ordinal) || name.StartsWith("display_", StringComparison.Ordinal)) continue;
             name = name.Replace("_granted_from_skill", "", StringComparison.Ordinal);
@@ -673,7 +695,7 @@ public static partial class MonsterSkills
             return;
         }
         bool isCyclone = use.Shape == MonsterSkillShape.Travel
-            && a.Effect is int cycEffect && SkillCatalog.ActionTypeId(cycEffect) == "Cyclone";
+            && a.Effect is int cycEffect && MonsterSkills.IsCyclone(cycEffect);
         if (TowerProjectiles(m.Variety, a.Effect))
         {
             await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
@@ -798,6 +820,7 @@ public static partial class MonsterSkills
             else if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
                 || a.Effect is int effect && SkillCatalog.ActionTypeId(effect) is "FireShield" or "RalakeshBlessing"))
                 targetObject = id;
+            if (use.Shape == MonsterSkillShape.Travel) NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
@@ -833,10 +856,15 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        double contact = blackguardStrike && m.Variety is { } blackguard
-            ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
-            : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
-            : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
+        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
+        double contact = customAnimContact
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? blackguardStrike && m.Variety is { } blackguard
+                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
+                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
+                : .6);
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
         {
@@ -844,6 +872,16 @@ public static partial class MonsterSkills
                 if (delayedWarp)
                 {
                     await LandMonsterWarp(player, id, m, action, a, target, seq);
+                    break;
+                }
+                if (a.Effect == MonsterSmokeMineEffect)
+                {
+                    await LayMonsterSmokeMineCloud(player, id, m, from);
+                    break;
+                }
+                if (a.Effect == AxisLeapSlamFireEffect && m.Variety is { } leaper)
+                {
+                    await LandAxisLeapSlamFire(player, id, m, leaper, action, target, seq);
                     break;
                 }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
@@ -975,6 +1013,41 @@ public static partial class MonsterSkills
         await MonsterAreaHit(player, id, monster, hit, action, destination, radius, sequence);
     }
 
+    static async Task LandAxisLeapSlamFire(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
+        int action, (int X, int Y) target, ushort sequence)
+    {
+        var catalog = SkillsFor(player);
+        var slam = BossKits.TriggeredHit(player, monster, variety, AxisLeapSlamFireDamageEffect) with
+        {
+            AreaHitsAllPlayers = true,
+            AreaRadius = 15,
+        };
+        if (!slam.Damage.IsZero)
+            await MonsterAreaHit(player, id, monster, slam, action, target, slam.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
+        if (variety.GrantedEffects?.Contains(AxisLeapSlamBurningGroundEffect) != true || GroundKindOf("Fire") is not { } fire)
+            return;
+        var own = GolemData.Skill(catalog, AxisLeapSlamBurningGroundEffect, monster.Level).Stats;
+        int baseDpm = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5500),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        if (baseDpm <= 0 || duration <= 0) return;
+        int dpm = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(baseDpm, DamageType.Fire)
+            * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 1, int.MaxValue);
+        await PlaceHostileGround(player, id, fire, new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = dpm },
+            target, 14 * monster.Effects.AreaScaleFactor, duration);
+    }
+
+    static async Task LayMonsterSmokeMineCloud(Player player, uint id, SpawnedMonster monster, (int X, int Y) departure)
+    {
+        if (GroundKindOf("Smoke") is not { } smoke) return;
+        var own = GolemData.Skill(SkillsFor(player), MonsterSmokeMineEffect, monster.Level).Stats;
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        if (duration <= 0) return;
+        double radius = Math.Max(8, SkillArea.Radius(20, own.GetValueOrDefault, spell: true) * monster.Effects.AreaScaleFactor);
+        await PlaceHostileGround(player, id, smoke, new Dictionary<uint, int>(), departure, radius, duration);
+    }
+
     static async Task LayMonsterFlameDashGround(Player player, uint id, SpawnedMonster monster, int effect,
         (int X, int Y) from, (int X, int Y) to)
     {
@@ -1090,8 +1163,12 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, order.From.X, order.From.Y, corpseAt.X, corpseAt.Y, a.SkillId, seq,
                 player.MonsterOrderFlags, targetObjectId: a.Effect == FleshrendMassRaiseWindup ? 0u : corpseId);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return false;
-        double contact = a.Effect == BirdmanConsumeCorpse && a.Release is { } release
-            ? release.Fraction : StanceContact(player, m, a, seq) ?? .6;
+        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
+        double contact = customAnimContact
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? a.Effect == BirdmanConsumeCorpse && a.Release is { } release
+                    ? release.Fraction : StanceContact(player, m, a, seq) ?? .6
+                : .6);
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact)) return true;
         if (a.Effect is int effect && IsFleshrendRaise(effect))
         {
@@ -1206,6 +1283,7 @@ public static partial class MonsterSkills
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
+            NotifyEnemyTravelLocked(player, m, from, runsFrom);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed");
         if (!sent) return;
@@ -1257,7 +1335,19 @@ public static partial class MonsterSkills
         return last == from ? null : last;
     }
 
-    const int CycloneMaxDistance = 35, CycloneMinDistance = 8, CycloneOvershoot = 6;
+    public const int CycloneMaxDistance = 35;
+    const int CycloneMinDistance = 8, CycloneOvershoot = 6;
+    /// <summary>A whirling charge whose aim is nearer goes this far along the line to it, through whoever stands there
+    /// (3.29.3c <c>0x141c296b0</c>: dx² + dy² below 0x900).</summary>
+    public const int WhirlingChargeDistance = 48;
+
+    static void NotifyEnemyTravelLocked(Player player, SpawnedMonster enemy, (int X, int Y) from, double now)
+    {
+        if (!enemy.Hostile) return;
+        foreach (var peer in (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player))
+            if (ReferenceEquals(peer.Area, player.Area) && CompanionAliveInArea(peer, peer.Companion))
+                peer.Companion?.OnEnemyTravelLocked?.Invoke(enemy, from, now);
+    }
 
     /// <summary>Classic non-channelled monster Cyclone (<c>ActionType Cyclone</c>, 0x00c8): the client pathfinds and
     /// spins along a straight walk to the aim cell (3.29.3c <c>0x141d46760</c> / <c>0x1414b5b90</c>), so the server
@@ -1267,6 +1357,9 @@ public static partial class MonsterSkills
         var own = a.Effect is int eff ? GolemData.Skill(SkillsFor(player), eff, m.Level).Stats : null;
         int speedMore = own?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
         double radius = SkillArea.Radius(16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
+        bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
+        // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
+        int firstMore = own?.GetValueOrDefault(Stat.ComboAttackFirstHitDamagePlusPctFinal) ?? 0;
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1276,7 +1369,7 @@ public static partial class MonsterSkills
             double now = AreaTime(player);
             double preStart = LockstepOrderStart(player, now);
             (int X, int Y) preFrom = m.Walk.Position(preStart), prePlayer = player.Walk.Position(preStart);
-            if (CycloneDestination(player, m, preFrom, prePlayer) is not { } dest) return null;
+            if (CycloneDestination(player, m, preFrom, prePlayer, whirl) is not { } dest) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, now, seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
@@ -1287,28 +1380,37 @@ public static partial class MonsterSkills
                 : (m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : m.Walk.Speed);
             double cycloneSpeed = Math.Max(4.0, m.Walk.Speed * Math.Max(0.25, 1 + speedMore / 100.0));
             m.Walk.SetSpeed(cycloneSpeed, startedAt);
-            m.Walk.Charge(target.X, target.Y, CycloneMaxDistance, startedAt);
+            m.Walk.Charge(target.X, target.Y, whirl ? (int)Dist(from, target) + 1 : CycloneMaxDistance, startedAt);
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
+            NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");
         if (!sent) return;
         try
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
-            var hitAttack = a with { Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius };
+            var hitAttack = a with
+            {
+                Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius,
+                FirstBlow = firstMore != 0 ? new(firstMore) : null,
+            };
+            var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;
+                var currentAt = m.Walk.Position(AreaTime(player));
+                if (trail is not null) await trail.Follow(currentAt);
                 if (!a.Damage.IsZero)
                 {
-                    var currentAt = m.Walk.Position(AreaTime(player));
                     await MonsterAreaHit(player, id, m, hitAttack, action, currentAt, radius, seq);
                 }
+                await CastCycloneSpells(player, id, m, action, seq);
                 if (nextHit >= arrives) break;
             }
-            await WaitMonsterActionTime(player, id, m, action, arrives);
+            if (await WaitMonsterActionTime(player, id, m, action, arrives) && trail is not null)
+                await trail.Follow(m.Walk.Position(AreaTime(player)));
         }
         finally
         {
@@ -1332,12 +1434,16 @@ public static partial class MonsterSkills
         }
     }
 
-    static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt) =>
+        CycloneDestination(player, m, from, playerAt, whirl: false);
+
+    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt,
+        bool whirl)
     {
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y;
         double d = Math.Sqrt(dx * dx + dy * dy);
         if (d < 0.5) (dx, dy, d) = (1, 0, 1);
-        double desired = Math.Clamp(d + CycloneOvershoot, CycloneMinDistance, CycloneMaxDistance);
+        double desired = whirl ? Math.Max(d, WhirlingChargeDistance) : Math.Clamp(d + CycloneOvershoot, CycloneMinDistance, CycloneMaxDistance);
         var intended = (from.X + (int)Math.Round(dx / d * desired), from.Y + (int)Math.Round(dy / d * desired));
         (int X, int Y)? lastValid = null;
         int size = Math.Max(0, LivingCollision.Size(m));

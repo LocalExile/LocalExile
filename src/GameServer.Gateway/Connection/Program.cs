@@ -63,7 +63,7 @@ if (args is ["crafter"])
         foreach (string line in Program.CrafterCatalog(GameData.DefaultPath)) Console.WriteLine(line);
         return 0;
     }
-    catch (Exception e) when (e is IOException or Microsoft.Data.Sqlite.SqliteException or GameServer.Storage.SqlUpdateException)
+    catch (Exception e) when (e is IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException or GameServer.Storage.SqlUpdateException)
     {
         Console.Error.WriteLine($"[gateway] {GameData.DefaultPath} can't be opened: {e.Message}");
         return 1;
@@ -98,7 +98,7 @@ if (args is ["commands"] or ["values", _])
     try
     {
         // The modules build their game data in their load, from world.db and the Gateway's catalogs (WorldLoader).
-        ClientTables.LoadAll();
+        Program.LoadClientTables();
         GameTables.Isolated(() => GameData.Open(GameData.DefaultPath));
         WorldLoader.Load();
         StartMods();
@@ -140,8 +140,13 @@ ServerLog.Install("gateway");
 // (ClientTables; Agents/docs/dev/performance.md, "Game data in memory").
 try
 {
-    var loaded = ClientTables.LoadAll();
+    var loaded = Program.LoadClientTables();
     Console.WriteLine($"[gateway] client tables: {loaded.Tables} tables, {loaded.Rows:N0} rows in memory in {loaded.Elapsed.TotalMilliseconds:0} ms");
+}
+catch (InvalidDataException e)
+{
+    Console.Error.WriteLine($"[gateway] merged client content at {ServerConfig.MergedCache} can't be loaded: {e.Message}");
+    return 1;
 }
 catch (Exception e) when (e is IOException or AggregateException or Microsoft.Data.Sqlite.SqliteException)
 {
@@ -238,6 +243,20 @@ return 0;
 
 public sealed partial class Program
 {
+    internal static ClientTables.LoadResult LoadClientTables()
+    {
+        var loaded = ClientTables.LoadAll();
+        if (MergedContentLoader.Load(areas: GameServer.Core.Accounts.ModAreas.On) is { } snapshot)
+        {
+            if (snapshot.HasGameplayContent && string.IsNullOrWhiteSpace(snapshot.Map.Digest)
+                && string.IsNullOrWhiteSpace(snapshot.Map.GameplayDigest))
+                throw new InvalidDataException("No gameplay or content digest. Rebuild the LECE merged cache before starting Gateway.");
+            snapshot.Apply();
+            Console.WriteLine($"[content] {LeceHandshake.Summary()}");
+        }
+        return loaded;
+    }
+
     // The server's tick: 30 per second. Nothing the server times (an attack) is shorter than one tick.
     public const int TickRate = 30;
     public const double TickSeconds = 1.0 / TickRate;
@@ -300,7 +319,7 @@ public sealed partial class Program
         Console.SetOut(TextWriter.Null);
         try
         {
-            if (!WorldLoader.Loaded) ClientTables.LoadAll();
+            if (!WorldLoader.Loaded) Program.LoadClientTables();
             GameTables.Isolated(() => GameData.Open(worldPath));
             WorldLoader.Load();
             return [.. ItemCrafter.Catalog(Items, Rolls, Bench, StatDescriptions.Load(), new UniqueCatalog(Items, "data", Rolls)).Select(l => l.ToJsonString())];

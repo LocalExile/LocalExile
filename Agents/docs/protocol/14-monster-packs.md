@@ -27,13 +27,16 @@ The Coast (`1_1_2`, WorldAreas row 6, level 2):
 Packs whose `Id` is `<area>-<name>` have weight 0: the layout places them, through **room points** (§3).
 
 **Not recovered:** how many packs an area gets, and how often a pack is magic or has a rare: the official server
-decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells (`CellsPerPack`; The Coast: 44
-packs). An area whose count an official capture measured gets a factor on that budget
+decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells outside maps (`CellsPerPack`;
+The Coast: 44 packs) and one per 5 000 in maps (`MapCellsPerPack`). An area whose count an official capture measured
+gets a factor on that budget
 (`GameHooks.AreaPackDensity`, subscribed by the Game module's `CapturedPackDensity`): The Blood Aqueduct (2_9_1) 3.2,
 since one official run had ~605 monsters against our ~191 (184/193/195 on three seeds); the room-point packs (~6 there)
 stay outside the factor. The same capture's Desecrated Chambers (2_10_4) had ~788 against our ~535, so one global
-constant can't fit both; that area stays at 1 until a second capture. Rarity: 12% magic packs (every member magic), 6%
-packs with one rare member, at least 2 rare packs per area. Pack
+constant can't fit both; that area stays at 1 until a second capture. Rarity: `campaign_pack_magic_chance_pct` (12)
+and `campaign_pack_rare_chance_pct` (6) outside maps, `map_pack_magic_chance_pct` (12) and
+`map_pack_rare_chance_pct` (10) in maps, before map mods and the Atlas tree; magic packs are magic throughout, a rare
+pack has one rare member, and an area with scattered packs has at least 2 rare packs. Pack
 centres keep 60 cells from the arrival point, 25 from area transitions, 28 from other packs and need 5 walkable cells
 around them; members stand within 9 cells. Population uses a stable MurmurHash2 over invariant ASCII
 `population:<area HASH16, 4 hex digits>:<area seed, 8 hex digits>`.
@@ -270,13 +273,14 @@ shortened, and insufficient candidate/placement space can produce fewer monsters
 population. Other areas, rarity rolls, life and damage retain their existing behavior; official allocation and
 placement algorithms remain unknown.
 
-- Pack density (except The Blood Aqueduct's captured factor) and magic/rare chances are guesses (§1); so are the mod counts (§5).
+- Pack density is a guess outside maps (except The Blood Aqueduct's captured factor); the map density and magic/rare
+  chances are calibrated from map monster counts, and mod counts remain guesses (§1, §5).
 - Unique map bosses get `MonsterMapBossDifficulty` plus `MonsterMapDifficulty` life and damage percentages
   (`MonsterCatalog.MapBossScaling`; level 83 is ×20.73 life and ×1.15 damage). The area level is the map level here; a
   future map-affix system may add more.
 - `Grounds` (Drowned on wet beach) is not checked; we have no ground-type grid.
 - Emerge packs (Gravel Eaters, Dripping Dead, the Strand's Drowned, Tide Striders …) are placed waiting and rise within
-  24 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
+  60 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
   AI files). The pack rule for the 161 varieties whose Id contains "Emerge": the 85 without a Transitionable are
   ordinary monsters and are placed now (before, every "Emerge" Id was skipped; e.g. PusElementalEmerge in 1_4_6_3
   stands as usual); the 63 whose type waits to rise are placed waiting; the 13 whose Transitionable is something else
@@ -287,9 +291,34 @@ placement algorithms remain unknown.
   the rest rotate by least recently used, and a skill that reaches nothing in range waits while the boss walks in.
   Bosses whose MonsterVarieties row has `BossHealthBar` and whose type
   extends `Metadata/Monsters/BossLifeBar` show the big life bar once they aggro (12-quests.md §6).
+- A monster's Cyclone leaves the ground its skill names along the path (`cyclone_places_ground_*`: burning for Barkhul,
+  desecrated for Q'ura, chilled, shocked, tar), and an Ice Nova with `ice_nova_places_ground_ice` chills its whole area,
+  hit or miss (`Game.CycloneTrailOf`, `BossKits`). The time is `base_skill_effect_duration`, the reach
+  `cyclone_*_path_radius` or else the art's own radius (GroundEffects `__col4`). Estimates: the desecrated ground has no
+  duration stat and takes Desecrate's 4 s; a chill of 10 % and a shock of 15 % where the skill names no magnitude, as
+  the other monster grounds.
 - A layout whose room fit finds no boss room at all still places the area's unique bosses: each stands at the walk map's
   deepest cell from the entrance (clear of the area transitions), the place a boss room would be. Our fallback, chosen so
   a seed nobody recorded has its boss; the room itself stays unplaced.
+- A skill with `monster_cast_spell_%_on_attack_hit` is no move of its own: each attack hit of its monster that is not
+  blocked, on a player, a minion or a companion, rolls the chance and casts it (`Game.RollAttackHitSpellsLocked`), off
+  its own cooldown (Izaro's Lieutenant of the Mace 15 s, Terese Napora 1 s, Morgrants 0.3 s, the Beyond demons none).
+  The Storm Calls mark the cell that was struck; Glace's Ice Nova goes off round him.
+- A spell with `cast_on_cyclone_contact_%` is no move of its own either: its monster's Cyclone
+  (`cyclone_has_triggered_skill`) casts it at each contact, hit or miss (`Game.CastCycloneSpells`): Chayula, the
+  Sandworn Slaves, the Aspect of Destruction, the Forged Cage Mauler, Lunaris and her sisters of the maps (whose spin is
+  the action WhirlingCharge). Estimates: a contact is each damage tick of the spin; the spell is aimed at the target.
+- **Whirling charge** (the action WhirlingCharge: Thresher, Stoneskin Flayer, Vault Custodian, Vagan, Baranite Purge
+  Knight, Kirac, Guardian of the Phoenix, Lunaris and her sisters of the maps) is the Cyclone's walk with a distance of
+  its own (3.29.3c `0x141c296b0`): an aim nearer than 48 cells is put 48 cells away on the same line, and the spin ends
+  with the walk. Its first blow carries `combo_attack_first_hit_damage_+%_final`. Estimates: the blows fall as the
+  Cyclone's do, the first one is counted for each target, and the radius is the Cyclone's with the skill's own area
+  modifier.
+- **Enrage** (the actions Enrage and FireEnrage): the monster puts BuffDefinitions `enrage_buff` (684) or `fire_enrage`
+  (303) on itself, with the skill's own speeds, damage and time. The client's table gives these skills the type Spell
+  alone, so the action decides (`ActionClasses.SelfBuff`). Neither buff stacks (MergeMode 3): the monster does not use
+  such a skill while its buff stands. While `fire_enrage` stands, each hit on the monster returns its `minimum_` to
+  `maximum_fire_damage_to_return_when_hit` (`Game.QueueMonsterThornsLocked`).
 - **Rarity life:** a magic, rare or unique monster has `monster_life_+%_final_from_rarity` of its rarity's monster mod
   (Mods.dat MonsterMagic2 148, MonsterRare2 390, MonsterUnique2 698) on top of its base life; the Gateway applies it
   and sends the stat and the final `maximum_life` in the monster's Stats (the client applies no modifier itself: with
@@ -471,8 +500,9 @@ areas (WorldAreas `IsUniqueMapArea`: The Shaper's Realm, Tower of Ordeals, The B
 pool; ordinary maps with an empty list (Map2Tier10_3) do get one. The draw's only filter is "has a variety this server can write", which every caller can apply, so no
 two of them draw differently; a pack's members are filtered again where they are placed.
 
-Strand Wake Drowned use a scoped 60-cell calibration, capped by a shorter aggro range. Eight opening events from
-the older 3.29.3b capture support that range. Other emerge types retain 24; general AI parity remains unproven.
+Emerge monsters wake within 60 cells, capped by a shorter aggro range. Eight opening events of the older 3.29.3b
+capture (the Strand's Drowned, whose MaxAgroRange is 60) support that distance; every other emerge family uses the
+same 60 by extrapolation, and general AI parity remains unproven.
 
 ## Essence monolith
 

@@ -63,13 +63,15 @@ public static class DeliriumVolatiles
     public const int PackPodChancePct = 60;
     public const int MaxActivePods = 24;
     public const int MaxTotalPods = 96;
+    /// <summary>Most Astral spawners the Mirage's stat adds in one encounter (our cap).</summary>
+    public const int MaxFaridunPods = 24;
     public const int MaxActiveAmbient = 32;
     public const int MaxTotalAmbient = 128;
     public const int MaxActiveVanishes = 16;
     public const int MaxTotalVanishes = 64;
     public const int MaxActiveVolatiles = 10;
 
-    static readonly Dictionary<uint, int> InvulnerableStats = new() { [Stat.BaseCannotBeDamaged] = 1 };
+    internal static readonly Dictionary<uint, int> InvulnerableStats = new() { [Stat.BaseCannotBeDamaged] = 1 };
 
     public sealed class PodEntry(uint id, int x, int y, string path, int coreCount, bool isPack, ushort? novaSkillId)
     {
@@ -111,6 +113,8 @@ public static class DeliriumVolatiles
         public List<VanishEntry> Vanishes { get; init; } = [];
         public double NextPodSpawnAt { get; set; }
         public int TotalPodsSpawned { get; set; }
+        /// <summary>The Astral spawners map_delirium_faridun_additional_monster_spawners added: the pod caps grow by as many.</summary>
+        public int FaridunPods { get; set; }
         public int TotalAmbientSpawned { get; set; }
         public int TotalVanishesSpawned { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
@@ -131,7 +135,7 @@ public static class DeliriumVolatiles
         return next;
     }
 
-    static (uint Key, int Value)[] InvulnerableClientStats()
+    internal static (uint Key, int Value)[] InvulnerableClientStats()
     {
         var list = new List<(uint, int)>(2) { (Stat.HideMiniLifeBar, 1) };
         if (StatCatalog.IsClientId(Stat.BaseCannotBeDamaged)) list.Add((Stat.BaseCannotBeDamaged, 1));
@@ -259,6 +263,21 @@ public static class DeliriumVolatiles
         return PackPodPaths[0];
     }
 
+    const int FaridunPackPodStart = 7;
+
+    static string PickFaridunPodPath(Random rng)
+    {
+        int total = 0;
+        for (int i = FaridunPackPodStart; i < PackPodPaths.Length; i++) total += PackPodWeights[i];
+        int roll = rng.Next(total);
+        for (int i = FaridunPackPodStart; i < PackPodPaths.Length; i++)
+        {
+            roll -= PackPodWeights[i];
+            if (roll < 0) return PackPodPaths[i];
+        }
+        return PackPodPaths[FaridunPackPodStart];
+    }
+
     static string PickPodPath(Random rng) => rng.Next(100) < PackPodChancePct
         ? PickPackPodPath(rng)
         : BloodBagPodPaths[rng.Next(BloodBagPodPaths.Length)];
@@ -364,9 +383,15 @@ public static class DeliriumVolatiles
             }
         });
 
+    // Kept with its earlier signature for independently compiled modules and mods.
+    public static Task PrepopulateClusters(Player player, DeliriumMirrorEncounter.MirrorState state,
+        IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster) =>
+        PrepopulateClusters(player, state, anchors, level, now, clusterCount, podsPerCluster, ambientPerCluster, 0);
+
     /// <summary>Pre-populates clusters of Delirium pack/volatile pods and ambient/vanish ground doodads inside active fog.</summary>
     public static async Task PrepopulateClusters(Player player, DeliriumMirrorEncounter.MirrorState state,
-        IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster)
+        IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster,
+        int extraFaridunPods)
     {
         if (anchors.Count == 0 || !Current(player)) return;
         var rng = AreaRng(player);
@@ -379,21 +404,34 @@ public static class DeliriumVolatiles
                 anchor.Y + (int)Math.Round(Math.Sin(angle) * radius)));
             if (!player.Layout.WalkableFor(center.X, center.Y, 1) || !state.IsCellInFog(center.X, center.Y)) continue;
 
-            for (int p = 0; p < podsPerCluster; p++)
+            // map_delirium_faridun_additional_monster_spawners: extra Astral (Faridun) pack spawners per cluster.
+            // They have their own budget (FaridunPods raises the pod caps by as many), so they take no room from the others.
+            for (int p = 0; p < podsPerCluster + extraFaridunPods; p++)
             {
-                bool canPod;
+                bool extra = p >= podsPerCluster, canPod;
                 lock (state)
                 {
                     if (state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
-                    canPod = state.Volatiles.Pods.Count(x => !x.Popped) < MaxActivePods && state.Volatiles.TotalPodsSpawned < MaxTotalPods;
+                    int room = state.Volatiles.FaridunPods;
+                    canPod = extra
+                        ? room < MaxFaridunPods
+                        : state.Volatiles.Pods.Count(x => !x.Popped) < MaxActivePods + room && state.Volatiles.TotalPodsSpawned < MaxTotalPods + room;
                 }
-                if (!canPod) break;
+                if (!canPod)
+                {
+                    if (extra) break;
+                    p = podsPerCluster - 1; // the cluster's own pods are full: on to its Astral spawners
+                    continue;
+                }
                 double pa = rng.NextDouble() * Math.Tau;
                 int pr = p == 0 ? 0 : 3 + rng.Next(9);
                 var at = player.Layout.Near((center.X + (int)Math.Round(Math.Cos(pa) * pr),
                     center.Y + (int)Math.Round(Math.Sin(pa) * pr)));
-                if (state.IsCellInFog(at.X, at.Y))
-                    await SpawnPodAt(player, state, PickPodPath(rng), at.X, at.Y, level, now);
+                if (!state.IsCellInFog(at.X, at.Y)) continue;
+                // Reserved before the spawn so the next check sees it; a spawn that fails gives the room back.
+                if (extra) lock (state) state.Volatiles.FaridunPods++;
+                uint pod = await SpawnPodAt(player, state, extra ? PickFaridunPodPath(rng) : PickPodPath(rng), at.X, at.Y, level, now);
+                if (extra && pod == 0) lock (state) state.Volatiles.FaridunPods--;
             }
 
             for (int a = 0; a < ambientPerCluster; a++)
@@ -484,7 +522,7 @@ public static class DeliriumVolatiles
             level = state.Level > 0 ? state.Level : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 68, 84);
             var vs = state.Volatiles;
             int activePods = vs.Pods.Count(p => !p.Popped);
-            bool hasPodRoom = activePods < MaxActivePods && vs.TotalPodsSpawned < MaxTotalPods;
+            bool hasPodRoom = activePods < MaxActivePods + vs.FaridunPods && vs.TotalPodsSpawned < MaxTotalPods + vs.FaridunPods;
             bool hasAmbientRoom = vs.AmbientIds.Count < MaxActiveAmbient && vs.TotalAmbientSpawned < MaxTotalAmbient;
             bool hasVanishRoom = vs.Vanishes.Count(v => !v.Vanished) < MaxActiveVanishes && vs.TotalVanishesSpawned < MaxTotalVanishes;
             if (!fogPaused && !vs.Spawning && now >= vs.NextPodSpawnAt && (hasPodRoom || hasAmbientRoom || hasVanishRoom))
@@ -513,7 +551,10 @@ public static class DeliriumVolatiles
                     int clusters = initialCluster ? 3 : (deliriousMap ? 2 : 1);
                     int podsPerCluster = initialCluster ? 3 : 2;
                     int ambientPerCluster = 2;
-                    await PrepopulateClusters(player, state, anchors, level, now, clusters, podsPerCluster, ambientPerCluster);
+                    int extraFaridun = Math.Clamp(player.Instance.AreaStats(() => AreaLeagueStats(player))
+                        .GetValueOrDefault(Stat.MapDeliriumFaridunAdditionalMonsterSpawners), 0, 4);
+                    await PrepopulateClusters(player, state, anchors, level, now, clusters, podsPerCluster, ambientPerCluster,
+                        extraFaridun);
                 }
             }
             finally

@@ -2,9 +2,9 @@
 
 Behemoth is the Phrecia Berserker capability in the mod `phreciaascendancies` (LocalExile-Mods),
 `Classes/Behemoth`.
-It requires that mod in the connection's league, `Game_VERIFIED_BEHEMOTH=1`, and the reviewed
-3.29.3b combined graph already installed separately.
-The common module verifies archive bytes read-only; ordinary characters need no alternate graph.
+It requires that mod in the connection's league and the known reviewed 3.29.3c graph bytes.
+The common module verifies archive bytes read-only (stock or combined alternate); its LECE client half supplies the
+combined graph through its read-only overlay; ordinary characters need no alternate graph.
 Idols remains independent and unimplemented by this PR.
 The extracted `Ascendancy` row identifies it as `Berserker`, ClassNo 2, Characters table row 0.
 That character row is the Marauder, whose `IntegerId` and catalog `BaseClass` are 1.

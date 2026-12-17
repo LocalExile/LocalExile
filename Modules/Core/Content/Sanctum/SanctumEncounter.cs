@@ -75,6 +75,8 @@ public sealed class SanctumEncounter
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she
         /// has used, and whether she is on her way to one.</summary>
         public uint LyciaId { get; set; }
+        public uint LyciaAltarId { get; set; }
+        public (int X, int Y) LyciaAltarAt { get; set; }
         /// <summary>Where she waits for the second half (the platform by the Beyond doorway), her step in the sequence
         /// (0 fighting in the first area, 1 gone and waiting, 2 the second half), and whether a step is running.</summary>
         public (int X, int Y) LyciaPlatform { get; set; }
@@ -504,8 +506,8 @@ public sealed class SanctumEncounter
         RevealAhead(run, node.Floor, node.Stage, SanctumCombat.RoomsAheadVisible(run));
 
         // Apply visible room affliction on entry if present (only once per room).
-        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.ContainsKey(affRow) && run.AddEffect(affRow))
-            SanctumCombat.GainInspiration(run, run.Relics.InspirationOnAffliction);
+        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.ContainsKey(affRow))
+            run.AddEffect(affRow);
 
         // "Every room grants a random Minor Affliction".
         if (isNewChoice && run.HasEffect("AfflictionEveryRoomIsAfflicted")
@@ -885,6 +887,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         player.Area.Buffs.Clear(id, InvulnerabilityBuffRow, id);
     }
 
+    const string LyciaAltarType = "Metadata/MiscellaneousObjects/Descendancy/LyciaDescensionObject";
     const string LyciaBossId = "Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss";
     /// <summary>encounter_boss_1_1.arm: LyciaArenaCentre (439, 183) less LyciaBoss (217, 449).</summary>
     static readonly (int X, int Y) LyciaToArenaCentre = (222, -266);
@@ -1058,6 +1061,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     async Task OpenSanctumRewards(Player player, RoomSession session)
     {
         session.SanctumRewardsOut = true;
+        await SpawnLyciaAltar(player, session, player.Walk.Position(AreaTime(player)));
         var spots = session.Spots;
         if (spots.RewardArrivalSpot is null) return;
         if (spots.BeyondTransition is { } link)
@@ -1127,7 +1131,16 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var variety = Monsters.Find(SanctumTables.LyciaTrueFormBossId);
         if (variety is not null)
         {
-            uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety));
+            // Of what the run does to monsters only the Relics' modifiers are put on her.
+            var relics = new Dictionary<uint, int>();
+            if (LoadRun(player) is { } run)
+            {
+                if (SanctumCombat.DamageTakenPct(run, variety.Id) is int taken and not 0) relics[Stat.BaseDamageTakenPlusPct] = taken;
+                foreach (uint stat in new[] { Stat.MapLycia2DamagePlusPctFinal, Stat.MapLycia2DamageTakenPlusPctFinal })
+                    if (SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, stat) is int value and not 0) relics[stat] = value;
+            }
+            uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety),
+                extraMods: relics.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(relics)));
             if (id != 0)
             {
                 session.ObjectiveMonsters.Add(id);
@@ -1148,7 +1161,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// Rare rolls one more modifier) and the stats on top:
     /// Spiked Shell 50% more and Sanguine Vial 30% less Maximum Life (map_monsters_life_+%, "more"/"less": an increase
     /// that scales with the monster's own), Fiendish Wings (30% attack, cast and movement speed; action speed not slowed
-    /// below base), Viscous Ichor (20% reduced Action Speed), Rusted Mallet (always Knockback, increased distance).</summary>
+    /// below base), Viscous Ichor (20% reduced Action Speed), Rusted Mallet (always Knockback, increased distance), and the
+    /// Relics' increased Damage taken.</summary>
     static (MonsterModSet? Mods, MonsterModSet? Extra) RoomMonsterMods(Player player, MonsterCatalog.Variety variety, int level,
         MonsterRarity rarity, SanctumRun? run)
     {
@@ -1167,6 +1181,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             stats[Stat.BaseMovementVelocityPlusPct] = speed;
             stats[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
         }
+        if (SanctumCombat.DamageTakenPct(run, variety.Id) is int taken and not 0) stats[Stat.BaseDamageTakenPlusPct] = taken;
         if (run.HasEffect("BoonMonsterReducedActionSpeed")) stats[Stat.ActionSpeedMinusPct] = Value("BoonMonsterReducedActionSpeed", 20);
         if (run.HasEffect("AfflictionMonstersKnockback"))
         {
@@ -1494,7 +1509,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         double at = AreaTime(player);
         int aureusBefore = run.Aureus;
         double damage = MemberResolveDamage(player, owner, HitSanctumDamage(player, m, attack));
-        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, attack.ProjectileContact);
+        if (m.Variety is { } variety) damage *= Math.Max(0, 1 + SanctumCombat.ResolveDamagePct(run, variety.Id) / 100.0);
+        bool projectile = attack.ProjectileContact || attack.Projectile is not null;
+        bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && !projectile;
+        bool failed = SanctumCombat.ApplyEnemyHitResolveDamage(player, run, damage, at, Random.Shared, projectile, melee);
         if (!blocked && !failed && m.ObjectId != 0) Observe(InflictOnHit(player, run, m.ObjectId, at), "InflictOnHit");
         SaveRun(owner, run);
         Observe(SyncAfterHit(owner, run, failed, run.Aureus != aureusBefore), "SyncAfterHit");
@@ -1807,10 +1825,20 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             && Monsters.Find(VolatileVariety) is { } volatileVariety)
             Observe(SpawnMonster(player, volatileVariety, (byte)Math.Clamp(run.AreaLevel, 1, 100), MonsterRarity.Normal, at.X, at.Y,
                 log: false, owned: (_, m) => m.NoRewards = true), "SpawnMonster");
+        if (SanctumTables.MinibossIds.Contains(variety, StringComparer.OrdinalIgnoreCase))
+        {
+            var relics = run.Relics;
+            if (relics.MaxResolveOnBossKill != 0)
+            {
+                run.AdjustMaxResolve(relics.MaxResolveOnBossKill);
+                gainedResolve = true;
+            }
+            if (SanctumCombat.RestoreResolve(run, relics.ResolveOnBossKill) > 0) gainedResolve = true;
+            int minibossRelics = RollRelicDropCount(60, relics.IncreasedRelicQuantityPct, rng);
+            for (int i = 0; i < minibossRelics; i++)
+                await DropRolledRelic(player, at, run.AreaLevel, rng, "Sanctum Miniboss Relic");
+        }
         if (gainedResolve) Observe(SanctumWire.SyncCombatHud(player, run), "SyncCombatHud");
-
-        if (SanctumTables.MinibossIds.Contains(variety, StringComparer.OrdinalIgnoreCase) && rng.Next(100) < 60)
-            await DropRolledRelic(player, at, run.AreaLevel, rng, "Sanctum Miniboss Relic");
 
         SaveRun(player, run);
         if (killGain > 0 && SanctumTables.SanctumRulesRow is { } rRow)
@@ -1864,7 +1892,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         run.AdjustMaxResolve(run.Relics.MaxResolveOnBossKill);
         SanctumCombat.RestoreResolve(run, run.Relics.ResolveOnBossKill);
-        int relicsToDrop = 1 + (rng.Next(100) < 35 + run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
+        int relicsToDrop = RollRelicDropCount(135, run.Relics.IncreasedRelicQuantityPct, rng);
         for (int i = 0; i < relicsToDrop; i++)
             await DropRolledRelic(player, at, run.AreaLevel, rng, $"Floor {session.Floor + 1} Boss Relic");
 
@@ -1904,17 +1932,34 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task CompleteSanctumRun(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
     {
+        int floorOffersBefore = run.DeferredEndOfFloor.Count;
+        int sanctumOffersBefore = run.DeferredEndOfSanctum.Count;
+        run.OnHeraldDefeated();
+        int converted = run.Aureus;
+        uint experience = SanctumCombat.ConvertAureusToExperience(run, player.Pools.Level);
         run.Completed = true;
         run.Active = false;
         SaveRun(player, run);
+        if (SanctumTables.SanctumRulesRow is { } dupRuleRow)
+        {
+            for (int i = floorOffersBefore; i < run.DeferredEndOfFloor.Count; i++)
+                if (run.DeferredEndOfFloor[i].DeferredRewardRow >= 0)
+                    await SanctumWire.SendAddDeferredReward(player, dupRuleRow, run.DeferredEndOfFloor[i].DeferredRewardRow);
+            for (int i = sanctumOffersBefore; i < run.DeferredEndOfSanctum.Count; i++)
+                if (run.DeferredEndOfSanctum[i].DeferredRewardRow >= 0)
+                    await SanctumWire.SendAddDeferredReward(player, dupRuleRow, run.DeferredEndOfSanctum[i].DeferredRewardRow);
+        }
+        if (run.Aureus != converted && SanctumTables.SanctumRulesRow is { } row) await SanctumWire.SendAureus(player, row, run.Aureus);
+        if (experience > 0) await GainExperience(player, experience, $"{converted} Aureus converted ({run.ActiveUniqueRelic})");
         await SanctumWire.SendRunCompleted(player);
+        await SpawnLyciaAltar(player, session, at);
 
-        int relicCount = 2 + (rng.Next(100) < 50 + run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
+        int relicCount = RollRelicDropCount(250, run.Relics.IncreasedRelicQuantityPct, rng);
         for (int i = 0; i < relicCount; i++)
             await DropRolledRelic(player, at, run.AreaLevel, rng, "Lycia Sanctum Relic");
 
-        // Retail: always one Unique Relic; Relic quantity on the altar can add another.
-        int uniqueRelics = 1 + (rng.Next(100) < run.Relics.IncreasedRelicQuantityPct ? 1 : 0);
+        // Retail: always one Unique Relic; Relic quantity on the altar can add another (100% -> 2, 200% -> 3).
+        int uniqueRelics = RollRelicDropCount(100, run.Relics.IncreasedRelicQuantityPct, rng);
         for (int i = 0; i < uniqueRelics; i++)
             if (SanctumRelics.RollLyciaUniqueRelic(run.AreaLevel, rng) is { } uniqueRelic)
                 await DropGroundItem(player, at, uniqueRelic, "Lycia Unique Relic");
@@ -1951,6 +1996,17 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             backToLycia && SanctumTables.Floors.Count >= SanctumRun.FloorCount ? SanctumTables.Floors[SanctumRun.FloorCount - 1].AreaHash : SanctumTables.FoyerAreaHash,
             SanctumTables.PortalLabelHash, backToLycia ? "Portal to Lycia's platform" : "Sanctum Return Portal");
 
+    }
+
+    static async Task SpawnLyciaAltar(Player player, RoomSession session, (int X, int Y) near)
+    {
+        if (Descendancies.Find("Lycia") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index);
+        var marker = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == LyciaAltarType);
+        var spot = marker is null ? (near.X + 12, near.Y) : (marker.X, marker.Y);
+        session.LyciaAltarAt = player.Layout.Near(spot);
+        session.LyciaAltarId = await SpawnSanctumObject(player, LyciaAltarType, session.LyciaAltarAt.X,
+            session.LyciaAltarAt.Y, marker?.Rotation ?? 0, "Heretical Altar");
     }
 
     async Task UnlockRoomRewardsAndExits(Player player, SanctumRun run, RoomSession session, (int X, int Y) at)
@@ -2159,6 +2215,17 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (!SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return false;
         if (SessionOf(player) is not { } session) return false;
         var run = LoadRun(player);
+
+        if (session.LyciaAltarId != 0 && use.TargetId == session.LyciaAltarId)
+        {
+            if (await WalkUpToSanctumObject(player, use, requestedAt, session.LyciaAltarAt)
+                && Descendancies.Find("Lycia") is { } bloodline)
+            {
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
+            }
+            return true;
+        }
 
         // Return Portal -> back to Foyer.
         if (use.TargetId == session.ReturnPortalId && session.ReturnPortalId != 0)
@@ -2504,7 +2571,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         }
         if (run.CurrentMerchantStock.Count > 0) return;
 
-        int slots = 3 + run.Relics.AdditionalMerchantChoices;
+        int slots = Math.Max(1, 3 + run.Relics.AdditionalMerchantChoices);
         if (run.HasEffect("AfflictionMerchantFewerChoices")) slots = Math.Max(1, (slots + 1) / 2);
         if (run.HasEffect("AfflictionMerchantOneItem")) slots = 1;
         bool includeHeal = slots >= 2;
@@ -2543,14 +2610,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         for (int i = 0; i < boonSlots; i++)
         {
             var pool = i == 0 && rng.Next(100) < 25 ? SanctumTables.MajorBoons : SanctumTables.MinorBoons;
-            SanctumTables.PersistentEffectInfo? pick = null;
-            for (int attempt = 0; attempt < 8; attempt++)
-            {
-                var candidate = PickUnowned(run, pool, rng);
-                if (candidate is null) break;
-                if (!run.CurrentMerchantStock.Any(m => m.EffectRow == candidate.Row)) { pick = candidate; break; }
-            }
-            if (pick is null) continue;
+            var available = pool.Where(e => !run.ActiveEffectRows.Contains(e.Row)
+                && !run.CurrentMerchantStock.Any(m => m.EffectRow == e.Row)).ToArray();
+            if (available.Length == 0) continue;
+            var pick = available[rng.Next(available.Length)];
             int baseCost = pick.IsMajor ? 360 : 180;
             var boon = new SanctumRun.MerchantItem
             {
@@ -3016,15 +3079,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         SaveRun(player, run);
         FlushRun(player, notify: false);
 
-        var rng = Random.Shared;
         int dropped = 0;
         foreach (var offer in toClaim)
         {
             var bt = Items.Find(offer.BaseItemId);
             if (bt is not { Supported: true }) continue;
             int qty = offer.StackCount;
-            if (run.Relics.DuplicateDeferredRewardChancePct > 0 && rng.Next(100) < run.Relics.DuplicateDeferredRewardChancePct)
-                qty *= 2;
 
             var item = ItemCatalog.Create(bt) with { StackSize = (ushort)Math.Clamp(qty, 1, ushort.MaxValue) };
             await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({qty}x {offer.DisplayName})");
@@ -3079,6 +3139,14 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (affs.Length != 0) run.ConsumeEffect(affs[rng.Next(affs.Length)].Id);
     }
 
+    /// <summary>Scales a base drop rate in percent (e.g. 60 for 60%, 135 for 1 + 35%) by increased Relic quantity,
+    /// granting guaranteed drops for each full 100% plus a remainder roll.</summary>
+    static int RollRelicDropCount(int basePct, int increasedPct, Random rng)
+    {
+        long scaled = (long)basePct * Math.Max(0, 100 + increasedPct) / 100;
+        return (int)Math.Min(int.MaxValue, scaled / 100 + (rng.Next(100) < scaled % 100 ? 1 : 0));
+    }
+
     static async Task DropRolledRelic(Player player, (int X, int Y) at, int areaLevel, Random rng, string log)
     {
         if (SanctumRelics.RollRelic(player, areaLevel, rng) is { } relic)
@@ -3128,6 +3196,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         if (!QuestObject.CanSerialize(info.Components, sm is not null)) return 0;
 
+        if (typePath == LyciaAltarType) sm = sm?.Set("enabled", 1).Set("visible", 1);
         var obj = new QuestObject(x, y, info.Components, rotation, Model: model, Opened: opened) { StateMachine = sm };
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(typePath), obj.Blob());
         await SendWorldCreate(player, id, () => blob, $"0x02bb {label} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);

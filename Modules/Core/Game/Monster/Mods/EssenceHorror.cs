@@ -12,7 +12,7 @@ public static partial class MapEssences
     public const string EssenceHorrorChargesMod = "EssenceHorrorCharges1";
     const string StormCascadeIdleArt = "Metadata/Effects/Spells/monsters_effects/coldstorm_call/coldstormcall_idle.ao";
     const string StormCascadeImpactArt = "Metadata/Effects/Spells/monsters_effects/coldstorm_call/coldstormcall_impact.ao";
-    const string HorrorMaelstromVariety = "Metadata/Monsters/WaterSpiral/WaterSpiralEssence";
+    internal const string HorrorMaelstromVariety = "Metadata/Monsters/WaterSpiral/WaterSpiralEssence";
     const int HorrorEssenceType = 22;
 
     // BuffDefinitions rows verified in client.db: 27 frenzy_charge, 28 endurance_charge, 29 power_charge.

@@ -1,7 +1,8 @@
 # Builds a player's release: artifacts\release\LocalExile-v<version>-win-x64.zip and its .sha256, or -linux-x64 under pwsh on
 # Linux (Agents/docs/dev/releases.md).
 # The release workflow runs this; it also runs by hand in a clean checkout (it builds in place: bin\ and obj\ of Release).
-# It needs the .NET SDK and npm, and neither the client nor data\: a package never holds game files, and this refuses one that does.
+# It needs the .NET SDK and npm, and neither the client nor extracted data\: a package never holds game files, and this refuses one that does.
+# The tracked community DAT schema (data\schema\) is not a game file and is shipped for the Gateway's merged mod content.
 #   -Version <x.y.z[-pre]>   required
 param([Parameter(Mandatory)][string]$Version)
 
@@ -87,6 +88,9 @@ Get-ChildItem (Join-Path $package 'Leagues') -Recurse -Directory -Filter Binarie
 
 # The servers build data\*.db from sql\ (Agents\docs\dev\databases.md).
 Copy-Into 'sql' 'sql'
+
+# The community DAT schema decodes merged mod tables and mod areas in the Gateway; it is tracked in git, not extracted.
+Copy-Into 'data\schema' 'data\schema'
 Copy-Into 'scripts\re\divination_cards.py' 'scripts\re\divination_cards.py'
 Get-ChildItem 'scripts\re\divination' -Filter '*.py' -File | ForEach-Object {
     Copy-Into $_.FullName (Join-Path 'scripts\re\divination' $_.Name)
@@ -168,11 +172,12 @@ $bad = @(Get-ChildItem $package -Recurse -File | Where-Object {
     $relative = $_.FullName.Substring($package.Length + 1).Replace('/', '\')
     $_.Extension -in '.ggpk', '.bin', '.dat', '.dat64', '.datc64', '.pfx', '.key', '.pem', '.db' -or
     $_.Name -like 'PathOfExile*.exe' -or $_.Name -in 'Game.exe', 'Game.patched.exe', 'Game_x64.exe' -or ($_.Name -like '*secret*' -and $_.Extension -ne '.dll' -and $relative -notlike 'sql\*') -or $_.Name -like 'login-keys*' -or
-    $relative -like 'data\*' -or $relative -like 'Client\*'
+    ($relative -like 'data\*' -and $relative -notin 'data\schema\schema.min.json', 'data\schema\LICENSE') -or $relative -like 'Client\*'
 })
 if ($bad.Count) { throw "the package must not hold: $(($bad | Select-Object -First 10 | ForEach-Object { $_.FullName.Substring($package.Length + 1) }) -join ', ')" }
 foreach ($required in 'app\GameServer.Gateway.exe', 'app\GameServer.Auth.exe', 'app\GameServer.Patch.exe', 'app\GamePack.exe',
-    'Tools\node\node.exe', 'Tools\ooz\node_modules\ooz-wasm\package.json', 'Modules\Core\Game\bin\game.dll', 'sql\base\auth\accounts.sql', 'sql\base\world\server_level_areas.sql') {
+    'Tools\node\node.exe', 'Tools\ooz\node_modules\ooz-wasm\package.json', 'Modules\Core\Game\bin\game.dll',
+    'data\schema\schema.min.json', 'data\schema\LICENSE', 'sql\base\auth\accounts.sql', 'sql\base\world\server_level_areas.sql') {
     $relative = if ($IsLinux) { $required -replace '\.exe$', '' } else { $required }
     if (-not (Test-Path (Join-Path $package $relative))) { throw "the package misses $required" }
 }

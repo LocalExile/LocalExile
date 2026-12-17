@@ -105,8 +105,49 @@ public static partial class Game
         return (recovered, amounts.EnergyShield);
     }
 
+    static void GrantMinionHitLeech(Player player, GolemState.Golem minion, SpawnedMonster target, double now,
+        (double Life, double Shield) amount, LeechSources? sources, bool attack, bool melee, bool critical)
+    {
+        var effects = minion.Monster.Effects;
+        bool claw = minion.Weapon is { } hand && WeaponIdentity.CountsAs(hand.ItemClass, hand.LocalSources, "Claw");
+        double common = effects[Stat.LeechIsInstant] != 0 ? 100 : (double)effects[Stat.LeechPctIsInstant]
+            + (claw ? effects[Stat.LeechPctIsInstantWhileWieldingClaw] : 0);
+        double power = (double)(sources?.InstantLeechPerEnemyPower ?? 0) * WarcryPower(target.Rarity);
+        // Cap each instance before splitting it. Life-only effects never accelerate native ES leech.
+        uint before = minion.Shield;
+        if (amount.Life > 0)
+        {
+            bool convert = effects[Stat.KeystoneGhostReaver] != 0 || effects[Stat.LeechEnergyShieldInsteadOfLife] != 0;
+            double fraction = InstantMinionLifeLeech(effects, sources, critical, melee, convert, claw, common, power);
+            if (!convert)
+                GrantMinionLifeLeech(player, minion, target, amount.Life, now, fraction);
+            else if (target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+                && !MonsterLeechFor(minion.Monster, minion.MaximumShield).Life.CannotLeech)
+            {
+                // Converted life and native ES use separate instance caps. Apply life resistance
+                // here and the destination pool's resistance once in GrantMinionShieldLeech.
+                double converted = amount.Life * LeechFactor(target.Effects[Stat.ResistLifeLeechPct]);
+                GrantMinionShieldLeech(minion, target, converted, now, attack, fraction);
+            }
+        }
+        if (amount.Shield > 0)
+            GrantMinionShieldLeech(minion, target, amount.Shield, now, attack, common + power);
+        if (before != minion.Shield) PublishEnergyShieldLocked(player, minion);
+    }
+
+    static double InstantMinionLifeLeech(MonsterModEffects effects, LeechSources? sources,
+        bool critical, bool melee, bool convert, bool claw, double common, double power)
+    {
+        bool instant = sources?.WeaponLifeLeechInstant == true || effects[Stat.BaseLifeLeechIsInstant] != 0
+            || effects[Stat.LifeLeechIsInstant] != 0
+            || critical && (effects[Stat.BaseLeechIsInstantOnCritical] != 0 || effects[Stat.LifeAndManaLeechIsInstantOnCritical] != 0)
+            || !convert && melee && (effects[Stat.KeystoneVaalPact] != 0 || effects[Stat.MeleeDamageLifeLeechIsInstant] != 0);
+        return instant ? 100 : common + effects[Stat.LifeLeechPctIsInstant]
+            + (claw ? effects[Stat.LifeLeechPctIsInstantPerEquippedClaw] : 0) + power;
+    }
+
     static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target,
-        double amount, double now, bool instant)
+        double amount, double now, double instantPct)
     {
         var monster = minion.Monster;
         if (monster.Life >= monster.MaxLife && !KeepsMinionLifeLeech(monster)
@@ -115,21 +156,20 @@ public static partial class Game
         if (amount <= 0) return;
         var rules = MonsterLeechFor(monster);
         if (rules.Life.CannotLeech) return;
-        if (instant)
-        {
-            long recovered = (long)Math.Min(amount, rules.Life.MaximumPerInstance);
-            uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
-            if (recovered <= 0 || monster.Dead || monster.Life == 0 || monster.Life >= ceiling
-                || !GolemCurrent(player, minion) || monster.Effects[Stat.CannotRecoverLife] != 0
-                || monster.Effects[Stat.KeystoneStrengthOfBlood] != 0) return;
-            monster.Life = (uint)Math.Min(ceiling, (long)monster.Life + recovered);
-            if (monster.Life == monster.MaxLife) ClearMinionLifeLeechOnFullLocked(player, minion, now);
-            player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
-            return;
-        }
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
         ConfigureMinionLifeLeech(player, minion, leech.Timed, rules, now);
-        leech.Timed.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
+        double instant = leech.Timed.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance, instantPct);
+        if (instant <= 0 || monster.Dead || monster.Life == 0 || !GolemCurrent(player, minion)
+            || monster.Effects[Stat.CannotRecoverLife] != 0 || monster.Effects[Stat.KeystoneStrengthOfBlood] != 0) return;
+        uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+        if (monster.Life >= ceiling) return;
+        double recovered = RecoveryPool.SnapWholePoint(leech.Carry + instant);
+        long whole = (long)recovered;
+        leech.Carry = recovered - whole;
+        if (whole <= 0) return;
+        monster.Life = (uint)Math.Min(ceiling, (long)monster.Life + whole);
+        if (monster.Life == monster.MaxLife) ClearMinionLifeLeechOnFullLocked(player, minion, now);
+        player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
     }
 
     static bool KeepsMinionLifeLeech(SpawnedMonster monster) =>
@@ -138,7 +178,7 @@ public static partial class Game
 
     static bool MinionShieldLeeching(GolemState.Golem minion, double now)
     {
-        if (!MinionShieldLeeches.TryGetValue(minion, out var leech)) return false;
+        if (minion.Monster is null || !MinionShieldLeeches.TryGetValue(minion, out var leech)) return false;
         if (MonsterLeechFor(minion.Monster, minion.MaximumShield).Shield.CannotLeech)
         {
             MinionShieldLeeches.Remove(minion);
@@ -156,7 +196,7 @@ public static partial class Game
         return active != 1 && MinionShieldLeeching(minion, now) ? full * active : full;
     }
 
-    static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, double amount, double now, bool attack)
+    static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, double amount, double now, bool attack, double instantPct)
     {
         if (minion.MaximumShield == 0
             || minion.ShieldPool.Full && !KeepsMinionShieldLeech(minion) && !(attack && KeepsMinionAttackShieldLeech(minion))
@@ -167,7 +207,11 @@ public static partial class Game
         if (rules.Shield.CannotLeech) return;
         var leech = MinionShieldLeeches.GetOrCreateValue(minion);
         leech.Configure(now, new(rules.ShieldSpeed, rules.Shield.MaximumPerSecond, 1));
-        leech.Grant(now, amount, minion.MaximumShield, rules.Shield.MaximumPerInstance, attack: attack);
+        double instant = leech.Grant(now, amount, minion.MaximumShield, rules.Shield.MaximumPerInstance, instantPct, attack);
+        var body = minion.Monster;
+        if (instant <= 0 || body.Dead || body.Life == 0 || ShieldRecoupBlocked(key => body.Effects[key])) return;
+        minion.ShieldPool.Gain(instant, MonsterRecoveryCeiling(body, minion.Shield, minion.MaximumShield));
+        if (minion.ShieldPool.Full) TrimFullMinionShieldLeech(minion, leech, now);
     }
 
     static void RecoverMinionShieldLeech(GolemState.Golem minion, double now)
@@ -229,6 +273,8 @@ public static partial class Game
         MinionLifeLeeches.Remove(fighter);
         if (!removedActive || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
         var effects = fighter.Monster.Effects;
+        if (effects[Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently] != 0)
+            MinionRegeneration.GetOrCreateValue(fighter).LeechFilledAt = now;
         var random = AreaRng(player);
         if (effects[Stat.HasAdrenaline] == 0 && !FreshMeatActive(fighter, now)
             && RandomRolls.Chance(effects[Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))
@@ -253,7 +299,7 @@ public static partial class Game
         }
         if (rules.Life.CannotLeech) { MinionLifeLeeches.Remove(minion); return 0; }
         ConfigureMinionLifeLeech(player, minion, leech.Timed, rules, now);
-        double total = leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate;
+        double total = RecoveryPool.SnapWholePoint(leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate);
         int heal = (int)Math.Min(int.MaxValue, total);
         leech.Carry = total - heal;
         return heal;

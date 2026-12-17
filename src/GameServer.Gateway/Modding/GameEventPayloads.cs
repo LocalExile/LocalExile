@@ -287,6 +287,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
     public bool ReturnToSource { get; set; }
+    /// <summary>Run only after device activation succeeds and the final map is known.</summary>
+    public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
     /// <summary>Module-defined content keys handled by this opening's enabled providers.</summary>
     public HashSet<string> HandledContent { get; } = new(StringComparer.Ordinal);
     /// <summary>Content diagnostics, reported after every provider has checked the opening.</summary>
@@ -345,6 +347,11 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>Base types (a <c>BaseItemTypes</c> id or name) to drop as the kill's own items roll: its rarity chances
     /// (with <see cref="Rarity"/>) and the item level its rarity gives, so one may drop magic, rare or unique.</summary>
     public List<string> RolledItems { get; } = [];
+
+    /// <summary>ItemClasses IDs to roll once each as bonus equipment of at least magic rarity. Repeated IDs are separate slots.</summary>
+    public List<string> EquipmentSlots => _equipmentSlots ??= [];
+    List<string>? _equipmentSlots;
+    public IReadOnlyList<string> BonusEquipmentSlots => _equipmentSlots is { } slots ? slots : Array.Empty<string>();
 
     /// <summary>Items to drop as well, as they are: already made and rolled.</summary>
     public List<GameServer.Core.Protocol.Instance.Item> Made { get; } = [];

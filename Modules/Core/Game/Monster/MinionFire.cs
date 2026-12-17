@@ -42,13 +42,20 @@ public static partial class Game
             _ => effects[Stat.ChaosDamagePlusPct],
         };
         long increased = (long)effects[Stat.DamagePlusPct] + effects[Stat.AreaDamagePlusPct] + typedIncrease;
-        if (damageOverTime) increased += (long)effects[Stat.DamageOverTimePlusPct] + effects[Stat.BurnDamagePlusPct];
+        if (damageOverTime)
+            increased += (long)effects[Stat.DamageOverTimePlusPct] + effects[Stat.BurnDamagePlusPct]
+                + effects[Stat.FireDamageOverTimePlusPct];
         int Own(uint stat) => skill?.GetValueOrDefault(stat) ?? 0;
         var support = skill?.Select(p => (p.Key, p.Value)) ?? [];
-        if (DamageStats.Prohibited(type, id => Own(id) != 0 || effects[id] != 0 ? 1 : 0)
+        int Get(uint id) => Own(id) != 0 || effects[id] != 0 ? 1 : 0;
+        if ((damageOverTime ? DamageStats.ProhibitedOverTime(type, Get) : DamageStats.Prohibited(type, Get))
             || GemSupportDamage.Prohibited(type, support)) return 0;
+        if (!damageOverTime && DamageStats.HitProhibited(type, Get, spell: false, secondary: true)) return 0;
         var history = DamageTypes.HistoryOf(type);
-        var (general, typed) = GemSupportDamage.Multipliers(history, support, MinionAreaDamageTags);
+        // Infernal Legion burns without a hit. Keep the hit penalty on Minion Instability only.
+        var applicable = damageOverTime && Own(Stat.SupportBetterAilmentsHitDamagePlusPctFinal) != 0
+            ? support.Where(pair => pair.Key != Stat.SupportBetterAilmentsHitDamagePlusPctFinal) : support;
+        var (general, typed) = GemSupportDamage.Multipliers(history, applicable, MinionAreaDamageTags);
         double factor = Math.Max(0, 1 + increased / 100d) * general * typed
             * Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100d)
@@ -56,7 +63,10 @@ public static partial class Game
         if ((history & DamageTypeHistory.Elemental) != 0)
             factor *= MinionElementalArmyMore(skill);
         if (damageOverTime)
-            factor *= Math.Max(0, 1 + (effects[Stat.DotMultiplierPlus] + effects[Stat.FireDotMultiplierPlus]) / 100d);
+            factor *= Math.Max(0, 1 + ((double)effects[Stat.DotMultiplierPlus] + effects[Stat.FireDotMultiplierPlus]) / 100d)
+                * DamageFactor(Own(Stat.SupportBurningDamagePlusPctFinal))
+                * DamageFactor(Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal))
+                * DamageFactor(Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal));
         return factor;
     }
 
@@ -257,8 +267,8 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now,
-                    playerIgnite: false) is { } ignitePackets)
+                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now, default, out _,
+                    playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
                     player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
         }

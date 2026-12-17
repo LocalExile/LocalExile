@@ -482,6 +482,9 @@ public static partial class Game
     {
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;
+        // A Mirage copies its map's layout but holds no way into another area: no Labyrinth trial, Vaal side area or other
+        // door (poewiki Mirage, "Not duplicated"); a gate within the area (the boss arena's) stays.
+        if (transition.TeleportTo is null && transition.DestinationHash16 != player.Layout.Hash && IsRecreatedArea(player)) return false;
         if (transition.SourceType is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
         {
             if (!ModulesFor(player).Contains("QuestObjects")) return false;

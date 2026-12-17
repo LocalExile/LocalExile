@@ -596,6 +596,8 @@ public static class UtilityFlasks
         {
             public double Through = double.NaN;
             public double Pending, TakenCarry, BypassCarry;
+            public readonly double[] TypedCarry = new double[5];
+            public readonly List<(double From, double Until, double Rate)> DamageIntervals = [];
             List<(double Start, double End)>? flaskCoverage;
 
             public void CoverFlaskInterval(double start, double end)
@@ -604,7 +606,9 @@ public static class UtilityFlasks
                 lock (this) (flaskCoverage ??= []).Add((start, end));
             }
 
-            public double TakeFlaskSeconds()
+            public double TakeFlaskSeconds() => TakeFlaskSeconds(null);
+
+            public double TakeFlaskSeconds(Action<double, double>? visit)
             {
                 lock (this)
                 {
@@ -613,7 +617,12 @@ public static class UtilityFlasks
                     double covered = 0, through = double.NegativeInfinity;
                     foreach (var (start, end) in intervals)
                     {
-                        covered += Math.Max(0, end - Math.Max(start, through));
+                        double from = Math.Max(start, through);
+                        if (end > from)
+                        {
+                            covered += end - from;
+                            visit?.Invoke(from, end);
+                        }
                         through = Math.Max(through, end);
                     }
                     intervals.Clear();

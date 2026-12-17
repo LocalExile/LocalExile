@@ -13,6 +13,7 @@ public static partial class Game
         public readonly MonsterIgnites Damage = new();
         public ushort? Buff;
         public double TakenCarry, Rate = 1;
+        public double[]? ShiftedCarry;
     }
     static readonly RuleTable<Player, DecayState> Decays = new();
 
@@ -40,9 +41,7 @@ public static partial class Game
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
-        if (DamageStats.Prohibited(DamageType.Chaos, Get)
-            || Get(Stat.DealNoChaosDamageOverTime) != 0 || Get(Stat.DealNoDamageOverTime) != 0
-            || Get(Stat.BaseDealNoDamageOverTime) != 0
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || spell && Get(Stat.SpellSkillsDealNoDamage) != 0
             || contact.Actor == DecayActor.Player && (Get(Stat.DealNoDamageYourself) != 0 || Get(Stat.KeystoneAncestralBond) != 0))
             return;
@@ -79,8 +78,9 @@ public static partial class Game
         uint id, SpawnedMonster target, double now, bool beastCompanion = false)
     {
         var effects = fighter.Monster.Effects;
-        int basis = effects[DecayOnHit] + GolemStat(ability.Stats, DecayOnHit);
-        if (basis <= 0 || DamageStats.Prohibited(DamageType.Chaos, key => effects[key])) return;
+        int Get(uint key) => ActorScale.Saturate((long)effects[key] + GolemStat(ability.Stats, key));
+        int basis = Get(DecayOnHit);
+        if (basis <= 0 || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return;
         // The beast contact carries temporary combat inputs and does not own the minion lifecycle.
         var (_, supportedDps, _) = beastCompanion
             ? MinionHazardDamage(player, fighter, now, basis, area: false, ownerStats: CharacterPlayerStats(player))
@@ -115,7 +115,8 @@ public static partial class Game
         int basis = effects[DecayOnHit];
         if (basis <= 0 || blocked || player.Immune || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)
             || playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
-        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0);
+        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0)
+            * monster.Ailments.ChillDamageDealtFactor(now);
         var state = Decays.GetValue(player, _ => new());
         RetimeDecay(player, state, now, playerStats);
         if (!state.Damage.Add(now, dps, MonsterDecaySeconds)) return;
@@ -164,24 +165,37 @@ public static partial class Game
 
     public static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
         bool chaosImmune, double dotTakenFactor) =>
-        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, null);
+        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, now, null);
 
     static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
-        bool chaosImmune, double dotTakenFactor, double[]? observationWeights)
+        bool chaosImmune, double dotTakenFactor, double from, HashSet<DamageType>? shiftedImmunities)
     {
         if (!Decays.TryGetValue(player, out var state) || !state.Damage.Burning) return 0;
         RetimeDecay(player, state, now, playerStats);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         bool immune = player.Immune || chaosImmune || Get(Stat.BaseCannotBeDamaged) != 0;
-        if (immune) { state.Damage.DiscardDamageCarry(); state.TakenCarry = 0; }
+        if (immune)
+        {
+            state.Damage.DiscardDamageCarry();
+            state.TakenCarry = 0;
+            state.ShiftedCarry = null;
+        }
+        if (shiftedImmunities is not null)
+        {
+            // Shift before mitigation. Only the remaining chaos portion can bypass ordinary ES.
+            double rawFactor = immune ? 0 : PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
+            int raw = state.Damage.Advance(now, rawFactor);
+            if (!state.Damage.Burning) DecayIcon(player, state, now);
+            return immune || raw <= 0 ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, raw,
+                from, now, playerStats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
+        }
         double factor = immune ? 0 : DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
+            * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor * TypedDotFinalFactor(DamageType.Chaos, Get);
         int damage = state.Damage.Advance(now, factor);
         if (!state.Damage.Burning) DecayIcon(player, state, now);
         damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
-                + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: TypedDotIncreasedPct(DamageType.Chaos, Get, player.InCausticCloud),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);
+        return DamagePlayerChaosOverTime(player, damage, now, playerStats);
     }
 }

@@ -15,7 +15,7 @@ public static partial class Game
         TrySyntheticEnemyHit(player, type, amount, block, spell, suppress, out hit, null, ranged);
 
     internal static bool TrySyntheticEnemyHit(Player player, DamageType type, int amount, bool block, bool spell, bool suppress,
-        out SyntheticEnemyHit hit, SpawnedMonster? source, bool ranged = false)
+        out SyntheticEnemyHit hit, SpawnedMonster? source, bool ranged = false, bool areaHit = false)
     {
         {
             hit = null!;
@@ -32,7 +32,11 @@ public static partial class Game
             // The order a monster's hit takes (Monsters.cs): damage taken as shifts the packet, each type taken is avoided
             // (Elusive's one roll for the whole hit first), the Gambler's one 90% resistance roll and each type's resistance,
             // then block, one armour decision for the hit, and each part through armour and the rest.
-            var shifted = PlayerDamageTaken.Shift(DamagePacket.Of(type, amount, amount), stats.GetValueOrDefault);
+            var incoming = DamagePacket.Of(type, amount, amount);
+            if (source is not null)
+                incoming = ApplyPlaguebringerEnemyDamageLocked(player, source,
+                    incoming.Scale(source.Ailments.ChillDamageDealtFactor(now)), now);
+            var shifted = PlayerDamageTaken.Shift(incoming, stats.GetValueOrDefault);
             var kept = PlayerDamageTaken.Avoid(shifted, stats.GetValueOrDefault, player.IncomingHitRandom, out var avoided,
                 ElusiveAvoidPct(player));
             var mitigated = HitRollsFor(stats).MitigateIncomingHit(kept, t =>
@@ -55,6 +59,8 @@ public static partial class Game
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
             double hitMore = InfusedChannellingHitFactor(player, now);
+            if (areaHit && RandomRolls.Chance(stats.GetValueOrDefault(Stat.TakeHalfAreaDamageFromHitPctChance), 100, player.IncomingHitRandom))
+                hitMore *= .5;
             int sourceTakenPct = source is { Hostile: true }
                 ? DamageTakenFromBlindedPct(player, source.ObjectId, stats) : 0;
             if (spell && source is { Hostile: true }
@@ -112,6 +118,9 @@ public static partial class Game
             RecordIncomingHitLocked(player, stats, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell,
                 physicalDamage: Math.Max(0, physicalDealt));
             if (source is { Hostile: true }) BarkskinOnEnemyHitLocked(player, !spell, spell, now, stats);
+            if (suppressed && player.PlayerLife > 0 && RandomRolls.Chance(
+                stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSuppressPct), 100, player.IncomingHitRandom))
+                player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
@@ -119,6 +128,7 @@ public static partial class Game
             if (player.PlayerLife > 0)
                 TryTriggerShadeFormWhenHitLocked(player, now);
             RageWhenHitLocked(player);
+            if (source is not null) OnPlayerHitAscendancyLocked(player, now, stats, lifeBefore);
             if (source is not null && report.Taken is { } hitTaken)
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));
             if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }

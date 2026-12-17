@@ -34,7 +34,7 @@ public static partial class Game
         }
         if (IsScorchingRay(effectId))
         {
-            PulseTotemScorchingRayLocked(player, totem, own, caster, aim, now);
+            PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now);
             return;
         }
         if (IsStormBurst(effectId))
@@ -91,11 +91,11 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
             : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
-        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
+        var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
         var origin = totem.At;
@@ -113,13 +113,14 @@ public static partial class Game
             double rate = Math.Max(.25, monster.RecipientDebuffRate);
             if (state.Layers.Count == 0 && state.HinderUntil <= now)
                 ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct), now);
-            state.Add(new(cast, now + seconds / rate));
+            state.Add(new(cast, now + seconds / rate), monster);
             PresentBlight(player.Area, id, state);
         }
     }
 
-    static void PulseTotemScorchingRayLocked(Player player, TotemState.Totem totem,
-        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now)
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
+        double sourceDamageMore = 1)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -137,7 +138,7 @@ public static partial class Game
             caster.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
-            * Game.SupportedDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get) * sourceDamageMore;
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         double length = RayBaseLength * Math.Max(0, 1 + Get(Stat.FireBeamLengthPlusPct) / 100d);
         int rawExposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
@@ -146,12 +147,11 @@ public static partial class Game
 
         int maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
         double extraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
-        var origin = totem.At;
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         var (sin, cos) = Math.SinCos(angle);
         var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
-        var source = new RaySource(player, totem.Id);
+        var source = new RaySource(player, sourceId);
 
         foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
         {

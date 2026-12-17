@@ -154,12 +154,16 @@ public sealed class BreachFortress
         public int Kills { get; set; }
         public int IndirectKills { get; set; }
         public bool Enraged { get; set; }
+        public int? EnrageStartingWave { get; set; }
+        public HashSet<uint> EnragedMonsterIds { get; set; } = [];
+        internal bool EnrageActive => Enraged || EnrageStartingWave <= Wave;
         public double ShieldUntil { get; set; }
         /// <summary>Ailith's Decoy (the Hiveborn go for it instead of her) and Enhanced Flame, as in a Hive.</summary>
         public double DecoyUntil { get; set; }
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
-        public double AuraUntil { get; set; }
+        [JsonIgnore] internal TotemState.Totem? DecoyTarget;
+        public Dictionary<uint, double> AuraUntilByPlayer { get; set; } = [];
         public double NextAuraTickAt { get; set; }
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
@@ -210,6 +214,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal Dictionary<uint, uint> AilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> StalkAilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal HashSet<uint> EscapingInside { get; } = [];
+        /// <summary>Where each defender was last seen inside a started Fortress (<see cref="TeleportedOut"/>).</summary>
+        [JsonIgnore] internal Dictionary<uint, (int X, int Y)> LastInside { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
@@ -410,7 +416,7 @@ public sealed class BreachFortress
         }
 
         // Ailith encounter skill objects around the fortress core
-        int skillCount = Math.Clamp((int)Math.Round(4 * Math.Max(0.5, 1.0 + atlas.HiveNumberOfSkillsPct / 100.0)), 3, 10);
+        const int skillCount = 4;
         var skillPool = EncounterSkills.Count > 0 ? EncounterSkills.Select(s => s.Row).ToList() : [.. Enumerable.Range(0, 10)];
         for (int i = 0; i < skillCount; i++)
         {
@@ -619,6 +625,7 @@ public sealed class BreachFortress
         state.FinalKillsMetAt = 0;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         state.WaveStartedAt = now;
         state.NextSpawnAt = now;
         state.NextHitAt = now + 2.0;
@@ -727,10 +734,17 @@ public sealed class BreachFortress
 
             if (state.Phase == PhaseDefense)
             {
-                // Death inside the Fortress fails the defence (party members outside on the map do not fail it).
+                // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
+                // does teleporting out of a Mirage's Fortress.
                 if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
+                    Save(instance, state);
+                    return;
+                }
+                if (TeleportedOut(runner, members, state, now))
+                {
+                    await Fail(runner, members, state, "A defender left the Hive Fortress. The Hive Fortress is lost.");
                     Save(instance, state);
                     return;
                 }
@@ -755,6 +769,8 @@ public sealed class BreachFortress
                         dirty = true;
                     }
                 }
+                BreachHive.UpdateAilithDecoy(runner, state.Monsters, (state.DecoyX, state.DecoyY),
+                    state.DecoyUntil, now, ref state.DecoyTarget);
                 if (now < state.BombardUntil && now >= state.NextMeteorAt)
                 {
                     state.NextMeteorAt = now + BreachHive.MeteorInterval;
@@ -767,13 +783,15 @@ public sealed class BreachFortress
                     await BreachHive.BurnFlameWalls(runner, state.FlameWalls, state.Monsters, state.PendingKills,
                         BreachHive.FlameBurnHit(AreaLevel(runner), atlas), AreaRng(runner));
                 }
-                if (state.AuraUntil > now && now >= state.NextAuraTickAt)
+                if (state.AuraUntilByPlayer.Count > 0 && now >= state.NextAuraTickAt)
                 {
                     state.NextAuraTickAt = now + 1.0;
+                    foreach (uint id in state.AuraUntilByPlayer.Keys.Where(id => state.AuraUntilByPlayer[id] <= now).ToArray())
+                        state.AuraUntilByPlayer.Remove(id);
                     var burn = BreachHive.FlameBurnHit(AreaLevel(runner), atlas);
                     foreach (var m in members)
                     {
-                        if (m.PlayerLife == 0) continue;
+                        if (m.PlayerLife == 0 || !state.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
                         var at = m.Walk.Position(now);
                         await BreachHive.DamageMonstersNear(runner, state.Monsters, state.PendingKills, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Fortress walls near its bearer down too.
@@ -874,6 +892,15 @@ public sealed class BreachFortress
                     state.NextSpawnAt = now + EscapeSpawnInterval;
                     await SpawnFortressWave(runner, state, atlas, escape: true);
                 }
+                // Teleporting out is no escape: it fails the Fortress.
+                if (TeleportedOut(runner, members, state, now))
+                {
+                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
+                        "0x0163 Hive Fortress escape timer cleared");
+                    await Fail(runner, members, state, "You did not escape the collapsing Hive Fortress.");
+                    Save(instance, state);
+                    return;
+                }
                 // Track defenders inside the Fortress and verify at least one genuinely reaches the exit gate or takes the exit transition.
                 bool anyoneInsideFar = false;
                 foreach (var m in members)
@@ -946,6 +973,31 @@ public sealed class BreachFortress
         await BreachHive.FinishKills(runner, pendingKills);
     }
 
+    /// <summary>How near the exit gate a defender was last seen inside when they leave by it. The tick samples a defender
+    /// walking out a few cells short of the gate; one who stands farther away left another way.</summary>
+    const double ExitGateReach = 40;
+
+    /// <summary>
+    /// True when, in a Mirage, a living defender seen inside the started Fortress is now outside it, last seen far from
+    /// the exit gate: they teleported out with the Mirage's Return to Entrance hotkey, which counts as a failure (poewiki
+    /// "Mirage", Breach). Only a Mirage has that hotkey, so a Fortress elsewhere never fails this way, nor does one whose
+    /// exit gate did not spawn.
+    /// </summary>
+    bool TeleportedOut(Player runner, List<Player> members, FortressState state, double now)
+    {
+        if (!IsRecreatedArea(runner) || state.WholeArea || !InSubArea(state, (state.ExitX, state.ExitY))) return false;
+        bool teleported = false;
+        foreach (var m in members)
+        {
+            var pos = m.Walk.Position(now);
+            if (InSubArea(state, pos)) state.LastInside[m.Id] = pos;
+            else if (state.LastInside.Remove(m.Id, out var last) && m.PlayerLife > 0
+                && double.Hypot(last.X - state.ExitX, last.Y - state.ExitY) > ExitGateReach)
+                teleported = true;
+        }
+        return teleported;
+    }
+
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts, the Hivebrain Gland and a body-part roll, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
@@ -958,8 +1010,9 @@ public sealed class BreachFortress
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
-            await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.Enraged));
-            for (int g = 0; g < 2; g++)
+            await GiveHiveblood(m, banked + atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.EnrageActive));
+            int gifts = atlas.RollWombgiftQuantity(2, rng);
+            for (int g = 0; g < gifts; g++)
             {
                 string giftId = atlas.RollWombgiftBaseId(m, rng);
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
@@ -973,6 +1026,7 @@ public sealed class BreachFortress
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
             await DropLegacyBreachstone(m, at, rng, "Hive Fortress legacy breachstone");
+            await BreachGenesisTree.DropMirageFoulborn(m, atlas, at, level, rng, "Mirage Hive Fortress Foulborn unique");
         }
         Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
@@ -1058,6 +1112,7 @@ public sealed class BreachFortress
         state.EscapeEndsAt = now + EscapeSeconds;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         foreach (var m in members)
             if (m.PlayerLife > 0 && InSubArea(state, m.Walk.Position(now))) state.EscapingInside.Add(m.Id);
         await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
@@ -1151,7 +1206,8 @@ public sealed class BreachFortress
         var pack = FortPacks[rng.Next(FortPacks.Count)];
         var rarity = state.Wave >= state.TotalWaves - 1 && rng.Next(3) == 0 ? MonsterRarity.Rare : atlas.RollPackRarity(rng);
         byte level = AreaLevel(runner);
-        var extra = atlas.BuildMonsterMods(level, isBoss: false, enraged: state.Enraged);
+        bool enraged = state.EnrageActive;
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, enraged: enraged);
         bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
             && (reach is null || reach[y * layout.GridW + x]);
         var spawns = AreaPopulation.AtPacks([(pack, anchor.X, anchor.Y, rarity)], Open,
@@ -1173,6 +1229,7 @@ public sealed class BreachFortress
                     if (escape) state.EscapeMonsterIds.TryAdd(id, 0);
                     else state.AllMonsterIds.TryAdd(id, 0);
                     state.WaveSpawned++; made++;
+                    if (enraged) state.EnragedMonsterIds.Add(id);
                     if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.Aggro = true;
                 }
             }
@@ -1216,7 +1273,7 @@ public sealed class BreachFortress
         switch (pad.SkillRow)
         {
             case 4: // Heal Ailith
-                state.HitsTaken = Math.Max(0, state.HitsTaken - 7);
+                state.HitsTaken = Math.Max(0, state.HitsTaken - BreachHive.AilithHealSegments);
                 if (state.AilithId != 0)
                 {
                     await SetMonsterStates(player, state.AilithId, ("number_of_hits", state.HitsTaken));
@@ -1241,7 +1298,7 @@ public sealed class BreachFortress
                 }
                 break;
             case 9: // Enrage Hiveborn
-                state.Enraged = true;
+                state.EnrageStartingWave ??= state.Wave + 1;
                 break;
             case 0: // Bombard the Hiveborn: a meteor shower (Step drops the meteors)
                 state.BombardUntil = now + BreachHive.BombardSeconds;
@@ -1263,8 +1320,9 @@ public sealed class BreachFortress
                     BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, slowSeconds: 2.0);
                 break;
             case 6: // Gain an Enhanced Flame: burns around the players while it lasts
-                state.AuraUntil = now + 12.0;
-                state.NextAuraTickAt = now + 0.5;
+                if (state.AuraUntilByPlayer.Count == 0)
+                    state.NextAuraTickAt = now + 0.5;
+                state.AuraUntilByPlayer[player.Id] = now + 12.0;
                 break;
             case 7: // Summons Grasping Hands (its daemon's skill is the freeze pulse)
                 await BreachHive.DamageMonstersNear(player, state.Monsters, state.PendingKills, origin, 55,
@@ -1628,7 +1686,8 @@ public sealed class BreachFortress
             if (state.Phase == PhaseDefense) state.WaveKills++;
             var atlas = AtlasOf(actor, state);
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
-            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: state.Enraged);
+            bool enraged = state.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
+            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: enraged);
             Save(instance, state);
         }
         finally { state.Gate.Release(); }

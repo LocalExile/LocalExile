@@ -160,17 +160,21 @@ public static partial class Game
         static IEnumerable<GolemState.Golem> StormOrbFighters(Player owner) =>
             owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values).Concat(owner.Summons.Fighters.Values);
 
-        internal void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
-            (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit)
+        public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
+            SpawnedMonster? companion = null)
         {
             int Own(uint key) => own.GetValueOrDefault(key);
             int budget = Own(Stat.OrbOfStormsMaximumNumberOfHits);
             if (budget <= 0) return;
             if (stormOrbs.TryGetValue(caster, out var previous)) RemoveStormOrb(previous);
             bool squalls = SkillsFor(Player).EffectId(effect) == "OrbOfStormsAltX";
-            int radius = SkillRadius(Player, own, spell: true, effect);
-            var stats = PlayerStatValues(Player);
-            int splitRadius = SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect, stats);
+            var stats = companion?.Effects.Stats ?? PlayerStatValues(Player);
+            var areaStats = companion is null ? null : NonPlayerSkillAreaStats(Player, own, effect, stats);
+            int radius = areaStats is null ? SkillRadius(Player, own, spell: true, effect)
+                : SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), areaStats.GetValueOrDefault, spell: true);
+            int splitRadius = areaStats is null ? SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect, stats)
+                : SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), areaStats.GetValueOrDefault, spell: true);
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
             var (chains, chainRadius) = SpellChains(own, stats, splitRadius);
             int channelMs = Own(Stat.OrbOfStormsBaseChannellingBoltFrequencyMs);
@@ -204,6 +208,10 @@ public static partial class Game
                 var timing = SpellTimingFor(Player, effect, skill);
                 double speed = timing is { BaseMilliseconds: > 0, DurationSeconds: > 0 } value
                     ? value.DurationSeconds.Value * 1000 / value.BaseMilliseconds : 1;
+                if (companion is not null)
+                    speed = 1 / Math.Max(.1, 1 + ((double)companion.Effects[Stat.BaseCastSpeedPlusPct]
+                        + companion.Effects[Stat.CastSpeedPlusPct]
+                        + Own(Stat.BaseCastSpeedPlusPct) + Own(Stat.CastSpeedPlusPct)) / 100);
                 int interval = Own(Stat.OrbOfStormsBaseBoltFrequencyMs);
                 long delay = ProjectileRuntime.Time(Math.Max(TickSeconds, interval * speed / 1000d));
                 Runtime.Schedule(Runtime.Now + delay, Pulse);
@@ -289,6 +297,13 @@ public static partial class Game
             }
         }
 
+        public void CompanionStormOrbOnLightningUse(uint caster, SpawnedMonster actor, int effect, double at)
+        {
+            if (!stormOrbs.TryGetValue(caster, out var orb) || effect == 5385
+                || !SkillsFor(Player).HasType(effect, "Lightning") || Dist(actor.Walk.Position(at), orb.At) > orb.Radius) return;
+            StrikeStormOrb(orb);
+        }
+
         internal void StormOrbOnLightningUse(int effect, double at)
         {
             if (!stormOrbs.TryGetValue(Player.Id, out var orb) || OrbOfStormsEffect(SkillsFor(Player).EffectId(effect))
@@ -331,6 +346,11 @@ public static partial class Game
                 stormOrbBeams.Remove(id);
                 RemoveStormOrbObject(id);
             });
+        }
+
+        public void RemoveStormOrbForCaster(uint caster)
+        {
+            if (stormOrbs.TryGetValue(caster, out var orb)) RemoveStormOrb(orb);
         }
 
         void RemoveStormOrb(StormOrb orb)

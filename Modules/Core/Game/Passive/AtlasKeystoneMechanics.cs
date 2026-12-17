@@ -23,9 +23,14 @@ public static class AtlasKeystoneMechanics
 {
     static readonly string[] ElderBossModIds = ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
     static readonly string[] ConquerorBossModIds = ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
-    static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory", "Cortex"];
+    static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory"];
     const string ShaperGuardianMapId = "Metadata/Items/Maps/MapKeyShaperGuardian";
     static readonly LootConstant GuardianMinTier = new("map_boss.guardian_min_tier", 14);
+    // 3.29 base chances for a tier 14+ map boss with no Atlas passives (poewiki Shaper Guardian Map, Elder Guardian Map,
+    // Conqueror map): 3%, 3% and 2%. Remnants of the Past adds its permyriad; Conquered Conquerors scales the 2%.
+    static readonly LootConstant ShaperGuardianMapBasePermyriad = new("map_boss.shaper_guardian_map_base_permyriad", 300);
+    static readonly LootConstant ElderGuardianMapBasePermyriad = new("map_boss.elder_guardian_map_base_permyriad", 300);
+    static readonly LootConstant ConquerorMapBaseChance = new("map_boss.conqueror_map_base_chance", 0.02);
 
     static IReadOnlyDictionary<ushort, ushort[]> AdjacentNodes = FrozenDictionary<ushort, ushort[]>.Empty;
     static IReadOnlyDictionary<string, HashSet<string>> AreaBossVarieties = FrozenDictionary<string, HashSet<string>>.Empty;
@@ -599,24 +604,19 @@ public static class AtlasKeystoneMechanics
                     drop.Made.Add(s.Item with { ItemLevel = (byte)level });
         }
 
-        // Shaping the World: map_boss_additional_chance_to_drop_adjacent_map_permyriad.
-        if (mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad) is int adjPermyriad and > 0
-            && RollFraction(PermyriadChance(adjPermyriad, league), rng) is int adjCount && adjCount > 0)
-        {
-            for (int i = 0; i < adjCount; i++)
-                if (RollAdjacentMapItem(player.Layout.Hash, tier, level, items, rolls: RollsFor(player), rng) is { } adjMap)
-                    drop.Made.Add(adjMap);
-        }
-
-        // Remnants of the Past: Shaper / Elder Guardian maps.
-        if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
+        // Shaper / Elder Guardian maps: the base chance plus Remnants of the Past's additional permyriad.
+        int shaperPermyriad = (int)ShaperGuardianMapBasePermyriad.Value
+            + Math.Max(0, mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad));
+        if (guardianTier && shaperPermyriad > 0
             && RollFraction(PermyriadChance(shaperPermyriad, league), rng) is int shaperCount && shaperCount > 0)
         {
             for (int i = 0; i < shaperCount; i++)
                 if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
                     drop.Made.Add(shaperMap);
         }
-        if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
+        int elderPermyriad = (int)ElderGuardianMapBasePermyriad.Value
+            + Math.Max(0, mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad));
+        if (guardianTier && elderPermyriad > 0
             && RollFraction(PermyriadChance(elderPermyriad, league), rng) is int elderCount && elderCount > 0)
         {
             for (int i = 0; i < elderCount; i++)
@@ -624,10 +624,11 @@ public static class AtlasKeystoneMechanics
                     drop.Made.Add(elderMap);
         }
 
-        // Conquered Conquerors: map_boss_atlas_exile_map_drop_chance_+% (T14+ bosses have base 2.5% chance scaled by (100 + pct)%).
-        if (run.Area.Tier >= 14 && mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct) is int conqPct and > 0)
+        // Conqueror maps: the base chance, scaled by Conquered Conquerors' map_boss_atlas_exile_map_drop_chance_+%.
+        if (run.Area.Tier >= GuardianMinTier.Value)
         {
-            double conqChance = 0.025 * Math.Max(0, 100 + conqPct) / 100.0;
+            int conqPct = mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct);
+            double conqChance = ConquerorMapBaseChance.Value * Math.Max(0, 100 + conqPct) / 100.0;
             if (RollFraction(conqChance, rng) is int conqCount && conqCount > 0)
                 for (int i = 0; i < conqCount; i++)
                     if (RollImplicitBossMap(ConquerorBossModIds, tier, level, items, RollsFor(player), rng) is { } conqMap)
@@ -635,7 +636,7 @@ public static class AtlasKeystoneMechanics
         }
 
         // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
-        if (guardianTier && mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+        if (guardianTier && (50 + mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad)) is int synthPermyriad and > 0
             && RollFraction(PermyriadChance(synthPermyriad, league), rng) is int synthCount && synthCount > 0)
         {
             for (int i = 0; i < synthCount; i++)
@@ -680,22 +681,6 @@ public static class AtlasKeystoneMechanics
         }
         _scarabBoostCache = new(snapshot, frozen);
         return frozen;
-    }
-
-    static Item? RollAdjacentMapItem(ushort areaHash, int currentTier, int level, ItemCatalog items, ItemRolls rolls, Random rng)
-    {
-        int targetTier = currentTier > 0 ? Math.Clamp(currentTier + 1, 1, 16) : 1;
-        if (currentTier <= 0 && AdjacentNodes.TryGetValue(areaHash, out var adj) && adj.Length > 0 && MapDevices?.Atlas is { } atlas)
-        {
-            var pickedHash = adj[rng.Next(adj.Length)];
-            if (atlas.ByHash16(pickedHash) is { Tier: > 0 } layout)
-                targetTier = Math.Clamp(layout.Tier, 1, 16);
-        }
-        uint? keyHash = MapDevices?.Atlas?.KeyOfTier(targetTier);
-        var type = keyHash is uint h ? items.ByHash(h) : items.Find($"Metadata/Items/Maps/MapKeyTier{targetTier}");
-        if (type is not { Supported: true }) return null;
-        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
-        return rolls.Roll(item, rng.NextDouble() < 0.2 ? ItemRarity.Magic : ItemRarity.Normal, rng);
     }
 
     static Item? RollShaperGuardianMap(int level, ItemCatalog items, ItemRolls rolls, Random rng)

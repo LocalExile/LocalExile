@@ -7,17 +7,53 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
 
-    static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
-        EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
+    static int MonsterAddedMaxFortification(SpawnedMonster monster) =>
+        monster.Effects[FortificationState.MaximumStat] + monster.Effects[Stat.MaxFortificationPlus1Per5] / 5;
+
+    public static FortificationState.Value EnemyFortificationAt(SpawnedMonster monster, double now)
+    {
+        int added = MonsterAddedMaxFortification(monster);
+        return double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
+            ? state.Read(now, added, 0, 0)
+            : new(0, 0, FortificationState.Maximum(added), null);
+    }
+
+    public static FortificationState.Value CompanionFortificationAtLocked(Player player, SpawnedMonster monster, double now)
+    {
+        int added = MonsterAddedMaxFortification(monster);
+        var ally = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now);
+        int floor = ally.KingmakerFortify;
+        int minimumOverride = ally.ChampionFortification;
+        if (EnemyFortification.TryGetValue(monster, out var state))
+            return state.Read(now, added, floor, minimumOverride);
+        int maximum = FortificationState.Maximum(added);
+        int current = (int)Math.Clamp(Math.Max(Math.Min(Math.Max(0, floor), maximum), minimumOverride), 0, int.MaxValue);
+        return new(current, Math.Max(Math.Max(0, floor), minimumOverride), Math.Max(maximum, minimumOverride), null);
+    }
+
+    public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
+        double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
+            ? state.Read(now, MonsterAddedMaxFortification(monster), 0, 0).HitDamageFactor : 1;
+
+    public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now) =>
+        CompanionFortificationAtLocked(player, monster, now).HitDamageFactor;
 
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
     {
-        if (attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        if (attack.Spell || attack.Ranged || attack.Secondary || (!monster.Hostile && !monster.IsAlliedCompanion) || monster.Dead || monster.Life == 0) return;
         int chance = attack.FortifyOnMeleeHitPct + monster.Effects[Stat.ChanceToFortifyOnMeleeHitPlusPct];
-        if (chance <= 0) return;
+        int duration = monster.IsAlliedCompanion && attack.Effect is int effect
+            ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
+                FortificationSession.DirectMeleeHitDurationMilliseconds) : 0;
+        if (chance <= 0 && duration <= 0 && monster.Effects[FortificationSession.OnMeleeHit] == 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
-        int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? chance : monster.Effects[key];
+        int Get(uint key) => key switch
+        {
+            FortificationSession.ChanceOnMeleeHit => chance,
+            FortificationSession.DirectMeleeHitDurationMilliseconds when duration > 0 => duration,
+            _ => monster.Effects[key],
+        };
         if (!state.Hit(now, RawFortificationDamage(damage, false, 100), targetMaximumLife, targetRarity,
                 Get, player.IncomingHitRandom)) return;
         var value = state.Read(now);

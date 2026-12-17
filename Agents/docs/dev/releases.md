@@ -56,6 +56,7 @@ Merge commits stay; no history is rewritten.
 | `LocalExile.exe` | the launcher (`src/LocalExile`), one self-contained file |
 | `app/` | self-contained win-x64, English only: the Auth, Patch and Gateway servers and GamePack (the extraction), sharing one runtime |
 | `sql/` | the SQL the servers build the `data/*.db` databases from ([databases](databases.md)) |
+| `data/schema/` | the community DAT schema (`schema.min.json` and its MIT `LICENSE`) the Gateway reads for merged mod tables and mod areas |
 | `Modules/`, `Mods/Binaries/`, `Leagues/` | built modules and mods; leagues as source, which the Gateway compiles when it starts |
 | `Tools/node/`, `Tools/ooz/` | Node (pinned by hash in `build-release.ps1`) and ooz-wasm: GamePack's Oodle decoder |
 | `Tools/extract-manifest.json` | `extract-data.ps1`'s `-Servers` entries, each with its published program (never Python) |
@@ -67,11 +68,11 @@ Node.
 `release.json` names its `runtime`.
 
 It keeps a checkout's relative paths, so the servers and tools run unchanged, with the install as working directory.
-The zip's one folder is always `LocalExile/`, so an update extracts the new zip over the old; `data/` (saves, keys, extracted data) and `Client/` are not in it, so they stay.
+The zip's one folder is always `LocalExile/`, so an update extracts the new zip over the old; `Client/` and `data/` other than the shipped `data/schema/` (saves, keys, extracted data) are not in it, so they stay.
 Folders a release no longer ships stay too; `LocalExile.exe run` and `setup` move those of `RetiredFolders.Paths` (old modules and leagues, most of them mods now) to `backups/retired-<time>/` before anything else.
 `build-release.ps1` refuses a package with game files, keys or a save database, or whose client command differs from below.
 
-A new file that a server or generator reads outside `data/` must be added to `build-release.ps1`, or a release lacks it.
+A tracked file outside `sql/`, `Modules/`, `Leagues/` and `data/schema/` that a server or generator reads from the working tree must be added to `build-release.ps1`, or a release lacks it.
 A new `dotnet` tool in the extraction manifest must be published there too; the build fails if it is not.
 
 ## The launcher

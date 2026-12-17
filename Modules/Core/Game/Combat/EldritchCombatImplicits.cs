@@ -133,20 +133,8 @@ public static partial class Game
     public static void ApplyEldritchCombatSourceBonuses(Dictionary<uint, int> sources, int strength, int dexterity,
         IReadOnlyDictionary<string, bool> conditionFlags)
     {
-        int clampedStr = Math.Max(0, strength);
-        int clampedDex = Math.Max(0, dexterity);
-
-        if (sources.TryGetValue(Stat.AccuracyRatingPlusPer2Dexterity, out int accPer2Dex) && accPer2Dex != 0)
-            AddSaturatedEldritch(sources, Stat.AccuracyRating, (long)accPer2Dex * (clampedDex / 2));
-
-        if (sources.TryGetValue(Stat.AreaDamagePlusPctPer12Strength, out int areaDmgPer12Str) && areaDmgPer12Str != 0)
-            AddSaturatedEldritch(sources, Stat.AreaDamagePlusPct, (long)areaDmgPer12Str * (clampedStr / 12));
-
-        if (clampedStr >= 500 && sources.TryGetValue(Stat.AreaOfEffectPlusPctWith500OrMoreStrength, out int aoe500Str) && aoe500Str != 0)
-            AddSaturatedEldritch(sources, Stat.BaseSkillAreaOfEffectPlusPct, aoe500Str);
-        if (clampedStr >= 500 && sources.TryGetValue(Stat.StunThresholdReductionPlusPctWith500OrMoreStrength, out int stun500Str))
-            AddSaturatedEldritch(sources, Stat.BaseStunThresholdReductionPlusPct, stun500Str);
-        if (clampedStr >= 400 && sources.TryGetValue(Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength, out int regen400Str))
+        ApplyEldritchAttributeBonuses(sources, sources, strength, dexterity);
+        if (strength >= 400 && sources.TryGetValue(Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength, out int regen400Str))
             AddSaturatedEldritch(sources, Stat.LifeRegenerationRatePerMinutePct, regen400Str);
 
         if (sources.TryGetValue(Stat.ArmourAndEvasionRatingPlusWhileFortified, out int fortDef) && fortDef != 0
@@ -163,6 +151,24 @@ public static partial class Game
             if (hasEsDelay) AddSaturatedEldritch(sources, Stat.EnergyShieldDelayMinusPct, esDelay);
             if (hasStunRed) AddSaturatedEldritch(sources, Stat.BaseStunThresholdReductionPlusPct, stunRed);
         }
+    }
+
+    static void ApplyEldritchAttributeBonuses(Dictionary<uint, int> sources, IReadOnlyDictionary<uint, int> coefficients,
+        int strength, int dexterity)
+    {
+        int clampedStr = Math.Max(0, strength);
+        int clampedDex = Math.Max(0, dexterity);
+
+        if (coefficients.TryGetValue(Stat.AccuracyRatingPlusPer2Dexterity, out int accPer2Dex) && accPer2Dex != 0)
+            AddSaturatedEldritch(sources, Stat.AccuracyRating, (long)accPer2Dex * (clampedDex / 2));
+
+        if (coefficients.TryGetValue(Stat.AreaDamagePlusPctPer12Strength, out int areaDmgPer12Str) && areaDmgPer12Str != 0)
+            AddSaturatedEldritch(sources, Stat.AreaDamagePlusPct, (long)areaDmgPer12Str * (clampedStr / 12));
+
+        if (clampedStr >= 500 && coefficients.TryGetValue(Stat.AreaOfEffectPlusPctWith500OrMoreStrength, out int aoe500Str) && aoe500Str != 0)
+            AddSaturatedEldritch(sources, Stat.BaseSkillAreaOfEffectPlusPct, aoe500Str);
+        if (clampedStr >= 500 && coefficients.TryGetValue(Stat.StunThresholdReductionPlusPctWith500OrMoreStrength, out int stun500Str))
+            AddSaturatedEldritch(sources, Stat.BaseStunThresholdReductionPlusPct, stun500Str);
     }
 
     static void AddSaturatedEldritch(Dictionary<uint, int> sources, uint key, long delta)

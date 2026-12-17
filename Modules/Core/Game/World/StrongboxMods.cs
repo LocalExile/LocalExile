@@ -52,8 +52,33 @@ public static class StrongboxMods
     public static List<ItemMod> Roll(ModCatalog catalog, StrongboxCatalog.Definition box, byte rarity, int level, MapMods stat, Random rng)
     {
         if (rarity == 0 || !box.Rollable || !Counts.TryGetValue(rarity, out var limits) || limits.Max <= 0) return [];
-        return Add(catalog, box, [], rarity, rng.Next(Math.Max(1, limits.Min), limits.Max + 1), level, stat, rng);
+        return WithAfarud(catalog, Add(catalog, box, [], rarity, rng.Next(Math.Max(1, limits.Min), limits.Max + 1), level, stat, rng),
+            rarity, stat);
     }
+
+    const string AfarudMod = "ChestSummonFaridun";
+
+    /// <summary><c>map_strongboxes_contain_x_faridun_packs</c> (3.30's Mirage sets 1): a magic or rare box also shows the
+    /// prefix ChestSummonFaridun, "Guarded by 2 packs of Afarud Monsters" (its own fixed values; poewiki, Mirage), which
+    /// no box rolls (its weight is 0). OUR choice, as no source says how it crafts: it takes no prefix slot, currency
+    /// keeps it while the box is magic or rare (an Orb of Annulment takes another mod). Every box of the area gets the
+    /// packs, a normal one too (<see cref="AfarudPackCount"/>).</summary>
+    public static List<ItemMod> WithAfarud(ModCatalog catalog, List<ItemMod> mods, byte rarity, MapMods stat)
+    {
+        if (rarity is not (1 or 2) || stat.Get(global::Stat.MapStrongboxesContainXFaridunPacks) <= 0
+            || catalog.ById(AfarudMod) is not { } mod || mods.Any(m => m.Hash == mod.Hash)) return mods;
+        mods.Insert(0, new ItemMod(ModSection.Explicit, mod.Hash, [.. mod.Stats.Select(s => s.Min)]));
+        return mods;
+    }
+
+    public static bool IsAfarud(ModCatalog catalog, ItemMod mod) => catalog.ById(AfarudMod) is { } afarud && mod.Hash == afarud.Hash;
+
+    /// <summary>The Afarud packs guarding a box in an area with <c>map_strongboxes_contain_x_faridun_packs</c>: the
+    /// prefix's display_number_of_faridun_packs_to_summon (2); none without the stat.</summary>
+    public static int AfarudPackCount(ModCatalog catalog, MapMods stat) =>
+        stat.Get(global::Stat.MapStrongboxesContainXFaridunPacks) > 0 && catalog.ById(AfarudMod) is { } mod
+            ? mod.Stats.FirstOrDefault(s => s.Id == global::Stat.DisplayNumberOfFaridunPacksToSummon)?.Min ?? 0
+            : 0;
 
     /// <summary>The box's mods with up to <paramref name="more"/> more rolled onto them (within the rarity's prefix and
     /// suffix limits and the families the mods already take; fewer when the pool runs out), prefixes first.</summary>
@@ -62,13 +87,15 @@ public static class StrongboxMods
     {
         var result = mods.ToList();
         if (!box.Rollable || !Counts.TryGetValue(rarity, out var limits)) return result;
-        var have = mods.Select(m => catalog.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        // The Afarud prefix (WithAfarud) takes no slot.
+        int extra = mods.Count(m => IsAfarud(catalog, m));
+        var have = mods.Where(m => !IsAfarud(catalog, m)).Select(m => catalog.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         var pool = catalog.All.Where(m => m.Domain == ChestDomain && m.GenerationType is 1 or 2 && !m.EssenceOnly
             && m.Level <= level && m.Stats.Count > 0 && m.WeightFor(box.Tags) > 0).ToList();
         int prefixes = have.Count(m => m.GenerationType == 1), suffixes = have.Count(m => m.GenerationType == 2);
         var families = have.SelectMany(m => m.Families).ToHashSet();
         int effect = stat.Get(global::Stat.MapStrongboxModEffectPlusPct);
-        for (int added = 0; added < more && result.Count < limits.Max; added++)
+        for (int added = 0; added < more && result.Count - extra < limits.Max; added++)
         {
             var open = pool.Where(m => !have.Contains(m) && !m.Families.Any(families.Contains)
                 && (m.GenerationType == 1 ? prefixes < limits.Prefixes : suffixes < limits.Suffixes)).ToList();
@@ -85,10 +112,14 @@ public static class StrongboxMods
         return [.. result.OrderBy(m => catalog.ByHash(m.Hash)?.GenerationType ?? 0)];
     }
 
+    internal static IEnumerable<ItemMod> RollUnique(ModCatalog catalog, IReadOnlyList<int> rows, MapMods stats, Random rng) =>
+        rows.Select(catalog.Row).OfType<ModCatalog.Mod>().Select(mod =>
+            Scaled(mod, mod.Roll(ModSection.Explicit, rng), stats.Get(global::Stat.MapStrongboxModEffectPlusPct)));
+
     /// <summary><c>map_strongbox_mod_effect_+%</c> on a rolled mod: its ranged values scaled.</summary>
     static ItemMod Scaled(ModCatalog.Mod mod, ItemMod item, int effect) => effect == 0 ? item : item with
     {
-        Values = [.. item.Values.Select((v, i) => mod.RangeAt(i) is var (min, max) && min != max
+        Values = [.. item.Values.Select((v, i) => i < mod.Stats.Count && mod.Stats[i].Scalable && mod.RangeAt(i) is var (min, max) && min != max
             ? (int)Math.Clamp((long)v * Math.Max(0, 100 + effect) / 100, int.MinValue, int.MaxValue) : v)],
     };
 

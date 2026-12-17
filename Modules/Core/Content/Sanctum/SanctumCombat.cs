@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 namespace GameServer.Modules.Sanctum;
 
@@ -171,14 +172,18 @@ public static class SanctumCombat
         }
 
         int maxEs = (int)player.EnergyShield.Maximum;
-        int cap = (int)Math.Round(EnergyShieldResolveAegis(maxEs) * DefencesMultiplier(run));
+        var relics = run.Relics;
+        int cap = Math.Max(0, (int)Math.Round(EnergyShieldResolveAegis(maxEs) * DefencesMultiplier(run)
+            * Math.Max(0.0, 1 + relics.IncreasedResolveAegisPct / 100.0)));
         if (run.MaxAegis != cap)
         {
             run.MaxAegis = cap;
             if (!run.AegisBroken) run.CurrentAegis = Math.Min(run.CurrentAegis == 0 ? cap : run.CurrentAegis, cap);
         }
 
-        if (run.AegisBroken && cap > 0 && now - run.LastResolveLossAt >= SanctumRun.AegisRechargeSeconds)
+        double aegisRecoveryRate = Math.Max(0.0, 1 + relics.AegisRecoveryRatePct / 100.0);
+        if (run.AegisBroken && cap > 0 && aegisRecoveryRate > 0
+            && (now - run.LastResolveLossAt) * aegisRecoveryRate >= SanctumRun.AegisRechargeSeconds)
         {
             run.AegisBroken = false;
             run.CurrentAegis = cap;
@@ -190,7 +195,7 @@ public static class SanctumCombat
     /// Returns true if the hit caused Resolve to drop to 0 (failing the Sanctum run).
     /// </summary>
     public static bool ApplyEnemyHitResolveDamage(Player player, SanctumRun run, double sanctumDamage, double now, Random rng,
-        bool projectileContact = false)
+        bool projectileContact = false, bool meleeHit = false)
     {
         if (!run.Active || run.Failed || run.Completed || run.IsInBeyond || sanctumDamage <= 0)
             return false;
@@ -207,26 +212,38 @@ public static class SanctumCombat
 
         bool noDefences = HasNoResolveDefences(run);
         double defences = DefencesMultiplier(run);
+        var relics = run.Relics;
         var stats = CharacterPlayerStats(player);
-        int armour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRating);
+        int armour = (int)Math.Clamp(
+            stats.GetValueOrDefault(Stat.PhysicalDamageReductionRating) * Math.Max(0.0, 1 + relics.MitigationArmourPct / 100.0),
+            0.0, int.MaxValue);
         int evasion = stats.GetValueOrDefault(Stat.EvasionRating);
 
         // 1. Evasion -> Resolve Avoidance check.
+        // Melee/Projectile relics are "% increased chance to Avoid Resolve Loss" (_+%); recently-hit is flat "% chance" (chance_%).
         if (!noDefences && !run.HasEffect("AfflictionNoResolveAvoidance"))
         {
-            int projectileAvoidance = projectileContact ? run.Relics.ProjectileResolveAvoidancePct : 0;
-            if (projectileAvoidance > 0 && rng.NextDouble() * 100 < projectileAvoidance) return false;
-            double avoidPct = Math.Min(75.0, EvasionResolveAvoidancePct(evasion) * defences);
+            // The event of a hit comes before it is recorded, so "recently" is about the hits before this one.
+            double baseAvoid = EvasionResolveAvoidancePct(evasion) * defences;
+            if (relics.RecentlyHitResolveAvoidancePct != 0 && player.RecentEvents.Happened(StatConditions.BeenHit, now))
+                baseAvoid += relics.RecentlyHitResolveAvoidancePct;
+            int increasedAvoid = (projectileContact ? relics.ProjectileResolveAvoidancePct : 0)
+                + (meleeHit ? relics.MeleeResolveAvoidancePct : 0);
+            double avoidPct = Math.Clamp(baseAvoid * Math.Max(0.0, 1.0 + increasedAvoid / 100.0), 0.0, 75.0);
             if (avoidPct > 0 && rng.NextDouble() * 100.0 < avoidPct)
             {
                 return false;
             }
         }
 
-        // 2. Armour -> Resolve Mitigation.
-        double mitPct = noDefences || run.HasEffect("AfflictionNoResolveReduction")
-            ? 0.0
-            : Math.Min(75.0, ArmourResolveMitigationPct(armour, run.Relics.ResolveMitigationBonusPct) * defences);
+        // 2. Armour -> Resolve Mitigation ("% chance for Resolve Mitigation to be doubled when Hit by an Enemy").
+        double mitPct = 0.0;
+        if (!noDefences && !run.HasEffect("AfflictionNoResolveReduction"))
+        {
+            double mitMult = defences;
+            if (relics.DoubleMitigationChancePct > 0 && rng.Next(100) < relics.DoubleMitigationChancePct) mitMult *= 2.0;
+            mitPct = Math.Min(75.0, ArmourResolveMitigationPct(armour) * mitMult);
+        }
         int resolveLoss = ComputeSanctumHitResolveLoss(baseResolveDamage, mitPct);
 
         // Ivory Charm ignores the first Resolve lost from Hits in each room; Dimensional Shard (1s) after any Hit loss.
@@ -324,7 +341,7 @@ public static class SanctumCombat
         // Demonic Skull, Haemorrhage, and Unique Relics with sanctum_cannot_recover_health.
         if (run.HasNoResolveRecovery || run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
 
-        double increased = 0;
+        double increased = run.Relics.IncreasedResolveRecoveryPct;
         if (run.HasEffect("AfflictionSanctumRecovery")) increased -= 50;
         if (run.HasEffect("BoonSanctumRecovery")) increased += 50;
         if (run.HasEffect("BoonResolveRecoveryOnLowResolve") && IsLowResolve(run)) increased += 100;
@@ -357,7 +374,7 @@ public static class SanctumCombat
             return 0;
         if (source == AureusSource.Chest && run.HasEffect("AfflictionNoGoldFromChests")) return 0;
 
-        double increased = run.Relics.IncreasedAureusPct;
+        double increased = 0;
         if (run.HasEffect("BoonAureusGainOnLowResolve") && IsLowResolve(run)) increased += 100;
         double mult = Math.Max(0.0, 1.0 + increased / 100.0);
         if (run.HasEffect("BoonMoreGold")) mult *= 1.50;
@@ -366,6 +383,9 @@ public static class SanctumCombat
         {
             if (run.HasEffect("BoonDoubleGold")) mult *= 2;
             if (run.HasEffect("BoonDoubleGoldThisFloor")) mult *= 2;
+            // Relics: "Monsters / Chests have % chance to drop Double Aureus Coins".
+            int doubled = source == AureusSource.Monster ? run.Relics.MonsterDoubleAureusChancePct : run.Relics.ChestDoubleAureusChancePct;
+            if (doubled > 0 && Random.Shared.Next(100) < doubled) mult *= 2;
         }
         return ComputeSanctumScaledAureus(baseAmount, mult);
     }
@@ -373,7 +393,7 @@ public static class SanctumCombat
     /// <summary>Modifies Merchant Aureus prices by active Boons, Afflictions, Pacts, and Relics.</summary>
     public static int ScaleMerchantPrice(SanctumRun run, int baseCost)
     {
-        double increased = -Math.Min(50, run.Relics.ReducedMerchantPricesPct);
+        double increased = -run.Relics.ReducedMerchantPricesPct;
         if (run.HasEffect("BoonMerchantCost")) increased -= 50;
         if (run.HasEffect("AfflictionMerchantCost")) increased += 50;
         double mult = Math.Max(0.0, 1.0 + increased / 100.0);
@@ -403,7 +423,7 @@ public static class SanctumCombat
         if (run.HasEffect("AfflictionLoseAllGoldOnFloorComplete")) run.Aureus = 0;
         run.ConsumeEffect("AfflictionNoResolveRecoveredThisFloor");   // Haemorrhage: "removed after killing the next Floor Boss"
         run.ConsumeEffect("BoonDoubleGoldThisFloor");
-        if (run.HasEffect("BoonShieldAtStartOfFloor")) GainInspiration(run, 100);
+        GainInspiration(run, Math.Max(0, run.Relics.InspirationAtStartOfFloor) + (run.HasEffect("BoonShieldAtStartOfFloor") ? 100 : 0));
     }
 
     /// <summary>How many stages past the current one the Sanctum Map shows (Relics, Glass Eye boon, Blindfold-style affliction).</summary>
@@ -434,6 +454,7 @@ public static class SanctumCombat
     {
         run.AdjustMaxResolve(run.Relics.MaxResolveOnFountainUse);
         if (run.HasEffect("BoonGainExtraResolveOnFountainUse")) run.AdjustMaxResolve(40);
+        RestoreResolve(run, run.Relics.ResolveOnFountainUse);
     }
 
     /// <summary>
@@ -444,7 +465,8 @@ public static class SanctumCombat
     {
         run.ConsumeEffect("BoonCannotLoseResolve");
 
-        if (run.HasEffect("BoonHealOnRoomComplete")) RestoreResolve(run, 15);
+        RestoreResolve(run, Math.Max(0, run.Relics.ResolveOnRoomCompletion) + (run.HasEffect("BoonHealOnRoomComplete") ? 15 : 0));
+        run.Aureus += ScaleAureusGain(run, run.Relics.AureusOnRoomCompletion);
         if (run.HasEffect("AfflictionLose%ResolveOnRoomCompletion"))
         {
             int loss = (int)Math.Floor(run.Resolve * 0.05);
@@ -505,6 +527,41 @@ public static class SanctumCombat
         if (run.HasEffect("BoonPlayerMoreDamage")) more *= 1 + Value("BoonPlayerMoreDamage", 50) / 100.0;
         if (run.HasEffect("AfflictionLessDamage")) more *= Math.Max(0, 1 + Value("AfflictionLessDamage", -40) / 100.0);
         return more;
+    }
+
+    /// <summary>Relics: "Monsters / Guards / Bosses take % increased Damage" (a Guard or a Boss is a Monster too).</summary>
+    public static int DamageTakenPct(SanctumRun run, string varietyId)
+    {
+        var relics = run.Relics;
+        return relics.MonsterDamageTakenPct + (SanctumTables.IsGuard(varietyId) ? relics.GuardDamageTakenPct : 0)
+            + (SanctumTables.IsBoss(varietyId) ? relics.BossDamageTakenPct : 0);
+    }
+
+    /// <summary>Relics: the change (%) of the Resolve that a hit of this monster costs.</summary>
+    public static int ResolveDamagePct(SanctumRun run, string varietyId)
+    {
+        var relics = run.Relics;
+        return relics.MonsterResolveDamagePct + (SanctumTables.IsGuard(varietyId) ? relics.GuardResolveDamagePct : 0)
+            + (SanctumTables.IsBoss(varietyId) ? relics.BossResolveDamagePct : 0);
+    }
+
+    // The wiki's figures (The First Crest); the client's data has no rate.
+    public const int ExperiencePerAureus = 30000, MaxAureusConverted = 10000;
+
+    /// <summary>The First Crest, "Aureus Coins are converted to Experience upon defeating the Herald of the Scourge":
+    /// takes the run's Aureus and gives the experience for it, after the level penalty that a kill in this area
+    /// has (0 at or above <see cref="Progression.MaxLevel"/>).</summary>
+    public static uint ConvertAureusToExperience(SanctumRun run, int playerLevel)
+    {
+        if (run.Aureus <= 0
+            || SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, Stat.MapLycia2AureusConvertedToExperience) <= 0)
+            return 0;
+        int converted = run.Aureus;
+        run.Aureus = 0;
+        if (playerLevel >= Progression.MaxLevel) return 0;
+        double experience = (double)Math.Min(converted, MaxAureusConverted) * ExperiencePerAureus
+            * Progression.LevelPenalty(Math.Max(1, playerLevel), run.AreaLevel) * Progression.ExperienceMultiplier;
+        return (uint)Math.Clamp(Math.Round(experience), 0, uint.MaxValue);
     }
 
     static bool HasNoResolveDefences(SanctumRun run) =>

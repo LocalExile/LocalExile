@@ -48,8 +48,11 @@ public static class AbyssJewels
             yield return item;
             foreach (var socket in item.Sockets)
             {
-                if (socket is not { Colour: SocketColour.Abyss, Gem: { } jewel } || !Is(jewel, catalog)) continue;
-                int effect = ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketedAbyssJewelEffectPlusPct);
+                if (socket is not { Colour: SocketColour.Abyss, Gem: { } jewel }
+                    || catalog.ByHash(jewel.TypeHash) is not { Class: "AbyssJewel" } type) continue;
+                var (all, eye) = ItemModStats.LocalValuePair(item, catalog.Mods,
+                    Stat.LocalSocketedAbyssJewelEffectPlusPct, EyeEffectStat(type.Id, jewel.Rarity));
+                int effect = all + eye;
                 yield return effect == 0 ? jewel : jewel with
                 {
                     Mods = [.. jewel.Mods.Select(mod => catalog.Mods.ByHash(mod.Hash) is { } row ? mod with
@@ -61,6 +64,22 @@ public static class AbyssJewels
             }
         }
     }
+
+    /// <summary>The Mirage's Stygian Vise prefixes (<c>Mods</c> MagicSearchingJewelEffect..RareGhastlyJewelEffect): more
+    /// effect for one family and rarity of Eye Jewel (Searching = ranged, Murderous = melee, Hypnotic = caster, Ghastly =
+    /// minion). 0 for the jewels none of them names.</summary>
+    static uint EyeEffectStat(string type, ItemRarity rarity) => (type, rarity) switch
+    {
+        ("Metadata/Items/Jewels/JewelAbyssRanged", ItemRarity.Magic) => Stat.LocalSocketedMagicSearchingJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssMelee", ItemRarity.Magic) => Stat.LocalSocketedMagicMurderousJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssCaster", ItemRarity.Magic) => Stat.LocalSocketedMagicHypnoticJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssSummoner", ItemRarity.Magic) => Stat.LocalSocketedMagicGhastlyJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssRanged", ItemRarity.Rare) => Stat.LocalSocketedRareSearchingJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssMelee", ItemRarity.Rare) => Stat.LocalSocketedRareMurderousJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssCaster", ItemRarity.Rare) => Stat.LocalSocketedRareHypnoticJewelEffectPlusPct,
+        ("Metadata/Items/Jewels/JewelAbyssSummoner", ItemRarity.Rare) => Stat.LocalSocketedRareGhastlyJewelEffectPlusPct,
+        _ => 0,
+    };
 
     public static void Count(IReadOnlyList<Item> active, ItemCatalog catalog, StatCatalog stats, Dictionary<uint, int> sources)
     {

@@ -10,6 +10,7 @@ public static partial class Game
     {
         public WeaponProfile Hand { get; init; }
         public GolemState.Ability? ContactArea { get; init; }
+        public IReadOnlyDictionary<DamageType, (GolemState.Ability Strike, GolemState.Ability FollowUp)>? WildStrike { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
         public TargetStateContext TargetContext { get; init; }
@@ -60,7 +61,7 @@ public static partial class Game
             highest = amount;
         }
         if (element >= 0 && RandomRolls.Chance(chance, 100, random))
-            Expose(target, element, DefaultExposure, now);
+            Expose(target, element, DefaultExposure, now, recordPlayerEvent: false);
     }
 
     static int RecentMinionSkillIgnites(GolemState.Golem minion, int effect, double now)
@@ -82,6 +83,8 @@ public static partial class Game
         public int LightningEffect { get; init; }
         public int ShockEffect { get; init; }
         public bool AlwaysShock { get; init; }
+        public bool AlwaysFreeze { get; init; }
+        public bool AllDamageCanChill { get; init; }
         public bool ChaosAilments { get; init; }
         public int MinimumChill { get; init; }
         public IReadOnlyDictionary<uint, int>? Weapon { get; init; }
@@ -91,7 +94,9 @@ public static partial class Game
             if (stat is Stat.ChanceToShockPct or Stat.ChanceToFreezePct)
             {
                 int chance = ActorScale.Saturate((long)value + ElementalChance + (stat == Stat.ChanceToShockPct ? ShockChance : 0));
-                return Weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) > 0 ? Math.Max(100, chance) : chance;
+                bool guaranteed = stat == Stat.ChanceToFreezePct ? AlwaysFreeze : AlwaysShock;
+                return guaranteed || Weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) > 0
+                    ? Math.Max(100, chance) : chance;
             }
             return stat switch
             {
@@ -107,6 +112,7 @@ public static partial class Game
                 Stat.VirtualScorchEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect),
                 Stat.ChillMinimumSlowPct => Math.Max(value, MinimumChill),
                 Stat.AlwaysShock when AlwaysShock => 1,
+                Stat.AllDamageCanChill when AllDamageCanChill => 1,
                 Stat.ChaosDamageCanChill or Stat.ChaosDamageCanShock when ChaosAilments => 1,
                 _ => value,
             };
@@ -133,7 +139,9 @@ public static partial class Game
         long poison = chance;
         if (cursed) poison += get(Stat.ChanceToPoisonPctVsCursedEnemies);
         if (chaosDamage > 0) poison += get(Stat.ChaosDamageChanceToPoisonPct);
-        return new(chance, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
+        int elemental = ActorScale.Saturate((long)chance + target.Effects[Stat.ChanceToBeFrozenShockedIgnitedPct]);
+        bool guaranteed = get(Stat.AlwaysCauseElementalStatusAilment) != 0;
+        return new(elemental, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
             cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0)
         {
             WasFullLife = wasFullLife,
@@ -144,7 +152,9 @@ public static partial class Game
             ColdEffect = Against(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies, MonsterElementalAilments.Kind.Shock),
             LightningEffect = Against(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies, MonsterElementalAilments.Kind.Chill),
             ShockEffect = cursed ? get(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0,
-            AlwaysShock = get(Stat.AlwaysShockLowLifeEnemies) != 0 && MonsterOnLowLife(target),
+            AlwaysShock = guaranteed || get(Stat.AlwaysShockLowLifeEnemies) != 0 && MonsterOnLowLife(target),
+            AlwaysFreeze = guaranteed || get(Stat.AlwaysFreeze) != 0,
+            AllDamageCanChill = target.Effects[Stat.AllDamageTakenCanChill] != 0,
             ChaosAilments = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
             MinimumChill = get(Stat.ChillMinimumSlowPctFromMastery),
             Weapon = local,
@@ -208,17 +218,33 @@ public static partial class Game
         if (target.Ignites.TryApply(ignite, critical, now,
             AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
         {
+            if (target.Hostile && WatchesItemEvent(minion, GearCondition.IgnitedEnemy))
+                MinionItemEvents.GetOrCreateValue(minion).Record(StatConditions.IgnitedEnemy, now);
             if (controlledBlaze)
             {
                 var skills = minion.RecentSkillIgnites ??= [];
                 if (!skills.TryGetValue(effect, out var ignites)) skills.Add(effect, ignites = new());
                 ignites.Enqueue(now);
             }
+            var activeBeast = IsBeastCompanionKind(minion.Definition.Kind)
+                && player.Beasts.Active is { } beast && beast.Id == minion.Id
+                && ReferenceEquals(beast.Monster, minion.Monster) ? beast : null;
             if (attackHit && minion.Monster.Effects[Stat.GainFrenzyChargeIfAttackIgnites] != 0)
-                GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
+            {
+                if (activeBeast is not null) GrantBeastChargeLocked(player, activeBeast, ChargeType.Frenzy, 1, now);
+                else GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
+            }
             int recoverPct = minion.Monster.Effects[Stat.RecoverPctMaximumLifeOnEnemyIgnited];
             if (recoverPct > 0)
-                RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * recoverPct / 100);
+            {
+                long amount = (long)minion.Monster.MaxLife * recoverPct / 100;
+                if (activeBeast is not null)
+                {
+                    if (!LifeRecovery.NonLeechBlocked(key => minion.Monster.Effects[key]) && HasSourceValidBeastMinion(player))
+                        RecoverBeastLifeLocked(player, activeBeast, amount);
+                }
+                else RecoverMinionLifeLocked(player, minion, amount);
+            }
             player.Area.ActiveIgniteMonsters.Add(id);
             player.Area.RecentlyIgnitedMonsters.Add(id);
             ApplyIgniteFirePenaltyLocked(target, ignite, now);

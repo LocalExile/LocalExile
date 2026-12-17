@@ -1,6 +1,6 @@
 public static partial class Game
 {
-    const string MistyReflectionEffect = "MistyReflection";
+    internal const string MistyReflectionEffect = "MistyReflection";
     const ushort MistyReflectionDebuffRow = 2668;
     // BuffVisuals.misty_reflection_clone on the same visual-only buff used by other player copies.
     const ushort MistyReflectionVisual = 1138;
@@ -43,12 +43,12 @@ public static partial class Game
                 || enemy.Effects[Stat.CannotBeTaunted] != 0 || enemy.TauntedUntil > now
                 || DecoyTarget(enemy, now) is not null || ActiveMinionTaunter(player, id, enemy, now) is not null) continue;
             clone.Taunts[id] = now + seconds / enemy.RecipientDebuffRate;
-            MinionTauntSources.AddOrUpdate(enemy, clone);
+            MinionTauntSources.AddOrUpdate(enemy, new(player.Area, id, clone));
             enemy.Aggro = true;
         }
     }
 
-    static void MistyReflectionKilled(Player player, GolemState.Golem clone, double now)
+    internal static void MistyReflectionKilled(Player player, GolemState.Golem clone, double now)
     {
         if (!player.Summons.Until.TryGetValue(clone.Id, out double until) || now >= until) return;
         var at = clone.Monster.Walk.Position(now);
@@ -62,12 +62,25 @@ public static partial class Game
             if (!MistyReflectionEnemy(enemy) || Dist(at, enemy.Walk.Position(now)) > radius) continue;
             double duration = seconds / enemy.RecipientDebuffRate;
             if (duration <= 0 || MistyReflectionDebuffs.TryGetValue(enemy, out var old) && old.Until >= now + duration) continue;
-            MistyReflectionDebuffs.AddOrUpdate(enemy, new(now + duration));
-            player.Area.Buffs.Set(id, new(MistyReflectionDebuffRow,
-                Values: [unchecked((uint)-MistyReflectionDamagePct), MistyReflectionDamagePct], U68: Buff.Seconds(duration)));
+            SetMistyReflectionDebuff(player, id, enemy, now, now + duration);
         }
     }
 
-    static int MistyReflectionDamageTaken(SpawnedMonster enemy, double now) =>
+    static void SetMistyReflectionDebuff(Player player, uint id, SpawnedMonster enemy, double now, double until)
+    {
+        MistyReflectionDebuffs.AddOrUpdate(enemy, new(until));
+        player.Area.Buffs.Set(id, new(MistyReflectionDebuffRow,
+            Values: [unchecked((uint)-MistyReflectionDamagePct), MistyReflectionDamagePct], U68: Buff.Seconds(until - now)));
+    }
+
+    static void RetimeMistyReflection(Player player, uint id, SpawnedMonster enemy, double now, double oldRate, double rate)
+    {
+        if (!MistyReflectionDebuffs.TryGetValue(enemy, out var debuff) || debuff.Until <= now) return;
+        double until = RecipientEffectTime.RetimedDeadline(debuff.Until, now, oldRate, rate);
+        System.Diagnostics.Debug.Assert(until >= now, "Retiming an active debuff must preserve its remaining duration.");
+        SetMistyReflectionDebuff(player, id, enemy, now, until);
+    }
+
+    internal static int MistyReflectionDamageTaken(SpawnedMonster enemy, double now) =>
         MistyReflectionDebuffs.TryGetValue(enemy, out var debuff) && now < debuff.Until ? MistyReflectionDamagePct : 0;
 }

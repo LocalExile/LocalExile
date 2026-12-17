@@ -10,12 +10,13 @@ public static partial class Game
     sealed class EssenceAuraExposure
     {
         public readonly List<EssenceAuraSource> Sources = [];
-        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity, Carry, TakenCarry;
+        public double Last = double.NaN, MinionLast = double.NaN, Started = double.NegativeInfinity;
+        public readonly double[] Carry = new double[5];
         public ushort? Buff;
         public ushort BuffRow;
         public uint Source;
         public bool Taking;
-        public readonly Dictionary<uint, double> MinionCarry = [];
+        public readonly Dictionary<uint, double[]> MinionCarry = [];
     }
     static readonly RuleTable<Player, EssenceAuraExposure> EssenceAuraExposures = new();
     static EssenceAura? EssenceDegenDefinition;
@@ -115,23 +116,29 @@ public static partial class Game
         var source = player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             ? null : EssenceAuraAt(player, state, player.Walk.Position(until), until);
         EssenceAuraIcon(player, state, source);
-        if (source is null) { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        if (player.Immune || chaosImmune || Get(Stat.BaseCannotBeDamaged) != 0)
-        { state.Taking = false; state.Carry = state.TakenCarry = 0; return 0; }
+        if (source is null || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0)
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
+        var immune = PlayerImmunities(player, playerStats);
+        if (chaosImmune) immune.Add(DamageType.Chaos);
+        var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Chaos, 1, 1), Get);
+        if (!split.Components.Any(part => !immune.Contains(part.Item1)))
+        {
+            state.Taking = false;
+            Array.Clear(state.Carry);
+            return 0;
+        }
         if (until <= from) return 0;
         if (!state.Taking) { state.Started = from; state.Taking = true; }
         double lethe = Get(Stat.KeystoneLetheShade) != 0 && until - Math.Max(otherDotStart, state.Started) < 1 ? .5 : 1;
-        double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d;
-        double amount = raw * Math.Max(0, until - from)
-            * DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * PlayerAilmentDamageTakenFactor(player, until, 0) * lethe + state.Carry;
-        int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-        state.Carry = amount - damage;
-        damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
-            IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
-            finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, until, playerStats);
+        double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d
+            * source.Monster.Ailments.ChillDamageDealtFactor(until);
+        return ApplyPlayerHazard(player, split.Scale(raw * lethe), playerStats, immune, until, until - from,
+            state.Carry, monsterAura: true);
     }
 
     public static void TickEssenceAurasLocked(Player player, double now)
@@ -151,17 +158,20 @@ public static partial class Game
             if (EssenceAuraAt(player, state, m.Walk.Position(now), now) is not { } source)
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.ChaosLifePerMinute / 6000d;
-            double amount = raw * MonsterDotTaken(m, DamageType.Chaos, now)
-                * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
-            int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-            state.MinionCarry[g.Id] = amount - damage;
-            bool bypass = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-            int life = g.ShieldPool.Damage(damage, bypass, now);
+            if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
+                state.MinionCarry[g.Id] = carry = new double[5];
+            var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
+            var (life, healed, damaged) = ApplyMinionGroundPacket(player, g, packet, seconds, now, carry);
+            if (damaged) PublishEnergyShieldLocked(player, g);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(player, g, now);
-            if (damage > 0) player.Minions.OutputQueue.Add(new([], "Essence aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(player, g, now);
+            if (damaged || healed)
+                player.Minions.OutputQueue.Add(new([], "Essence aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
+            if (m.Life == 0)
+            {
+                state.MinionCarry.Remove(g.Id);
+                GolemDieLocked(player, g, now);
+            }
         }
     }
 }

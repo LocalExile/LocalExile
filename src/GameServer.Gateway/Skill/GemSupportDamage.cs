@@ -72,6 +72,17 @@ public static class GemSupportDamage
     public static bool Prohibited(DamageType finalType, IEnumerable<(uint Id, int Value)> stats) =>
         DamageStats.Prohibited(finalType, id => stats.Any(s => s.Value != 0 && s.Id == id) ? 1 : 0);
 
+    public static bool HitProhibited(DamageType type, (uint Id, int Value)[] stats, bool spell, bool secondary)
+    {
+        int Get(uint key)
+        {
+            foreach (var stat in stats)
+                if (stat.Id == key && stat.Value != 0) return 1;
+            return 0;
+        }
+        return stats.Length != 0 && DamageStats.HitProhibited(type, Get, spell, secondary);
+    }
+
     static bool Applies(string name, DamageTypeHistory history, IReadOnlySet<int> types)
     {
         if (name.Contains("elemental", StringComparison.Ordinal) && (history & DamageTypeHistory.Elemental) == 0) return false;

@@ -170,8 +170,8 @@ public static partial class Game
         var skill = SupportedSkill(player, id);
         string effect = SkillsFor(player).EffectId(skill.Effect) ?? "";
         if (!IsBlessing(skill) || !AuraCatalog.Supported(effect) || BlessingsDisabled(player)) return false;
-        double seconds = VaalAuraSeconds(GolemStat(skill.Stats, Stat.SupportAuraDurationBaseBuffDuration),
-            CharacterPlayerStats(player), skill.Stats);
+        double seconds = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.SupportAuraDurationBaseBuffDuration),
+            CharacterPlayerStats(player), skill.Stats, SkillsFor(player).IsVaal(skill.Effect));
         if (seconds <= 0) return false;
         StartTemporaryAuraLocked(player, id, effect, AuraCatalog.BuffRow(effect), seconds, blessing: true);
         await SendOwnAuraChanges(player);
@@ -199,9 +199,12 @@ public static partial class Game
     {
         if (!current()) return false;
         var skill = SupportedSkill(player, id);
-        double duration = VaalAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration),
-            CharacterPlayerStats(player), skill.Stats);
+        double duration = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration),
+            CharacterPlayerStats(player), skill.Stats, vaal: true);
         if (duration <= 0) return false;
+        // These Vaal aura buff rows are category 1. The map modifier is shared by every player in aura range.
+        int mapRate = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
+        duration /= RecipientEffectTime.Rate(1, stat => stat == Stat.BuffTimePassedPlusPctOnlyBuffCategory ? mapRate : 0);
         StartTemporaryAuraLocked(player, id, effect, row, duration, blessing: false);
         await SendOwnAuraChanges(player);
         await SendCharacterStats(player, PlayerStatChange.Auras);
@@ -210,9 +213,10 @@ public static partial class Game
 
     // A Vaal aura's buff: buff_duration_+% and the Vaal skills' increased duration add to its increased duration
     // (kinds); its soul gain prevention takes the buff duration modifiers only (VaalUses).
-    static double VaalAuraSeconds(int baseMilliseconds, IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
-        SkillDurationModifiers.Kinds kinds = SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Buff) =>
-        SkillDurationModifiers.Seconds(baseMilliseconds, n => GolemStat(player, n), n => GolemStat(own, n), kinds);
+    static double TemporaryAuraSeconds(int baseMilliseconds, IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
+        bool vaal) =>
+        SkillDurationModifiers.Seconds(baseMilliseconds, n => GolemStat(player, n), n => GolemStat(own, n),
+            SkillDurationModifiers.Kinds.Buff | (vaal ? SkillDurationModifiers.Kinds.Vaal : 0));
 
     static bool SharedPlayerAura(string effect) => AuraCatalog.Shared(effect) || effect == "Smite" || TimedVaalAuraBuffRows.ContainsKey(effect);
 

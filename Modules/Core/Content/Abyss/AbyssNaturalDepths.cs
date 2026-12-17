@@ -13,6 +13,8 @@ public sealed partial class AbyssEncounter
     {
         if (!state.Final) return false;
         var stats = AreaLeagueStats(player);
+        // Mirage (3.30): the area cannot hold the Depths, even with a scarab's map_contains_abyss_depths.
+        if (stats.GetValueOrDefault(Stat.MapCannotContainAbyssDepths) > 0) return false;
         if (stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0) return true;
         if (state.NaturalDepths == 0)
         {
