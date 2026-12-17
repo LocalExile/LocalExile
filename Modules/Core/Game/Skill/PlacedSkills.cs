@@ -787,7 +787,7 @@ public static partial class Game
                     payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
                     var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
                     var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
-                    var flamethrower = CaptureFlamethrower(effectId, payload, Get);
+                    var flamethrower = CaptureFlamethrower(effectId, payload, Get, areaStats);
                     var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
                     var seismic = CaptureSeismicTrap(player, gem.SourceGem?.TypeHash ?? 0, effectId, payload, Get);
                     var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
@@ -1477,6 +1477,14 @@ public static partial class Game
         }
         if (FlamethrowerTraps.TryGetValue(original, out var flames))
         {
+            if (inventionArea != 0)
+            {
+                var area = WithInventionArea(flames.AreaStats, inventionArea);
+                int radiusPct = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);
+                flames = flames with { Reach = FlamethrowerReach(radiusPct) };
+                bytes.World(placed.Id, InstanceEntities.StatsUpdate(placed.Id,
+                    [(Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radiusPct)]));
+            }
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, 0xffff, player.MonsterOrderFlags);
             StartFlamethrower(player, placed, flames, currentSkill, spellDamage, releaseMore);
             return;

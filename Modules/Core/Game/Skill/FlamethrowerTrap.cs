@@ -8,11 +8,13 @@ public static partial class Game
     const double FlamethrowerInterval = .1;
     const double FlamethrowerHalfWidth = 5;
 
-    sealed record FlamethrowerFlames(int Count, int Reach, double Seconds, bool Rotates);
+    sealed record FlamethrowerFlames(int Count, int Reach, double Seconds, bool Rotates,
+        IReadOnlyDictionary<uint, int> AreaStats);
 
     static readonly RuleTable<PlacedSkills.Placed, FlamethrowerFlames> FlamethrowerTraps = new();
 
-    static FlamethrowerFlames? CaptureFlamethrower(string? effect, Dictionary<uint, int> payload, Func<uint, int> get)
+    static FlamethrowerFlames? CaptureFlamethrower(string? effect, Dictionary<uint, int> payload,
+        Func<uint, int> get, IReadOnlyDictionary<uint, int> areaStats)
     {
         if (effect is not ("FlamethrowerTrap" or "FlamethrowerTrapAltX")) return null;
         bool rotates = effect == "FlamethrowerTrap";
@@ -21,9 +23,11 @@ public static partial class Game
         payload[Stat.SkillBehaviourVariation] = rotates ? 0 : 1;
         payload[Stat.FlamethrowerTowerTrapNumberOfFlamethrowers] = count;
         // The native action scales 32 cells by the transmitted radius percentage.
-        int reach = (int)(FlamethrowerBaseReach * (100L + payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal]) / 100);
-        return new(count, reach, payload.GetValueOrDefault(Stat.SkillEffectDuration) / 1000d, rotates);
+        int reach = FlamethrowerReach(payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal]);
+        return new(count, reach, payload.GetValueOrDefault(Stat.SkillEffectDuration) / 1000d, rotates, areaStats);
     }
+
+    static int FlamethrowerReach(int radiusPercent) => (int)(FlamethrowerBaseReach * (100L + radiusPercent) / 100);
 
     static void StartFlamethrower(Player player, PlacedSkills.Placed placed, FlamethrowerFlames flames,
         bool currentSkill, bool spellDamage, double more)
