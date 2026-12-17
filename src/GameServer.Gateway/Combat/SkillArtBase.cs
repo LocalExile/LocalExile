@@ -30,17 +30,27 @@ public static class SkillArtBase
     /// <summary>The worn-only call that mods built against the earlier signature bind to.</summary>
     public static int Variation(SkillCatalog catalog, int effect, int worn) => Variation(catalog, effect, (int?)worn);
 
+    static bool IsSunder(string? id) => id is "Sunder" or "SunderAltX" or "SunderAltY" or "SunderRoyale";
+
+    // Blood lacks Ground Slam's ancestral impact and cluster rows. Sunder names 2–4 UNUSED.
+    static bool Reserved(string? id, long art) => id switch
+    {
+        "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam" => art == 1,
+        _ when IsSunder(id) => art is >= 2 and <= 4,
+        _ => false,
+    };
+
     static int? Resolve(SkillCatalog skills, int effectRow, int offset, bool proxy = false, bool contributed = false)
     {
         string? id = skills.EffectId(effectRow);
         bool sweep = id is "Sweep" or "SweepAltX" or "SweepAltY";
         bool arc = id is "Arc" or "ArcAltX" or "ArcAltY" or "VaalArc";
-        bool groundSlam = id is "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam";
-        bool sunder = id is "Sunder" or "SunderAltX" or "SunderAltY" or "SunderRoyale";
+        bool sunder = IsSunder(id);
         bool firestorm = id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
+        bool iceSpear = id is "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling";
         int own = skills.AuthoredArtVariation(effectRow) ?? id switch
         {
-            "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling" => 3,
+            _ when iceSpear => 3,
             "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova" => 4,
             "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX" => 1,
             _ when sunder => 5,
@@ -51,8 +61,9 @@ public static class SkillArtBase
         if (id == "GraftSkillXophMoltenShell" && own == 8 || id == "GraftSkillTulTornado" && own == 2)
             return proxy ? null : offset == 0 ? own : offset;
         int? count = skills.ArtVariantCount(effectRow);
-        // The shipped Sunder rows reserve 2–4 and all use DefaultPlayer (5).
-        if (sunder && own is >= 2 and <= 4) own = count is null or > 5 ? 5 : 0;
+        if (Reserved(id, own)) own = sunder && (count is null or > 5) ? 5 : 0;
+        // The shipped ice_spear list has ten slots, with the player base at 3.
+        if (iceSpear && count is null && own >= 10) own = 3;
         // Keep the shipped safe ranges if the local index is cut short or the base is missing.
         if (sweep)
         {
@@ -84,35 +95,30 @@ public static class SkillArtBase
                     contributed ? (offset is 1 or 2 ? offset : 1)
                         : (own == 1 && offset == 1 ? 2 : 1),
                 _ when firestorm && own > 0 => proxy ? null : 30,
-                _ => proxy ? null : own == 0 ? (groundSlam && offset == 1 ? 0 : offset) : own,
+                _ => proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own,
             };
         }
+        if (own == 0) return proxy ? null : Reserved(id, offset) ? 0 : offset;
         if (contributed && !sweep)
         {
             // A final index outside a positive-base skill's named range has no art on the client.
-            // Blood is named in the Ground Slam list but lacks the ancestral impact and cluster rows.
-            if (own == 0) return groundSlam && offset == 1 ? 0 : offset;
             if (own >= count) return 0;
             if (offset < 0 || offset >= count) return own;
-            if (sunder && offset is >= 2 and <= 4) return own;
-            if (groundSlam && offset == 1) return own;
-            return offset;
+            return Reserved(id, offset) ? own : offset;
         }
-        if (own == 0) return proxy ? null : groundSlam && offset == 1 ? 0 : offset;
         if (own >= count) return proxy ? null : 0;
         long art = (long)own + offset;
         if (art < 0 || art >= count) return own;
         if (sweep && art < 2) return own;
-        if (sunder && art is >= 2 and <= 4) return own;
-        if (groundSlam && art == 1) return own;
-        return (int)art;
+        return Reserved(id, art) ? own : (int)art;
     }
 
     /// <summary>Carry resolved art to a separate actor only where the positive base gives it a known range.
-    /// Else keep the actor's original stat. In particular, zero-base player cosmetics may be sparse or signed.</summary>
+    /// Else keep the actor's original stat unless it selects a known missing slot. In particular, zero-base player cosmetics may be sparse or signed.</summary>
     public static int ProxyVariation(SkillCatalog skills, int effectRow, int resolved, int original)
     {
-        if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0) return original;
+        if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0)
+            return Reserved(skills.EffectId(effectRow), original) ? 0 : original;
         // Check the candidate through the same range and sparse-slot rules used for a worn offset.
         return resolved >= 0 && Resolve(skills, effectRow, resolved - own, proxy: true) == resolved ? resolved : own;
     }
