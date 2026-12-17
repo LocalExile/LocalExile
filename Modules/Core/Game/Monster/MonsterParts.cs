@@ -81,6 +81,7 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(monster);
         var area = player.Area;
         var instance = player.Instance;
+        if (monster.Binding is not { } binding || binding.Area != area || binding.Id != monsterId) return null;
         if (monster.Parts is not { } parts) return null;
         long generation;
         lock (parts) generation = parts.Generation;
@@ -96,12 +97,12 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             lock (parts)
             {
-                if (!MonsterFlight.IsCurrent(player, monsterId, monster) || monster.Parts != parts
+                if (monster.Binding != binding || !MonsterFlight.IsCurrent(player, monsterId, monster) || monster.Parts != parts
                     || parts.Generation != generation || !parts.TryApplyDamage(partId, damage, out hit)) return null;
                 facing = PartFacing(monster, now);
                 ApplyPartBreakStats(monster, hit);
             }
-            await DispatchPartHits(player, area, instance, monsterId, monster, parts, generation, facing, [hit], monster.Walk.Position(now), now);
+            await DispatchPartHits(player, area, instance, monsterId, monster, binding, parts, generation, facing, [hit], monster.Walk.Position(now), now);
             return hit;
         }
     }
@@ -251,6 +252,7 @@ public static partial class Game
         var area = player.Area;
         var instance = player.Instance;
         uint id = monster.ObjectId;
+        if (monster.Binding is not { } binding || binding.Area != area || binding.Id != id) return;
         if (monster.Parts != parts || area.Monsters.GetValueOrDefault(id) != monster) return;
         var generation = parts.Generation;
         var facing = PartFacing(monster, now);
@@ -264,7 +266,7 @@ public static partial class Game
             // Outside a frame Start uses the thread pool and can race the enclosing hit.
             lock (gate) { }
             if (CurrentGameRules)
-                await DispatchPartHits(player, area, instance, id, monster, parts, generation, facing, hits, monsterPos, now);
+                await DispatchPartHits(player, area, instance, id, monster, binding, parts, generation, facing, hits, monsterPos, now);
         });
     }
 
@@ -276,9 +278,9 @@ public static partial class Game
     }
 
     static async Task DispatchPartHits(Player player, GameArea area, InstanceState? instance, uint id, SpawnedMonster monster,
-        MonsterPartState parts, long generation, float facing, IReadOnlyList<MonsterPartHitResult> hits, (int X, int Y) at, double now)
+        SpawnedMonster.AreaBinding binding, MonsterPartState parts, long generation, float facing, IReadOnlyList<MonsterPartHitResult> hits, (int X, int Y) at, double now)
     {
-        bool Current() => !retiringPartProps && monster.ObjectId == id && monster.Parts == parts && generation == parts.Generation
+        bool Current() => !retiringPartProps && monster.Binding == binding && monster.ObjectId == id && monster.Parts == parts && generation == parts.Generation
             && area.Monsters.GetValueOrDefault(id) == monster;
         foreach (var hit in hits)
         {

@@ -118,11 +118,9 @@ public static partial class Game
         public long Version;
         public bool StancePending;
         public bool ElevationPending;
-        public GameArea? Area;
-        public uint Id;
     }
 
-    static readonly RuleTable<SpawnedMonster, FlightOutput> FlightOutputs = new();
+    static readonly RuleTable<SpawnedMonster.AreaBinding, FlightOutput> FlightOutputs = new();
 
     static async Task ChangeFlightAsync(Player player, uint id, SpawnedMonster monster, bool? airborne,
         byte? stance, bool changeHeight, float? worldZ, bool? meleeUntargetable, string? actionKey, string? log)
@@ -132,6 +130,7 @@ public static partial class Game
         if (worldZ is float z && !float.IsFinite(z)) throw new ArgumentOutOfRangeException(nameof(worldZ));
         var area = player.Area;
         var instance = player.Instance;
+        if (monster.Binding is not { } binding || binding.Area != area || binding.Id != id) return;
         if (area.Driven && !area.Owned) await player.Frames.Run(Commit);
         else await Commit();
 
@@ -143,15 +142,8 @@ public static partial class Game
             bool elevationPending;
             lock (monster.FlightGate)
             {
-                if (!IsLiveAreaViewer(player, area, instance) || !MonsterFlight.IsCurrent(player, id, monster)) return;
-                output = FlightOutputs.GetOrCreateValue(monster);
-                if (output.Area != area || output.Id != id)
-                {
-                    output.StancePending = false;
-                    output.ElevationPending = false;
-                    output.Area = area;
-                    output.Id = id;
-                }
+                if (monster.Binding != binding || !IsLiveAreaViewer(player, area, instance) || !MonsterFlight.IsCurrent(player, id, monster)) return;
+                output = FlightOutputs.GetOrCreateValue(binding);
                 if (changeHeight && MonsterFlight.TrySetElevation(player, id, monster, worldZ, out _, AreaTime(player)))
                     output.ElevationPending = true;
                 if (stance is byte next && MonsterFlight.TrySetStance(player, id, monster, next, out _, actionKey))
@@ -181,7 +173,7 @@ public static partial class Game
                 bool sent = await SendMonsterUpdate(player, area, instance, id, viewer =>
                 {
                     bool Current() => Volatile.Read(ref output.Version) == version && IsLiveAreaViewer(viewer, area, instance)
-                        && MonsterFlight.IsCurrent(viewer, id, monster);
+                        && monster.Binding == binding && MonsterFlight.IsCurrent(viewer, id, monster);
                     byte[]? Record()
                     {
                         lock (monster.FlightGate)

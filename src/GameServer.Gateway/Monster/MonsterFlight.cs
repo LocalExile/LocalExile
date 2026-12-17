@@ -13,6 +13,7 @@ public static class MonsterFlight
 {
     public static bool IsCurrent(Player player, uint id, SpawnedMonster monster) =>
         !player.Closed && !player.LeavingArea && !monster.Dead && monster.Life > 0 && monster.ObjectId == id
+        && monster.Binding is { } binding && binding.Area == player.Area && binding.Id == id
         && (!player.Area.Driven || player.Area.Owned) && player.Area.Monsters.GetValueOrDefault(id) == monster;
 
     internal static Player OriginOwner(Player player, uint id, SpawnedMonster monster)
