@@ -4,13 +4,13 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    // Goes out after a number of hits and has no duration: the mercenary module releases it.
+    // The mercenary orb expires after a fixed number of strikes instead of a duration.
     const int MercenaryOrbOfStorms = 5385;
 
     /// <summary>A monster's Orb of Storms, whoever casts it: the skills of the client's <c>StormCloud</c> action that stand
     /// for a time of their own.</summary>
     internal static bool MonsterStormOrb(int? effect) =>
-        effect is int row and not MercenaryOrbOfStorms && SkillCatalog.ActionTypeId(row) == "StormCloud";
+        effect is int row && SkillCatalog.ActionTypeId(row) == "StormCloud";
 
     /// <summary>How many orbs one caster keeps: one, and what the skill adds (the Guardian of the North: eight).</summary>
     internal static int StormOrbLimit(IReadOnlyDictionary<uint, int> stats) =>
@@ -22,7 +22,10 @@ public static partial class Game
     {
         if (!MonsterStormOrb(effect)) return 0;
         int duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
-        return duration > 0 ? duration / 1000d / StormOrbLimit(stats) : 0;
+        if (duration > 0) return duration / 1000d / StormOrbLimit(stats);
+        int interval = stats.GetValueOrDefault(Stat.OrbOfStormsBaseBoltFrequencyMs);
+        int hits = stats.GetValueOrDefault(Stat.OrbOfStormsMaximumNumberOfHits);
+        return hits > 0 && interval > 0 ? hits * interval / 1000d : interval > 0 ? interval / 1000d : 0;
     }
 
     /// <summary>A monster that fights one of the player's allies casts its orb there. False when the attack is no orb.</summary>
@@ -106,7 +109,11 @@ public static partial class Game
             int Own(uint key) => stats.GetValueOrDefault(key);
             int duration = Own(Stat.BaseSkillEffectDuration);
             int interval = Own(Stat.OrbOfStormsBaseBoltFrequencyMs);
-            if (!Active || duration <= 0 || interval <= 0 || attack.Damage.IsZero) return;
+            bool mercenary = skill == MercenaryOrbOfStorms;
+            int remaining = mercenary ? Own(Stat.OrbOfStormsMaximumNumberOfHits) : int.MaxValue;
+            if (remaining <= 0) return;
+            if (!Active || (!mercenary && duration <= 0) || interval <= 0 || attack.Damage.IsZero) return;
+            System.Diagnostics.Debug.Assert(!mercenary || Own(Stat.ProjectileNumberToSplit) > 0);
             double areaScale = monster.Effects.AreaScaleFactor > 0 ? monster.Effects.AreaScaleFactor : 1;
             double radius = SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Own, spell: true) * areaScale;
             double splitRadius = SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Own, spell: true) * areaScale;
@@ -124,9 +131,9 @@ public static partial class Game
                 attack with { AreaRadius = 0 }, chargeCount, chargedScale);
             hostileStormOrbs.Add(entry);
             ShowStormOrbObjects(orb, area, at, radius);
-            long expires = Runtime.Now + ProjectileRuntime.Time(duration / 1000d);
+            long expires = duration > 0 ? Runtime.Now + ProjectileRuntime.Time(duration / 1000d) : long.MaxValue;
             SchedulePulse();
-            Runtime.Schedule(expires, () => Remove(orb));
+            if (duration > 0) Runtime.Schedule(expires, () => Remove(orb));
 
             bool Standing() => hostileStormOrbs.Exists(o => o.Id == orb);
 
@@ -144,19 +151,20 @@ public static partial class Game
             {
                 double speed = 1 + ((double)monster.Effects[Stat.BaseCastSpeedPlusPct]
                     + monster.Effects[Stat.CastSpeedPlusPct]) / 100;
-                long next = Runtime.Now + ProjectileRuntime.Time(Math.Max(TickSeconds, interval / (1000d * Math.Max(.1, speed))));
+                long start = mercenary ? Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) : Runtime.Now;
+                long next = start + ProjectileRuntime.Time(Math.Max(TickSeconds, interval / (1000d * Math.Max(.1, speed))));
                 if (next < expires) Runtime.Schedule(next, Pulse);
             }
 
             void Pulse()
             {
                 if (!Standing()) return;
-                if (!Active || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
+                if (!Active || remaining == 0 || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
                 SchedulePulse();
                 double now = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                 var hit = entry.EffectiveHit;
                 List<HostileStormOrbTarget> targets = [];
-                foreach (var owner in Player.Frames.Players().Prepend(Player).Distinct())
+                foreach (var owner in AreaPlayers(Player))
                 {
                     if (!CanStrike(owner)) continue;
                     if (owner.PlayerLife > 0) targets.Add(new(owner, owner.Id, owner.Walk.Position(now), null));
@@ -166,6 +174,8 @@ public static partial class Game
                 var primary = targets.Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, at, target.At))
                     .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id).FirstOrDefault();
                 if (primary is null) return;
+                if (mercenary && --remaining == 0)
+                    Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(TickSeconds), () => Remove(orb));
                 var branches = targets.Where(target => target.Id != primary.Id && Dist(primary.At, target.At) <= splitRadius
                     && MeleeArcSight(Player, primary.At, target.At))
                     .OrderBy(target => Dist(primary.At, target.At)).ThenBy(target => target.Id).Take(splits);
@@ -200,7 +210,8 @@ public static partial class Game
             }
 
             bool CanStrike(Player owner) => !owner.Closed && !owner.LeavingArea && !owner.Paused
-                && ReferenceEquals(owner.Instance, Player.Instance) && !InGracePeriod(owner);
+                && ReferenceEquals(owner.Area, Player.Area) && (mercenary || ReferenceEquals(owner.Instance, Player.Instance))
+                && (!mercenary || monster.CanFight(owner)) && !InGracePeriod(owner);
 
             async Task StrikePeer(HostileStormOrbTarget target, (int X, int Y) from, ushort sequence, MonsterAttack hit)
             {

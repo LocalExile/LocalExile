@@ -949,7 +949,10 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, at, damage, takenRules);
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
-                LeechOnHitTargetLocked(player, m, defaultTaken, damage,
+                double arcticPreview = MonsterArcticArmourFactor(m, contactAt);
+                LeechOnHitTargetLocked(player, m,
+                    arcticPreview == 1 ? defaultTaken : defaultTaken.Scale(arcticPreview),
+                    arcticPreview == 1 ? damage : (int)(damage * arcticPreview),
                     Game.WithExertedAttackLeech(
                         MasteryMechanics.WithClawHandGain(
                             HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
@@ -965,6 +968,16 @@ public static partial class Game
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
                 impaleStored = m.Impale.Bonus;
+                int impaleDamage = damage - directDamage;
+                double armourFactor = MonsterArcticArmourHit(player.Area, m, damage, contactAt);
+                if (armourFactor != 1)
+                {
+                    damage = (int)(damage * armourFactor);
+                    chaosDamage = (int)(chaosDamage * armourFactor);
+                    directDamage = (int)(directDamage * armourFactor);
+                    defaultTaken = defaultTaken.Scale(armourFactor);
+                    impaleDamage = Math.Max(0, damage - directDamage);
+                }
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
                 int overlordFortifyMs = ClusterNotableMechanics.OverlordFortifyMs(playerStats, weapon.ItemClass);
@@ -993,7 +1006,7 @@ public static partial class Game
                 int initialChaosDamage = chaosDamage;
                 bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
-                int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, damage - directDamage,
+                int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, impaleDamage,
                     chaosDamage, defaultTaken, null, contactAt);
                 int afterShell = AbsorbSomaticShell(m, afterAegis, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
@@ -1075,7 +1088,7 @@ public static partial class Game
                         if (!wasAggro) AlertPackLocked(player, m, pos, contactAt);
                     }
                 }
-                ReportMonsterHitLocked(player, targetId, m, damage, damage - directDamage, initialChaosDamage,
+                ReportMonsterHitLocked(player, targetId, m, damage, impaleDamage, initialChaosDamage,
                     lifeBefore, shieldBefore, critical, directPlayerHit: true, reflected: false, contactAt,
                     breakdown: defaultTaken);
                 int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
@@ -4701,6 +4714,15 @@ public static partial class Game
             damage = impaleResult.Damage;
             totalImpaleBonus = ActorScale.Saturate((long)totalImpaleBonus + Math.Max(0, damage - beforeImpaleDamage));
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
+        double armourFactor = hitContact && damageOverTimeType is null
+            ? MonsterArcticArmourHit(player.Area, m, damage, hitNow) : 1;
+        if (armourFactor != 1)
+        {
+            damage = (int)(damage * armourFactor);
+            chaosDamage = (int)(chaosDamage * armourFactor);
+            totalImpaleBonus = (int)(totalImpaleBonus * armourFactor);
+            breakdown = breakdown?.Scale(armourFactor);
         }
         if (playerSource && damage > 0 && damageOverTimeType is null)
         {

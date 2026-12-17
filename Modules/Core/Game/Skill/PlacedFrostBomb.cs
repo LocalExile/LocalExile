@@ -5,6 +5,7 @@ public static partial class Game
 {
     const string ForthcomingFrostBomb = "FrostBombAltY";
     static bool FrostBombEffect(string? effect) => effect is "FrostBomb" or "FrostBombAltX" or ForthcomingFrostBomb or "FrostBombRoyale";
+    const int MercenaryFrostBombEffect = 5351;
     const ushort FrostBombDebuffRow = 473;
     sealed record FrostBombDebuff(double Started, double Until, int Regeneration);
     static readonly RuleTable<SpawnedMonster, FrostBombDebuff> FrostBombDebuffs = new();
@@ -80,8 +81,51 @@ public static partial class Game
             });
         }
 
+        internal void ReleaseMercenaryFrostBomb(uint caster, SpawnedMonster monster, MonsterAttack attack,
+            (int X, int Y) centre, ushort sequence)
+        {
+            var stats = GolemData.Skill(SkillsFor(Player), MercenaryFrostBombEffect, monster.Level).Stats;
+            int Own(uint key) => stats.GetValueOrDefault(key);
+            int Source(uint key) => monster.Effects[key];
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
+            double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own,
+                SkillDurationModifiers.Kinds.Secondary);
+            double areaScale = monster.Effects.AreaScaleFactor > 0 ? monster.Effects.AreaScaleFactor : 1;
+            int radius = (int)Math.Round(SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Own, spell: true) * areaScale);
+            int exposure = InflictedExposure(key => Own(key) + Source(key), DamageType.Cold, Own(Stat.BaseColdDamageResistancePct));
+            int recovery = Own(Stat.LifeRegenerationRatePlusPct);
+            var exposureStats = new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = exposure };
+            var recoveryStats = new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery };
+            System.Diagnostics.Debug.Assert(duration > 0 && radius > 0 && debuff > 0 && recovery < 0);
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
+            bool Covers(Player target, double now) => !target.Closed && !target.LeavingArea && !target.Paused
+                && !target.Immune && target.PendingTransfer is null
+                && ReferenceEquals(target.Area, area) && target.PlayerLife > 0 && !InGracePeriod(target)
+                && monster.CanFight(target) && Dist(centre, target.Walk.Position(now)) <= radius;
+
+            ReleaseFrostBomb(new FrostBombPattern(duration, debuff, 1, 1, radius, exposure, recovery), centre, Current,
+                impact =>
+                {
+                    var peers = AreaPlayers(Player).ToArray();
+                    Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, caster, monster, attack,
+                        impact.Centre, impact.Radius, sequence, current: Current))));
+                }, now =>
+                {
+                    foreach (var target in AreaPlayers(Player))
+                        if (Covers(target, now) && target.PlayerUpdatesState is PlayerUpdatesState updates)
+                            Enqueue(() => AsPlayer(target, updates, async () =>
+                            {
+                                if (!Current() || !Covers(target, AreaTime(target))) return;
+                                await AddPlayerDebuff(target, FrostBombDebuffRow, caster, recoveryStats, debuff, endsOnDeath: true);
+                                if (exposure < 0 && ReferenceEquals(target.Area, area))
+                                    await AddPlayerDebuff(target, ExposureBuffRows[1], caster, exposureStats, debuff, endsOnDeath: true);
+                            }));
+                });
+        }
+
         long ReleaseFrostBomb(FrostBombPattern pattern, (int X, int Y) centre, Func<bool> current,
-            Action<FrostBombImpact> hit)
+            Action<FrostBombImpact> hit, Action<double>? hostilePulse = null)
         {
             var (duration, debuff, hitMore, ailmentMore, radius, exposure, recovery) = pattern;
             if (duration <= 0) return Runtime.Now;
@@ -105,12 +149,14 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 Effect(centre.X, centre.Y, "Metadata/Effects/Spells/frost_bomb/frostpulse.ao",
                     ProjectileRuntime.Time(.35), radius);
-                foreach (var (id, monster) in Player.Area.MonstersNear(centre, radius))
-                {
-                    if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
-                        || Dist(monster.Walk.Position(now), centre) > radius) continue;
-                    FrostBombPulse(Player, id, monster, exposure, recovery, now, debuff);
-                }
+                if (hostilePulse is not null) hostilePulse(now);
+                else
+                    foreach (var (id, monster) in Player.Area.MonstersNear(centre, radius))
+                    {
+                        if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
+                            || Dist(monster.Walk.Position(now), centre) > radius) continue;
+                        FrostBombPulse(Player, id, monster, exposure, recovery, now, debuff);
+                    }
                 long next = Runtime.Now + ProjectileRuntime.Time(.5);
                 if (next < end) Runtime.Schedule(next, Pulse);
             }
