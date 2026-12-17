@@ -116,11 +116,12 @@ public static partial class Game
         var source = SupportedSkill(player, id);
         var state = TemporaryAuraStates.GetOrCreateValue(player);
         bool renewingSameRow = state.Active.Values.Any(entry => entry.Aura.BuffRow == row);
+        var support = AuraSupport(player, id);
         if (blessing) EndOtherBlessingsLocked(player);
         foreach (var (other, entry) in state.Active.ToArray())
-            if (other == id || blessing && entry.Blessing || entry.Aura.EffectId == family)
+            if (other == id || blessing && entry.Blessing || entry.Aura.EffectId == family
+                && (family != "Smite" || entry.Aura.AffectsSelf == support.AffectsSelf))
                 RemoveTemporaryAura(player, state, other);
-        var support = AuraSupport(player, id);
         var (artVariation, hideVisual, sourceVisual, buffVisual) =
             ReservationCosmeticVisuals(player, id, family, hasSource: true);
         if (family == "VaalDiscipline")
