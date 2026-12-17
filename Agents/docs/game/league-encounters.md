@@ -438,8 +438,9 @@ frame. At the cast's end the apparition's life goes to 0, 30 frames later it is 
 cells, with the skill's 25% less 22.5: totems at 7 to 22 cells were hit, from 29 up none.
 The server's own choices: the daemon is made for each use and targets the nearest eligible player within 120 cells (the
 official daemon also takes minions and totems); a carrier's corpse that died after the beam landed stays where it is and
-cannot be destroyed or consumed (the official one goes with the pack); and a player who has left or died as the
-apparition begins to cast is replaced by the nearest other eligible player.
+cannot be destroyed or consumed (the official one goes with the pack); a player who has left or died as the apparition
+begins to cast is replaced by the nearest other eligible player; and the official daemon's second 0x1ce of a third skill
+on a non-monster object is not sent.
 
 ## Buried Sentinels
 

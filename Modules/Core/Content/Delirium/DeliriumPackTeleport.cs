@@ -22,7 +22,8 @@ namespace GameServer.Modules.Delirium;
 /// <para>Own choices, where the recordings do not say it: the target is the nearest player (the official daemon also takes
 /// totems and minions); the daemon is made for each use instead of standing beside the carrier; the corpse of a carrier
 /// that died after the beam landed stays where it is (the official one goes with the pack). The modifier's
-/// <c>corpse_cannot_be_destroyed</c> stat still protects that corpse.</para>
+/// <c>corpse_cannot_be_destroyed</c> stat still protects that corpse. The official daemon also sends a second 0x1ce of a
+/// third skill on a non-monster object; the server does not send it.</para>
 /// </summary>
 static class DeliriumPackTeleport
 {
