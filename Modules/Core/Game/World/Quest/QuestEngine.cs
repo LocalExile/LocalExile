@@ -393,6 +393,8 @@ public static partial class Game
                 if (formed != 0 && formedRef is not null)
                 {
                     finishStarted = true;
+                    if (area == BossForms.PortArea && BossForms.IsPortShell(variety.Id))
+                        BossForms.ClearPortShellKill(player.Area, m.ObjectId);
                     _ = BossForms.Finish(player, before, m, formed, formedRef, transformSeconds);
                     if (Emerges.Kind(form, MonsterRarity.Unique) == EmergeKind.None && Emerges.ClipIndex(form) is uint emergeClip)
                         await SendWorldRecord(player, formed, InstanceProtocol.AnimationUpdate(formed, 0, emergeClip, 1),

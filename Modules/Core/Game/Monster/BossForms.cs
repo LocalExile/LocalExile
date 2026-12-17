@@ -11,6 +11,47 @@ public static class BossForms
     internal const string MaelstromFirst = "Metadata/Monsters/seawitchillusion/MapBossMerveilMaelstrom";
     internal const string MaelstromSecond = "Metadata/Monsters/Seawitch/MapBossMerveilMaelstrom";
 
+    internal const string PortArea = "MapWorldsPort";
+    internal const string PortFirst = "Metadata/Monsters/MassSkeleton/MassSkeletonMapBoss";
+    internal const string PortSecond = PortFirst + "2";
+    internal const string PortThird = PortFirst + "3";
+    internal const string PortFourth = PortFirst + "4";
+    internal const string PortLast = PortFirst + "5";
+
+    internal static bool IsPortShell(string? id) => id is PortFirst or PortSecond or PortThird or PortFourth;
+
+    // Killed shells waiting for their successor to spawn. Tracking the transition instead of dead bodies keeps
+    // a Twinned Port from completing in the gap after a corpse is removed early (shatter, devour, Void Sphere),
+    // and keeps a stale dead shell after a hot reload from blocking completion forever.
+    static readonly RuleTable<GameArea, HashSet<uint>> PendingPortShells = new();
+
+    internal static void RecordPortShellKill(GameArea area, uint shellObjectId)
+    {
+        var pending = PendingPortShells.GetOrCreateValue(area);
+        lock (pending) pending.Add(shellObjectId);
+    }
+
+    internal static void ClearPortShellKill(GameArea area, uint shellObjectId)
+    {
+        if (!PendingPortShells.TryGetValue(area, out var pending)) return;
+        lock (pending)
+        {
+            pending.Remove(shellObjectId);
+            if (pending.Count == 0) PendingPortShells.Remove(area);
+        }
+    }
+
+    internal static bool PortShellRemaining(GameArea area)
+    {
+        foreach (var m in area.Monsters.Values)
+            if (m.Hostile && !m.Dead && m.Life > 0 && IsPortShell(m.Variety?.Id)) return true;
+        foreach (var m in area.DormantMonsters.Values)
+            if (m.Hostile && !m.Dead && m.Life > 0 && IsPortShell(m.Variety?.Id)) return true;
+        if (PendingPortShells.TryGetValue(area, out var pending))
+            lock (pending) return pending.Count > 0;
+        return false;
+    }
+
     /// <summary>How long the change takes (seconds, fallback when a form has no emerged/transform clip length).</summary>
     public static double TransformSeconds = 2;
 
