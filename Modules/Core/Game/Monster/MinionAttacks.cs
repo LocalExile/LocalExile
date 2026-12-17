@@ -267,7 +267,11 @@ public static partial class Game
         bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
         // Another contact may have granted a charge after the last companion tick.
         if (activeBeast) RefreshBeastModifiers(player, player.Beasts.Active!, now);
-        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        bool attackHit = !a.Spell && !a.Secondary;
+        if (attackHit && t.Effects[Stat.AttacksNeverHitYou] != 0) return null;
+        if ((m.TemporarilyAllied || activeBeast) && attackHit && !TargetCannotEvade(t.Effects.Stats)
+            && !AttackAccuracyProfile.AlwaysHits(m.Effects.Stats, beastAttack?.Stats)
+            && !TauntPreventsAttackEvasion(player, t, now))
         {
             bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
             int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy
@@ -277,11 +281,10 @@ public static partial class Game
         }
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
-        bool markedByBeast = beast is not null && TargetStateModifiers.CannotBeBlockedOrSuppressed(
-            t, now, id, m.Effects.Stats, supported?.Stats);
-        bool blocked = !a.Secondary && !markedByBeast && (beast is not null && supported is not null
-            ? MonsterBlocks(t, random, a.Spell, now, beast.Own, m.Effects.Stats, projectileContact, id)
-            : MonsterBlocks(t, random, spell: a.Spell));
+        bool cannotBlockOrSuppress = a.CannotBeBlockedDodgedOrSuppressed
+            || TargetStateModifiers.CannotBeBlockedOrSuppressed(t, now, id, m.Effects.Stats, supported?.Stats);
+        bool blocked = !a.Secondary && !cannotBlockOrSuppress && MonsterBlocks(t, random, a.Spell, now,
+            beast is not null && supported is not null ? beast.Own : supported?.Stats, m.Effects.Stats, projectileContact, id);
         double baseStunSeconds = 0;
         if (supported is not null)
         {
@@ -406,7 +409,7 @@ public static partial class Game
         if (beast is not null && supported is not null)
         {
             (damage, _, mitigated, takenRules) = ResolveMinionDamage(beast, supported, profile, beast.Own, beast.Player,
-                t, now, rolled, critical, markedByBeast, against, ensnaredTaken, random);
+                t, now, rolled, critical, cannotBlockOrSuppress, against, ensnaredTaken, random);
         }
         else
         {
@@ -418,7 +421,9 @@ public static partial class Game
                 cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
                 invertElemental: invert);
             bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
-            damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
+            damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random,
+                cannotSuppress: cannotBlockOrSuppress || m.Effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                    || (supported?.Stats.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
