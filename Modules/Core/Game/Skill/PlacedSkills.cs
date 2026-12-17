@@ -2818,7 +2818,6 @@ public static partial class Game
                     Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearmMine || rearmTrap}");
                     if (rearmMine)
                     {
-                        RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
                             Armed = now + rearmSeconds,
@@ -2832,7 +2831,7 @@ public static partial class Game
                         if (!placed.Landed && MineFlights.TryGetValue(placed, out var flight))
                             MineFlights.AddOrUpdate(rearming, flight);
                         player.Placed.All[placed.Id] = rearming;
-                        KeepEnemyMineAura(player, rearming, pyroclast: false);
+                        RearmEnemyMineAura(player.Area, rearming);
                     }
                     else if (rearmTrap)
                     {
