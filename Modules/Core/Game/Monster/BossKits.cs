@@ -1314,6 +1314,11 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == Game.MercenaryShockNovaEffect)
+        {
+            double radius = SkillArea.Radius(Game.ShockNovaRadius, Get, spell: true);
+            return attack with { AreaAtSelf = true, AreaRadius = radius, Range = radius, Projectile = null };
+        }
         if (effect == Game.MercenaryImmolationEffect)
             return attack with
             {

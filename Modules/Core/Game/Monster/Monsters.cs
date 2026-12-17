@@ -194,6 +194,13 @@ public static partial class Game
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
+        if (effect == MercenaryShockNovaEffect)
+        {
+            var stats = GolemData.Skill(catalog, effect, level).Stats;
+            return [.. own, (Stat.SpellRepeatCount, SpellRepeats(player, effect, stats.GetValueOrDefault)),
+                (Stat.SupportGreaterSpellEchoAreaOfEffectPlusPctPerRepeat,
+                    stats.GetValueOrDefault(Stat.SupportGreaterSpellEchoAreaOfEffectPlusPctPerRepeat))];
+        }
         if (effect == BoarBanditReaveEffect && BoarReaveRepeats(catalog, level) is > 0 and var repeats)
             return [.. own, (Stat.AttackRepeatCount, repeats)];
         if (effect == ExilePerforate)
@@ -2905,6 +2912,13 @@ public static partial class Game
             : a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)
             : 1 + AreaSpellRepeats(player, m, a) + (a.Effect is int repeated && (a.Projectile is not null || ShouldUseOrdinaryMonsterProjectileFlight(a))
                 ? BossMoves.ShotRepeats(SkillsFor(player), repeated, m.Level) : 0);
+        uses = a.Effect switch
+        {
+            MercenaryFlameblastEffect => MercenaryFlameblastStages(player, m),
+            MercenaryBlightEffect => MercenaryBlightPulses,
+            MercenaryShockNovaEffect => 1 + MercenaryShockNovaRepeats(player, m.Level),
+            _ => uses,
+        };
         m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
@@ -4702,14 +4716,14 @@ public static partial class Game
     static Task MonsterPeerAreaHit(Player peer, GameArea area, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
-        Func<object, (int X, int Y), bool>? covers = null)
+        Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, Func<bool>? current = null, IReadOnlySet<uint>? targets = null)
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
-            && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster);
+            && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster) && (current?.Invoke() ?? true);
         if (!monster.CanFight(peer) || !InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
-            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers));
+            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers, coverage, contactLimit, targets));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -4718,7 +4732,7 @@ public static partial class Game
     {
         if (a.Ground is not { } ground || GroundKindOf(ground.Type, ground.ArtVariation) is not { } kind) return;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
-            ground.Radius, ground.Seconds);
+            ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
     }
 
     const ushort ChargedBlastAction = 0x20af, VaalGroundSlamAction = 0x2aa3, VaalGlacialHammerAction = 0xc665;
@@ -4853,7 +4867,7 @@ public static partial class Game
     internal static async Task<bool> MonsterDetachedAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
         (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce,
-        Func<object, (int X, int Y), bool>? covers = null)
+        Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null)
     {
         if (a.Damage.IsZero)
         {
@@ -4869,7 +4883,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers, coverage: coverage, contactLimit: contactLimit, targets: targets))?.HitPacket;
                     return bytes;
                 }
             });
@@ -4899,7 +4913,7 @@ public static partial class Game
     static MonsterHitOutcome? AreaHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null, bool includePeerAllies = false,
-        Func<object, (int X, int Y), bool>? covers = null)
+        Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
@@ -4949,6 +4963,7 @@ public static partial class Game
         }
         bool Inside((int X, int Y) at, (double X, double Y) centre, SpawnedMonster? target = null)
         {
+            if (coverage is not null && !coverage(at)) return false;
             if (covers is not null) return covers((object?)target ?? player, at);
             if (tunnel is { } beam)
                 return beam.Covers(new(at.X - start.X, at.Y - start.Y), radius,
@@ -4963,36 +4978,35 @@ public static partial class Game
             var at = target.Walk.Position(now);
             return reave is { } arc ? arc.Covers(at, 0) : Inside(at, Closest(at), target);
         }
+        bool TryContact(uint entity) => targets?.Contains(entity) != false
+            && (hitOnce is null || hitOnce.Count < contactLimit && hitOnce.Add(entity));
         // A party-wide attack resolves once per player, a single-target splash only on
         // the attacker's chosen connection. In either case test each NPC once.
         if (m.Hostile)
             foreach (var entry in ObservedAllies(player))
                 if (entry.TryGetTarget(out var ally) && (includePeerAllies || ally.Owner == player)
                     && ally.Current(player) && !a.Damage.IsZero && !InGracePeriod(ally.Owner) && Touches(ally.Body)
-                    && hitOnce?.Add(ally.Id) != false)
+                    && TryContact(ally.Id))
                     ally.Hit(id, now);
         bool allyHit = false;
         foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
             .Concat(player.Summons.Fighters.Values).ToArray())
-            if (!golem.Monster.Dead && hitOnce?.Contains(golem.Id) != true && Touches(golem.Monster))
+            if (!golem.Monster.Dead && Touches(golem.Monster) && TryContact(golem.Id))
             {
-                hitOnce?.Add(golem.Id);
                 allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id), now, area: true);
             }
-        if (DarkEffigies.TryGetValue(player, out var effigy) && hitOnce?.Contains(effigy.Id) != true && Touches(effigy.Body))
+        if (DarkEffigies.TryGetValue(player, out var effigy) && Touches(effigy.Body) && TryContact(effigy.Id))
         {
-            hitOnce?.Add(effigy.Id);
             allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id), now);
         }
-        if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && hitOnce?.Contains(comp.EntityId) != true && Touches(comp.Monster))
+        if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && Touches(comp.Monster) && TryContact(comp.EntityId))
         {
-            hitOnce?.Add(comp.EntityId);
             allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId), now, area: true);
         }
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
-            && hitOnce?.Add(player.Id) != false)
+            && TryContact(player.Id))
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         if (reave is not null && (allyHit || outcome is { Blocked: false }))
