@@ -2764,7 +2764,7 @@ public static partial class Game
                     }
                     bool extraUse = chainDetonation && placed.ExtraUsesTaken < placed.ExtraUses;
                     // Tremor Rod: the mine uses its skill to the end (its cast time) and only then arms again.
-                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
+                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse || skitter && placed.Mine ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
                     bool rearmMine = (skitter && placed.Mine || extraUse) && !releasePlaced.VaalPayloadUsed
                         && (warpDelay == 0 || now + rearmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
