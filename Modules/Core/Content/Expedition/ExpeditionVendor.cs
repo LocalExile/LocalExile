@@ -181,6 +181,31 @@ public static class ExpeditionVendor
         return art is null ? item : item with { Price = [(art.Hash, (uint)Math.Max(1, amount))] };
     }
 
+    /// <summary>Maximum stack of an artifact offer at its client <c>CurrencyItems.StackSize</c> (Lesser/Greater 50000,
+    /// Grand 25000, Exceptional 5000), also bounded by <see cref="MaxArtifactBalanceCap"/>.</summary>
+    internal static int ArtifactOfferStackCap(ItemCatalog.BaseType type) =>
+        Math.Clamp(Math.Min(MaxArtifactBalanceCap, Math.Max(1, (int)type.MaxStack)), 1, ushort.MaxValue);
+
+    /// <summary>Guards every presented vendor offer against an item stack larger than its base type allows (old saved
+    /// stock or a mod-created offer): clamps the stack and scales its price to keep the unit cost.</summary>
+    static List<VendorOffer> NormalizeOfferStacks(ItemCatalog catalog, List<VendorOffer> offers)
+    {
+        List<VendorOffer>? normalized = null;
+        for (int i = 0; i < offers.Count; i++)
+        {
+            var offer = offers[i];
+            if (catalog.ByHash(offer.Item.TypeHash) is not { MaxStack: > 0 } type || offer.Item.StackSize <= type.MaxStack) continue;
+            int cap = Math.Max(1, (int)type.MaxStack);
+            IReadOnlyList<(uint TypeHash, uint Amount)> price = offer.Item.Price is { Count: > 0 } full
+                ? [.. full.Select(p => (p.TypeHash, (uint)Math.Max(1L, (long)p.Amount * cap / offer.Item.StackSize)))]
+                : offer.Item.Price;
+            var item = offer.Item with { StackSize = (ushort)cap, Price = price };
+            normalized ??= [.. offers];
+            normalized[i] = offer with { Item = item };
+        }
+        return normalized ?? offers;
+    }
+
     /// <summary>Computes Dannig's exact client-verified discounted artifact cost (<c>FUN_14075b340</c>:
     /// <c>qty - (qty * discountPct) / 100</c>).</summary>
     public static uint ComputeDannigExchangeCost(uint quantity, byte discountPct)
@@ -224,6 +249,7 @@ public static class ExpeditionVendor
 
         if (kind == VendorKind.Dannig)
             offers = AddDannigBaseExchanges(player, offers);
+        offers = NormalizeOfferStacks(ItemsFor(player), offers);
 
         var arranged = new List<InventoryItem>(offers.Count);
         var byId = new Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)>(offers.Count);
@@ -978,8 +1004,10 @@ public static class ExpeditionVendor
             for (int tier = 0; tier < sun.Length; tier++)
             {
                 if (sun[tier] is null || artifacts[faction][tier] is not { } type) continue;
-                var item = ItemCatalog.Create(type) with { StackSize = MaxArtifactBalanceCap };
-                raw.Add((Priced(sun, item, tier, MaxArtifactBalanceCap), 0, false));
+                // Each tier's exchange stack cannot exceed its CurrencyItems StackSize (Exceptional is 5,000, Grand 25,000).
+                int cap = ArtifactOfferStackCap(type);
+                var item = ItemCatalog.Create(type) with { StackSize = (ushort)cap };
+                raw.Add((Priced(sun, item, tier, cap), 0, false));
             }
         }
         return ArrangeOffers(raw, VendorKind.Dannig, Random.Shared, paidOffers);

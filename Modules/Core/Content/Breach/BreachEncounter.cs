@@ -739,9 +739,7 @@ public sealed class BreachEncounter
         var atlas = AtlasOf(player, encounter);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
-        double astrolabeReward = 1.0 + AstrolabeTier(drop.Player) * 0.25;
-        drop.Quantity *= astrolabeReward;
-        drop.Rarity *= astrolabeReward;
+        atlas.ApplyAstrolabeReward(drop);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.MonsterUniqueItemDropChancePct / 200.0);
         // League monsters drop fewer maps: Mods LeagueDropPenalty, map_related_item_drop_chance_+%_final_from_league -50.
@@ -1165,7 +1163,7 @@ public sealed class BreachEncounter
     {
         byte level = AreaLevel(runner);
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x454e5247u)));
-        var extra = WaveMonsterMods(runner, atlas, level, breach.OpenedOrder, enraged: true);
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: true);
 
         // Spawn enraged rare monsters (2 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters;
         // Clawed Open's +2 makes the four a stabilised Breach releases).
@@ -1250,24 +1248,6 @@ public sealed class BreachEncounter
 
     /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand once the
     /// stabilise rares are dead.</summary>
-    static int AstrolabeTier(Player player) =>
-        MapModsOf(player) is { } mods && mods.Get(Stat.MapAstrolabeBreachMonsterRewardAndDifficulty) > 0
-            ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
-
-    static MonsterModSet? WaveMonsterMods(Player player, BreachAtlas atlas, byte level, int opened, bool enraged)
-    {
-        var mods = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: opened, enraged: enraged);
-        int tier = AstrolabeTier(player);
-        if (tier == 0) return mods;
-        mods ??= MonsterModSet.None;
-        return mods with
-        {
-            Effects = mods.Effects
-                .Plus(MonsterModCatalog.EncounterLifeStat, tier * 30)
-                .Plus(Stat.DamagePlusPct, tier * 20),
-        };
-    }
-
     static async Task SpawnBoss(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas)
     {
         byte level = AreaLevel(runner);
@@ -1470,7 +1450,7 @@ public sealed class BreachEncounter
             return false;
         }
         byte level = AreaLevel(runner);
-        var extra = WaveMonsterMods(runner, atlas, level, breach.OpenedOrder, enraged: breach.State == Enraged);
+        var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
         var (inner, outer) = WaveBand(age, waveReach);
         using (HoldMonstersRemaining(runner))

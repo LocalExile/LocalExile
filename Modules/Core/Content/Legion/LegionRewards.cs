@@ -322,22 +322,27 @@ static class LegionRewards
     }
 
     /// <summary>The items of an opened chest by its reward types, plus its faction's splinters (factionId null: none);
-    /// honors league drop scaling, splinter duplication, additional splinter chance, and Emblematic emblem upgrades.</summary>
+    /// honors league drop scaling, splinter duplication, additional splinter chance, Emblematic emblem upgrades, and
+    /// the Runic Astrolabe Legion reward factor/rarity exactly as <see cref="Drops"/>.</summary>
     public static List<Item> Chest(Player player, int[] rewards, string? factionId, bool hoard, int level, Random rng)
     {
         var rules = Program.LeagueFor(player).Rules;
         var stats = LegionMonolith.AreaStats(player);
         var made = new List<Item>();
         var stacks = new List<(string Item, int Count)>();
+        int astrolabeRewardPct = LegionStasis.AstrolabeTier(player) * 25;
+        int bonusRarity = astrolabeRewardPct;
+        double rewardFactor = 1.0 + astrolabeRewardPct / 100.0;
+        double multiplier = rules.ItemDropMultiplier * rewardFactor;
         foreach (int row in rewards)
         {
-            int count = ScaleCount(hoard ? HoardItemsPerReward : ChestItemsPerReward, rules.ItemDropMultiplier, rng, minimum: hoard ? 1 : 0);
-            if (count > 0) RollReward(player, made, stacks, row, level, count, rng);
+            int count = ScaleCount(hoard ? HoardItemsPerReward : ChestItemsPerReward, multiplier, rng, minimum: hoard ? 1 : 0);
+            if (count > 0) RollReward(player, made, stacks, row, level, count, rng, bonusRarity);
         }
         if (factionId is not null && rng.Next(100) < (hoard ? HoardSplinterChance : ChestSplinterChance))
         {
             int splinters = ScaleCount(rng.Next(hoard ? HoardSplinterMin : ChestSplinterMin, (hoard ? HoardSplinterMax : ChestSplinterMax) + 1),
-                rules.ItemDropMultiplier, rng, minimum: hoard ? 1 : 0);
+                multiplier, rng, minimum: hoard ? 1 : 0);
             if (splinters > 0) AddSplinters(stacks, factionId, splinters, stats, isChest: true, isGeneral: false, rng);
         }
         var catalog = global::Game.ItemsFor(player);
