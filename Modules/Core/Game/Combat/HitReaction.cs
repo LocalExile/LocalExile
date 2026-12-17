@@ -91,6 +91,9 @@ public static class HitReaction
         return hasEnergyShield ? chance * 0.5 : chance;
     }
 
+    internal static bool RollStun(SpawnedMonster m, StunHit hit, Random random) =>
+        random.NextDouble() * 100 < EffectiveChance(hit, Threshold(m), Game.MonsterEnergyShieldOf(m).Current > 0);
+
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50; Monster.ot's is 20.
     internal static double Seconds(StunHit hit, SpawnedMonster m, double now)
     {

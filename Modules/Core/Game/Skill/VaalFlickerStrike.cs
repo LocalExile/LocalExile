@@ -219,7 +219,7 @@ public static partial class Game
         foreach (var (id, target, hit, wound) in hits)
             await NotifyMonsterHit(player, id, target, hit, wound.Damage, $"{gem.Name} (wounds)",
                 melee: false, sequence: sequence, deaths: deaths, hitCode: wound.HitCode, critical: wound.Critical,
-                skillStats: source.Stats);
+                skillStats: source.Stats, stun: wound.Stun);
         foreach (var (id, target) in deaths)
             await MonsterKilled(player, id, target);
     }
