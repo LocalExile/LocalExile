@@ -720,7 +720,7 @@ public static partial class Game
     // A ground's strength: its damage a minute of every type, chill magnitude, or shock magnitude.
     static long Strength(MonsterPlacedObjects.Ground ground) =>
         ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.BaseDamageTakenPlusPctFromShock
-            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
+            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value) - Math.Min(0, ground.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
 
     static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);
 }
