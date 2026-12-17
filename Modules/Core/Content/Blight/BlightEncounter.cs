@@ -317,7 +317,22 @@ public sealed class BlightEncounter
     public bool IsActivePause(Player player)
     {
         if (player.Instance is not { } instance || !Runs.TryGetValue(instance, out var run)) return false;
-        lock (run.Gate) return run.Defences.Any(d => d.Phase is Phase.Building or Phase.Running);
+        var at = player.Walk.Position(AreaTime(player));
+        // ESTIMATED: estimate the enlarged portal radius until the retail boundary is measured.
+        const int pauseRadius = 100;
+        lock (run.Gate)
+            foreach (var defence in run.Defences)
+            {
+                if (defence.Phase != Phase.Running || defence.Plan is not { } plan) continue;
+                for (int i = 0; i < plan.Lanes.Count; i++)
+                {
+                    if (defence.LaneSpawned.GetValueOrDefault(i) <= 0) continue;
+                    var end = plan.Lanes[i].End;
+                    long dx = at.X - (long)end.X, dy = at.Y - (long)end.Y;
+                    if (dx * dx + dy * dy <= pauseRadius * pauseRadius) return true;
+                }
+            }
+        return false;
     }
 
     /// <summary>GameEvents.MapOpening: claims "Blight", handles <c>AtlasNode 144</c> (<c>BlightedMap</c>, <c>0xf0bc</c>),
