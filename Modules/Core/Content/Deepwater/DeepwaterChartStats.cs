@@ -237,7 +237,7 @@ public static class DeepwaterChartStats
             {
                 string cls = drops[i].Type.Class;
                 if ((rules.NoEquipment && ItemDrops.EquipmentClasses.Contains(cls))
-                    || (rules.NoFlask && IsFlaskClass(cls)))
+                    || (rules.NoFlask && (IsFlaskClass(cls) || cls == "Tincture")))
                 {
                     drops.RemoveAt(i);
                 }
