@@ -2384,6 +2384,7 @@ public static partial class Game
         bool critical = CanCritTarget(m, playerStats, now)
             && RollCriticalStrike(player, critChance, out twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
+        hitRolls = WithAilmentDoubleDamage(hitRolls, player.Id, m, now, playerStats);
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
         rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
