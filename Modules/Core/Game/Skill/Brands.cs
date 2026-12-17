@@ -2408,17 +2408,20 @@ public static partial class Game
             return;
         }
 
+        double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
         DamagePacket? brandTaken = null;
         if (playerHit)
         {
             brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, brandTaken, damage, leech, critical);
+            LeechOnHitLocked(player, m, MonsterArcticPacket(brandTaken, arctic), MonsterArcticInt(damage, arctic), leech, critical);
         }
         else if (placement?.Device.Mine == true)
-            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, critical, monsterId, takenRules);
+            LeechPlacedMineHitLocked(player, m, mitigated, spell: true, MonsterArcticInt(damage, arctic), now, playerStats, critical,
+                monsterId, takenRules);
 
-        var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
+        var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true, critical,
+            playerStats, gem.Stats);
         if (playerHit) cull = StunCullsLocked(ref stun, cull, m, playerStats, gem.Stats, now, AreaRng(player));
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         uint lifeBefore = m.Life;
@@ -2430,19 +2433,21 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
         {
-            LeechFromTotemHitLocked(player, m, damage, now, CharacterPlayerStats(player), critical);
+            LeechFromTotemHitLocked(player, m, MonsterArcticInt(damage, arctic), now, CharacterPlayerStats(player), critical);
             var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
-            GrantTotemSelfLeechLocked(player, totem, m, taken, damage, lifeBefore, critical,
-                HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
+            GrantTotemSelfLeechLocked(player, totem, m, MonsterArcticPacket(taken, arctic), MonsterArcticInt(damage, arctic),
+                lifeBefore, critical, HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
         }
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 
         if (playerHit)
         {
-            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats, spell: true);
+            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, MonsterArcticPacket(brandTaken!, arctic),
+                MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, spell: true);
             player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
-            CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
+            CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic),
+                m.Life + (uint)MonsterArcticInt(damage, arctic), m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
             MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, gem.Stats, m, spell: true, attack: false, now, AreaRng(player));
         }

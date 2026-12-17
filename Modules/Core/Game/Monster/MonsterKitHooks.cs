@@ -595,6 +595,8 @@ public static class MonsterKitHooks
             throw new ArgumentException("Invalid monster speed or damage modifier.", nameof(attack));
         if (!ValidDamage(attack.Damage) || !ValidDuration(attack.CooldownSeconds) || !ValidDuration(attack.PoisonSeconds)
             || !ValidMagnitude(Math.Abs(attack.StunDurationIncrease)) || !ValidMagnitude(attack.AftershockDamageFactor)
+            || !ValidMagnitude(attack.AftershockAilmentFactor) || !ValidMagnitude(attack.AftershockRadius)
+            || attack.AftershockRadius is < 0 or > 10000
             || attack.Hits is < 1 or > 255 || attack.LaunchFrames is < 0 or > 2_592_000
             || attack.ArcMinionChainRange is < 0 or > 10000
             || attack.KnockbackDirection is { } dir && (!ValidMagnitude(Math.Abs(dir.X)) || !ValidMagnitude(Math.Abs(dir.Y)))

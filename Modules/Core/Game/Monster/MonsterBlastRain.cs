@@ -1,7 +1,59 @@
+using GameServer.Core.Projectiles;
 public static partial class Game
 {
     // BanditChampionBlastRain, BlastRainUltimatum and BlastRainUltimatumRuin.
     internal static bool MonsterBlastRain(int? effect) => effect is 5277 or 5291 or 5292;
+    internal const int MercenaryArtilleryBallista = 10882;
+
+    static void ReleaseMercenaryArtilleryBallista(Player player, uint id, SpawnedMonster totem, MonsterAttack attack,
+        (int X, int Y) from, (int X, int Y) aim, ushort sequence)
+    {
+        var area = player.Area;
+        var session = EncounterProjectiles(player);
+        if (!session.Active) return;
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryArtilleryBallista, totem.Level).Stats;
+        int baseCount = stats.GetValueOrDefault(Stat.BaseNumberOfArrows);
+        int count = Math.Clamp(baseCount + stats.GetValueOrDefault(Stat.ArtilleryBallistaNumAdditionalArrows)
+            + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows)
+            + stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles) + totem.Effects.AdditionalProjectiles, 1, 256);
+        System.Diagnostics.Debug.Assert(baseCount == 6 && attack.Range == 80);
+        double radius = attack.AreaRadius * totem.Effects.AreaScaleFactor;
+        var points = ArtilleryLandings(ProjectileSession.Vector(from), ProjectileSession.Vector(aim), count,
+            cross: false, focus: false, attack.Range, []);
+        long released = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)));
+        bool Current() => session.Active && ReferenceEquals(player.Area, area)
+            && MonsterAreaAlive(area, id, totem) && totem.Hostile;
+        var impactAttack = attack with
+        {
+            Damage = attack.Damage.Scale(Math.Max(0, 1 + totem.Effects[Stat.ProjectileDamagePlusPct] / 100d)),
+        };
+        for (int i = 0; i < points.Count; i++)
+        {
+            var point = points[i];
+            var centre = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
+            // Use the ordinary Artillery Ballista's flight and arrow spacing until traced on this totem.
+            long land = released + ProjectileRuntime.Time(.35 + .04 * i);
+            session.Runtime.Schedule(land - ProjectileRuntime.Time(.218), () =>
+            {
+                if (Current()) session.RainArt(point, "Metadata/Effects/Spells/mortar_totem/arrow_down.ao", 1, clip: 0);
+            });
+            session.Runtime.Schedule(land, () =>
+            {
+                if (!Current()) return;
+                session.RainArt(point, "Metadata/Effects/Spells/mortar_totem/impact.ao", 1, radius);
+                session.Enqueue(Impact);
+            });
+
+            async Task Impact()
+            {
+                if (!Current()) return;
+                HashSet<uint> struck = [];
+                foreach (var peer in AreaPlayers(player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray())
+                    await MonsterPeerAreaHit(peer, area, id, totem, impactAttack, centre, radius, sequence, hitOnce: struck,
+                        current: Current);
+            }
+        }
+    }
 
     static (int FallSpeed, int RadiusPercent) MonsterRainStats(IReadOnlyDictionary<uint, int> stats, MonsterModEffects effects)
     {
