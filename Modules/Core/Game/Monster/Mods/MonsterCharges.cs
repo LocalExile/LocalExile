@@ -82,6 +82,24 @@ public static partial class Game
         MonsterCharges.TryGetValue(m, out var s)
             ? (s.Endurance, s.Frenzy, s.Power) : (0, 0, 0);
 
+    static bool SpendMonsterChargeLocked(GameArea area, uint id, SpawnedMonster monster, ChargeType type, double now)
+    {
+        if (!MonsterCharges.TryGetValue(monster, out var state)) return false;
+        switch (type)
+        {
+            case ChargeType.Endurance when state.Endurance > 0 && now < state.EnduranceUntil:
+                state.Endurance--;
+                break;
+            case ChargeType.Power when state.Power > 0 && now < state.PowerUntil:
+                state.Power--;
+                break;
+            default:
+                return false;
+        }
+        SyncMonsterChargeStatsLocked(area, id, monster, state, now);
+        return true;
+    }
+
     static int MonsterChargeMaximum(SpawnedMonster monster, ChargeType type) =>
         MonsterChargeLimit(monster.Effects.Stats, type);
 
@@ -322,8 +340,14 @@ public static partial class Game
     }
 
     /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
+    /// <c>of Power</c>, <c>MonsterImplicitGainsPowerChargeOnHit1</c>, and <c>of Enervation</c> charge removal.
+    /// This overload keeps the pre-skill-endurance signature for compiled mods.</summary>
+    public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random) =>
+        MonsterChargesOnHitDealtLocked(player, id, m, spell, blocked, now, random, 0);
+
+    /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
     /// <c>of Power</c>, <c>MonsterImplicitGainsPowerChargeOnHit1</c>, and <c>of Enervation</c> charge removal.</summary>
-    public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random)
+    public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random, int skillEndurancePct)
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return;
         var e = m.Effects;
@@ -333,7 +357,7 @@ public static partial class Game
         if (!blocked)
         {
             if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
-            GainMonsterHitChargesLocked(player.Area, id, m, now, random, spell);
+            GainMonsterHitChargesLocked(player.Area, id, m, now, random, spell, skillEndurancePct);
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
@@ -383,11 +407,12 @@ public static partial class Game
             && !entry.Item.Mods.Any(mod => ZanaIngenuityRolledMods.Any(id => catalog.Mods.ById(id)?.Hash == mod.Hash)));
     }
 
-    static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random, bool spell)
+    static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random, bool spell, int skillEndurancePct = 0)
     {
         if (spell && monster.Effects[Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems] > 0)
             GrantEnemyBuff(area, id, monster, ArcaneSurgeBuffRow, ArcaneSurgeDurationMs / 1000d);
-        if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
+        int enduranceChance = (int)Math.Clamp((long)monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct] + skillEndurancePct, 0, 100);
+        if (RandomRolls.Chance(enduranceChance, 100, random))
             GrantEnduranceOnSkillHitLocked(area, id, monster, now, random);
 
         if (ItemEffectRules.Enabled)

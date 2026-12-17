@@ -626,8 +626,8 @@ public static class GatewayProjectileSkillProfiles
             double shardMore = Math.Max(0, 1 + get(Stat.SplittingSteelAreaPlusPctFinalAfterSplitting) / 100d);
             return p with
             {
-                EndArea = splitArea with { Radius = SkillArea.Radius(basis, get, spell) },
-                SplitForm = splitForm with { EndArea = shardArea with { Radius = SkillArea.Radius(basis, get, spell, shardMore) } },
+                EndArea = splitArea with { Radius = SkillArea.Radius(basis, get, spell, areaMore) },
+                SplitForm = splitForm with { EndArea = shardArea with { Radius = SkillArea.Radius(basis, get, spell, areaMore * shardMore) } },
             };
         }
         if (p.EndArea is { } terminal)

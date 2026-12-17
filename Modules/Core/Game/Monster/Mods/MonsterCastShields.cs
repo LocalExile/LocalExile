@@ -121,11 +121,21 @@ public static partial class Game
             else Remove(area);
         }
         foreach (var (monster, state) in MonsterAuraStates)
+        {
             if (state.BannerArea is { } area)
             {
                 void Remove(GameArea world) => ClearEmpireBanner(world, monster, state);
                 if (area.Driven && !area.Owned) area.Defer(Remove);
                 else Remove(area);
             }
+            uint spiderId = monster.ObjectId;
+            if (state.Spider is not null && monster.ActiveArea is { } spiderArea && spiderId != 0)
+            {
+                void Remove(GameArea world) => world.Buffs.Clear(spiderId, MonsterSpiderAspectBuff, spiderId);
+                if (spiderArea.Driven && !spiderArea.Owned) spiderArea.Defer(Remove);
+                else Remove(spiderArea);
+            }
+            state.Spider = null;
+        }
     }
 }

@@ -204,6 +204,7 @@ public static partial class Game
         };
         var hit = MonsterTemporaryHit(source, attack, random, nearbyStats: null,
             altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now));
+        hit = ApplyEnemyAttackResources(player.Area, source.ObjectId, source, attack, hit, now);
         int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
             : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)
             : MinionEffectiveCharges(minion, minion.Player, effects.Stats, ChargeType.Frenzy);
@@ -802,7 +803,7 @@ public static partial class Game
     /// on-hit effects even when the defender takes a share of the damage. The skill's "reduced Enemy Block Chance" (Block Chance Reduction) applies
     /// to both attack and spell block, <see cref="Stat.GlobalReduceEnemyBlockPct"/> reduces attack block without
     /// double-counting shared dictionaries, and a blocked supported hit applies Overpowered.</summary>
-    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now = 0,
+    public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
         MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
@@ -839,6 +840,21 @@ public static partial class Game
             m.OverpoweredPercent = overpowered;
             m.OverpoweredUntil = Math.Max(m.OverpoweredUntil, now + duration / 1000.0);
         }
+        if (m.Hostile && !m.Dead && m.Kit.Any(entry => entry.Effect == MercenaryDivineRetribution))
+        {
+            var skillStats = NativeMonsterSkillStats(Skills, MercenaryDivineRetribution, m.Level);
+            var windowStats = m.Effects.Stats;
+            long milliseconds = NativeMonsterStat(skillStats, Stat.RetaliationBaseUseWindowDurationMs);
+            if (milliseconds > 0)
+            {
+                milliseconds += (long)NativeMonsterStat(skillStats, Stat.RetaliationSkillAdditionalUseWindowDurationMs)
+                    + windowStats.GetValueOrDefault(Stat.RetaliationSkillAdditionalUseWindowDurationMs);
+                long increased = (long)NativeMonsterStat(skillStats, Stat.RetaliationUseWindowDurationPlusPct)
+                    + windowStats.GetValueOrDefault(Stat.RetaliationUseWindowDurationPlusPct);
+                double seconds = Math.Max(0, milliseconds) * Math.Max(0, 100d + increased) / 100000d;
+                if (seconds > 0) MercenaryRetributionWindows.GetOrCreateValue(m).Until = now + seconds;
+            }
+        }
         return true;
     }
 
@@ -863,7 +879,8 @@ public static partial class Game
         damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
-        int afterShell = AbsorbSomaticShell(monster, damage, ref chaosDamage, now, bypassesShell);
+        int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
+        int afterShell = AbsorbSomaticShell(monster, afterFrost, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
         if (cannotKill) lifeDamage = (int)Math.Min(lifeDamage, monster.Life - 1L);
@@ -1303,7 +1320,8 @@ public static partial class Game
         long perMinute = 0;
         long flatPerMinute = 0;
         int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
-        if (!m.IsAlliedCompanion && !PanelStats.ZealotsOath(key => effects[key]))
+        bool zealot = PanelStats.ZealotsOath(key => effects[key]);
+        if (!m.IsAlliedCompanion && !zealot)
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
@@ -1317,9 +1335,15 @@ public static partial class Game
             aura!.Rejuvenation = null;
             rejuvenation = null;
         }
+        MercenaryRelicRegeneration.TryGetValue(m, out var relicRecovery);
+        if (relicRecovery is not null && relicRecovery.Until <= now - seconds)
+        {
+            MercenaryRelicRegeneration.Remove(m);
+            relicRecovery = null;
+        }
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perMinute > 0 || flatPerMinute > 0 || Quantities.HasOverrides
-            || periodic > 0 || rejuvenation is not null))
+            || periodic > 0 || rejuvenation is not null || relicRecovery is not null))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -1338,6 +1362,9 @@ public static partial class Game
             if (rejuvenation is { } pulse)
                 recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
                     Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
+            if (!zealot && relicRecovery is { } relic)
+                recovery += relic.PerSecond * Math.Max(0, 1 + effects[Stat.LifeRegenerationRatePlusPct] / 100d)
+                    * Integrate((first, last) => Math.Max(0, Math.Min(last, relic.Until) - Math.Max(first, relic.Since)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
                     * Integrate((first, last) => last > first

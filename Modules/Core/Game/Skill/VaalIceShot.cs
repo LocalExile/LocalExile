@@ -12,6 +12,14 @@ public static partial class Game
     // Local choice: the squad stands in an arc behind the player, this many cells away, over this many degrees.
     const double SharpshooterDistance = 10, SharpshooterArcDegrees = 120;
 
+    static (int X, int Y) SharpshooterPosition((int X, int Y) source, (int X, int Y) aim, int index, int count)
+    {
+        double behind = source == aim ? Math.PI : Math.Atan2(source.Y - aim.Y, source.X - aim.X);
+        double offset = count == 1 ? 0 : (index / (double)(count - 1) - .5) * SharpshooterArcDegrees * Math.PI / 180;
+        return ((int)Math.Round(source.X + Math.Cos(behind + offset) * SharpshooterDistance),
+            (int)Math.Round(source.Y + Math.Sin(behind + offset) * SharpshooterDistance));
+    }
+
     static bool TriggersSharpshooters(string? effect) =>
         GatewayProjectileSkillProfiles.IsIceShot(effect) && effect != VaalIceShotEffect;
 
@@ -40,13 +48,9 @@ public static partial class Game
             var squad = new SharpshooterSquad(skillId, source, Runtime.Now + ProjectileRuntime.Time(seconds));
             sharpshooters = squad;
             var player = Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
-            double dx = aim.X - player.X, dy = aim.Y - player.Y, length = Math.Sqrt(dx * dx + dy * dy);
-            double behind = length > 0 ? Math.Atan2(-dy, -dx) : Math.PI;
             for (int i = 0; i < count; i++)
             {
-                double offset = count == 1 ? 0 : (i / (double)(count - 1) - .5) * SharpshooterArcDegrees * Math.PI / 180;
-                (int X, int Y) at = ((int)Math.Round(player.X + Math.Cos(behind + offset) * SharpshooterDistance),
-                    (int)Math.Round(player.Y + Math.Sin(behind + offset) * SharpshooterDistance));
+                var at = SharpshooterPosition(player, aim, i, count);
                 squad.Actors.Add(0);
                 int index = i;
                 SpawnPlayerMirage(skillId, source, attached: false, () => at, () => Active && sharpshooters == squad,
