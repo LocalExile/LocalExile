@@ -24,14 +24,18 @@ public static class FlaskEnchantments
 
     public static bool BlocksGain(IReadOnlyDictionary<uint, int> local, bool active) => active && local.GetValueOrDefault(CannotGain) > 0;
 
+    /// <summary>What an Instilling or Enkindling Orb can give a flask of this type, with the weights; none for a type the orbs
+    /// refuse.</summary>
+    public static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType type, ModCatalog mods, bool instilling) =>
+        type.Class != "UtilityFlask" || !type.Supported || type.Unmodifiable ? []
+            : [.. mods.All.Where(m => m.GenerationType == (instilling ? 22 : 21)).Select(m => (Mod: m, Weight: m.WeightFor(type.Tags))).Where(m => m.Weight > 0)];
+
     public static Item? Apply(Item item, ItemCatalog.BaseType type, ModCatalog mods, bool instilling, Random random)
     {
-        if (type.Class != "UtilityFlask" || !type.Supported || type.Unmodifiable || !item.Components.Contains("Flask")
+        if (!item.Components.Contains("Flask")
             || !item.Components.Contains("Mods") || ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored) return null;
-        int generation = instilling ? 22 : 21;
-        var pool = mods.All.Where(m => m.GenerationType == generation)
-            .Select(m => (Mod: m, Weight: m.WeightFor(type.Tags))).Where(m => m.Weight > 0).ToArray();
-        if (pool.Length == 0) return null;
+        var pool = Pool(type, mods, instilling);
+        if (pool.Count == 0) return null;
         int roll = random.Next(pool.Sum(m => m.Weight));
         var chosen = pool[^1].Mod;
         foreach (var entry in pool) { roll -= entry.Weight; if (roll < 0) { chosen = entry.Mod; break; } }

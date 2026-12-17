@@ -120,6 +120,11 @@ public static class ItemCrafter
             };
             foreach (var (key, value) in shared) line[key] = value?.DeepClone();
             if (AlternateQuality.Of(t).Select(k => (JsonNode)k.Id).ToArray() is { Length: > 0 } qualities) line["qualityTypes"] = new JsonArray(qualities);
+            var enchanting = new JsonArray();
+            foreach (string orb in new[] { FlaskEnchantments.Instilling, FlaskEnchantments.Enkindling })
+                if (FlaskEnchantments.Pool(t, items.Mods, orb == FlaskEnchantments.Instilling) is { Count: > 0 } outcomes)
+                    enchanting.Add((JsonNode)new JsonObject { ["name"] = items.Find(orb)?.Name ?? orb, ["pool"] = Pool(outcomes.Select(o => o.Mod)) });
+            if (enchanting.Count > 0) line["enchanting"] = enchanting;
             if (t.Cluster is { } cluster)
             {
                 foreach (var mod in cluster.Sockets.Values.Prepend(cluster.Passives)) mods.TryAdd(mod.Id, mod);
