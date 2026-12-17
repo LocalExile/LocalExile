@@ -176,7 +176,7 @@ public static class SkillArtBase
         }
         if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
         if (count is null) return proxy ? null : own;
-        if (count == 0) return own >= bound ? 0 : own;
+        if (count == 0) return own < bound ? own : 0;
         if (contributed && !sweep)
         {
             // A final index outside a positive-base skill's named range has no art on the client.
