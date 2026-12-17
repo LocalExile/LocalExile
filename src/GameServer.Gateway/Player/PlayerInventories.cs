@@ -17,7 +17,7 @@ public sealed partial class PlayerInventories
         ExpandedInventory = 84, MavenInvitations = 86, KalguurDisenchanting = 87, KalguurMapping = 88,
         RecombinatorInput = 92, RecombinatorOutput = 93, MemoryLineMaps = 94, BrequelStorage = 101,
         Mercenary1 = 95, Mercenary2 = 96, Mercenary3 = 97,
-        Ring3 = 102, MercenaryTemporary = 107, DeepwaterCollection = 114,
+        Ring3 = 102, MercenaryTemporary = 107, AbyssExchangeInput = 110, AbyssExchangeOutput = 111, DeepwaterCollection = 114,
         Cursor = InstanceInventories.CursorRow;
 
     /// <summary>One equipment slot inside a 17×4 mercenary inventory (<c>MercenaryInventories.dat</c>, always <c>Y = 0</c>).</summary>
@@ -1783,8 +1783,28 @@ public sealed partial class PlayerInventories
         }
     }
 
+    /// <summary>Moves an unchanged item into an empty cell of a single-cell input inventory in one save.</summary>
+    public InventoryItem? MoveToEmptyInput(byte sourceRow, InventoryItem item, byte inputRow, byte x)
+    {
+        InventoryItem moved;
+        lock (_lock)
+        {
+            var input = ItemsIn(inputRow);
+            if (item.Item.Stolen || input.Any(i => i.X == x) || !ItemsIn(sourceRow).Contains(item)
+                || RemoveCore(sourceRow, item.Id) is null) return null;
+            moved = item with { X = x, Y = 0 };
+            input.Add(moved);
+        }
+        Persist();
+        return moved;
+    }
+
     /// <summary>Consumes two unchanged inputs and optionally puts their result in an empty output row, in one save.</summary>
     public bool TryExchangePair(byte inputRow, InventoryItem first, InventoryItem second, byte outputRow, Item? result,
+        out InventoryItem? placed) => TryExchangeSet(inputRow, [first, second], outputRow, result, out placed);
+
+    /// <summary>Consumes unchanged inputs and optionally places their result in an empty output row, in one save.</summary>
+    public bool TryExchangeSet(byte inputRow, IReadOnlyList<InventoryItem> expected, byte outputRow, Item? result,
         out InventoryItem? placed)
     {
         placed = null;
@@ -1792,10 +1812,9 @@ public sealed partial class PlayerInventories
         {
             var inputs = ItemsIn(inputRow);
             var outputs = ItemsIn(outputRow);
-            if (first.Id == second.Id || outputs.Count != 0 || _offered.ContainsKey(first.Id) || _offered.ContainsKey(second.Id)
-                || first.Item.Stolen || second.Item.Stolen || !inputs.Contains(first) || !inputs.Contains(second)) return false;
-            inputs.Remove(first);
-            inputs.Remove(second);
+            if (expected.Count == 0 || expected.Select(i => i.Id).Distinct().Count() != expected.Count || outputs.Count != 0
+                || expected.Any(item => item.Item.Stolen || _offered.ContainsKey(item.Id) || !inputs.Contains(item))) return false;
+            foreach (var item in expected) inputs.Remove(item);
             if (result is not null)
             {
                 placed = new InventoryItem(_nextItemId++, 0, 0, result);
@@ -1878,6 +1897,36 @@ public sealed partial class PlayerInventories
         }
         Persist();
         return result;
+    }
+
+    /// <summary>Consumes the specified stacks together. If any has moved or is unavailable, leaves all unchanged.</summary>
+    public IReadOnlyList<(byte Row, uint Id, InventoryItem? Left)>? ConsumeOneEach(
+        IReadOnlyList<(byte Row, uint Id, uint TypeHash)> sources)
+    {
+        var results = new List<(byte Row, uint Id, InventoryItem? Left)>(sources.Count);
+        lock (_lock)
+        {
+            if (sources.Select(source => source.Id).Distinct().Count() != sources.Count) return null;
+            foreach (var (row, id, hash) in sources)
+            {
+                if (_offered.ContainsKey(id)
+                    || ItemsIn(row).FirstOrDefault(i => i.Id == id && !i.Item.Stolen && i.Item.TypeHash == hash && i.Item.StackSize > 0) is not { } item)
+                    return null;
+                InventoryItem? left = item.Item.StackSize > 1
+                    ? item with { Item = item.Item with { StackSize = (ushort)(item.Item.StackSize - 1) } }
+                    : null;
+                results.Add((row, id, left));
+            }
+            foreach (var (row, id, left) in results)
+            {
+                var items = ItemsIn(row);
+                int i = items.FindIndex(item => item.Id == id);
+                if (left is null) items.RemoveAt(i);
+                else items[i] = left;
+            }
+        }
+        Persist();
+        return results;
     }
 
     /// <summary>What <see cref="Pay"/> changed in the row: emptied stacks (ids), and stacks left smaller (same ids).</summary>
