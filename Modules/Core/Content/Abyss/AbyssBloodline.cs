@@ -9,7 +9,7 @@ static class AbyssBloodline
     const string Arena = "AbyssLeagueBoss3";
     const string Boss = "Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss";
     const string Crystal = "Metadata/MiscellaneousObjects/Descendancy/AbyssDescensionObject";
-    const string DefeatKey = "Abyss.ZorathDefeated";
+    internal const string DefeatKey = "Abyss.ZorathDefeated";
     static readonly uint CrystalType = InstanceEntities.ObjectTypeHash(Crystal);
 
     sealed class Altar
@@ -29,6 +29,7 @@ static class AbyssBloodline
         if (Descendancies.Find("Abyssal") is { } bloodline)
             RecordBloodlineDefeat(player, bloodline.Index);
         kill.Later(() => Entered(player));
+        kill.Later(() => AbyssReclamation.Entered(player));
     }
 
     public static async Task Entered(Player player)

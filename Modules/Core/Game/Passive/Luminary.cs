@@ -32,14 +32,20 @@ public static partial class Game
         bool CanUseUniqueWeaponsShieldsAndQuivers)
     {
         /// <summary>Combined final damage multiplier for a permanent mercenary (and its minions):
-        /// Noble Blood (-30% less) multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
-        public double MercenaryDamageMoreFactor(int equippedUniqueCount)
+        /// Noble Blood multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
+        public double MercenaryDamageMoreFactor(int equippedUniqueCount) => MercenaryDamageMoreFactor(83, equippedUniqueCount);
+
+        public double MercenaryDamageMoreFactor(int mercenaryLevel, int equippedUniqueCount)
         {
-            double luminary = Math.Max(0, 1 + DamageMoreFromLuminaryPct / 100.0);
+            double luminary = Math.Max(0, 1 + MercenaryDamagePenalty(mercenaryLevel) / 100.0);
             long perUnique = (long)DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount);
             double uniques = Math.Max(0, 1 + perUnique / 100.0);
             return luminary * uniques;
         }
+
+        // 3.29.1 starts the penalty at 45 and caps it at 83. Approximate the unpublished curve linearly.
+        public int MercenaryDamagePenalty(int level) =>
+            (int)Math.Round(DamageMoreFromLuminaryPct * (Math.Clamp(level - 44, 0, 39) / 39.0));
 
         /// <summary>Non-curse aura effect multiplier for a permanent mercenary (Bestowed Knighthood: +50% / HM +30%).</summary>
         public double NonCurseAuraEffectFactor => Math.Max(0, 1 + NonCurseAuraEffectPct / 100.0);
@@ -96,7 +102,10 @@ public static partial class Game
     /// <summary>Builds the mercenary-entity mirror stats to publish on a spawned mercenary's <c>Stats</c> component
     /// (both for client <c>CanMercenaryEquipItem</c> checks outside town/hideout and for live entity stat inspection).
     /// Returns an empty list for temporary mercenaries.</summary>
-    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent)
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent) =>
+        LuminaryCompanionStats(player, 83, equippedUniqueCount, isPermanent);
+
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int mercenaryLevel, int equippedUniqueCount, bool isPermanent)
     {
         if (!isPermanent) return [];
         var b = LuminaryBonusesOf(player);
@@ -105,8 +114,9 @@ public static partial class Game
             (Stat.IsPermanentMercenary, 1),
         };
         void AddIf(uint key, int value) { if (value != 0) list.Add((key, value)); }
-        AddIf(Stat.DamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
-        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
+        int penalty = b.MercenaryDamagePenalty(mercenaryLevel);
+        AddIf(Stat.DamagePlusPctFinalFromLuminary, penalty);
+        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, penalty);
         AddIf(Stat.DamagePlusPctAndMinionDamagePlusPct, b.DamageIncreasedPct);
         AddIf(Stat.MaximumLifePlusPctAndMinionMaximumLifePlusPct, b.MaxLifeIncreasedPct);
         int perUniqueTotal = ActorScale.Saturate((long)b.DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount));

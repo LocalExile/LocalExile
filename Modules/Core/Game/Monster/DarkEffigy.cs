@@ -131,7 +131,7 @@ public static partial class Game
         int baseCrit = attack.Secondary ? 0 : spell
             ? attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0
             : MonsterBaseCritChancePermyriad;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, attack: false, spell: false, altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now)).Roll(random),
             body.Life, body.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));

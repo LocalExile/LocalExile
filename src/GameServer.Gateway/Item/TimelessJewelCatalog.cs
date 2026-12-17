@@ -17,6 +17,16 @@ public static class TimelessJewelCatalog
     }
 
     public const string BaseId = "Metadata/Items/Jewels/JewelTimeless";
+    const string AbyssMod = "UniqueJewelAlternateTreeAbyss";
+    const string AbyssBase = "Metadata/Items/Jewels/JewelAbyss";
+    static readonly (string Name, string Base, string Mod, string Keystone, uint Word)[] Abyss =
+    [
+        ("Festering Vengeance", "Melee", "Murderous", "Overwhelming Hate", 590219494),
+        ("Extinguishing Grasp", "Ranged", "Searching", "Weighted Exchange", 1183396727),
+        ("Baleful Dominion", "Caster", "Hypnotic", "Reconstructed Essence", 1900449238),
+        ("Destructive Aspiration", "Summoner", "Ghastly", "The Loyal Few", 627151828),
+        ("Reclaimed Malevolence", "Conglomerate", "Special", "", 3415138911),
+    ];
 
     public sealed record Conqueror(string Name, int Index, int Version);
     public sealed record Entry(string Name, int TreeVersion, string Faction, string ModId, int MinSeed, int MaxSeed,
@@ -49,9 +59,13 @@ public static class TimelessJewelCatalog
             ?? entry.Conquerors.FirstOrDefault(c => c.Name.Contains(text, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>The item a timeless jewel is: the unique base type, regardless of whether its mod is readable.</summary>
-    public static bool IsTimeless(Item item, ItemCatalog items) =>
-        items.ByHash(item.TypeHash)?.Id == BaseId;
+    /// <summary>Recognizes Historic jewels, including copies saved before their Abyss mods were rolled.</summary>
+    public static bool IsTimeless(Item item, ItemCatalog items)
+    {
+        string? id = items.ByHash(item.TypeHash)?.Id;
+        return id == BaseId || item.Rarity == ItemRarity.Unique && item.NameWords is [var word]
+            && Abyss.Any(jewel => id == AbyssBase + jewel.Base && word == jewel.Word);
+    }
 
     /// <summary>A jewel with the Historic limit: a timeless jewel or one of Zorath's Abyss jewels, whose mod is a
     /// UniqueJewelAlternateTreeAbyss* row.</summary>
@@ -148,8 +162,19 @@ public static class TimelessJewelCatalog
 
             if (Value(Stat.LocalUniqueJewelAlternateTreeVersion) is not int version
                 || Value(Stat.LocalUniqueJewelAlternateTreeSeed) is not int seed
-                || Value(Stat.LocalUniqueJewelAlternateTreeKeystone) is not int keystone
-                || Value(Stat.LocalJewelEffectBaseRadius) is not int radius) continue;
+                || Value(Stat.LocalUniqueJewelAlternateTreeKeystone) is not int keystone) continue;
+            if (version is >= 7 and <= 11)
+            {
+                var abyss = Abyss[version - 7];
+                if (row.Id != AbyssMod + abyss.Mod || seed is < 100 or > 8000 || keystone != 1) continue;
+                return new TimelessSpec(abyss.Name, version, "Abyss", seed, seed, keystone, abyss.Keystone, 0, 0)
+                {
+                    AbyssSize = Value(Stat.LocalUniqueJewelPassiveTreeAbyssSize) ?? 0,
+                    AbyssToCharacterStart = Value(Stat.LocalUniqueJewelPassiveTreeAbyssToCharacterStart) == 1,
+                    AbyssAscendancyNotable = Value(Stat.LocalUniqueJewelXAbyssAscendancyNotables) == 1,
+                };
+            }
+            if (Value(Stat.LocalJewelEffectBaseRadius) is not int radius) continue;
             if (ForTreeVersion(version) is not { } entry || seed < entry.MinSeed || seed > entry.MaxSeed
                 || entry.Conquerors.FirstOrDefault(c => c.Index == keystone) is not { } conqueror) continue;
             int revision = Value(Stat.LocalUniqueJewelAlternateTreeInternalRevision) ?? 1;
@@ -191,4 +216,10 @@ public static class TimelessJewelCatalog
 /// <summary>The values a socketed timeless jewel contributes to the passive tree. <see cref="Seed"/> is the real
 /// generation seed; <see cref="DisplayedSeed"/> is what the item tooltip shows (Elegant Hubris ×20).</summary>
 public sealed record TimelessSpec(string Name, int TreeVersion, string Faction, int Seed, int DisplayedSeed,
-    int ConquerorIndex, string ConquerorName, int ConquerorVersion, int Radius);
+    int ConquerorIndex, string ConquerorName, int ConquerorVersion, int Radius)
+{
+    public bool IsAbyss => TreeVersion is >= 7 and <= 11;
+    public int AbyssSize { get; init; }
+    public bool AbyssToCharacterStart { get; init; }
+    public bool AbyssAscendancyNotable { get; init; }
+}

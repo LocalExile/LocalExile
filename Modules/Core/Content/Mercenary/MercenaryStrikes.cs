@@ -46,7 +46,7 @@ public sealed partial class MercenaryModule
         if (active is not ("frost_blades" or "lightning_strike" or "molten_strike" or "vaal_molten_strike" or "wild_strike" or "elemental_hit"))
             return false;
         var catalog = SkillsFor(player);
-        byte level = comp.Mercenary.Level;
+        byte level = comp.SkillLevel;
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         var baseAttack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack);

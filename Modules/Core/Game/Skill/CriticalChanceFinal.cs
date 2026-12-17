@@ -10,7 +10,7 @@ public static class CriticalChanceFinal
     static readonly uint[] Sources = [ControlledDestruction, Stat.SupportMultipleProjectilesCriticalStrikeChancePlusPctFinal,
         Stat.UniqueCriticalStrikeChancePlusPctFinal, Stat.ActiveSkillCriticalStrikeChancePlusPctFinal,
         Unhinged, Stat.GladiatorCriticalStrikeChancePlusPctFinalWhileWieldingDagger,
-        Stat.CriticalStrikeChancePlusPctFinalWhileAffectedByPrecision];
+        Stat.CriticalStrikeChancePlusPctFinalWhileAffectedByPrecision, Stat.CoveredInFrostCriticalStrikeChancePlusPctFinal];
 
     const uint SpellMore = Stat.AssassinAscendancySpellCriticalStrikeChancePlusPctFinal;
 

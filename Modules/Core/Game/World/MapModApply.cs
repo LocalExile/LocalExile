@@ -385,7 +385,7 @@ public static partial class Game
 
     public static Item RollMapInfluence(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng)
     {
-        if (type.Id is not ("Metadata/Items/Maps/MapKeyTier16" or "Metadata/Items/Maps/MapKeyNightmareBoss")
+        if (type.Id != "Metadata/Items/Maps/MapKeyTier16"
             || item.Rarity == ItemRarity.Unique || catalog.Mods.ById(OrbOfIntention.MemoryInfluencedImplicit) is not { } influence)
             return item;
         foreach (var mod in item.Mods)
@@ -513,7 +513,7 @@ public static partial class Game
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
         bool corruptEightMods = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
-        return DropsFor(player).Map(mods, RollMapInfluence, level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
+        return DropsFor(player).Map(mods, MapInfluence.MapRollFor(player), level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
             tierUpgradePermillage: upgrade, increasedRarity: mapRarity,
             corruptEightMods: corruptEightMods, nightmareChancePermyriad: 0,
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,
@@ -663,7 +663,7 @@ public static partial class Game
         var drops = DropsFor(player);
         int tier = MapRunOf(player)?.Area.Tier ?? 0;
         for (int i = mods.Get(Stat.MapDisplayUniqueBossDropsXMaps); i > 0; i--)
-            if (drops.Map(mods, RollMapInfluence, m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
+            if (drops.Map(mods, MapInfluence.MapRollFor(player), m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
         for (int i = mods.Get(Stat.MapDeathAndTaxesBossDropsAdditionalCurrency); i > 0; i--)
             if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
         if (mods.Get(Stat.MapUniqueBossDropsDivinationCards) > 0 && drops.Card(rng, m.Level, weights, context) is { } card)

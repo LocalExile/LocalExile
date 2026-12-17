@@ -24,13 +24,12 @@ public static partial class MapEssences
             essences = [.. essences.Select(row => MapEssenceCatalog.Find(row) is { } e ? MapEssenceCatalog.Transform(e, random).Row : row)];
         else if (outcome == CorruptionOutcome.Add && MapEssenceCatalog.Additional(level, essences, mods, random) is { } extra)
             essences.Add(extra.Row);
-        // Crystal Resonance (3.29; the 3.30 Commensurate Corruption node) replaces the whole list with one of the
-        // essences the monster ALREADY had — an original essence, not a transformed one, keeping the original count.
-        // That is why it disables the transform-to-corrupted outcome (the farming guides recommend avoiding the node
-        // when after corrupted essences): pick from monolith.Essences, before the outcome's upgrade/transform/add, so a
-        // group-E essence transformed to the corrupted group F cannot become the one everything is replaced with.
+        // A tier upgrade keeps the essence's family, so Crystal Resonance copies the upgraded tier.
         if (mods.Get(Stat.MapEssenceRemnantConvert) > 0)
-            essences = Enumerable.Repeat(monolith.Essences[random.Next(monolith.Essences.Count)], monolith.Essences.Count).ToList();
+        {
+            var candidates = outcome == CorruptionOutcome.Upgrade ? essences : monolith.Essences;
+            essences = Enumerable.Repeat(candidates[random.Next(candidates.Count)], monolith.Essences.Count).ToList();
+        }
         return new(monolith with { Corrupted = true, ForcedRelease = outcome == CorruptionOutcome.Release
             && mods.Get(Stat.MapEssenceCorruptionCannotReleaseMonsters) <= 0, Essences = essences }, outcome);
     }
@@ -133,7 +132,7 @@ public static partial class MapEssences
         if (area.Dirty.Contains(monolith.Index)) return false;
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
         byte level = (byte)AreaLevel(player);
-        var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences);
+        var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences, monolith.ForcedMod);
         if (monolith.ForcedRelease && ItemsFor(player).Mods.ById("RemnantOfCorruptionMonsterStats") is { } empowered)
             mods = MonsterModRolls.Create([.. mods.Mods, empowered.Roll(ModSection.Implicit, AreaRng(player))], mods.NameWords, MonsterRarity.Rare, level);
         // Only the rare casts the essences' spells: they go into its kit as specials with the skill's cooldown.
@@ -141,8 +140,10 @@ public static partial class MapEssences
         RemoveEncasedPreviews(player, monolith);
         // Established: the rare emerges from the crystal's own cell. The monolith's blocker is still registered until
         // the break is presented, so the proposed placement's nearest-clear search would spawn it offset from the crystal.
+        MonsterModSet? extraMods = monolith.SpawnEffects is { } effects
+            ? new([], [], new MonsterModEffects(effects)) { SpawnAreaStats = monolith.SpawnAreaStats } : null;
         uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Rare,
-            monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit,
+            monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit, extraMods: extraMods,
             placement: MonsterPlacement.Established, owned: (id, _) =>
             {
                 // Its summons are kept by each summon spell's own limit (MonsterSummon's Summon.Limit): the new API's
@@ -234,7 +235,7 @@ public static partial class MapEssences
         await CastSpecialSpells(player);
         // Crystal Resonance: apply pending inherited essences to the map boss once it exists (it may be held back far
         // from the player until approached); a cheap check, the Monsters scan runs only while something is pending.
-        if (Inherited.TryGetValue(player.Instance, out var inh) && inh.Applied < inh.Essences.Count)
+        if (GetInherited(player.Instance) is { } inh && inh.Applied < inh.Essences.Count)
             await ApplyBossEssences(player, inh);
         if (!Areas.TryGetValue(player.Instance, out var area)
             || area.Monoliths is null || area.Dirty.Count == 0 && !area.Monoliths.Any(m => m.ForcedRelease && m.Monster == 0)) return;
