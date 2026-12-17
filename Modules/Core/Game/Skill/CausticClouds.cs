@@ -51,10 +51,17 @@ public static partial class Game
         if (mine || trap)
             increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += Get(Stat.TotemDamagePlusPct);
-        if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        bool spellDamageApplies = own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
+        if (spellDamageApplies)
             increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1) * LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
+        if (spellDamageApplies)
+        {
+            int surgeMore = own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            if (surgeMore != 0 && ArcaneSurgeActive(player, ProjectileWorldTime(player)))
+                more *= Math.Max(0, 1 + surgeMore / 100d);
+        }
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         if (mine || trap)
         {
