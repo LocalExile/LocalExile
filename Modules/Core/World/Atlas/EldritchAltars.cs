@@ -642,9 +642,9 @@ public static class EldritchAltars
         {
             int bonusChancePct = ctx.Boss == PrimordialBoss.Tangle
                 ? areaStats.GetValueOrDefault(Stat.MapTangleAltarSpawnChancePlusPct)
-                : areaStats.GetValueOrDefault(Stat.MapCleansingFireInfluenceAltarSpawnOnInfluenceTickChancePct);
-            int chance = (int)Math.Clamp(BasePackAltarSpawnChancePct * (100L + bonusChancePct) / 100L, 5, 95);
-            if (rng.Next(100) >= chance) return null;
+                : 0;
+            long chancePermyriad = Math.Clamp(BasePackAltarSpawnChancePct * (100L + bonusChancePct), 500, 9500);
+            if (rng.Next(10_000) >= chancePermyriad) return null;
         }
 
         var cell = player.Layout.Near(at);
