@@ -980,6 +980,20 @@ public static partial class MonsterSkills
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
                 }
+                else if (a.Effect == MercenaryMoltenShell)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryMoltenShell(player, id, m, a.SkillId, use.Stats);
+                        return null;
+                    }, null);
+                else if (a.Effect == MercenaryIntimidatingCry)
+                    await ApplyMercenaryIntimidatingCry(player, id, m, action);
+                else if (a.Effect == MercenaryRallyingCry)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        ApplyMercenaryRallyingCry(player, id, m);
+                        return null;
+                    });
                 else if (a.Effect == 4885)
                     await AbyssalCry(player, id, m, use);
                 else if (IsCastProximityShield(a.Effect))

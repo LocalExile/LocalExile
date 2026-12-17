@@ -1008,7 +1008,8 @@ public static partial class Game
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, impaleDamage,
                     chaosDamage, defaultTaken, null, contactAt);
-                int afterShell = AbsorbSomaticShell(m, afterAegis, ref chaosDamage, contactAt, bypassesShell: false);
+                int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, m, afterAegis, ref chaosDamage, contactAt);
+                int afterShell = AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
@@ -4744,7 +4745,10 @@ public static partial class Game
         int afterAegis = damageOverTimeType is null
             ? AbsorbMonsterAegisLocked(player.Area, m, damage, totalImpaleBonus, chaosDamage, breakdown, singleType, hitNow)
             : damage;
-        int afterShell = dot ? damage : AbsorbSomaticShell(m, afterAegis, ref chaosDamage, hitNow, bypassesShell);
+        int afterMoltenShell = !dot && (hitContact || reflected)
+            ? AbsorbMercenaryMoltenShell(player.Area, m, afterAegis, ref chaosDamage, hitNow)
+            : afterAegis;
+        int afterShell = dot ? damage : AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = dot ? afterShell : AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
