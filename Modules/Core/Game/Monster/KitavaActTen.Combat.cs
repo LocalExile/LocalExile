@@ -125,7 +125,8 @@ static partial class KitavaActTen
             generation = ++body.ActionGeneration; body.SwingGeneration = null; body.BusyUntil = ready = now + attack.Seconds + .2;
             int cast = ++group;
             var actor = Actor(c);
-            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, body.NextSequence(), actor.MonsterOrderFlags), InstanceProtocol.ActionEnded(id)], true);
+            ushort seq = actor.Connection.LockstepClient ? body.NextSequence() : actor.NextActionSequence();
+            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, actor.MonsterOrderFlags), InstanceProtocol.ActionEnded(id)], true);
             Console.WriteLine($"[Kitava A10] interval {Round + 1}, {Game.SkillsFor(c).EffectId(effect)}");
             if (Tracks.TryGetValue(effect, out var contacts))
             {

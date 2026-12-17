@@ -363,7 +363,7 @@ public static class Arakaali
                     hideUsedNative = true;
                     CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
                     var hideActor = ActionActor(c);
-                    ushort hideSeq = boss.NextSequence();
+                    ushort hideSeq = hideActor.Connection.LockstepClient ? boss.NextSequence() : hideActor.NextActionSequence();
                     bool sent = await SendMonsterAction(hideActor, id, boss, boss.ActionGeneration, () =>
                         InstanceProtocol.ActionStarted(id, pos.X, pos.Y, corner.X, corner.Y,
                             Skill(HideEffect), hideSeq, hideActor.MonsterOrderFlags, targetObjectId: corner.MarkerId),
@@ -519,7 +519,7 @@ public static class Arakaali
             int generation = ++boss.ActionGeneration;
             boss.SwingGeneration = null;
             boss.BusyUntil = now + Math.Max(0.7, atk.Seconds) + 0.15 + actor.LockstepActionTail;
-            ushort seq = boss.NextSequence();
+            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             bool sent = await SendMonsterAction(actor, id, boss, generation, () =>
                 InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags),
                 $"[Arakaali] {Game.SkillsFor(actor).EffectId(effect)}");

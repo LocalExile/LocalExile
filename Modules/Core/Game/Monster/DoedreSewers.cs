@@ -449,7 +449,7 @@ public static class DoedreSewers
             var pos = boss.Walk.Position(now);
             int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.Walk.Order(pos.X, pos.Y, now);
             uint? targetObject = effect is Drain or Emerge && cauldronId != 0 ? cauldronId : null;
-            ushort seq = boss.NextSequence();
+            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             await SendMonsterAction(actor, id, boss, generation, () =>
                 [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags, targetObjectId: targetObject), .. InstanceProtocol.ActionEnded(id)],
                 $"[Doedre] {Game.SkillsFor(actor).EffectId(effect)}");

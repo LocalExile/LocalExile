@@ -563,7 +563,7 @@ public static class DepravedTrinity
             {
                 var mover = ActionActor(c);
                 int generation = ++boss.ActionGeneration;
-                ushort moveSeq = boss.NextSequence();
+                ushort moveSeq = mover.Connection.LockstepClient ? boss.NextSequence() : mover.NextActionSequence();
                 await SendMonsterAction(mover, id, boss, generation, () =>
                 {
                     double at = AreaTime(mover); var here = boss.Walk.Position(at);
@@ -587,7 +587,7 @@ public static class DepravedTrinity
             var attack = Attack(actor, boss.Variety!, boss.Level, effect); var from = boss.Walk.Position(now);
             int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.Walk.Order(from.X, from.Y, now);
             ready = boss.BusyUntil = now + attack.Seconds + .3 + actor.LockstepActionTail;
-            ushort castSeq = boss.NextSequence();
+            ushort castSeq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             await SendMonsterAction(actor, id, boss, generation,
                 () => [.. InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, Skill(effect), castSeq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
                 $"[Rotting Core] {Game.SkillsFor(actor).EffectId(effect)}");

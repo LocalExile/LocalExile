@@ -211,7 +211,7 @@ static partial class KitavaActTen
             if (c.Area.Monsters.TryGetValue(actor, out var m))
             {
                 m.ActionGeneration++; m.SwingGeneration = null; m.BusyUntil = now + seconds;
-                seq = m.NextSequence();
+                seq = user.Connection.LockstepClient ? m.NextSequence() : user.NextActionSequence();
             }
             var from = actor == id ? (anchor.X, anchor.Y) : actor == sinId ? sinAt : innocenceAt;
             await All(actor, [InstanceProtocol.ActionStarted(actor, from.Item1, from.Item2, anchor.X, anchor.Y, action, seq, user.MonsterOrderFlags, targetObjectId: target), InstanceProtocol.ActionEnded(actor)], true);
@@ -345,7 +345,9 @@ static partial class KitavaActTen
                 heart.EntranceGrace = false; stage = 4; nextWave = now; guardAt = now; guardStep = 0;
                 SyncInvulnerability(c);
                 while (c.Instance.HasState(Flag($"Guard-{Round}-{guardStep}"))) guardStep++;
-                await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 16641, heart.NextSequence(), Actor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
+                var heartActor = Actor(c);
+                ushort heartSeq = heartActor.Connection.LockstepClient ? heart.NextSequence() : heartActor.NextActionSequence();
+                await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 16641, heartSeq, heartActor.MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                 Console.WriteLine($"[Kitava A10] heart interval {Round + 1}");
             }
             if (stage == 4)
@@ -365,7 +367,9 @@ static partial class KitavaActTen
                     stage = 5; deadline = now + 6;
                     SyncInvulnerability(c);
                     // The heart sinks back (its Emerge2, kitavafinalheart.ot; Act 5 does the same) before it is removed.
-                    await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, heart.NextSequence(), Actor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
+                    var sinkActor = Actor(c);
+                    ushort sinkSeq = sinkActor.Connection.LockstepClient ? heart.NextSequence() : sinkActor.NextActionSequence();
+                    await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, sinkSeq, sinkActor.MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                     Console.WriteLine($"[Kitava A10] heart interval {Round + 1} ends; the heart sinks back");
                     await Basic(c, id, 5831, now, 6);
                     return;

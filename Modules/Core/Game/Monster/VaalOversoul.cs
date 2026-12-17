@@ -369,7 +369,7 @@ public static partial class VaalOversoul
             var actor = ActionActor(c);
             int generation;
             generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + seconds + actor.LockstepActionTail;
-            ushort seq = boss.NextSequence();
+            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             await SendMonsterAction(actor, id, boss, generation, () =>
             { var p = boss.Walk.Position(AreaTime(actor)); return [.. InstanceProtocol.ActionStarted(id, p.X, p.Y, p.X, p.Y, skill, seq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)]; },
                 $"[{Label}] basic 0x{skill:x4}, stance {stance}");
@@ -381,7 +381,7 @@ public static partial class VaalOversoul
             var pos = boss.Walk.Position(now); var aim = overrideAim ?? c.Walk.Position(now);
             int generation;
             generation = ++boss.ActionGeneration; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.SwingGeneration = null;
-            ushort sequence = boss.NextSequence();
+            ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             await SendMonsterAction(actor, id, boss, generation, () =>
                 [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), sequence, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
                 $"[{Label}] {Game.SkillsFor(actor).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");
