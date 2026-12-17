@@ -939,6 +939,26 @@ public static partial class BreachGenesisTree
         return item;
     }
 
+    internal static void VendorWombgifts(VendorRecipeContext context)
+    {
+        var fruits = FruitByHash;
+        var offered = context.Offered.Where(entry => context.Remaining(entry.Id) > 0 && fruits.ContainsKey(entry.Item.TypeHash)).ToArray();
+        if (offered.Length < 5) return;
+
+        var results = fruits.Values.Where(fruit => context.Catalog.ByHash(fruit.TypeHash) is { Supported: true })
+            .OrderBy(fruit => fruit.Row).ToArray();
+        if (results.Length == 0) return;
+        foreach (var group in offered.Chunk(5))
+        {
+            if (group.Length < 5) break;
+            var result = results[context.Random.Next(results.Length)];
+            int level = group.Min(entry => entry.Item.ItemLevel);
+            if (CreateWombgift(context.Player, result.BaseItemId, level, context.Random) is not { } reward
+                || !context.TryConsumeAll(group.Select(entry => (entry.Id, 1)))) break;
+            context.AddReward(reward, "five Wombgifts for a random Wombgift");
+        }
+    }
+
     static async Task DeliverRewardsAsync(Player player, IReadOnlyList<Item> rewards, bool dropAtTree = false)
     {
         if (rewards.Count == 0) return;
