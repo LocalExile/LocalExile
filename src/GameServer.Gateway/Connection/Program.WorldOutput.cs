@@ -119,20 +119,8 @@ public partial class Program
             // A message that is not about an object (a death screen, a window) is the sender's own; what a player's view
             // makes (ViewOf) is that player's alone.
             var view = ViewOf.Value;
-            bool traceLockstep = ConnectionPerformance.TraceLockstep;
             foreach (var record in batch.Records)
-            {
-                byte[]? bytes = null;
-                if (traceLockstep)
-                {
-                    bytes = record.CopyBytes();
-                    if (bytes.Length >= 6
-                        && (ushort)(bytes[0] << 8 | bytes[1]) is InstanceProtocol.ActionStartedId
-                            or InstanceProtocol.ActionTargetId or InstanceProtocol.TeleportId or 0x01ae
-                        && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
-                        player.Connection.Performance.LockstepResponse((ushort)(bytes[0] << 8 | bytes[1]));
-                }
-                delta.Add(new(record.Object?.Id ?? 0, bytes ?? record.CopyBytes(), record.Log,
+                delta.Add(new(record.Object?.Id ?? 0, record.CopyBytes(), record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {
                         OutputRecord.RecordKind.Immediate => AreaDelta.Kind.Message,
@@ -141,7 +129,6 @@ public partial class Program
                         _ => AreaDelta.Kind.World,
                     }, Only: record.Kind == OutputRecord.RecordKind.Immediate ? player
                         : view ?? (record.Object is { } target ? delta.ViewerOf(target.Id, player) : null)));
-            }
             admitted = true;
             admission.Finish(true);
             return true;
@@ -241,6 +228,12 @@ public partial class Program
                 bytes += packet.Bytes.Length;
                 packets.Add((packet.Bytes, packet.Log, packet));
             }
+            byte[]? probe = TakePendingLockstepProbe(player);
+            if (probe is not null)
+            {
+                bytes += probe.Length;
+                packets.Add((probe, null, null));
+            }
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             // Frame-synced Pong (0x001c) rides immediately after 0x02b7 in the same write with real serverDelay (0..FrameMs)
             // and coalesced ackIndex (N - 1), computed atomically with HNC under WireGates to guarantee strict FIFO order.
@@ -256,6 +249,7 @@ public partial class Program
                 bytes += PongPacketLength;
                 slowTickReadAt = tickReadAt;
             }
+            if (probe is not null) player.Connection.LockstepProbeSentAt = Stopwatch.GetTimestamp();
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, trailingPong);
             if (slowTickReadAt != 0)
             {

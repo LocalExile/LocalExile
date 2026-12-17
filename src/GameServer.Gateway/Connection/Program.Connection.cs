@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
@@ -746,10 +747,7 @@ public partial class Program
         if (ConnectionPerformance.TraceLockstep)
             foreach (var (id, _) in batch.Messages)
                 if (InstanceProtocol.IsLockstepRequest(id))
-                {
-                    player.Connection.Performance.LockstepRequest(batch.ReadAt);
-                    break;
-                }
+                    player.Connection.Performance.LockstepRequest(batch.ReadAt, id);
         long start = Stopwatch.GetTimestamp();
         try { await Logic.OnClientMessages(batch.Messages, batch.Unknown, player, batch.ReadAt); }
         catch (Exception ex)
@@ -1085,9 +1083,26 @@ public partial class Program
             if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
                 Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
             HistoryFor(ciphers).Sent(bytes);   // before Write, which encrypts the bytes in place
-            if (Outgoing is { } outgoing && PlayersByCiphers.TryGetValue(ciphers, out var player)) outgoing(player, bytes);
+            NotifyOutgoing(ciphers, bytes);
             return MoveTrace && bytes.Length >= 6 && (bytes[0] << 8 | bytes[1]) is 0x01ab or 0x01b7 or 0x01ba
                 ? Convert.ToHexString(bytes) : null;
+    }
+
+    // What the wire is about to send for a connection: the benchmark/observer hook and, under the lag probe only, the
+    // lockstep request -> action record write timing. Both the direct packet paths and SendBatched call this once.
+    static void NotifyOutgoing(ConnectionCiphers ciphers, byte[] bytes)
+    {
+        bool traceLockstep = ConnectionPerformance.TraceLockstep;
+        if (Outgoing is null && !traceLockstep) return;
+        if (!PlayersByCiphers.TryGetValue(ciphers, out var player)) return;
+        if (traceLockstep && bytes.Length >= 6)
+        {
+            ushort id = (ushort)(bytes[0] << 8 | bytes[1]);
+            if (id is InstanceProtocol.ActionStartedId or InstanceProtocol.ActionTargetId or InstanceProtocol.TeleportId or 0x01ae
+                && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
+                player.Connection.Performance.LockstepResponse(id);
+        }
+        Outgoing?.Invoke(player, bytes);
     }
 
     // At the send gate so an already-taken frame cannot reopen a panel after a direct close reaches the client.
@@ -1155,7 +1170,7 @@ public partial class Program
                     else PacketSummaries.Value.Write(line);
                 }
                 HistoryFor(ciphers).Sent(bytes);
-                if (Outgoing is { } outgoing && PlayersByCiphers.TryGetValue(ciphers, out var player)) outgoing(player, bytes);
+                NotifyOutgoing(ciphers, bytes);
                 all.AddRange(bytes);
             }
             if (all.Count > 0) await Write(stream, ciphers, [.. all]).ConfigureAwait(false);
@@ -1235,27 +1250,28 @@ public partial class Program
     // A tick's answer (0x1c) only reports that the server is there: it needs no game state, so it takes the wire alone
     // and goes out between two other packets instead of waiting behind their state callbacks (combat, Rage, stats).
     public static Task SendPong(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes) => Write(stream, ciphers, bytes);
-    /// <summary>A reply written at once, outside the send gate's order (the lockstep probe's AFK request). The frame
-    /// pass calls this from WorldFrameEnded: keep its socket wait off the area's frame thread, so a client whose send
-    /// buffer is full cannot hold the frame end and every action echo behind the probe. The wire gate still orders it
-    /// against the frame's writes.</summary>
+    sealed class PendingLockstepProbe { public byte[]? Bytes; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PendingLockstepProbe> PendingLockstepProbes = new();
+    /// <summary>Queues the lockstep probe's AFK request (0x194) for the connection's next frame write. The probe rides
+    /// that frame's own WritePackets, so it never holds the wire gate across a blocked client socket ahead of frame
+    /// writes; only the latest queued probe is kept and EndWorldFrame stamps LockstepProbeSentAt when it is written.</summary>
     public static Task SendPong(Player player, byte[] bytes)
     {
-        var session = player.Connection.Session;
-        if (session.Stream is null || session.Ciphers is null) return Task.CompletedTask;
-        var (stream, ciphers) = (session.Stream, session.Ciphers);
-        ThreadPool.UnsafeQueueUserWorkItem(static state =>
-        {
-            var (stream, ciphers, bytes) = state;
-            _ = WriteInBackground(stream, ciphers, bytes);
-        }, (stream, ciphers, bytes), preferLocal: false);
+        if (bytes.Length == 0) return Task.CompletedTask;
+        var slot = PendingLockstepProbes.GetValue(player, static _ => new PendingLockstepProbe());
+        lock (slot) slot.Bytes = bytes;
         return Task.CompletedTask;
     }
 
-    static async Task WriteInBackground(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes)
+    internal static byte[]? TakePendingLockstepProbe(Player player)
     {
-        try { await Write(stream, ciphers, bytes).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        if (!PendingLockstepProbes.TryGetValue(player, out var slot)) return null;
+        lock (slot)
+        {
+            var bytes = slot.Bytes;
+            slot.Bytes = null;
+            return bytes;
+        }
     }
 
     // Serializes ackIndex, HncSender.NextIdleU32() (unsynchronized Salsa20 state), encryption, and socket write under
