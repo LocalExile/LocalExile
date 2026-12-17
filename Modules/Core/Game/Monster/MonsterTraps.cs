@@ -432,7 +432,8 @@ public static partial class Game
             double angle = Math.Tau * i / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current);
+            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current,
+                playerCreated: false);
         }
     }
 }

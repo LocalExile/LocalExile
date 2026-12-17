@@ -4078,6 +4078,26 @@ public static partial class Game
             await ApplyMercenaryBane(player, id, m, a, areaAim);
             return false;
         }
+        if (a.Effect == MercenaryDesecrate)
+        {
+            bool Current() => MonsterActionCurrent(player, id, m, action);
+            if (!Current()) return false;
+            await LeaveSkillGround(player, id, a, areaAim);
+            await DesecrateMonsterCorpses(player, m, MercenaryDesecrate, areaAim, Current);
+            return false;
+        }
+        if (a.Effect == MercenarySmokeMine)
+        {
+            await ThrowMercenarySmokeMine(player, id, m, a, areaAim, action);
+            return false;
+        }
+        if (a.Effect == MercenaryFrostWall)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    PlaceMercenaryFrostWall(player, id, m, a, beamOrigin, areaAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryFlameWallEffect)
         {
             await PlaceMercenaryFlameWall(player, id, m, beamOrigin, areaAim,

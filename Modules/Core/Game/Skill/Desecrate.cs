@@ -28,7 +28,7 @@ public static partial class Game
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
             // A spell-totem proxy originates its cascade from the totem, not the owner.
             var origin = totem && casterAt is { } proxy ? proxy : player.Walk.Position(ProjectileWorldTime(player));
-            int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
+            int radius = SkillRadius(player, DesecrateBaseRadius, gem.Stats, spell: true, gem.Effect);
             areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)
                 AppendBeidatAreas(player, gem.Effect, gem.Stats, origin, aim, beidat.ExtraAreas, areas);
@@ -106,7 +106,7 @@ public static partial class Game
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));
-            int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
+            int radius = SkillRadius(Player, DesecrateBaseRadius, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
             {
                 Visual? visual = null;
@@ -134,7 +134,7 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false, int lifePlusPct = 0, uint? summoner = null)
+        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true)
     {
         var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
         if (lifePlusPct != 0)
@@ -147,8 +147,11 @@ public static partial class Game
                 corpse.SummonerId = summoner;
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.NoRewards = true;
-                double now = AreaTime(player);
-                NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
+                if (playerCreated)
+                {
+                    double now = AreaTime(player);
+                    NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
+                }
                 corpses.Enqueue(id);
                 if (corpses.Count > maximum)
                 {
