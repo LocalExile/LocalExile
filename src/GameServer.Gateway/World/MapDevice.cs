@@ -536,8 +536,11 @@ public sealed class MapDevice
     /// last portal is taken or the owner opens another map, and guests see the same one.</summary>
     public sealed record Run(string Owner, MapArea Area, MapMods Mods, int ItemRow = 0, Origin? ReturnTo = null)
     {
+        public Guid ActivationId { get; init; }
+
         public static Run Of(string owner, OpenMap map) => new(owner, map.Area, map.Mods, map.ItemRow, map.ReturnTo)
         {
+            ActivationId = map.Run,
             Atlas = map.Area.UsesAtlas,
             MapDeviceType = map.MapDeviceType,
             BossOption = map.BossOption,

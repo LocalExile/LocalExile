@@ -616,6 +616,11 @@ public static class AstrolabesAndVaults
             {
                 var region = regions[i];
                 if (IsHarvestMission(region.MissionTypeRow) != harvest.HasValue) continue;
+                if (harvest is null && (global::Game.MapRunOf(player) is not { ContentData: { } content } active
+                    || !string.Equals(active.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+                    || content.GetValueOrDefault(ShapedNodeKey) != node.Id
+                    || content.GetValueOrDefault(ShapedQuadrantKey) != region.QuadrantId.ToString()
+                    || region.ActiveRun is Guid expected && expected != active.ActivationId)) continue;
                 if (harvest is { } objective && !HarvestRegionMatches(region, objective, player)) continue;
 
                 var remaining = region.RemainingNodeIds;
