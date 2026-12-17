@@ -544,7 +544,8 @@ public static class MonsterKitHooks
             || attack.Hits is < 1 or > 255 || attack.LaunchFrames is < 0 or > 2_592_000
             || attack.ArcMinionChainRange is < 0 or > 10000
             || attack.KnockbackDirection is { } dir && (!ValidMagnitude(Math.Abs(dir.X)) || !ValidMagnitude(Math.Abs(dir.Y)))
-            || attack.CorruptedBlood is { } blood && (!ValidDuration(blood.Seconds) || blood.Stacks is < 1 or > 255))
+            || attack.CorruptedBlood is { } blood && (!ValidDuration(blood.Seconds) || blood.Stacks is < 1 or > 255)
+            || attack.OnlyDamageType is { } onlyType && !Enum.IsDefined(onlyType))
             throw new ArgumentException("Invalid monster hit payload.", nameof(attack));
         if (Blank(attack.AnimationKey) || attack.Release is { } release
             && (string.IsNullOrWhiteSpace(release.Clip) || !ValidFraction(release.Fraction) || !ValidPoint(release.Point)))
@@ -552,12 +553,15 @@ public static class MonsterKitHooks
         ValidateStrike(attack.Strike);
         ValidateStrike(attack.Aftershock);
         if (attack.Ground is { } patch && (string.IsNullOrWhiteSpace(patch.Type) || !ValidMagnitude(patch.Radius) || patch.Radius == 0
-            || !ValidDuration(patch.Seconds) || patch.Seconds == 0))
+            || !ValidDuration(patch.Seconds) || patch.Seconds == 0 || patch.Stats is null))
             throw new ArgumentException("Invalid monster ground type, radius or lifetime.", nameof(attack));
         if (attack.Use is { } action && (!ValidDuration(action.Seconds) || !ValidDuration(action.PulseSeconds)
             || !ValidMagnitude(action.MinRange) || !ValidMagnitude(action.Radius) || !ValidMagnitude(action.Reach)
             || action.Corpses is < 0 or > 255 || action.Pulses is < 0 or > 255
-            || action.RallyCount is < 0 or > 255 || action.SelfEnduranceCharges is < 0 or > 255))
+            || action.RallyCount is < 0 or > 255 || action.SelfEnduranceCharges is < 0 or > 255
+            || action.Stats is null || !Enum.IsDefined(action.Shape)
+            || action.BuffRow != 0 && BuffRows.Of(action.BuffRow) is null
+            || action.RallyCharge is { } rallyCharge && !Enum.IsDefined(rallyCharge)))
             throw new ArgumentException("Invalid monster skill use.", nameof(attack));
         if (attack.Projectile is { } shot && (string.IsNullOrWhiteSpace(shot.Metadata)
             || Blank(shot.AnimationKey) || Blank(shot.FallbackAnimationKey) || Blank(shot.LandingArt)
