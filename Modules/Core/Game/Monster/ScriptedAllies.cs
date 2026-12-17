@@ -319,6 +319,9 @@ public static partial class Game
         bool cursedBeforeHit = target.HasCurses && target.Curses.HasActive(now);
         var conditions = MinionAilmentConditions(player, target, now, !attack.Spell && !attack.Secondary,
             attack.Spell && !attack.Secondary, critical, fullLifeBeforeHit, chaosDamage, Raw, weaponLocal);
+        // The hit's own bleed must not enable the poison's bleeding-target modifiers.
+        if (poison.TargetConditions is not null)
+            poison = poison.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
@@ -398,6 +401,8 @@ public static partial class Game
                 ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
+            if (conditions.ElementalChance != 0)
+                ignite = ignite with { Chance = ActorScale.Saturate((long)ignite.Chance + conditions.ElementalChance) };
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
                 && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
                 && player.Companion?.EntityId == sourceId)
@@ -407,8 +412,15 @@ public static partial class Game
                     effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
             }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
-                BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
+            {
+                var hitBleed = conditions.BleedChance == 0 ? bleed : bleed with
+                {
+                    Chance = ActorScale.Saturate((long)bleed.Chance + conditions.BleedChance),
+                    CriticalChance = ActorScale.Saturate((long)bleed.CriticalChance + conditions.BleedChance),
+                };
+                BleedOnHitLocked(player, targetId, target, hitBleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
+            }
             if (poison.Seconds > 0
                 && TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,
                     effects.Stats, skillStats, poison, now, random, default, out _, out _, playerOwned: false,

@@ -1716,6 +1716,7 @@ public sealed partial class MercenaryModule
                     BleedMorePct = against.BleedMorePct,
                     BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
                     IgniteIncreased = against.IgniteIncreased,
+                    CapturePoisonAgainstVines = true,
                 };
                 int AilmentStat(uint key) => key switch
                 {
@@ -1740,9 +1741,11 @@ public sealed partial class MercenaryModule
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
                 if (attackHit && baseAttack.AlwaysBleedsOnHit) bleed = bleed with { Chance = 100 };
                 // Equipment and supports can enable poison on other skills too.
+                var poisonLocal = attackHit ? hand?.LocalStats : null;
                 if (!MonsterPoisons.Prohibited(AilmentStat))
                 {
-                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, attackHit ? hand?.LocalStats : null);
+                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, poisonLocal,
+                        projectileAttack: attackHit && isProjectile);
                     if (companion is not null && contact.ChaosMore != 0)
                         poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
@@ -1753,6 +1756,22 @@ public sealed partial class MercenaryModule
                                 : baseAttack.Secondary ? 0 : Get(Stat.SpellsChanceToPoisonOnHitPct))),
                         MeleeAttack = attackHit && isMelee,
                     };
+                    if (attackHit && hand is { } armed && poisonLocal is not null)
+                    {
+                        long dagger = (long)AilmentStat(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct)
+                            + (AilmentStat(Stat.PoisonOnCriticalStrikeWithDagger) != 0 ? 100L : 0);
+                        long bow = (long)AilmentStat(Stat.ChanceToPoisonOnCriticalStrikeWithBowPct)
+                            + (AilmentStat(Stat.PoisonOnCriticalStrikeWithBow) != 0 ? 100L : 0);
+                        long criticalChance = armed.ItemClass == "Bow" ? bow
+                            : WeaponTypeDamage.FamilyOf(armed.ItemClass) == "dagger" || WeaponIdentity.AllOneHandMelee(poisonLocal)
+                                ? dagger : 0;
+                        poison = poison with
+                        {
+                            WeaponChance = poisonLocal.GetValueOrDefault(Stat.LocalPoisonOnHit) != 0
+                                ? ActorScale.Saturate(100L + poison.WeaponChance) : poison.WeaponChance,
+                            WeaponCriticalChance = ActorScale.Saturate((long)poison.WeaponCriticalChance + criticalChance),
+                        };
+                    }
                 }
             }
             // Hit-only additions must stay out of the ailment bases above.
