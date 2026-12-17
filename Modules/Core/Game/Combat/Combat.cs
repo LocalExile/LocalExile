@@ -2916,7 +2916,8 @@ public static partial class Game
 
     // Each Spellslinger keeps its own buff instance (same row, same source): tagged with its skill id.
     static ushort OwnAuraBuffTag(AuraCatalog.Aura aura) =>
-        aura.EffectId == SpellslingerEffect ? aura.SkillId :
+        // Smite sources with different recipient scopes can share the same buff row.
+        aura.EffectId == SpellslingerEffect || (aura.EffectId == "Smite" && !aura.AffectsSelf) ? aura.SkillId :
         aura.EffectId == "VaalDiscipline" ? (ushort)BuffTag.VaalAura :
         StanceCatalog.SourceFamily(aura.EffectId) == StanceCatalog.BloodAndSand
             ? (ushort)BuffTag.BloodAndSand : (ushort)0;
