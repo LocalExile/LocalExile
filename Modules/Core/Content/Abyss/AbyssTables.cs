@@ -35,6 +35,24 @@ public static class AbyssTables
     public static int ScarabChestQuantityPct { get; private set; }
     public static bool HasLesserScarabChest { get; private set; }
     public static int LesserScarabChestQuantityPct { get; private set; }
+    internal sealed record FinalReward(string Path, string Parent, int Weight, int Quantity);
+    static FinalReward[] finalRewards = [];
+
+    internal static FinalReward? FinalRow(string? path) => finalRewards.FirstOrDefault(r => r.Path == path);
+
+    internal static string RollFinalChest(Random rng, string family, bool disableScarabs)
+    {
+        var familyChest = RewardChestFor(family);
+        var eligible = finalRewards.Where(r => r.Path == familyChest || r.Path.EndsWith("Currency", StringComparison.Ordinal)
+            || !disableScarabs && IsScarabChest(r.Path)).ToArray();
+        int total = eligible.Sum(r => r.Weight);
+        if (total <= 0) return familyChest;
+        int pick = rng.Next(total);
+        foreach (var row in eligible)
+            if ((pick -= row.Weight) < 0) return row.Path;
+        return familyChest;
+    }
+
     public static bool IsScarabChest(string? path) => path is ScarabChest or LesserScarabChest;
 
     // KeywordPopups AbyssFactionUlaman/Amanamu/Kurgal specify jewellery/armour/weapons. Chests.dat
@@ -182,6 +200,10 @@ public static class AbyssTables
         EnvironmentRow = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.TextOrNull("Id") == "LeagueAbyss") is { Table: not null } env
             ? (ushort)env.Index : (ushort)363;
         var chests = ClientTables.TableOrEmpty("Chests");
+        finalRewards = [.. chests.Where(row => row.TextOrNull("Id")?.StartsWith("Metadata/Chests/LeagueAbyss/FinalChest", StringComparison.Ordinal) == true
+                && row.TextOrNull("InheritsFrom") is { Length: > 0 })
+            .Select(row => new FinalReward(row.Text("Id")!, row.Text("InheritsFrom")!, Math.Max(0, row.IntOrNull("__col7") ?? 0),
+                StatOf(row, "chest_item_quantity_+%")))];
         var chest = chests.FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
         ChestQuantityPct = HasRewardChest ? StatOf(chest, "chest_item_quantity_+%") : 0;

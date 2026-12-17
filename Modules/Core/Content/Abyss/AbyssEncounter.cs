@@ -418,6 +418,8 @@ public sealed partial class AbyssEncounter
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
                 && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
+            else if (map && !LeagueFor(player).HardMode && final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
+                final.Plan = final.Plan with { Chest = AbyssTables.RollFinalChest(rng, final.Plan.Family, stats.GetValueOrDefault(Stat.MapDisableScarabDrops) > 0) };
         }
         Save(player);
         return AllOf(player).Count == wanted ? null : $"{layout.Id}: placed {AllOf(player).Count}/{wanted} Abyss pits";
@@ -718,8 +720,8 @@ public sealed partial class AbyssEncounter
 
     static QuestObjectTypes.Info? ChestInfo(State state) =>
         QuestObjectTypes.Find(state.Plan.Chest ?? AbyssTables.RewardChest)
-        ?? QuestObjectTypes.Find(AbyssTables.IsScarabChest(state.Plan.Chest)
-            ? AbyssTables.ScarabChestParentType : AbyssTables.ChestParentType);
+        ?? QuestObjectTypes.Find(AbyssTables.FinalRow(state.Plan.Chest)?.Parent ?? (AbyssTables.IsScarabChest(state.Plan.Chest)
+            ? AbyssTables.ScarabChestParentType : AbyssTables.ChestParentType));
 
     /// <summary>The index of a component in an object type's list (the update messages name it), or the fallback.</summary>
     static byte Component(QuestObjectTypes.Info? info, string name, byte fallback) =>
@@ -1320,14 +1322,15 @@ public sealed partial class AbyssEncounter
         double areaQty = mods?.QuantityFactor ?? 1.0;
         double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         bool scarabs = AbyssTables.IsScarabChest(state.Plan.Chest);
-        int quantity = state.Plan.Chest switch
+        bool currency = state.Plan.Chest?.EndsWith("Currency", StringComparison.Ordinal) == true;
+        int quantity = AbyssTables.FinalRow(state.Plan.Chest)?.Quantity ?? state.Plan.Chest switch
         {
             AbyssTables.ScarabChest => AbyssTables.ScarabChestQuantityPct,
             AbyssTables.LesserScarabChest => AbyssTables.LesserScarabChestQuantityPct,
             _ => state.Final ? AbyssTables.ChestQuantityPct : AbyssTables.LesserChestQuantityPct,
         };
         int count = Math.Max(1, (int)Math.Round((100 + quantity) / 100.0 * areaQty * leagueQty));
-        var drops = scarabs ? ScarabChestDrops(player, state, count) : TroveDrops(player, state, count, mods?.Rarity ?? 0);
+        var drops = scarabs || currency ? StackableChestDrops(player, state, count, currency) : TroveDrops(player, state, count, mods?.Rarity ?? 0);
         var layout = player.Layout;
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(drops.Count);
         for (int i = 0; i < drops.Count; i++)
@@ -1351,7 +1354,7 @@ public sealed partial class AbyssEncounter
         }
     }
 
-    static List<ItemDrops.Drop> ScarabChestDrops(Player player, State state, int count)
+    static List<ItemDrops.Drop> StackableChestDrops(Player player, State state, int count, bool currency)
     {
         var mods = MapModsOf(player);
         var drops = DropsFor(player);
@@ -1359,8 +1362,9 @@ public sealed partial class AbyssEncounter
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var result = new List<ItemDrops.Drop>(count);
         for (int i = 0; i < count; i++)
-            if (MapScarab(drops, state.Random, state.Level, mods, weights: null, context: context) is { } scarab)
-                result.Add(scarab);
+            if ((currency ? drops.CurrencyDrop(state.Level, state.Random, excludeScrolls: true, context: context)
+                : MapScarab(drops, state.Random, state.Level, mods, weights: null, context: context)) is { } reward)
+                result.Add(reward);
         return result;
     }
 
