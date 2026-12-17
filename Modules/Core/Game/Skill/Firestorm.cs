@@ -185,7 +185,7 @@ public static partial class Game
                 if (due > end) return;
                 Runtime.Schedule(due, () =>
                 {
-                    if (run.Replaced) return;
+                    if (run.Replaced && !large) return;
                     if (!current())
                     {
                         run.Replaced = true;
@@ -195,7 +195,7 @@ public static partial class Game
                     }
                     ImpactAt(large ? aim : RandomImpact(), large ? pattern.FirstRadius : pattern.Radius,
                         large ? pattern.FirstDamage : 1, large);
-                    ScheduleImpact(due + spacing, large: false);
+                    if (!run.Replaced) ScheduleImpact(due + spacing, large: false);
                 });
             }
 

@@ -305,6 +305,7 @@ public static partial class Game
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
+        var gravebindRecipient = GravebindPartyRecipient(player, victimId, at, now);
         uint slayer = killerId != 0 ? killerId : playerKill ? player.Id : 0;
         if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, victimId, monster, player.Id, slayer,
                 KillOrder(player, slayer != 0 ? slayer : player.Id), out var effects) is { } onKill)
@@ -314,17 +315,17 @@ public static partial class Game
                 foreach (var effect in effects) state.OutputQueue.Add(new(effect, null, WorldId: player.Id));
         }
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, victimId, monster, variety, at, partyShares, now);
+        ShareKill(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient);
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
         if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
-        if (playerKill)
+        if (playerKill) QueueMadnessExplosionLocked(player, victimId, monster);
+        if (playerKill && gravebindRecipient is null)
         {
             WitchbaneOnKill(player, monster, now);
-            QueueMadnessExplosionLocked(player, victimId, monster);
             RecordPlayerMonsterKill(player, monster, now);
             SpiritChargeOnKill(player, now);
             state.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.PlayerKill, Kill: modMonster));
@@ -360,7 +361,7 @@ public static partial class Game
             SporeguardOnKillLocked(player, at, now);
             ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment));
         }
-        else if (IsTotemKill(monster)
+        else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
             ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, totemOnly: true));
         var packets = new List<(byte[] Packet, string? Log)>();
@@ -381,7 +382,8 @@ public static partial class Game
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,
         };
-        foreach (var run in GameEvents.Kill.For(player)) run(kill);
+        if (gravebindRecipient is null)
+            foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var (packet, log) in packets) state.OutputQueue.Add(new(packet, log));
         if (kill.Afterwards.Count > 0)
         {

@@ -5458,21 +5458,23 @@ public static partial class Game
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, m.Walk.Position(deathNow), deathNow);
         if (playerKill) RecordVaalDeathFortification(player, m);
         playerKill = CountsAsPlayerKill(player, m, playerKill || creditedByGravebind);
+        var gravebindRecipient = GravebindPartyRecipient(player, id, m.Walk.Position(deathNow), deathNow);
+        bool personalKill = playerKill && gravebindRecipient is null;
         // Guarantee hide_mini_life_bar and Stat.IsDead = 1 are set for every kill path (AreaStats deduplicates).
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         ClearCorpseRarityLook(player, id, m);
-        if (m.HasCurses || playerKill && m.Impale.Stacks > 0 || playerKill && m.Hostile && (HitMarkedMonsters.TryGetValue(m, out _)
+        if (m.HasCurses || personalKill && m.Impale.Stacks > 0 || personalKill && m.Hostile && (HitMarkedMonsters.TryGetValue(m, out _)
                 || !IndexedHitMarkAreas.TryGetValue(player.Area, out _)))
             using (ProjectileMutation(player, advance: false))
                 if (CurrentGameWork && !player.Closed && !player.LeavingArea
                     && player.Area.Monsters.GetValueOrDefault(id) == m)
                 {
                     double deathAt = ProjectileWorldTime(player);
-                    if (playerKill && m.Hostile) IndexExistingHitMarksLocked(player);
-                    if (playerKill && m.Hostile && HitMarkedMonsters.TryGetValue(m, out _))
+                    if (personalKill && m.Hostile) IndexExistingHitMarksLocked(player);
+                    if (personalKill && m.Hostile && HitMarkedMonsters.TryGetValue(m, out _))
                         HitSummonsOnDeathLocked(player, id, m, deathAt);
                     TransferCursesOnDeathLocked(player, m, deathAt);
-                    if (playerKill) QueueItemKillImpaleReflectionLocked(player, m, deathAt);
+                    if (personalKill) QueueItemKillImpaleReflectionLocked(player, m, deathAt);
                 }
         TinctureKillBonus? tinctureKill;
         // The lethal hit froze this decision before its notifications could yield. Consume only that exact receipt.
@@ -5502,7 +5504,7 @@ public static partial class Game
             + BleedingKillFlaskChargesPct(player, m.BleedSourcesAtDeath?.Contains(player.Id) == true));
         (int X, int Y) at, playerAt;
         at = m.Walk.Position(now); playerAt = player.Walk.Position(now);
-        var explosionEquipment = playerKill ? CaptureKillEquipment(player, m, at, now) : default;
+        var explosionEquipment = personalKill ? CaptureKillEquipment(player, m, at, now) : default;
         QueueDeathBurst(player, id, m, at);
         bool blocked = HardcoreProgressBlocked(player);
         await SendVaalSouls(player);
@@ -5518,7 +5520,7 @@ public static partial class Game
             await EmitActorOnKill(player, id, m, player.Id, killerId, KillOrder(player, killerId));
         else if (playerKill)
             await EmitActorOnKill(player, id, m);
-        if (playerKill)
+        if (personalKill)
         {
             WitchbaneOnKill(player, m, AreaTime(player));
             GainMaddeningPresenceOnKill(player, m, now);
@@ -5540,6 +5542,9 @@ public static partial class Game
                 else GainPhasingOnKill(player);
             }
             QueueEquipmentKillTriggersLocked(player, m, at);
+        }
+        if (playerKill)
+        {
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
             bool shattered = ShatterCorpseLocked(player, id, m);
             bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
@@ -5547,12 +5552,15 @@ public static partial class Game
             now = AreaTime(player);
             // Devour's corpse is taken before the tattoo's roll: one killing blow consumes a corpse once.
             devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, m, now);
-            corpseConsumed = corpseDestroyed || devoured || ConsumeCorpseOnKillLocked(player, id, m, now);
+            corpseConsumed = corpseDestroyed || devoured || personalKill && ConsumeCorpseOnKillLocked(player, id, m, now);
             if (shattered) await SendShatter(player, id, m, at);
             if (corpseDestroyed) await SendDestroyedCorpseArt(player, at);
             if (corpseConsumed)
                 await Game.SendWorldRemoval(player, id,
                     $"0x02bd corpse 0x{id:x} ({m.Label}) {(corpseDestroyed ? "destroyed on hit kill" : devoured ? "devoured by the supported skill" : "consumed by the killing blow")}");
+        }
+        if (personalKill)
+        {
             SporeguardOnKillLocked(player, at, now);
             await ExplodeOnKill(player, id, m, at, explosionEquipment, skillStats);
         }
@@ -5580,8 +5588,9 @@ public static partial class Game
         // (Progression.PartyMultiplier), the killer included. The presence of a private area is the party (an area is
         // entered as the party's instance).
         var partyShares = PartyExperienceShares(player, at);
-        ShareKill(player, id, m, variety, at, partyShares, deathNow);
-        await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
+        ShareKill(player, id, m, variety, at, partyShares, deathNow, gravebindRecipient);
+        if (gravebindRecipient is null)
+            await GameEvents.RunKill(new(player, m, variety.Id, at) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind });
         // A summoned monster whose skill says so gives neither experience nor items, and so does a boss's first stage
         // (BossMods: Malachai, Shakari and Piety's escape give no experience; their own rows say so).
         if (!MonsterGivesNoRewards(m) && player.PlayerLife > 0 && Dist(at, playerAt) <= ExperienceRange)

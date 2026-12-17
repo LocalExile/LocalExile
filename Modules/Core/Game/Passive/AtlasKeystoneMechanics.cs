@@ -23,7 +23,7 @@ public static class AtlasKeystoneMechanics
 {
     static readonly string[] ElderBossModIds = ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
     static readonly string[] ConquerorBossModIds = ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
-    static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory", "Cortex"];
+    static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory"];
     const string ShaperGuardianMapId = "Metadata/Items/Maps/MapKeyShaperGuardian";
     static readonly LootConstant GuardianMinTier = new("map_boss.guardian_min_tier", 14);
     // 3.29 base chances for a tier 14+ map boss with no Atlas passives (poewiki Shaper Guardian Map, Elder Guardian Map,
@@ -645,7 +645,7 @@ public static class AtlasKeystoneMechanics
         }
 
         // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
-        if (guardianTier && mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+        if (guardianTier && (50 + mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad)) is int synthPermyriad and > 0
             && RollFraction(PermyriadChance(synthPermyriad, league), rng) is int synthCount && synthCount > 0)
         {
             for (int i = 0; i < synthCount; i++)

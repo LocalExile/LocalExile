@@ -1612,7 +1612,7 @@ public static partial class Game
         bool flameSurge = effect is "FlameSurge" or "FlameSurgeAltX";
         uint aimTargetId = 0;
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
-            || cascade || effect == "ShockNovaAltX" || flameSurge
+            || cascade || effect == "ShockNovaAltX" || flameSurge || placed.Mine && IsStormCall(effect)
             || IsLightningWarpEffect(effect) || IsFlameDashEffect(effect) || frostblink
             || IsCloneArrowEffectId(effect)
             || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
@@ -1865,7 +1865,7 @@ public static partial class Game
             {
                 var placedHit = new PlacedAreaHit(placed, releaseMore);
                 if (IsStormCall(effect))
-                    session.SchedulePlacedStormCall(payload, placedHit, Current);
+                    session.SchedulePlacedStormCall(payload, placedHit, aim, Current);
                 else
                 {
                     var sacrifice = new SacrificeUse(player, placed.Skill, payload.Effect, payload.Gem, triggered: true);

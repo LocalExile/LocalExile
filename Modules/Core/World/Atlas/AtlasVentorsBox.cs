@@ -137,12 +137,12 @@ public static partial class AtlasAnomalies
         (uint)Math.Min(uint.MaxValue, (long)paid * rng.Next(BoxCostFactorMin, BoxCostFactorMax + 1));
 
     /// <summary>One random reward of the box: Ventor's Gamble, a random unique, a random Memory Thread, 20 Threads, an
-    /// exceptional support gem of level 1 to 3 (Empower, Enlighten, Enhance); equal weights (ESTIMATED: the wiki list goes on
-    /// past these and gives no weights, and what it adds is not verified). Null when nothing could be built.</summary>
+    /// exceptional support gem of level 1 to 3 (Empower, Enlighten, Enhance), or six Divine Orbs (ESTIMATED weights: the wiki lists more
+    /// rewards and gives no weights). Null when nothing could be built.</summary>
     internal static List<Item>? RollBoxReward(Player player, Random rng)
     {
         var catalog = ItemsFor(player);
-        int roll = rng.Next(5);
+        int roll = rng.Next(6);
         switch (roll)
         {
             case 0:
@@ -151,14 +151,13 @@ public static partial class AtlasAnomalies
                 return RollOffer(player, twiceCorrupted: false, rng, count: 1) is [var unique] ? [unique] : null;
             case 2:
             case 3:
-                if (catalog.Find(MemoryThreadIds[rng.Next(MemoryThreadIds.Length)]) is not { Supported: true } thread) return null;
-                {
-                    // 20 Threads as stacks of the base's stack size (10), so two ground items.
-                    int stack = Math.Max(1, (int)thread.MaxStack), left = roll == 2 ? 1 : 20;
-                    var stacks = new List<Item>();
-                    for (; left > 0; left -= stack) stacks.Add(ItemCatalog.Create(thread) with { StackSize = (ushort)Math.Min(stack, left) });
-                    return stacks;
-                }
+            case 5:
+                string id = roll == 5 ? "Metadata/Items/Currency/CurrencyModValues" : MemoryThreadIds[rng.Next(MemoryThreadIds.Length)];
+                if (catalog.Find(id) is not { Supported: true } currency) return null;
+                int stack = Math.Max(1, (int)currency.MaxStack), left = roll == 2 ? 1 : roll == 3 ? 20 : 6;
+                var stacks = new List<Item>();
+                for (; left > 0; left -= stack) stacks.Add(ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Min(stack, left) });
+                return stacks;
             default:
                 if (catalog.Find(ExceptionalSupports[rng.Next(ExceptionalSupports.Length)]) is not { Supported: true } type
                     || catalog.Gem(type) is not { MaxLevel: > 0 } gem) return null;

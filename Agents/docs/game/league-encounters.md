@@ -299,8 +299,8 @@ ceilings), spawns rune daemons/hazards, and grants Tribute (`S→C 0x167`).
 `u8 totalAltars`, `u8 completedAltars` (`buyCost=0xffff` = hidden placeholder `HiddenItem*Ritual`, `originalCost=0xffff` = not
 deferrable; `flag` 0 normal / 1 deferred / 2 warning / 3 final warning). `S→C 0x007b` kind `0x38` opens `RitualRewardWindow`
 bound to a Manager-1 shop inventory (`0x620`, `flags=0x60`); Manager-0 row 57 (`RitualSavedRewards1`, `invId=58`) mirrors the
-league-isolated persisted deferred items (`PersonalStashOf(player)` `ModuleData["ritual.deferred"]`) for the client's 50-item
-defer cap (`0x14032049e`). `QuestFlags` row 2020 (`IsMapOwner`) is granted to the instance owner via `GameEvents.AreaQuestFlags`
+per-character persisted deferred items (`CharacterSaves.ModuleData` under `ritual.deferred` in `CharacterData`) for the
+client's 50-item defer cap (`0x14032049e`). `QuestFlags` row 2020 (`IsMapOwner`) is granted to the instance owner via `GameEvents.AreaQuestFlags`
 and flushed in `Placed` after `AreaPopulated`. Client actions: `C→S 0x0169`
 (open), `0x0168` (reroll, base cost from `RitualBalancePerLevel.__col13`), `0x0283` (buy/claim, 18 B), `0x0284` (defer, 6 B,
 min area level 47).

@@ -348,6 +348,8 @@ public static class DeepwaterCrafting
             module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused (currency item {currencyItemId} not found in row {currencyRow})");
             return;
         }
+        bool resonator = CurrencyEffects.IsResonatorAction(catalog.CurrencyAction(currencyType));
+        if (resonator) currencyType = catalog.EmptyResonatorType(currencyType);
         if (!HasCurrency(currencyType.Hash))
         {
             module.Log($"{who} <= 0x02ca DeepwaterHubRules DoCraft: refused ({currencyType.Name} is not an Allflame crafting currency)");
@@ -430,7 +432,8 @@ public static class DeepwaterCrafting
         {
             for (int i = 0; i < copyCount; i++)
             {
-                var rolled = ApplyCraftCurrency(player, currencyType, targetInvItem?.Item, targetType, random);
+                var rolled = ApplyCraftCurrency(player, currencyType, targetInvItem?.Item, targetType, random,
+                    resonator ? currencyInvItem.Item : null);
                 if (rolled is null)
                 {
                     if (i == 0)
@@ -472,7 +475,8 @@ public static class DeepwaterCrafting
             Saves.Atomically(() =>
             {
                 if (items.Items(OutputRow).Count > 0) return;
-                if (!items.Items(currencyRow).Any(i => i.Id == currencyItemId)) return;
+                if (!items.Items(currencyRow).Any(i => i.Id == currencyItemId
+                    && (!resonator || ReferenceEquals(i.Item, currencyInvItem.Item)))) return;
                 if (!isChangeling && !items.Items(InputRow).Any(i => i.Id == targetInvItem!.Id)) return;
                 // Check Sulphur availability before mutating items so insufficient Sulphur exits cleanly without rolling back live inventories.
                 if (cost > 0 && DeepwaterLocker.SulphurHeld(player) < cost) return;
@@ -575,21 +579,30 @@ public static class DeepwaterCrafting
     // ---- currency application ----
 
     /// <summary>Applies a single Allflame crafting currency to <paramref name="target"/> (or null for Changeling's Ducat).
-    /// Returns null for invalid targets or deferred niche currencies (Resonators, Veiled, Conflict, Heist, Memory)
+    /// Returns null for invalid targets or deferred niche currencies (Veiled, Conflict, Heist, Memory)
     /// before any Sulphur or currency is spent.</summary>
     public static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random)
+        ItemCatalog.BaseType? targetType, Random random) =>
+        ApplyCraftCurrency(player, currencyType, target, targetType, random, currency: null);
+
+    static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, Item? currency)
     {
         var result = ApplyCraftCurrency(ItemsFor(player), RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
-            currencyType, target, targetType, random);
+            currencyType, target, targetType, random, currency);
         return result is not null && target is not null
-            ? GameEvents.ResolveCurrencyCrafted(player, target, result, currencyType.Hash, random)
+            ? GameEvents.ResolveCurrencyCrafted(player, target, result, currency?.TypeHash ?? currencyType.Hash, random, currency)
             : result;
     }
 
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random)
+        ItemCatalog.BaseType? targetType, Random random) =>
+        ApplyCraftCurrency(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency: null);
+
+    public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+        UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, Item? currency)
     {
         if (currencyType.Hash == DeepwaterDucats.ChangelingHash)
             return DeepwaterDucats.Apply(catalog, rolls, currencyType.Hash, null, null, random);
@@ -653,7 +666,9 @@ public static class DeepwaterCrafting
                 CurrencyEffects.FoulbornOrbOfAugmentation => CurrencyEffects.FoulbornAugmentation(effective, rolls, random),
                 CurrencyEffects.FoulbornRegalOrb => CurrencyEffects.FoulbornRegal(effective, rolls, random),
                 CurrencyEffects.FoulbornExaltedOrb => CurrencyEffects.FoulbornExalted(effective, rolls, random),
-                // Deferred niche currencies (Resonators, Veiled, Conflict/Dominance, Tempering/Tailoring, Memory): refuse cleanly.
+                _ when currency is not null && CurrencyEffects.IsResonatorAction(catalog.CurrencyAction(currencyType)) =>
+                    CurrencyEffects.Resonator(currency, effective, catalog, rolls, random),
+                // Deferred niche currencies (Veiled, Conflict/Dominance, Tempering/Tailoring, Memory): refuse cleanly.
                 _ => null,
             };
         }
