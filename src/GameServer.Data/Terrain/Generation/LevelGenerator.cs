@@ -702,7 +702,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             {
                 // 0x1420460e0: a subgraph whose parent is the first (+0x92 = 0) takes its share of the rows after the
                 // graph preparation (its walk of 0x1420527f0, then 0x141d8f230), and its area unique rooms place them
-                // (0x14211bc90); the shrines (0x14211c5c0) go in for any record. The special nodes take no rows.
+                // (0x14211bc90); the shrines (0x14211c5c0) go in for any record. The special nodes take no rows,
+                // but may turn a tagged room into an injector room for an oversize row (0x142128680, any record).
                 // The rolled Vaal side area goes to the first graph with side area nodes (2_9_4's oasis_foothills_4.tgr).
                 var gen = new TileGraphGenerator(files, rng, notes, vaalRolled)
                 {
