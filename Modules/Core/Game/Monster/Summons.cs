@@ -1038,6 +1038,10 @@ public static partial class Game
             || definition.Family == "Spectre" && IsItemisedCorpseBody(variety) || spectreChild is not null))
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
+        FarrulSpectreModState? farrulModState = null;
+        if (definition.Family == "Spectre" && spectreChild is null)
+            inheritedMods = ApplyFarrulBeastSpectreMods(player, variety, level, playerStats, inheritedMods,
+                reformingSpectre ?? replacingOld, out farrulModState);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
         bool newlySummoned = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival;
         int raisedAdrenaline = newlySummoned && reformingSpectre is null && spectreChild is null
@@ -1057,6 +1061,7 @@ public static partial class Game
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
+        if (farrulModState is not null) FarrulSpectreMods.AddOrUpdate(fighter, farrulModState);
         IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
         int bodySize = Math.Clamp(variety.ObjectSize - 1, 0, 127);
         if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
@@ -1762,6 +1767,7 @@ public static partial class Game
                 fighter.Own = SummonOwnStats(player, fighter.Definition.Kind, gem);
                 fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
                 ApplyMinionRadiantFaith(player, fighter, now);
+                ReconcileFarrulBeastSpectreModsLocked(player, fighter, playerStats, now);
                 RefreshGolemLocked(player, fighter, playerStats, now);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
                 GolemStepLocked(player, fighter, now);

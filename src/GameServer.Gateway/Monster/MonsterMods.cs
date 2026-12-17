@@ -971,6 +971,31 @@ public sealed class MonsterModCatalog
     }
 
     /// <summary>
+    /// Rolls <paramref name="count"/> distinct-family affixes from the rare monster affix pool for
+    /// <paramref name="variety"/> at <paramref name="level"/>, without adding rare innate scaling or a rare name.
+    /// Used for effects like Farrul's Will ("Raised Beast Spectres have 3 random Modifiers each Area").
+    /// </summary>
+    public IReadOnlyList<ItemMod> RollAffixes(MonsterCatalog.Variety variety, int level, int count, Random rng)
+    {
+        if (count <= 0) return [];
+        var tags = TagsOf(variety, MonsterRarity.Rare, alone: false);
+        var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
+        int prefixCap = Math.Max(maxPrefix, count);
+        int suffixCap = Math.Max(maxSuffix, count);
+        var pool = Pool(tags, level, RollUnsupported);
+        var chosen = new List<ModCatalog.Mod>(count);
+        while (chosen.Count < count)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? prefixCap : suffixCap)
+                && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+        return [.. chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng))];
+    }
+
+    /// <summary>
     /// A monster's mods: its rarity's own (as hidden mods: nothing to show, the client applies none of them itself)
     /// and, for magic and rare monsters, <paramref name="count"/> (default <see cref="AffixCount"/>) affixes drawn by
     /// weight from the pool, each family once, at most Rarity.dat's MaxPrefix / MaxSuffix of each kind (magic 1 / 1,
