@@ -19,7 +19,7 @@ public static partial class Game
     {
         public static AuraReconcileInputs Capture(Player player)
         {
-            var sources = CharacterStatSources(player).Stats;
+            var sources = new Dictionary<uint, int>(StatSourceValues(player));
             var saved = CharacterSaves.Remembered(CharacterName(player));
             return new(player.StatSourcesCache, ItemsFor(player), SkillsFor(player), player.Pools, sources,
                 [.. ItemsOf(player).EquipmentSnapshot()], [.. player.Auras.Values],
@@ -233,7 +233,7 @@ public static partial class Game
         try
         {
             var raw = player.Auras.Count > 0 || HasCraftedAspectReservations(player)
-                ? CharacterStatSources(player).Stats : new Dictionary<uint, int>();
+                ? new Dictionary<uint, int>(StatSourceValues(player)) : new Dictionary<uint, int>();
             bool changed = CatAspectReconcileLocked(player, AreaTime(player), raw);
             changed |= IntimidatingCryPoolsChangedLocked(player);
             changed |= AvianReconcileLocked(player, AreaTime(player), raw);
@@ -304,7 +304,7 @@ public static partial class Game
         poolsRebuilt = false;
         if (player.Auras.Count == 0) return false;
         var input = new AuraPriceInputs(player.StatSourcesCache, player.Pools, player.Stance,
-            [.. player.Auras.Values], CharacterStatSources(player).Stats);
+            [.. player.Auras.Values], new Dictionary<uint, int>(StatSourceValues(player)));
         var cache = AuraPrices.GetOrCreateValue(player);
         if (cache.Last is { } old && ReferenceEquals(old.Qualified, input.Qualified)
             && old.Pools == input.Pools && old.Stance == input.Stance
