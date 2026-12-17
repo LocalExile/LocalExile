@@ -1000,6 +1000,7 @@ public static partial class Game
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);
             int remaining = player.EnergyShield.Damage(intercept, bypass: false, now);
             int absorbed = intercept - remaining;
+            if (absorbed > 0) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
             int fromNonChaos = Math.Min(nonChaosDamage, absorbed);
             nonChaosDamage -= fromNonChaos;
             chaosDamage = Math.Max(0, chaosDamage - (absorbed - fromNonChaos));
@@ -1105,12 +1106,16 @@ public static partial class Game
 
     /// <summary>Additive Light Radius modifiers applied by Golden Glory ("Increases and Reductions to Light Radius also
     /// apply to Effect of your Link Skill Buffs on your Mercenary"). Can be negative when light radius is reduced.</summary>
-    public static int AdditiveLightRadiusPct(Player player, IReadOnlyDictionary<uint, int> stats)
+    public static int AdditiveLightRadiusPct(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        AdditiveLightRadiusPct(player, key => stats.GetValueOrDefault(key));
+
+    static int AdditiveLightRadiusPct(Player player, Func<uint, int> stat)
     {
-        bool phased = player.IsPhasing || stats.GetValueOrDefault(Stat.PhaseThroughObjects) != 0;
+        bool phased = player.IsPhasing || stat(Stat.PhaseThroughObjects) != 0;
         int mapLight = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
-        return ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.LightRadiusPlusPct)
-            + (phased ? stats.GetValueOrDefault(Stat.LightRadiusPlusPctWhilePhased) : 0)
+        return ActorScale.Saturate((long)stat(Stat.LightRadiusPlusPct)
+            + stat(Stat.LocalUniqueFlaskLightRadiusPlusPctWhileHealing)
+            + (phased ? stat(Stat.LightRadiusPlusPctWhilePhased) : 0)
             + mapLight);
     }
 
@@ -1144,15 +1149,17 @@ public static partial class Game
     {
         long effect = 100L + casterStat(Stat.LinkSkillBuffEffectPlusPct)
             + LinkTimingEffectIncrease(player, link, casterStat, AreaTime(player));
-        if (player.Companion is { IsPermanent: true } comp && comp.EntityId == link.Target
-            && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
+        if (link.PlayerTarget is { } peer)
+            effect += PlayerStatValues(peer).GetValueOrDefault(Stat.LinkBuffEffectOnSelfPlusPct);
+        else if (player.Companion is { } targetComp && targetComp.EntityId == link.Target)
         {
-            bool phased = player.IsPhasing || casterStat(Stat.PhaseThroughObjects) != 0;
-            int mapLight = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
-            effect += (long)casterStat(Stat.LightRadiusPlusPct)
-                + (phased ? casterStat(Stat.LightRadiusPlusPctWhilePhased) : 0)
-                + mapLight;
+            effect += targetComp.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
+            if (targetComp.IsPermanent
+                && casterStat(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
+                effect += AdditiveLightRadiusPct(player, casterStat);
         }
+        else if (OwnedFighter(player, link.Target) is { } fighter)
+            effect += fighter.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
         return Math.Max(0, effect);
     }
 

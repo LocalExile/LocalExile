@@ -417,7 +417,10 @@ public static partial class Game
             if (flask.Extra is ushort extra) player.Area.Buffs.Clear(flask.Target, flask.ExtraRow, player.Id, tag: extra);
         }
         foreach (uint target in spent.Select(f => f.Target).Distinct())
+        {
             if (OwnedFighter(player, target) is { } minion) RefreshMinionFlaskStatsLocked(player, minion, now);
+            else if (player.Companion is { } comp && comp.EntityId == target) RefreshCompanionLinkedFlaskStatsLocked(player, comp, now);
+        }
         bool canTargetMinions = Stat.LinkSkillsCanTargetMinions is var can && playerStats.GetValueOrDefault(can) != 0;
         bool guardianAllowed = playerStats.GetValueOrDefault(Stat.LinkSkillsCanTargetAnimateGuardian) != 0;
         bool oathProtectsMerc = playerStats.GetValueOrDefault(Stat.ObjectsLinkedToYourPermanenetMercenariesDoNotDieWhenTheyDie) != 0;
@@ -565,15 +568,57 @@ public static partial class Game
                 ApplyLinkedPeerFlaskLocked(player, peer, utility, stats, seconds, now);
                 continue;
             }
-            if (OwnedFighter(player, link.Target) is not { } minion || !LinkTargetAliveLocked(player, link.Target)
-                || ActiveMinionLink(player, minion, now) is null) continue;
-            ushort buff = player.NextBuff++;
-            ushort? extra = utility.Extra is null ? null : player.NextBuff++;
-            player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
-            player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
-            if (utility.Extra is { } x && extra is ushort e)
-                player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
-            RefreshMinionFlaskStatsLocked(player, minion, now);
+            if (OwnedFighter(player, link.Target) is { } minion && LinkTargetAliveLocked(player, link.Target)
+                && ActiveMinionLink(player, minion, now) is not null)
+            {
+                ushort buff = player.NextBuff++;
+                ushort? extra = utility.Extra is null ? null : player.NextBuff++;
+                player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
+                player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
+                if (utility.Extra is { } x && extra is ushort e)
+                    player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
+                RefreshMinionFlaskStatsLocked(player, minion, now);
+                continue;
+            }
+            if (player.Companion is { } comp && comp.EntityId == link.Target && !comp.Monster.Dead && comp.Monster.Life > 0
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), comp.Monster)
+                && ActiveCompanionLink(player, comp.EntityId, now) is not null)
+            {
+                ushort buff = player.NextBuff++;
+                ushort? extra = utility.Extra is null ? null : player.NextBuff++;
+                player.Links.Flasks.Add(new(link.Target, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
+                player.Area.Buffs.Set(link.Target, new(utility.BuffRow, player.Id, U68: duration, Tag: buff));
+                if (utility.Extra is { } x && extra is ushort e)
+                    player.Area.Buffs.Set(link.Target, new(x.BuffRow, player.Id, U68: duration, Tag: e));
+                RefreshCompanionLinkedFlaskStatsLocked(player, comp, now);
+            }
         }
+    }
+
+    const string LinkedCompanionFlaskTempKey = "Link.CompanionFlasks";
+
+    static void RefreshCompanionLinkedFlaskStatsLocked(Player player, ActiveCompanion comp, double now)
+    {
+        var body = comp.Monster;
+        if (body.Dead || body.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), body))
+        {
+            body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
+            return;
+        }
+        var sources = player.Links.Flasks.Where(flask => flask.Target == comp.EntityId && now < flask.Until)
+            .SelectMany(flask => flask.Stats).ToArray();
+        if (sources.Length == 0)
+        {
+            body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
+            return;
+        }
+        var merged = new Dictionary<uint, int>();
+        if (ItemsFor(player).Onslaught is { } onslaught
+            && sources.Any(source => source.Effect == $"buff {onslaught.BuffRow}"))
+            merged[Stat.CurrentlyHasOnslaught] = 1;
+        foreach (var (stat, value) in UtilityFlasks.Strongest(sources))
+            if (value != 0) merged[stat] = ActorScale.Saturate((long)merged.GetValueOrDefault(stat) + value);
+        if (merged.Count == 0) body.RemoveTemporaryStats(LinkedCompanionFlaskTempKey);
+        else body.SetTemporaryStats(LinkedCompanionFlaskTempKey, merged);
     }
 }

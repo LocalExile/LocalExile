@@ -87,17 +87,17 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     }
 
     public void Configure(double now, LeechLimits.Snapshot value, Func<uint, int> get,
-        Func<uint, int?>? replacements = null, int equippedClaws = 0)
+        Func<uint, int?>? replacements = null, int equippedClaws = 0, double? lifeMaximumPerSecondOverride = null)
     {
         var before = Active(now);
         int count = Count;
-        ConfigureCore(now, value, get, replacements, equippedClaws);
+        ConfigureCore(now, value, get, replacements, equippedClaws, lifeMaximumPerSecondOverride);
         Report(now, before, count);
         DisplayChanged?.Invoke();
     }
 
     void ConfigureCore(double now, LeechLimits.Snapshot value, Func<uint, int> get,
-        Func<uint, int?>? replacements, int equippedClaws)
+        Func<uint, int?>? replacements, int equippedClaws, double? lifeMaximumPerSecondOverride)
     {
         int? replacement(uint key) => replacements?.Invoke(key);
         limits = value;
@@ -200,7 +200,9 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
             });
             if (resource.Pool == "life" && (!recoverLife || get(Stat.KeystoneStrengthOfBlood) != 0)
                 || resource.Pool == "energy_shield" && !recoverEnergyShield) recovery = 0;
-            state.Configure(now, new(total, resource.MaximumPerSecond, recovery));
+            double maxPerSecond = resource.Pool == "life" && lifeMaximumPerSecondOverride is double capOverride
+                ? capOverride : resource.MaximumPerSecond;
+            state.Configure(now, new(total, maxPerSecond, recovery));
             if (resource.CannotLeech) state.Clear(now);
         }
     }

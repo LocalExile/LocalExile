@@ -168,7 +168,7 @@ public static partial class Game
             resistances = ItemModStats.ModifierStatValue(helmet, mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct);
             if (damage.Count > 0)
                 auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueNearbyAuraRadius,
-                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true });
+                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true, IsItemAura = true });
         }
         auras.AddRange(ItemDamageAuras(local));
         state.Auras = [.. auras];
@@ -180,10 +180,10 @@ public static partial class Game
     {
         int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
         int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
-        if (leer > 0) yield return NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]);
+        if (leer > 0) yield return NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]) with { IsItemAura = true };
         if (dyingBreath > 0)
             yield return NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath,
-                [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false };
+                [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false, IsItemAura = true };
     }
 
     const string EyeOfMaliceResistance = "eye_of_malice_resistance";

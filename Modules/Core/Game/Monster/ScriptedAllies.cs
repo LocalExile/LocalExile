@@ -116,7 +116,8 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1,
+        bool overrideBaseCritAsFinal = false)
     {
         hitCode = 0;
         blocked = false;
@@ -248,7 +249,8 @@ public static partial class Game
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: additionalCritical,
             extraCriticalMultiplier: extraMultiplier == 0 ? null : () => extraMultiplier,
             baseCritPermyriad: crit, increasedCriticalAgainstTarget: increasedCrit, damageSuppressed: MonsterDamageSuppressed(source, now),
-            forceCritical: forceCritical, hitEffects: effects, criticalMore: moreCrit);
+            forceCritical: forceCritical, hitEffects: effects, criticalMore: moreCrit,
+            overrideBaseCritAsFinal: overrideBaseCritAsFinal);
         if (hitEffects is not null)
         {
             rolled = rolls.CompleteCriticalMultiplier(rolled, random, critical, criticalDouble, lightningLuck);

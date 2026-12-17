@@ -954,7 +954,9 @@ public static partial class Game
                 long share = interceptedCarry + (long)value * interceptedPct;
                 int intercept = (int)(share / 100);
                 interceptedCarry = share % 100;
-                value -= intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                int absorbed = intercept - player.EnergyShield.Damage(intercept, bypass: false, now);
+                if (absorbed > 0) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
+                value -= absorbed;
             }
             if (frostShield && value > 0)
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);

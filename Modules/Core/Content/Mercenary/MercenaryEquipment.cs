@@ -1327,7 +1327,8 @@ public static class MercenaryEquipment
             stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
         ApplyEquippedAttributes(stats, mercLevel, conditions, hands);
 
-        int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
+        // Count only actual equipped slots (not synthetic Kalandra's Touch reflected ring copies).
+        int uniqueCount = equipment.Count(slot => slot.Item.Item.Rarity == ItemRarity.Unique);
         var bonuses = LuminaryBonusesOf(player);
         var clientStats = new Dictionary<uint, int>();
 
@@ -1628,6 +1629,7 @@ public static class MercenaryEquipment
                     SharesWithAllies = true,
                     AffectsSource = false,
                     RadiusIncludesSourceArea = true,
+                    IsItemAura = true,
                 });
         }
         var kingmaker = ReadKingmaker(equipped, Program.Items.Mods);

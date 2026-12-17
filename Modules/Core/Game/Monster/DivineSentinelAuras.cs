@@ -83,7 +83,8 @@ public static partial class Game
         var effective = new PlayerMinions.Aura[auras.Length];
         for (int i = 0; i < auras.Length; i++)
         {
-            int totalPct = auras[i].OwnAuraEffectPct + luminaryPct;
+            // Bestowed Knighthood ("Non-Curse Auras from your Permanent Mercenary's Skills") never scales item-granted display auras.
+            int totalPct = auras[i].IsItemAura ? 0 : auras[i].OwnAuraEffectPct + luminaryPct;
             var scaled = totalPct == 0 ? auras[i] : ScaleCompanionNonCurseAura(auras[i], totalPct);
             effective[i] = scaled with { SharesWithAllies = true, OwnAuraEffectPct = 0 };
         }
