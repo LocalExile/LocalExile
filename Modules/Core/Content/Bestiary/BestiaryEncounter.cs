@@ -149,6 +149,10 @@ public sealed partial class BestiaryEncounter
 
     // ---- the roll ------------------------------------------------------------------------------------------------
 
+    // Kept for compiled mods: the six-parameter entry point before nativeEncounter existed.
+    public static bool Rolled(string areaId, IReadOnlyDictionary<uint, int> stats, bool isMap, Random rng, bool hardMode, int? forced) =>
+        Rolled(areaId, stats, isMap, rng, hardMode, forced, nativeEncounter: false);
+
     /// <summary>
     /// Whether the area has Einhar's mission, matching Niko's master-mission roll (<see cref="MapSulphite"/>). CoreLeagues
     /// row 11 (Bestiary) is not rolled by <see cref="LeagueChances.Count"/> (+0xa0 set), but the area's

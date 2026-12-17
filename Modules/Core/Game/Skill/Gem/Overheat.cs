@@ -27,6 +27,13 @@ public static partial class Game
     public static double OverheatAilmentMore(Player player, ushort skillId) =>
         player.SupportGems.OverheatMore.GetValueOrDefault(skillId, 1);
 
+    // Kept for compiled mods: the three-parameter entry points before retained release inputs.
+    public static MonsterIgnites.Settings WithOverheat(Player player, ushort skillId, MonsterIgnites.Settings settings) =>
+        WithOverheat(player, skillId, settings, inputs: null);
+
+    public static MonsterPoisons.Settings WithOverheat(Player player, ushort skillId, MonsterPoisons.Settings settings) =>
+        WithOverheat(player, skillId, settings, inputs: null);
+
     public static MonsterIgnites.Settings WithOverheat(Player player, ushort skillId, MonsterIgnites.Settings settings,
         SupportedHitInputs? inputs = null)
     {

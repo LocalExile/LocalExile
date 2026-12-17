@@ -2032,6 +2032,17 @@ public sealed class ItemDrops
     /// <summary>Prepare a non-unique map base before its tags determine the affix pool.</summary>
     public delegate Item MapBaseRoll(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng);
 
+    // Kept for compiled mods: the entry point before forcedRarity existed.
+    public Drop? Map(MapMods? area, MapBaseRoll? prepare, int monsterLevel, MonsterRarity monster, int mapTier, Random rng,
+        int voidstones, double chanceFactor, int tierUpgradePermillage, int increasedRarity,
+        bool corruptEightMods, int nightmareChancePermyriad, bool? elevatedRegion, int uniqueMapPermillage,
+        int nightmareDroppedInArea, double goldQuantityFactor, int goldIncreasedRarity,
+        bool useTierDistribution, MapDropEquity? equity, double goldMultiplier) =>
+        Map(area, prepare, monsterLevel, monster, mapTier, rng, voidstones, chanceFactor, tierUpgradePermillage,
+            increasedRarity, corruptEightMods, nightmareChancePermyriad, elevatedRegion, uniqueMapPermillage,
+            nightmareDroppedInArea, goldQuantityFactor, goldIncreasedRarity, useTierDistribution, equity, goldMultiplier,
+            forcedRarity: null);
+
     public Drop? Map(MapMods? area, MapBaseRoll? prepare, int monsterLevel, MonsterRarity monster, int mapTier, Random rng,
         int voidstones = 0, double chanceFactor = 1, int tierUpgradePermillage = 0, int increasedRarity = 0,
         bool corruptEightMods = false, int nightmareChancePermyriad = 0, bool? elevatedRegion = null, int uniqueMapPermillage = 0,
@@ -2137,6 +2148,12 @@ public sealed class ItemDrops
             Mods = [.. map.Mods, influence.Roll(ModSection.Implicit, random)],
         }, type);
     }
+
+    // Kept for compiled mods: the entry point before forcedRarity existed.
+    public Drop? MapAtTier(MapMods? area, MapBaseRoll? prepare, int tier, int monsterLevel, MonsterRarity monster,
+        Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign) =>
+        MapAtTier(area, prepare, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign,
+            forcedRarity: null);
 
     public Drop? MapAtTier(MapMods? area, MapBaseRoll? prepare, int tier, int monsterLevel, MonsterRarity monster,
         Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign = false, ItemRarity? forcedRarity = null)

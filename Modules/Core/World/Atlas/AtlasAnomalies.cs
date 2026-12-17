@@ -267,6 +267,11 @@ public static partial class AtlasAnomalies
         return AtlasProgress.IsRegionElevated(region, slots);
     }
 
+    // Kept for compiled mods: the five-parameter entry point before mapQuantity existed.
+    public static Task<IReadOnlyList<AnomalyDef>> TryDiscoverOnMapCompletion(Player player, int region, int mapTier,
+        Random? rng, bool guaranteed) =>
+        TryDiscoverOnMapCompletion(player, region, mapTier, rng, guaranteed, mapQuantity: 0);
+
     /// <summary>Rolls every not-yet-open Anomaly of <paramref name="region"/> (<c>AtlasNode.Region</c> = the completed
     /// node's quadrant) independently; each one that rolls is unlocked (LQF <c>1836–1839, 1842–1853</c> and
     /// <c>LQF 1884</c>). <paramref name="guaranteed"/> skips the tier/Voidstone gate and the rolls: it unlocks one Anomaly

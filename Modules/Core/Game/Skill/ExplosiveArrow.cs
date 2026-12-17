@@ -124,6 +124,9 @@ public static partial class Game
                 new(left.Min + right.Min, left.Max + right.Max, left.CriticalMin + right.CriticalMin, left.CriticalMax + right.CriticalMax);
         }
 
+        // Kept for callers compiled before the target's burning state resolved Immolate.
+        public DamagePacket ExplosionHit(DamageRange addedPhysical) => ExplosionHit(addedPhysical, burning: false);
+
         public DamagePacket ExplosionHit(DamageRange addedPhysical = default, bool burning = false)
         {
             var hit = Hit;

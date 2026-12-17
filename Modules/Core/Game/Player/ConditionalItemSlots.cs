@@ -31,6 +31,10 @@ public static partial class Game
         }
     }
 
+    // Kept for compiled mods: the two-parameter entry point before reflected ring lookup.
+    public static ConditionalRingSlots ConditionalRings(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        IReadOnlyCollection<Item>? active) => ConditionalRings(equipment, active, mods: null);
+
     public static ConditionalRingSlots ConditionalRings(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
         IReadOnlyCollection<Item>? active = null, ModCatalog? mods = null)
     {

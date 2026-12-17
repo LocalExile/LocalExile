@@ -697,6 +697,19 @@ public static class MercenaryTables
         return result;
     }
 
+    /// <summary>Collects the GrantedEffects rows from a mercenary's rolled skills (falling back to build skills if empty).</summary>
+    public static IReadOnlyList<int> EffectsFromRolled(IReadOnlyList<RolledSkill> rolled, bool encounter)
+    {
+        List<int> effects = [];
+        foreach (var entry in rolled)
+        {
+            if (!SkillRowsData.TryGetValue(entry.SkillRow, out var skill)) continue;
+            int effect = encounter && skill.EncounterGrantedEffect >= 0 ? skill.EncounterGrantedEffect : skill.GrantedEffect;
+            if (effect >= 0 && !effects.Contains(effect)) effects.Add(effect);
+        }
+        return effects;
+    }
+
     public static IReadOnlyList<(int Effect, int AdditionalProjectiles)> EncounterEffectsFromRolled(IReadOnlyList<RolledSkill> rolled)
     {
         List<(int Effect, int AdditionalProjectiles)> effects = [];
