@@ -1870,6 +1870,9 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.DirectDamage && !p.ContinuesFlight
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
+            if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0 && p.Profile.Id == ScourgeMenaceProjectile
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryScourgeMenace } hostileScourge)
+                ScheduleMercenaryScourgePods(p, hostileScourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
             if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
             {

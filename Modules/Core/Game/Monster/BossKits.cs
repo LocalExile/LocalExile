@@ -1376,6 +1376,15 @@ public static class BossKits
         if (effect == MercenaryFrostBladesEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
                 Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };
+        if (effect == MercenaryScourgeMenace && catalog.Projectile(ScourgeMenaceProjectile) is { } virulentArrow)
+        {
+            var virulentShot = new SkillCatalog.MonsterProjectileInfo(virulentArrow.Id, virulentArrow.Speed, false,
+                catalog.ProjectileContactCells(virulentArrow.Id) ?? 1);
+            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
+            return attack with { Ranged = true, Damage = damage, Projectile = virulentShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, virulentShot) };
+        }
         if (effect == MercenaryTrarthusBlastRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) };

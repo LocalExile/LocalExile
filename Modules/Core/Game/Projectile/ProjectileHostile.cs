@@ -99,7 +99,7 @@ public static partial class Game
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -294,6 +294,7 @@ public static partial class Game
         if (!profile.Lobbed)
         {
             bool alwaysPierce = nativeEffect == LitaniusCurseNova
+                || nativeEffect == MercenaryScourgeMenace && SkillStat(Stat.BaseArrowsAlwaysPierce) != 0
                 || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
                 || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
             int pierce = alwaysPierce ? -1 : Math.Clamp(profile.Pierce
@@ -1044,7 +1045,7 @@ public static partial class Game
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now, shot.Sequence);
+                shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1185,7 +1186,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
         if (CloseRangePenaltyPct != 0)
             factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
         if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
-        return factor;
+        return LancingSteelHits is { } steel && steel.Targets.Contains(contact.Target) ? factor * steel.RepeatMultiplier : factor;
     }
     /// <summary>The action that released this shot, retained for the client's hit lookup (0x141e977f0).</summary>
     public ushort Sequence { get; init; } = Game.MonsterActionSequence;
