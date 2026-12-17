@@ -1811,20 +1811,29 @@ public static class BossKits
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, causticVolley),
                 Ground = SkillGround(groundAction, groundAction.Ground, ActionClasses.GroundAt.ProjectileEnd, GroundStat, names, null, spell: true) };
         }
-        if (SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
-            && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs
-            && Get(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal) is int aftershock and not 0)
+        int aftershock = Get(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
+        bool mercenaryQuake = IsMercenaryEarthquake(effect);
+        if ((aftershock != 0 || mercenaryQuake) && SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs)
         {
-            double quakeRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(16, Get, spell: false);
+            double quakeRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(mercenaryQuake ? 18 : 16, Get, spell: false);
+            int steps = quakeMs / 100;
+            double More(uint key) => Math.Max(0, 1 + (aftershock + Get(key) * (double)steps) / 100);
+            double hitFactor = More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration);
+            double ailmentFactor = More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration);
+            double areaFactor = Math.Max(0, 1 + Get(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * steps / 100d);
             return attack with
             {
                 AreaRadius = quakeRadius,
                 AreaAtSelf = true,
+                AreaHitsAllPlayers = mercenaryQuake,
                 StationaryAttack = true,
                 Range = quakeRadius,
                 Aftershock = new(quakeMs / 1000d, "Metadata/Effects/Spells/quake_slam/marker_animations.ao",
                     "Metadata/Effects/Spells/quake_slam/quakeslam_second.ao", .5, StrikesTogether: false),
-                AftershockDamageFactor = Math.Max(0, 1 + aftershock / 100d),
+                AftershockDamageFactor = hitFactor,
+                AftershockAilmentFactor = hitFactor > 0 ? ailmentFactor / hitFactor : 1,
+                AftershockRadius = mercenaryQuake ? SkillArea.Radius(28, Get, spell: false, areaFactor) : 0,
             };
         }
         bool nativeTrap = Get(Stat.IsTrap) != 0;

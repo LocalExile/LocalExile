@@ -322,6 +322,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterDelayedStrike? Strike { get; init; }
     public MonsterDelayedStrike? Aftershock { get; init; }
     public double AftershockDamageFactor { get; init; } = 1;
+    public double AftershockAilmentFactor { get; init; } = 1;
+    public bool LeavesBoilingBlood { get; init; }
+    public double AftershockRadius { get; init; }
     public (double X, double Y)? KnockbackDirection { get; init; }
     public bool GuaranteedAccuracy { get; init; }
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two

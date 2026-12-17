@@ -4918,7 +4918,13 @@ public static partial class Game
             await StartMinotaurRockfall(player, id, m, a, aim, radius);
         if (a.Aftershock is { } aftershock)
             await PlaceMonsterMarker(player, id, m,
-                a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
+                a with
+                {
+                    Damage = a.Damage.Scale(a.AftershockDamageFactor),
+                    DamagingAilmentFactor = a.DamagingAilmentFactor * a.AftershockAilmentFactor,
+                    AreaRadius = a.AftershockRadius > 0 ? a.AftershockRadius * m.Effects.AreaScaleFactor : radius,
+                    Aftershock = null,
+                },
                 aftershock, aim);
         // Chilled ground lies where the skill landed, whether or not the player stood in it.
         if (hit || peers.Length != 0 || a.Ground is { Type: "Ice" } || a.Ground is not null && a.Effect is BossMoves.ForemanGroundSlamEffect or MercenaryVaalReapEffect or ArchitectBloodExplosion)
