@@ -3765,6 +3765,13 @@ public static partial class Game
             await RunMercenaryDoubleStrike(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
+        if (a.Effect == MercenaryTunnelslam)
+        {
+            double release = StanceContact(player, m, a, seq) ?? 0.5;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * release))
+                ReleaseMercenaryTunnelslam(player, id, m, a, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryLacerate)
         {
             await RunMercenaryLacerate(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
@@ -5696,6 +5703,8 @@ public static partial class Game
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
             + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now));
+        if (attackHit && StatOf(Stat.IsIntimidated) != 0)
+            sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + HitDebuffTakenPct);
         if (spellHit && StatOf(Stat.SpellDamageTakenPlusPctFromBlindedEnemies) is int blindedSpell and not 0
             && Blinded(player, id, now))
             sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + blindedSpell);
@@ -6364,6 +6373,8 @@ public static partial class Game
     {
         var baseDebuffs = attack.Debuffs;
         var hitDebuffs = attack.HitDebuffs;
+        bool intimidate = !attack.Secondary && !attack.Spell
+            && GameServer.Core.World.RandomRolls.Chance(attack.IntimidateOnHitPct, 100, random);
         bool crush = e[Stat.ChanceToCrushOnHitPct] is int cc and > 0
             && GameServer.Core.World.RandomRolls.Chance(cc, 100, random);
         bool suppressingFire = GameServer.Core.World.RandomRolls.Chance(e[Stat.ChanceToApplySuppressionOnHitPct], 100, random);
@@ -6405,6 +6416,7 @@ public static partial class Game
         }
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
         if (coveredInFrost) list.Add(MonsterHitCoveredInFrost);
+        if (intimidate) list.Add(new(IntimidatedBuffRow, new Dictionary<uint, int> { [Stat.IsIntimidated] = 1 }, HitDebuffSeconds));
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (suppressingFire) list.Add(SuppressingFireOnHit);

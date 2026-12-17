@@ -1371,6 +1371,15 @@ public static class BossKits
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
                 AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
+        if (effect == MercenaryTunnelslam)
+            return attack with
+            {
+                Range = TunnelslamReach,
+                AreaRadius = SkillArea.Radius(TunnelslamRadius, Get, spell: false),
+                Stationary = true,
+                Projectile = null,
+                IntimidateOnHitPct = Get(Stat.ChanceToIntimidateOnHitPct),
+            };
         if (effect == MercenaryChainHook)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0, Range = Get(Stat.ChainHookAttachmentRange) };
         if (effect == MercenaryLacerate)
