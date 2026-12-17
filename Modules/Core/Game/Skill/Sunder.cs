@@ -19,7 +19,7 @@ public static partial class Game
         const int BaseStepDistance = 10, RedirectRange = 120;
 
         readonly Player player;
-        readonly ProjectileSession session;
+        readonly ProjectileSession? session;
         readonly int epoch;
         readonly int? generation;
         readonly SpawnedMonster? mercenary;
@@ -57,13 +57,13 @@ public static partial class Game
             this.once = once;
             this.filter = filter;
             this.mercenary = mercenary;
-            session = ProjectilesFor(player);
+            session = mercenary is null ? ProjectilesFor(player) : null;
             direction = GroundSlamWave.Direction(from, aim);
             if (direction == default) direction = (1, 0);
             dueAt = AreaTime(player);
             maxSegments = skillStats.GetValueOrDefault(Stat.SunderWaveMaxSteps);
             minimumSegments = skillStats.GetValueOrDefault(Stat.SunderWaveMinSteps);
-            if (!mirage && mercenary is null && minimumSegments > 0) generation = ++session.SunderWaveGeneration;
+            if (!mirage && mercenary is null && minimumSegments > 0) generation = ++session!.SunderWaveGeneration;
             radiusGrowth = skillStats.GetValueOrDefault(Stat.SunderWaveRadiusPlusPerStep);
             baseRadiusPlus = areaStats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
             int delay = skillStats.GetValueOrDefault(Stat.BaseSunderWaveDelayMs);
@@ -85,15 +85,17 @@ public static partial class Game
             }
 
             var layout = player.Layout;
+            var barrier = player.Barrier;
             terrain = (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
-                && layout.WalkableFor(x, y, 0) && !player.Barrier.Contains((x, y)) ? 1 : 0;
+                && layout.WalkableFor(x, y, 0) && !barrier.Contains((x, y)) ? 1 : 0;
             // The attack's contact marker is projected seven cells in front of the attacker.
             var impact = Offset(from, FirstImpactDistance);
             centre = ClientPathfinder.LineBelow(from, impact, terrain, 1, out var floor) ? floor : impact;
         }
 
-        bool Active => CurrentGameWork && session.Active && player.ProjectileActive(epoch) && player.PlayerLife > 0;
-        bool Superseded => segments >= minimumSegments && (generation is int use && use != session.SunderWaveGeneration
+        bool Active => CurrentGameWork && session is { Active: true } && player.ProjectileActive(epoch) && player.PlayerLife > 0;
+        bool Superseded => segments >= minimumSegments && (generation is int use && session is { } active
+            && use != active.SunderWaveGeneration
             || mercenary is not null && MercenarySunderWaves.TryGetValue(mercenary, out var latest) && latest != this);
 
         public void RecordEmitter(uint id, (int X, int Y) at) => emitters.Add((id, at));
@@ -251,6 +253,7 @@ public static partial class Game
     static async Task ReleaseMercenarySunder(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         ushort sequence, (int X, int Y) from, (int X, int Y) aim)
     {
+        if (player.Instance is not { } instance) return;
         var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MercenarySunderEffect, monster.Level).Stats;
         var wave = new SunderWave(player, from, aim, stats, stats, monster.Effects.AreaScaleFactor,
@@ -258,19 +261,24 @@ public static partial class Game
         MercenarySunderWaves.AddOrUpdate(monster, wave);
         var shock = attack with { Damage = attack.Damage.Scale(wave.ShockwaveMore), AreaRadius = wave.ShockwaveRadius };
         System.Diagnostics.Debug.Assert(wave.HasWaveSegments && wave.ShockwaveRadius > 0);
-        bool Current(Player peer) => ReferenceEquals(peer.Area, area) && MonsterPresent(peer, id, monster);
-        while (Current(player) && wave.HasWaveSegments)
+        bool Alive() => MonsterAreaAlive(area, id, monster) && monster.Hostile;
+        bool Current(Player peer) => ReferenceEquals(peer.Area, area) && Alive();
+        while (Alive() && wave.HasWaveSegments)
         {
-            double delay = wave.DueAt - AreaTime(player);
-            if (delay > 0) await AreaDelay(player, delay);
-            if (!Current(player)) return;
-            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+            var view = AreaViewer(player, instance, area);
+            if (view is null) return;
+            double delay = wave.DueAt - AreaTime(view);
+            if (delay > 0) await AreaClockDelay(area, delay);
+            if (!Alive()) return;
+            view = AreaViewer(player, instance, area);
+            if (view is null) return;
+            var peers = AreaPlayersIn(instance, area).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
             var candidates = Array.Empty<(uint Id, (int X, int Y) Position)>();
             int radius = 0;
-            await SendWorldBatch(player, [], _ =>
+            await SendWorldBatch(view, [], _ =>
             {
-                if (Current(player) && wave.NextSegment(out radius))
-                    candidates = MercenaryCombatTargets(peers, area, monster, AreaTime(player)).DistinctBy(t => t.Id).ToArray();
+                if (Alive() && wave.NextSegment(out radius))
+                    candidates = MercenaryCombatTargets(peers, area, monster, AreaTime(view)).DistinctBy(t => t.Id).ToArray();
                 return null;
             });
             if (radius <= 0) return;
@@ -286,9 +294,11 @@ public static partial class Game
             if (contacts.Count == 0) continue;
 
             (uint Id, (int X, int Y) At)[] origins = [];
-            await SendWorldBatch(player, [], _ =>
+            view = AreaViewer(player, instance, area);
+            if (view is null) return;
+            await SendWorldBatch(view, [], _ =>
             {
-                if (!Current(player)) return null;
+                if (!Alive()) return null;
                 foreach (var target in candidates.Where(target => contacts.Contains(target.Id)))
                 {
                     wave.MarkWaveTarget(target.Id);
@@ -301,7 +311,7 @@ public static partial class Game
             {
                 var splash = candidates.Where(t => t.Id != emitter).Select(t => t.Id).ToHashSet();
                 contacts.Clear();
-                foreach (var peer in peers)
+                foreach (var peer in AreaPlayersIn(instance, area))
                     await MonsterPeerAreaHit(peer, area, id, monster, shock, centre, wave.ShockwaveRadius, sequence,
                         hitOnce: contacts, coverage: pos => wave.Covers(centre, pos, wave.ShockwaveRadius),
                         current: () => Current(peer), targets: splash);

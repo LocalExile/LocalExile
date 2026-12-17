@@ -900,7 +900,7 @@ public static class BossKits
                     Effect = effect, Projectile = null, Strike = null, AreaRadius = radius,
                     Ranged = true, StationaryAttack = true,
                 };
-                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom, level) : ScaleAttack(doom), cooldown));
                 continue;
             }
             if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow)
@@ -921,7 +921,7 @@ public static class BossKits
             {
                 var quake = BuildExpeditionIceQuake(player, variety, level, id);
                 var scaledQuake = MonsterCombos.ScaleComboAttack(quake, modifiers ?? MonsterModEffects.None,
-                    c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                    c => modifiers is null ? ApplyNativeConversion(c, level) : ScaleAttack(c));
                 kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
                 continue;
             }
@@ -945,7 +945,7 @@ public static class BossKits
                     double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
                         : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
-                        c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                        c => modifiers is null ? ApplyNativeConversion(c, level) : ScaleAttack(c));
                     var (comboMin, comboGroup) = KitSkillConstraints(catalog, effect, level, scaledCombo.Range);
                     kit.Add(new(effect, scaledCombo, comboCd) { MinRange = comboMin, CooldownGroup = comboGroup });
                     continue;
@@ -1112,34 +1112,64 @@ public static class BossKits
             });
 
             MonsterAttack ScaleNewNativeAction(MonsterAttack action) =>
-                modifiers is null ? ApplyNativeConversion(action) : ScaleAttack(action);
+                modifiers is null ? ApplyNativeConversion(action, level) : ScaleAttack(action);
 
             MonsterAttack Scaled(MonsterAttack action)
             {
                 // Spawn's default attack already carries the map, rarity and species modifiers. Every other kit
                 // entry is built from native skill data and needs the same scaling before its actor record is sent.
                 if (keepsDefault) return action;
-                if (modifiers is null) return ApplyNativeConversion(action);
+                if (modifiers is null) return ApplyNativeConversion(action, level);
                 return ScaleAttack(action);
             }
-            MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) => action with
-            {
-                Damage = modifiers!.Hit(action.Damage.Scale(mapDamage), level,
-                    action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
-                Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
-                AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
-                Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
-                    ? action.Range * modifiers.AreaScaleFactor : action.Range,
-                Projectile = action.Projectile is { } shot ? shot with
-                {
-                    Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
-                    SpreadRadians = shot.Count + modifiers.AdditionalProjectiles > 1 && shot.SpreadRadians == 0 ? .45 : shot.SpreadRadians,
-                    AreaRadius = shot.AreaRadius * modifiers.AreaScaleFactor,
-                } : null,
-                Trap = action.Trap is { } trap ? ScaleAttack(trap, placed: true) : null,
-            };
+            MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) =>
+                ScaleWithMods(action, modifiers!, level, mapDamage, placed);
         }
         return kit;
+    }
+
+    // One kit entry scaled by a monster's live modifiers: permanent hit scaling (and the skill's own
+    // physical conversion) once, attack/cast time, and the area/projectile parts the kit carries.
+    static MonsterAttack ScaleWithMods(MonsterAttack action, MonsterModEffects modifiers, byte level,
+        double mapDamage, bool placed = false) => action with
+    {
+        Damage = modifiers.Hit(action.Damage.Scale(mapDamage), level,
+            action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
+        SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+        Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
+        AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
+        Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
+            ? action.Range * modifiers.AreaScaleFactor : action.Range,
+        Projectile = action.Projectile is { } shot ? shot with
+        {
+            Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
+            SpreadRadians = shot.Count + modifiers.AdditionalProjectiles > 1 && shot.SpreadRadians == 0 ? .45 : shot.SpreadRadians,
+            AreaRadius = shot.AreaRadius * modifiers.AreaScaleFactor,
+        } : null,
+        Trap = action.Trap is { } trap ? ScaleWithMods(trap, modifiers, level, mapDamage, placed: true) : null,
+    };
+
+    /// <summary>Scales a kit built from native skill data by a monster's filled-out modifier set once (a wild or
+    /// restored mercenary's owned kit, which is not passed through <see cref="Kit"/>). Use
+    /// <see cref="ApplyNativeConversion(MonsterAttack, int)"/> first when the kit has not yet had its own conversion.</summary>
+    public static IReadOnlyList<MonsterKitSkill> ScaleOwnedKit(IReadOnlyList<MonsterKitSkill> kit,
+        MonsterModEffects modifiers, byte level, double mapDamage = 1)
+    {
+        if (kit.Count == 0) return kit;
+        var result = new MonsterKitSkill[kit.Count];
+        for (int i = 0; i < kit.Count; i++)
+        {
+            var entry = kit[i];
+            var atk = entry.Attack;
+            result[i] = entry with
+            {
+                Attack = atk.ComboSteps is { Count: > 0 }
+                    ? MonsterCombos.ScaleComboAttack(atk, modifiers,
+                        c => ScaleWithMods(c, modifiers, level, mapDamage))
+                    : ScaleWithMods(atk, modifiers, level, mapDamage),
+            };
+        }
+        return result;
     }
 
     static bool KeepsCompanionUnshaped(SkillCatalog catalog, int effect)
@@ -1181,19 +1211,20 @@ public static class BossKits
         };
     }
 
-    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
-    public static MonsterAttack ApplyNativeConversion(MonsterAttack action)
+    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion. Converts the skill's
+    // physical-to-element once through the same monster hit pipeline (including the level conversion factor).
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action) => ApplyNativeConversion(action, 0);
+
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action, int level)
     {
         if (action.SkillPhysicalToFire == 0 && action.SkillPhysicalToCold == 0 && action.SkillPhysicalToLightning == 0)
             return action;
-        var conversion = new DamageConversion();
-        if (action.SkillPhysicalToFire > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Fire, action.SkillPhysicalToFire);
-        if (action.SkillPhysicalToCold > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Cold, action.SkillPhysicalToCold);
-        if (action.SkillPhysicalToLightning > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Lightning, action.SkillPhysicalToLightning);
-        return action with { Damage = action.Damage.Convert(conversion).Round() };
+        return action with
+        {
+            Damage = MonsterModEffects.None.Hit(action.Damage, level, action.SkillPhysicalToFire,
+                action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
+            SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+        };
     }
 
     // Words of an id that mark a piece another skill sets off (an impact, an explosion, a death effect, a ground), not
@@ -1323,17 +1354,13 @@ public static class BossKits
             return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
         if (effect == MercenaryVaalMoltenStrikeEffect)
-            return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))) };
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryScorchingRayTotemEffect && body)
             return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
                 StationaryAttack = true };
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
-                AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))) };
+                AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
         if (effect == MercenaryWildStrikeEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryFrostBladesEffect)
@@ -1371,23 +1398,9 @@ public static class BossKits
             return attack with { AreaAtSelf = true, AreaRadius = radius, Range = radius, Projectile = null };
         }
         if (effect == Game.MercenaryStaticStrikeEffect)
-            return attack with
-            {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
-                AreaRadius = 0,
-                Projectile = null,
-                Ranged = false,
-            };
+            return attack with { AreaRadius = 0, Projectile = null, Ranged = false };
         if (effect == Game.MercenaryImmolationEffect)
-            return attack with
-            {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
-                AreaRadius = 0,
-                Projectile = null,
-                Ranged = false,
-            };
+            return attack with { AreaRadius = 0, Projectile = null, Ranged = false };
         if (effect == Game.MercenaryFlameWallEffect)
             return attack with { Ranged = true, Projectile = null, Damage = DamagePacket.Empty,
                 AreaRadius = Game.FlameWallHalfWidth };
@@ -2108,6 +2121,7 @@ public static class BossKits
                 Ground = ground,
             };
             if (effect == Game.MercenaryBloodStormCallEffect
+                || catalog.EffectId(effect) == "StormCallAltMercenary"
                 || catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
             {
                 if (Game.StormCallStrikeOf(catalog, effect, level) is not { } strike) return null;
@@ -2552,6 +2566,7 @@ public static class BossKits
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
             CannotStun = Raw(Stat.CannotStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
+            GuaranteedAccuracy = Raw(Stat.GlobalAlwaysHit) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             StationaryAttack = stationarySummon,
             IsDischarge = isDischarge,

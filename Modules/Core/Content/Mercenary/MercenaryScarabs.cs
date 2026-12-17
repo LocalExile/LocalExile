@@ -153,6 +153,13 @@ public sealed partial class MercenaryModule
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
                     instanceOwned: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
+                    owned: kit.Count > 0
+                        ? (_, body) =>
+                        {
+                            if (body.Mods.Effects.Ids.Count > 0)
+                                body.SetKit(BossKits.ScaleOwnedKit(kit, body.Mods.Effects, area.Level));
+                        }
+                        : null,
                     ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), ownedKit: kit.Count > 0 ? kit : null,
                     shape: o => o with
                     {
@@ -210,8 +217,9 @@ public sealed partial class MercenaryModule
     }
 
     static async Task RestoreRolledActorSkills(Player player, uint id, SpawnedMonster body, MercenaryTables.Class kind,
-        MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn> equipment, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
+        MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
     {
+        equipment ??= [];
         if (rolledSkills.Count == 0 || body.Variety is not { } variety) return;
         var world = player.Instance.World;
         bool hasOrigin = world.MonsterOrigins.TryGetValue(id, out var origin);
@@ -225,7 +233,7 @@ public sealed partial class MercenaryModule
 
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         var kit = MercenaryActorSkills.RemapKit(
-            KitOf(player, variety, build, level, seed, equipment, rolledSkills, mapStats) ?? [], rolledSkills, encounter: true);
+            KitOf(player, variety, build, level, seed, equipment, rolledSkills, mapStats, body.Mods.Effects) ?? [], rolledSkills, encounter: true);
         var actorSkills = WithPortalOut(player, variety, level,
             MercenaryActorSkills.Build(player, variety, level, rolledSkills, encounter: true, kit, body.Mods.Effects)) ?? [];
         if (actorSkills.Count == 0) return;

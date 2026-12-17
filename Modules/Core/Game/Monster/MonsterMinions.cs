@@ -1,6 +1,8 @@
 using System.Net.Sockets;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 /// <summary>
 /// Minions a monster's skill brings, for any monster: what a SummonSpecificMonsters skill names
@@ -314,19 +316,34 @@ public static partial class Game
     }
 
     /// <summary>Takes summoned monsters out of the area (as a player's expired minion is: Golems.RemoveGolemLocked).</summary>
-    static async Task RetireSummonedMonsters(Player player,
+    static Task RetireSummonedMonsters(Player player, IReadOnlyCollection<uint> ids, string why) =>
+        RetireSummonedMonsters(player, player.Area, player.Instance, ids, why);
+
+    static async Task RetireSummonedMonsters(Player player, GameArea area, InstanceState? instance,
         IReadOnlyCollection<uint> ids, string why)
     {
         List<uint> gone = [];
         foreach (uint id in ids)
-            if (player.Area.Monsters.Remove(id, out var m))
+            if (area.Monsters.Remove(id, out var m))
             {
                 m.Dead = true; m.Life = 0; m.ActionGeneration++;
-                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                (instance ?? player.Instance)?.World.MonsterOrigins.TryRemove(id, out _);
                 gone.Add(id);
             }
-        foreach (uint id in gone)
-            await SendWorldRemoval(player, id, $"0x0013 summoned monster 0x{id:x} {why}");
+        if (gone.Count == 0) return;
+        var ownerInstance = instance ?? player.Instance;
+        var sender = ownerInstance is null ? null : AreaViewer(player, ownerInstance, area);
+        if (sender is not null)
+            foreach (uint id in gone)
+                await SendWorldRemoval(sender, id, $"0x0013 summoned monster 0x{id:x} {why}");
+        else
+            foreach (uint id in gone)
+            {
+                var remove = InstanceProtocol.RemoveObject(id);
+                void Record(GameArea world) => world.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, player);
+                if (area.Driven && !area.Owned) area.Defer(Record);
+                else Record(area);
+            }
     }
 
     /// <summary>The summoned monsters whose duration has run out leave (MonsterSummonInfo.Lifetime).</summary>

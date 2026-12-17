@@ -22,20 +22,33 @@ public static partial class Game
 
         internal void ReleaseMercenaryStaticBall(uint id, SpawnedMonster monster, MonsterAttack attack, (int X, int Y) at)
         {
-            var stats = GolemData.Skill(SkillsFor(Player), MercenaryStaticBallEffect, monster.Level).Stats;
+            var player = Player;
+            if (player.Instance is not { } instance) return;
+            var stats = GolemData.Skill(SkillsFor(player), MercenaryStaticBallEffect, monster.Level).Stats;
             long gap = BallLightningHitGap(stats.GetValueOrDefault(Stat.BallLightningTimeBetweenHitsMs),
                 stats.GetValueOrDefault(Stat.BallLightningProjectileSpeedAndHitFrequencyPlusPctFinal));
             double radius = attack.AreaRadius * monster.Effects.AreaScaleFactor;
-            var area = Player.Area;
-            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, id, monster)
-                && monster.Hostile;
+            var area = player.Area;
+            double startedAt = AreaTime(player);
+            bool Current() => MonsterAreaAlive(area, id, monster) && monster.Hostile;
             System.Diagnostics.Debug.Assert(gap > 0 && radius > 0);
-            ReleaseStaticBall(new(gap, (int)radius), at, Current, (centre, _, _) =>
+            // Area-owned: pulses and visual survive the initiating connection leaving the area.
+            MonsterAreaAfter(player, area, 0, async () =>
             {
-                ushort sequence = monster.NextSequence();
-                var peers = AreaPlayers(Player).ToArray();
-                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, monster, attack,
-                    centre, radius, sequence, coverage: target => MeleeArcSight(peer, centre, target), current: Current))));
+                if (!Current()) return;
+                await SpawnMonsterEffectObject(player, instance, area, at, StaticBallLightningArt, BallLightningLifetime);
+                double gapSeconds = gap / (double)ProjectileRuntime.QuantaPerSecond;
+                for (double due = startedAt + gapSeconds; due <= startedAt + BallLightningLifetime; due += gapSeconds)
+                {
+                    var view = AreaViewer(player, instance, area);
+                    if (view is null) return;
+                    double wait = due - AreaTime(view);
+                    if (wait > 0) await AreaClockDelay(area, wait);
+                    if (!Current()) return;
+                    ushort sequence = monster.NextSequence();
+                    await Task.WhenAll(AreaPlayersIn(instance, area).Select(peer => MonsterPeerAreaHit(peer, area, id, monster,
+                        attack, at, radius, sequence, coverage: target => MeleeArcSight(peer, at, target), current: Current)));
+                }
             });
         }
 

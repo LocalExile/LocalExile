@@ -1495,12 +1495,50 @@ public static partial class MonsterSkills
 
     sealed class Buffs
     {
-        public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
+        public readonly List<(ushort Buff, ushort Row, uint Caster, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
         public (int X, int Y) TrailAt;
         public double TrailUntil;
         public double TrailSeconds;
     }
-    static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+    // RuleTable so a module unload drops the entries; the area buff rows and BuffStats are cleared explicitly on
+    // death and unload (infinite self-buffs such as Aegis and Tempest Shield have no finite EndBuff).
+    static readonly RuleTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+
+    /// <summary>Clears a monster's self-buffs and their presentation rows (death or re-kit): a dead or reloaded
+    /// monster keeps no stale BuffStats, active entry or client buff row.</summary>
+    internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
+        foreach (var buff in buffs.Active)
+            if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
+        buffs.Active.Clear();
+        monster.BuffStats = null;
+        MonsterBuffs.Remove(monster);
+    }
+
+    /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to
+    /// clients and clears BuffStats left on actors that outlive the module. RuleTables.Empty follows.</summary>
+    internal static void RemoveMonsterSelfBuffsOnUnload()
+    {
+        List<(SpawnedMonster Monster, Buffs Buffs)> all = [];
+        foreach (var (monster, buffs) in MonsterBuffs) all.Add((monster, buffs));
+        foreach (var (monster, buffs) in all)
+        {
+            if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
+            {
+                void Remove(GameArea world)
+                {
+                    foreach (var buff in buffs.Active)
+                        if (buff.Row > 0) world.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
+                }
+                if (area.Driven && !area.Owned) area.Defer(Remove);
+                else Remove(area);
+            }
+            buffs.Active.Clear();
+            monster.BuffStats = null;
+        }
+        MonsterBuffs.Clear();
+    }
 
     const double ArcticTrailRadius = 5;
     static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
@@ -1567,7 +1605,7 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.Stats, until, effect));
+        buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
         if (effect == HailrakeArcticArmour)
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
@@ -1601,10 +1639,12 @@ public static partial class MonsterSkills
     static async Task EndBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
     {
         await AreaDelay(player, use.Seconds);
+        var entry = buffs.Active.Find(b => b.Buff == buff);
         buffs.Active.RemoveAll(b => b.Buff == buff);
-        m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
-        if (use.BuffRow > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
-            player.Area.Buffs.Clear(id, use.BuffRow, caster, tag: buff);
+        m.BuffStats = buffs.Active.Count == 0 ? null : Sum(buffs.Active.Select(b => b.Stats));
+        ushort row = entry.Row != 0 ? entry.Row : use.BuffRow;
+        if (row > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
+            player.Area.Buffs.Clear(id, row, entry.Caster != 0 ? entry.Caster : caster, tag: buff);
     }
 
     static Dictionary<uint, int> Sum(IEnumerable<IReadOnlyDictionary<uint, int>> all)

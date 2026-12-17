@@ -69,35 +69,42 @@ public static partial class Game
     static async Task ReleaseMercenarySnakingFissure(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         ushort sequence, (int X, int Y) start, (int X, int Y) aim)
     {
+        if (player.Instance is not { } instance) return;
         var area = player.Area;
+        var layout = player.Layout;
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, MercenarySnakingFissureEffect, monster.Level).Stats;
         int Own(uint stat) => stats.GetValueOrDefault(stat);
         int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + monster.Effects[stat]);
-        double body = SkillArea.Radius(10, Get, spell: false) * monster.Effects.AreaScaleFactor;
-        double blast = SkillArea.Radius(14, Get, spell: false) * monster.Effects.AreaScaleFactor;
+        // The monster's area increase is applied once, by AreaScaleFactor; SkillArea.Radius already reads the
+        // skill's own area stat from Own.
+        double body = SkillArea.Radius(10, Own, spell: false) * monster.Effects.AreaScaleFactor;
+        double blast = SkillArea.Radius(14, Own, spell: false) * monster.Effects.AreaScaleFactor;
         double speed = SnakingFissureSpeed * Math.Max(.01, 1 + Get(Stat.VolcanicFissureSpeedPlusPct) / 100d);
         int additional = Math.Max(0, Own(Stat.VaalVolcanicFissureCrackRepeatCount));
-        var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-            Own(Stat.SkillPhysicalDamagePctToConvertToFire)));
-        attack = attack with { Damage = damage };
+        // The kit already applied the skill's physical-to-fire conversion once (BossKits.ApplyNativeConversion /
+        // ScaleAttack); consume attack.Damage as converted.
         ushort? actionHash = catalog.ActionHash(MercenarySnakingFissureEffect);
         var end = SnakingFissureEnd(player, start, aim);
-        bool Current(Player peer) => ReferenceEquals(peer.Area, area) && MonsterPresent(peer, id, monster);
+        bool Current(Player peer) => ReferenceEquals(peer.Area, area) && MonsterAreaAlive(area, id, monster);
         bool Visible((int X, int Y) from, (int X, int Y) at) =>
-            player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(from, at, sight, 1);
+            layout.Sight is not { } sight || !ClientPathfinder.LineBelow(from, at, sight, 1);
+        Player? View() => AreaViewer(player, instance, area);
+        bool Alive() => MonsterAreaAlive(area, id, monster);
 
         System.Diagnostics.Debug.Assert(blast >= body && speed > 0);
-        for (int leg = 0; leg <= additional && Current(player); leg++)
+        for (int leg = 0; leg <= additional && Alive(); leg++)
         {
-            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+            var peers = AreaPlayersIn(instance, area).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
             HashSet<uint> eligible = [];
             List<(int X, int Y)> points = [];
-            await SendWorldBatch(player, [], _ =>
+            var view = View();
+            if (view is null) return;
+            await SendWorldBatch(view, [], _ =>
             {
-                if (!Current(player)) return null;
-                eligible = MercenaryCombatTargets(peers, area, monster, AreaTime(player)).Select(t => t.Id).ToHashSet();
-                points = SnakingFissurePath(player, start, end);
+                if (!Alive()) return null;
+                eligible = MercenaryCombatTargets(peers, area, monster, AreaTime(view)).Select(t => t.Id).ToHashSet();
+                points = SnakingFissurePath(view, start, end);
                 return null;
             });
             if (points.Count < 2) return;
@@ -105,20 +112,22 @@ public static partial class Game
             {
                 double length = Dist(points[0], points[1]);
                 if (points.Count == 3) length += Dist(points[1], points[2]);
-                await SendWorldRecord(player, id, InstanceProtocol.ActionUpdate(id, action, attack.SkillId, sequence,
-                    SnakingFissureUpdate(points, length), detachId: SnakingFissureDetachId), null, still: () => Current(player));
+                view = View();
+                if (view is null) return;
+                await SendWorldRecord(view, id, InstanceProtocol.ActionUpdate(id, action, attack.SkillId, sequence,
+                    SnakingFissureUpdate(points, length), detachId: SnakingFissureDetachId), null, still: Alive);
             }
 
             HashSet<uint> contacted = [];
             async Task Hit((int X, int Y) from, (int X, int Y) at, double radius)
             {
-                foreach (var peer in peers)
+                foreach (var peer in AreaPlayersIn(instance, area))
                     await MonsterPeerAreaHit(peer, area, id, monster, attack with { AreaRadius = radius },
                         at, radius, sequence, pathFrom: from, hitOnce: contacted, coverage: target => Visible(at, target),
                         current: () => Current(peer), targets: eligible);
             }
 
-            double scheduled = AreaTime(player);
+            double scheduled = AreaTime(view ?? player);
             for (int segment = 1; segment < points.Count; segment++)
             {
                 var from = points[segment - 1];
@@ -129,9 +138,11 @@ public static partial class Game
                 for (int step = 1; step <= steps; step++)
                 {
                     double fraction = step / (double)steps;
-                    double delay = scheduled + seconds * fraction - AreaTime(player);
-                    if (delay > 0) await AreaDelay(player, delay);
-                    if (!Current(player)) return;
+                    var sender = View();
+                    if (sender is null) return;
+                    double delay = scheduled + seconds * fraction - AreaTime(sender);
+                    if (delay > 0) await AreaClockDelay(area, delay);
+                    if (!Alive()) return;
                     var at = ((int)Math.Round(from.X + (to.X - from.X) * fraction),
                         (int)Math.Round(from.Y + (to.Y - from.Y) * fraction));
                     await Hit(previous, at, body);
@@ -141,33 +152,37 @@ public static partial class Game
             }
             var lastBlast = new HashSet<uint>();
             await Hit(end, end, blast);
-            if (leg == additional || !Current(player)) break;
-            await SendWorldBatch(player, [], _ =>
+            if (leg == additional || !Alive()) break;
+            view = View();
+            if (view is null) return;
+            await SendWorldBatch(view, [], _ =>
             {
-                if (Current(player))
-                    foreach (var target in MercenaryCombatTargets(peers, area, monster, AreaTime(player)))
+                if (Alive())
+                    foreach (var target in MercenaryCombatTargets(peers, area, monster, AreaTime(view)))
                         if (contacted.Contains(target.Id) && Dist(end, target.Position) <= blast && Visible(end, target.Position))
                             lastBlast.Add(target.Id);
                 return null;
             });
 
-            await AreaDelay(player, SnakingFissureContinuation);
+            await AreaClockDelay(area, SnakingFissureContinuation);
             start = end;
-            await SendWorldBatch(player, [], _ =>
+            view = View();
+            if (view is null) return;
+            await SendWorldBatch(view, [], _ =>
             {
-                if (!Current(player)) return null;
-                end = MercenaryCombatTargets(peers, area, monster, AreaTime(player))
+                if (!Alive()) return null;
+                end = MercenaryCombatTargets(peers, area, monster, AreaTime(view))
                     .Where(t => !lastBlast.Contains(t.Id) && t.Position != start && Dist(start, t.Position) <= SnakingFissureRange)
                     .OrderBy(t => Dist(start, t.Position)).ThenBy(t => t.Id).Select(t => t.Position)
-                    .FirstOrDefault(at => SnakingFissureEnd(player, start, at) == at, start);
-                if (end == start) end = SnakingFissureFallback(player, start, blast);
+                    .FirstOrDefault(at => SnakingFissureEnd(view, start, at) == at, start);
+                if (end == start) end = SnakingFissureFallback(view, start, blast);
                 return null;
             });
             if (end == start)
             {
-                if (actionHash is ushort lastAction)
-                    await SendWorldRecord(player, id, InstanceProtocol.ActionUpdate(id, lastAction, attack.SkillId, sequence,
-                        SnakingFissureUpdate([], 0), detachId: SnakingFissureDetachId), null, still: () => Current(player));
+                if (actionHash is ushort lastAction && View() is { } sender)
+                    await SendWorldRecord(sender, id, InstanceProtocol.ActionUpdate(id, lastAction, attack.SkillId, sequence,
+                        SnakingFissureUpdate([], 0), detachId: SnakingFissureDetachId), null, still: Alive);
                 return;
             }
         }

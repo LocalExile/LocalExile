@@ -11,17 +11,26 @@ public static partial class Game
     static async Task RunMercenaryFlameblast(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         int action, ushort sequence, double startedAt, double stageSeconds, (int X, int Y) centre)
     {
+        if (player.Instance is not { } instance) return;
+        var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryFlameblastEffect, monster.Level).Stats;
         int maximum = MercenaryFlameblastStages(player, monster);
         double areaScale = monster.Effects.AreaScaleFactor;
+        bool AnyPeerInArea()
+        {
+            foreach (var peer in AreaPlayersIn(instance, area))
+                if (!peer.Paused && peer.PlayerLife > 0 && !InGracePeriod(peer)
+                    && Dist(centre, peer.Walk.Position(AreaTime(peer))) <= attack.AreaRadius * areaScale) return true;
+            return false;
+        }
         int stages = 0;
         while (stages < maximum)
         {
-            if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + (stages + 1) * stageSeconds))
-                return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
+                startedAt + (stages + 1) * stageSeconds))) return;
             stages++;
-            // shortcut: release if the aimed target escapes the full area, until native AI timing is available.
-            if (Dist(centre, player.Walk.Position(AreaTime(player))) > attack.AreaRadius * areaScale) break;
+            // shortcut: release if no live peer remains in the full area, until native AI timing is available.
+            if (!AnyPeerInArea()) break;
         }
         if (!await SendMonsterAction(player, id, monster, action, () =>
         {
@@ -34,6 +43,11 @@ public static partial class Game
         double radius = SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true) * areaScale;
         var explosion = attack with { Damage = attack.Damage.Scale(hit),
             DamagingAilmentFactor = attack.DamagingAilmentFactor * (hit > 0 ? ailments / hit : 1) };
+        // The target may have left after the last wait; resolve a live viewer for the release, and if none remains
+        // still finish the channel for clients that can see it.
+        var sender = AreaViewer(player, instance, area);
+        if (sender is null) return;
+        player = sender;
         await MonsterAreaHit(player, id, monster, explosion, action, centre, radius, sequence);
     }
 
