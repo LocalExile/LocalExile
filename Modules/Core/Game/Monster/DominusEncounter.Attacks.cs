@@ -141,7 +141,7 @@ public static partial class DominusEncounter
                 return;
             }
 
-            if (chosen == 0) chosen = LightningSoulsSkill;
+            if (chosen == 0) return;
             await CastP1Skill(runner, bossId, boss, target, chosen, now);
         }
 
@@ -252,12 +252,12 @@ public static partial class DominusEncounter
         // Runs synchronously inside TakeDamageLocked (no awaits, no Gate).
         void OnPopeFirstLethal(SpawnedMonster m)
         {
-            p1DeathPending = true;
             p1KillerId = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
             m.DamageImmune = true;
             m.ScriptHeld = true;
             m.BusyUntil = double.PositiveInfinity;
             m.ActionGeneration++;
+            p1DeathPending = true;
         }
 
         async Task StepPopeDeathTeleport(Player runner, uint bossId, SpawnedMonster boss, double now)
@@ -407,8 +407,6 @@ public static partial class DominusEncounter
         async Task CastChillingBond(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) aim, double now)
         {
             var bond = ChillingBond(SkillsFor(runner), boss.Level, nextBondVariant++ % ChillingBondVariants);
-            // shortcut: 16 s recast and ring formation are estimated (server .ais not in client assets).
-            cooldowns[FirstChillingBond] = now + Math.Max(bond.Seconds + 4.0, 16.0);
             if (bond.Count < 2 || bond.Seconds <= 0) return;
 
             var pos = boss.Walk.Position(now);
@@ -417,18 +415,23 @@ public static partial class DominusEncounter
             boss.Walk.Order(pos.X, pos.Y, now);
             boss.BusyUntil = now + 1.1 + runner.LockstepActionTail;
             var actor = ActionActor(runner);
-            await SendMonsterAction(actor, bossId, boss, gen,
+            bool sent = await SendMonsterAction(actor, bossId, boss, gen,
                 () => MonsterNativeCombatCues.StartRigClip(bossId, PopeSpellRaiseClip, 1.75f, pos, aim),
                 $"0x01b2 Dominus 0x{bossId:x} casts Chilling Bond (variant {nextBondVariant}, {bond.Count} totems)");
+            if (!sent || stopped || p1Cleaned) return;
+            // shortcut: 16 s recast and ring formation are estimated (server .ais not in client assets).
+            cooldowns[FirstChillingBond] = now + Math.Max(bond.Seconds + 4.0, 16.0);
 
             totemsEndAt = now + bond.Seconds;
             beamStats = bond.BeamStats;
             double startAngle = AreaRng(runner).NextDouble() * Math.Tau;
             for (int i = 0; i < bond.Count; i++)
             {
+                if (stopped || p1Cleaned) return;
                 var spot = RingSpot(runner, aim, startAngle + i * Math.Tau / bond.Count, 14);
                 await SpawnBondTotem(runner, boss.Level, spot, bossId, boss);
             }
+            if (stopped || p1Cleaned) return;
             // Link on next sample after totems wake so the client binds Beam endpoints cleanly.
             pendingBondReach = bond.Range;
             bondLinkAt = now + ChillingBondLinkDelay;
@@ -766,7 +769,7 @@ public static partial class DominusEncounter
                 }
             }
 
-            if (chosen == 0) chosen = dist <= 18 ? DemonMeleeSkill : DemonProjectileSkill;
+            if (chosen == 0) return;
             await CastP2Skill(runner, bossId, boss, target, chosen, now);
         }
 
@@ -926,7 +929,9 @@ public static partial class DominusEncounter
                     $"0x01b0 DominusGrab pulls player 0x{p.Id:x} to {pullCell}",
                     atGate: () =>
                     {
-                        if (!CurrentGameWork || stopped || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+                        if (!CurrentGameWork || stopped || p.Closed || p.LeavingArea || p.PendingTransfer is not null
+                            || p.RageRetired || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)
+                            || !Alive(grab.Boss) || grab.Boss.ActionGeneration != grab.Generation)
                             return null;
                         double at = AreaTime(p);
                         Interlocked.Increment(ref p.ActionCount);

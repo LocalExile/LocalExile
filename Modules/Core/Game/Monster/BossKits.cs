@@ -1318,6 +1318,15 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == 1530 && catalog.MonsterProjectile(effect) is { } dragonFireball)
+            return attack with
+            {
+                Ranged = true,
+                Range = Math.Max(attack.Range, 45),
+                Projectile = dragonFireball,
+                ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, dragonFireball),
+            };
         if (effect == ExileLightningStrikeEffect)
             return attack with
             {

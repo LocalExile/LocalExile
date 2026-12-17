@@ -154,13 +154,6 @@ public static partial class DominusEncounter
             new("Metadata/Projectiles/LightningSoul", 1000, Lobbed: false, 2) { AnimationKey = "CastFast" };
         SkillCatalog.MonsterProjectileOverrides[DemonProjectileSkill] =
             new("Metadata/Projectiles/DominusBloodBall", 750, Lobbed: true, 2) { AnimationKey = "SpellProjectile" };
-        // Kali the Crazed / Tentacle Miscreation geometry projectiles (Projectiles[730] speed 1800, GeometryProjectiles[21/22]).
-        var tentacle = new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/FemaleDemonRangedGeometryProjectile",
-            1800, Lobbed: false, 1) { AnimationKey = "Snipe" };
-        SkillCatalog.MonsterProjectileOverrides[MonsterCandidateCues.TentacleProjLeft] = tentacle;
-        SkillCatalog.MonsterProjectileOverrides[MonsterCandidateCues.TentacleProjRight] = tentacle;
-        SkillCatalog.MonsterProjectileOverrides[MonsterCandidateCues.TentacleProjLeftAhead] = tentacle;
-        SkillCatalog.MonsterProjectileOverrides[MonsterCandidateCues.TentacleProjRightAhead] = tentacle;
         // Draconarius Wilhelm Flamebrand's DragonFireballStrike (GrantedEffectStatSets[1542]: 4 additional projectiles, 70° spread).
         SkillCatalog.MonsterProjectileOverrides[1530] =
             new("Metadata/Projectiles/DragonFireball", 1040, Lobbed: false, 1)
@@ -444,16 +437,15 @@ public static partial class DominusEncounter
             else if (p1CombatActive && p1BossId != 0 && area.Monsters.TryGetValue(p1BossId, out var p1) && Alive(p1) && !p1.EntranceGrace)
                 (bossId, boss) = (p1BossId, p1);
             if (boss is null || boss.Variety is not { BossHealthBar: true } v || boss.States is not { } states) return;
-            if (states.IndexOf("boss_life_bar") < 0 || !MonsterShown(viewer, bossId) || MonsterAsleep(viewer, bossId)) return;
             int smIdx = v.StateMachineComponentIndex;
-            if (smIdx < 0) return;
-            var next = states.Set("boss_life_bar", 1).Set("aggro", 1);
-            boss.States = next;
+            int barIdx = states.IndexOf("boss_life_bar");
+            if (barIdx < 0 || smIdx < 0 || !MonsterShown(viewer, bossId) || MonsterAsleep(viewer, bossId)) return;
+            bool alreadyShown = states.TryGet("boss_life_bar", out int barValue) && barValue == 1
+                && states.Overridden.Contains(barIdx);
+            StateMachineData next = alreadyShown ? states : states.Set("boss_life_bar", 1).Set("aggro", 1);
+            if (!alreadyShown) boss.States = next;
             boss.BossBarShown = true;
             BossBars(viewer).Add(bossId);
-            if (viewer.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin)
-                && !Equals(origin.Object.StateMachine, next))
-                viewer.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { StateMachine = next } };
             bool send;
             lock (barViewers)
             {
@@ -466,6 +458,9 @@ public static partial class DominusEncounter
                 send = barViewers.Add(viewer);
             }
             if (!send) return;
+            if (viewer.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin)
+                && !ReferenceEquals(origin.Object.StateMachine, next))
+                viewer.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { StateMachine = next } };
             await Private(viewer, () => SendWorldRecord(viewer, bossId,
                 InstanceEntities.StateMachineUpdate(bossId, (byte)smIdx, next),
                 $"0x02bc {boss.Label} 0x{bossId:x} StateMachine: boss_life_bar 1, aggro 1"));
@@ -474,7 +469,6 @@ public static partial class DominusEncounter
         public void StopAndClear(InstanceWorld world)
         {
             stopped = true;
-            CancelPendingAttacks();
             Player[] held;
             lock (beamed) { held = [.. beamed]; beamed.Clear(); beamFailed.Clear(); }
             foreach (var p in held) _ = p.Frames.Run(() => ReleaseOnUnload(p, beamHolder));
@@ -488,6 +482,8 @@ public static partial class DominusEncounter
 
             void Retire(GameArea current)
             {
+                // Off the gate the unload only sets stopped; a tick may still be mutating these lists.
+                CancelPendingAttacks();
                 foreach (var link in bondLinks)
                     current.Delta.RemoveSharedObject(link.Id, InstanceProtocol.RemoveObject(link.Id));
                 bondLinks.Clear();
@@ -571,7 +567,8 @@ public static partial class DominusEncounter
 
         public async Task OpenScionCage(Player player)
         {
-            if (ClientHasQuestFlag(player, ScionUnlockedFlag)) return;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                || ClientHasQuestFlag(player, ScionUnlockedFlag)) return;
             await SetQuestFlags(player, [ScionUnlockedFlag]);
             UnlockAccountScion(player);
             var previousView = Program.ViewOf.Value;
