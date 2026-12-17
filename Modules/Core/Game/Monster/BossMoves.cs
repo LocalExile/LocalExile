@@ -70,6 +70,15 @@ public static partial class BossMoves
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 
+    /// <summary>The barrage a skill fires, or null for a single shot (kept for compiled callers).</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
+    {
+        if (effect == 2361
+            && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
+            return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
+        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
+    }
+
     static readonly ConcurrentDictionary<int, bool> SequentialBarrages = new();
 
     public static bool IsSequentialBarrage(SkillCatalog catalog, int effect) =>
@@ -78,6 +87,10 @@ public static partial class BossMoves
 
     public static bool IsBarrage(SkillCatalog catalog, int effect, int level) =>
         IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect, level, 1) is not null;
+
+    /// <summary>Kept for compiled callers.</summary>
+    public static bool IsBarrage(SkillCatalog catalog, int effect) =>
+        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
 
     public const int GreustSpearBarrageEffect = 5623;
     public const int ForemanGroundSlamEffect = 6038;

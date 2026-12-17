@@ -1374,8 +1374,11 @@ public static partial class MonsterSkills
         }
     }
 
+    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt) =>
+        CycloneDestination(player, m, from, playerAt, whirl: false);
+
     public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt,
-        bool whirl = false)
+        bool whirl)
     {
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y;
         double d = Math.Sqrt(dx * dx + dy * dy);
