@@ -2138,7 +2138,7 @@ public static partial class Game
                 GainArcaneSurgeLocked(player, acceptedAt);
             // Also the Labyrinth hazard totem's aura (MapLabyrinthTotems): a share of life and energy shield, through the same self hit.
             int physical = (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) ?? 0)
-                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) : 0);
+                + (activated ? MapLabyrinthTotems.MovementDamage(player, acceptedAt) + BindingRelicDamage(player, acceptedAt) : 0);
             if (physical > 0)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
@@ -4661,6 +4661,28 @@ public static partial class Game
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
             player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now));
+    }
+
+    static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();
+
+    static int BindingRelicDamage(Player player, double at)
+    {
+        if (!BindingRelics.TryGetValue(player.Area, out var ids)) return 0;
+        var here = player.Walk.Position(at);
+        bool affected = false;
+        for (int i = ids.Count - 1; i >= 0; i--)
+        {
+            if (!player.Area.Monsters.TryGetValue(ids[i], out var relic)
+                || relic is not { Dead: false, Life: > 0, Hostile: true, Variety.Row: 2675 })
+            {
+                ids.RemoveAt(i);
+                continue;
+            }
+            var pos = relic.Walk.Position(at);
+            double dx = pos.X - here.X, dy = pos.Y - here.Y;
+            if (dx * dx + dy * dy <= 24 * 24) affected = true;
+        }
+        return affected ? (int)(player.PlayerMaxLife / 5) : 0;
     }
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,

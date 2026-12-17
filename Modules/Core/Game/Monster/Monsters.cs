@@ -1488,6 +1488,7 @@ public static partial class Game
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (variety.Row == 2675) BindingRelics.GetValue(player.Area, _ => new()).Add(id);
                     if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
                     InitMonsterAegisLocked(player, id, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
