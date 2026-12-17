@@ -111,7 +111,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Detonate Dead, Frost Blades of Katabasis chilled ground, Chain Hook of Angling pulls, Stone Golem Safeguarding
   ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
   Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
-  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms, Hardcore Petrified Blood cleanup,
+  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms (including the attached
+  Berserking effect), Hardcore Petrified Blood cleanup,
   overlapping banner selection, Animate Weapon Lingering Blades, tattoo source-lifetime reconciliation, banner/Divine
   Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
   Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.

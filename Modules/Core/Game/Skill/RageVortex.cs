@@ -163,6 +163,7 @@ public static partial class Game
 
             var effect = new EffectObject(origin.X, origin.Y, "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao")
             {
+                Parent = followsPlayer ? Player.Id : 0,
                 Flags0 = EffectObject.FixedRotation,
                 Scale = radius / 20f,
             };
