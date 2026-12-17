@@ -7,8 +7,19 @@ public static partial class Game
         public HashSet<SpawnedMonster> Current = [];
         public string? Curse;
         public bool Recovered;
+        // "Summoned Skitterbots' Auras affect you as well as Enemies": what the owner has from this bot
+        public SkitterHex? OwnerHex;
+        public double OwnerMagnitude, OwnerUntil;
     }
     static readonly RuleTable<GolemState.Golem, SkitterAuraState> SkitterAuras = new();
+
+    // The bot's ailment; none for the Scorching one, whose Scorch is an alternate ailment.
+    static MonsterElementalAilments.Kind? SkitterAilment(GolemState.Golem fighter) => fighter.Definition.Kind switch
+    {
+        "SkitterCold" => MonsterElementalAilments.Kind.Chill,
+        "SkitterLightning" => MonsterElementalAilments.Kind.Shock,
+        _ => null,
+    };
 
     static SkitterHex? SkitterHexFor(Player player, bool cold)
     {
@@ -28,10 +39,11 @@ public static partial class Game
         return null;
     }
 
-    static bool SkitterAuraCovers(GolemState.Golem fighter, SpawnedMonster monster, MonsterElementalAilments.Kind ailment, double now) =>
+    static bool SkitterAuraCovers(GolemState.Golem fighter, SpawnedMonster monster, double now) =>
         SkitterAuras.TryGetValue(fighter, out var state) && state.Curse is { } curse
             ? monster.Curses.All.ContainsKey((fighter.Id, curse))
-            : monster.Ailments.Magnitude(ailment, now) > 0;
+            : SkitterAilment(fighter) is { } ailment ? monster.Ailments.Magnitude(ailment, now) > 0
+            : monster.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0;
 
     static int SkitterHexRadius(Player player, SkitterHex hex)
     {
@@ -45,9 +57,9 @@ public static partial class Game
 
     static void SkitterAuraTickLocked(Player player, GolemState.Golem fighter, double now)
     {
-        bool cold = fighter.Definition.Kind == "SkitterCold";
-        var ailment = cold ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
-        var hex = SkitterHexFor(player, cold);
+        var ailment = SkitterAilment(fighter);
+        bool cold = ailment == MonsterElementalAilments.Kind.Chill;
+        var hex = ailment is null ? null : SkitterHexFor(player, cold);
         var state = SkitterAuras.GetOrCreateValue(fighter);
         if (state.Curse != hex?.Effect)
         {
@@ -62,6 +74,7 @@ public static partial class Game
         var at = fighter.Monster.Walk.Position(now);
         int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
         bool coldTaken = cold && AilmentStat(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
+        var scorch = AlternateAilmentOf(AlternateKind.Scorch);
         bool freshCurse = false;
         foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
         {
@@ -74,8 +87,15 @@ public static partial class Game
                     RemoveEmittedHex(monster, fighter.Id, hex.Effect, now);
                 else if (!wasCursed) freshCurse = true;
             }
-            else monster.Ailments.ApplyAura(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
-                stated: null, coldTakenFromChill: coldTaken);
+            else if (ailment is { } elemental)
+                monster.Ailments.ApplyAura(elemental, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
+                    stated: null, coldTakenFromChill: coldTaken);
+            else
+            {
+                double magnitude = monster.EntranceGrace ? 0 : SkitterScorch(scorch, AilmentStat, n => monster.Effects[n]);
+                if (magnitude <= 0) continue;
+                monster.RuleAilments.Hold((int)scorch.Kind, fighter.Id, now, now + .5, magnitude, player.Id);
+            }
             state.Current.Add(monster);
         }
         if (freshCurse && !state.Recovered)
@@ -87,18 +107,83 @@ public static partial class Game
             if (!state.Current.Contains(monster)) RemoveSkitterAura(fighter, monster, state.Curse, now);
         (state.Covered, state.Current) = (state.Current, state.Covered);
         state.Current.Clear();
+        SkitterOwnerTickLocked(player, fighter, state, hex, Dist(player.Walk.Position(now), at) <= radius, now);
     }
+
+    static double SkitterScorch(AlternateAilment scorch, Func<uint, int> bot, Func<uint, int> target) =>
+        CannotInflictAlternate(scorch, bot) || AlternateImmune(scorch, target) ? 0
+            : Math.Min(scorch.Cap, Math.Floor(scorch.WithoutHit * AlternateEffectModifier(scorch, bot, target)));
+
+    // The aura on the bot's own player, held half a second at a time, so that a bot that stops leaves nothing behind.
+    static void SkitterOwnerTickLocked(Player player, GolemState.Golem fighter, SkitterAuraState state, SkitterHex? hex, bool inRange, double now)
+    {
+        bool reached = inRange && SkitterAurasReachOwner(player);
+        state.OwnerHex = reached ? hex : null;   // put on the player with their own curse auras (StepSelfCurseAuras)
+        if (!reached || hex is not null)
+        {
+            ReleaseSkitterOwnerLocked(player, fighter, state, now);
+            return;
+        }
+        var stats = PlayerStatValues(player);
+        int Bot(uint stat) => SkitterAilmentStat(fighter, stat);
+        double magnitude;
+        if (SkitterAilment(fighter) is { } ailment)
+        {
+            // The effect on the player is applied where the ailment is held.
+            bool chill = ailment == MonsterElementalAilments.Kind.Chill;
+            magnitude = (chill ? 10 : 15) * Math.Max(0, 1 + Bot(chill ? Stat.VirtualChillEffectPlusPct : Stat.VirtualShockEffectPlusPct) / 100d)
+                * Math.Max(0, 1 + Bot(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100d);
+        }
+        else magnitude = SkitterScorch(AlternateAilmentOf(AlternateKind.Scorch), Bot, stats.GetValueOrDefault);
+        if (magnitude == state.OwnerMagnitude && state.OwnerUntil > now + .25) return;
+        bool renewing = state.OwnerMagnitude > 0 && state.OwnerUntil > now;
+        if (magnitude <= 0 || !renewing && !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, stats.GetValueOrDefault, now))
+        {
+            ReleaseSkitterOwnerLocked(player, fighter, state, now);
+            return;
+        }
+        bool changed = magnitude != state.OwnerMagnitude || !renewing;
+        (state.OwnerMagnitude, state.OwnerUntil) = (magnitude, now + .5);
+        HoldSkitterOwnerLocked(player, fighter, magnitude, now + .5, now);
+        if (changed && SkitterAilment(fighter) is null) MarkPlayerAlternateAilmentStats(player, AlternateKind.Scorch);
+    }
+
+    static void HoldSkitterOwnerLocked(Player player, GolemState.Golem fighter, double magnitude, double until, double now)
+    {
+        if (SkitterAilment(fighter) is not { } ailment)
+        {
+            player.RuleAilments.Hold((int)AlternateKind.Scorch, fighter.Id, now, until, magnitude);
+            return;
+        }
+        var kind = ailment == MonsterElementalAilments.Kind.Chill ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;
+        ApplyPlayerAilmentsLocked(player, now, ailments => ailments.HoldNonDamaging(kind,
+            Stat.SummonedSkitterbotsAurasAlsoAffectYou, magnitude, until, now, PlayerStatValues(player).GetValueOrDefault));
+    }
+
+    static void ReleaseSkitterOwnerLocked(Player player, GolemState.Golem fighter, SkitterAuraState state, double now)
+    {
+        if (state.OwnerMagnitude <= 0) return;
+        bool held = state.OwnerUntil > now;
+        (state.OwnerMagnitude, state.OwnerUntil) = (0, 0);
+        if (held) HoldSkitterOwnerLocked(player, fighter, 0, now, now);
+        if (SkitterAilment(fighter) is null) MarkPlayerAlternateAilmentStats(player, AlternateKind.Scorch);
+    }
+
+    static bool SkitterAurasReachOwner(Player player) =>
+        CharacterPlayerStats(player).GetValueOrDefault(Stat.SummonedSkitterbotsAurasAlsoAffectYou) != 0
+        && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !InTown(player) && !InGracePeriod(player);
 
     static void RemoveSkitterAura(GolemState.Golem bot, SpawnedMonster monster, string? curse, double now)
     {
         if (curse is not null) RemoveEmittedHex(monster, bot.Id, curse, now);
-        else monster.Ailments.RemoveAura(bot.Definition.Kind == "SkitterCold"
-            ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock, bot.Id);
+        else if (SkitterAilment(bot) is { } ailment) monster.Ailments.RemoveAura(ailment, bot.Id);
+        else monster.RuleAilments.Release((int)AlternateKind.Scorch, bot.Id);
     }
 
-    static void ClearSkitterAuraLocked(GolemState.Golem fighter, double now)
+    static void ClearSkitterAuraLocked(Player player, GolemState.Golem fighter, double now)
     {
         if (!SkitterAuras.TryGetValue(fighter, out var state)) return;
+        ReleaseSkitterOwnerLocked(player, fighter, state, now);
         foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse, now);
         SkitterAuras.Remove(fighter);
     }

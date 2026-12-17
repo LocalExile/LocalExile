@@ -24,7 +24,7 @@ public static partial class Game
     public static bool GolemIgnoresDots(GolemState.Golem golem) => golem.Monster.Invulnerable || GolemUndamageableKind(golem);
 
     static bool GolemUndamageableKind(GolemState.Golem golem) =>
-        !golem.Definition.IsGolem && golem.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning";
+        !golem.Definition.IsGolem && golem.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire";
 
     static bool GolemHasDots(GolemState.Golem golem) =>
         !golem.Monster.Ignites.Idle || !golem.Monster.Bleeds.Idle || !golem.Monster.Poisons.Idle
