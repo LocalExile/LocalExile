@@ -1319,6 +1319,15 @@ public static class BossKits
             double radius = SkillArea.Radius(Game.ShockNovaRadius, Get, spell: true);
             return attack with { AreaAtSelf = true, AreaRadius = radius, Range = radius, Projectile = null };
         }
+        if (effect == Game.MercenaryStaticStrikeEffect)
+            return attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+                AreaRadius = 0,
+                Projectile = null,
+                Ranged = false,
+            };
         if (effect == Game.MercenaryImmolationEffect)
             return attack with
             {

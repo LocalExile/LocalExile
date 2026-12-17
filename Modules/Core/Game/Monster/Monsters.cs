@@ -194,6 +194,13 @@ public static partial class Game
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
+        if (effect == MercenaryStaticStrikeEffect)
+        {
+            var stats = GolemData.Skill(catalog, effect, level).Stats;
+            return [.. own, (Stat.StaticStrikeBaseZapFrequencyMs, stats.GetValueOrDefault(Stat.StaticStrikeBaseZapFrequencyMs)),
+                (Stat.StaticStrikeNumberOfBeamTargets, stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)),
+                (Stat.NumberOfChains, stats.GetValueOrDefault(Stat.NumberOfChains))];
+        }
         if (effect == MercenaryShockNovaEffect)
         {
             var stats = GolemData.Skill(catalog, effect, level).Stats;

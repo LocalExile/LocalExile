@@ -172,10 +172,12 @@ static partial class Game
         });
     }
 
-    static int StaticStrikeIntervalMs(SupportedGem source)
+    static int StaticStrikeIntervalMs(SupportedGem source) => StaticStrikeIntervalMs(source.Stats.GetValueOrDefault);
+
+    static int StaticStrikeIntervalMs(Func<uint, int> get)
     {
-        int baseMs = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeBaseZapFrequencyMs));
-        int speed = source.Stats.GetValueOrDefault(Stat.StaticStrikeZapSpeedPlusPct);
+        int baseMs = Math.Max(1, get(Stat.StaticStrikeBaseZapFrequencyMs));
+        int speed = get(Stat.StaticStrikeZapSpeedPlusPct);
         return Math.Max(1, (int)Math.Round(baseMs * 100.0 / Math.Max(1, 100 + speed)));
     }
 
@@ -286,17 +288,26 @@ static partial class Game
         (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now,
         (uint Id, (int X, int Y) Position)? sphere)
     {
-        var primary = player.Area.MonstersNear(from, radius)
-            .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null
-                && MonsterFlight.IsMeleeReachable(p.Value))
-            .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)));
+        IEnumerable<(uint Id, (int X, int Y) Position)> Nearby((int X, int Y) at, double reach) =>
+            player.Area.MonstersNear(at, reach)
+                .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null && MonsterFlight.IsMeleeReachable(p.Value))
+                .Select(p => (p.Key, p.Value.Walk.Position(now)));
+        var primary = Nearby(from, radius);
         if (sphere is { } ready && MeleeArcSight(player, from, ready.Position))
             primary = primary.Append(ready);
-        primary = primary.Where(p => Dist(from, p.Position) <= radius)
+        return SelectStaticStrikeBeamTargets(from, radius, chainRadius, count, chains, primary, Nearby);
+    }
+
+    internal static IReadOnlyList<(uint Id, (int X, int Y) Position)> SelectStaticStrikeBeamTargets(
+        (int X, int Y) from, double radius, double chainRadius, int count, int chains,
+        IEnumerable<(uint Id, (int X, int Y) Position)> primary,
+        Func<(int X, int Y), double, IEnumerable<(uint Id, (int X, int Y) Position)>> nearby)
+    {
+        var starts = primary.Where(p => Dist(from, p.Position) <= radius)
             .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id);
         var result = new List<(uint Id, (int X, int Y) Position)>();
         var used = new HashSet<uint>();
-        foreach (var first in primary.OrderBy(p => Dist(p.Position, from)).ThenBy(p => p.Id).Take(count))
+        foreach (var first in starts.Take(count))
         {
             var visited = used;
             if (!visited.Add(first.Id)) continue;
@@ -304,11 +315,8 @@ static partial class Game
             var origin = first.Position;
             for (int chain = 0; chain < chains; chain++)
             {
-                var next = player.Area.MonstersNear(origin, chainRadius)
-                    .Where(p => !visited.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null
-                        && MonsterFlight.IsMeleeReachable(p.Value))
-                    .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
-                    .Where(p => Dist(origin, p.Position) <= chainRadius)
+                var next = nearby(origin, chainRadius)
+                    .Where(p => !visited.Contains(p.Id) && Dist(origin, p.Position) <= chainRadius)
                     .OrderBy(p => Dist(origin, p.Position)).ThenBy(p => p.Id)
                     .FirstOrDefault();
                 if (next.Id == 0 || !visited.Add(next.Id)) break;
