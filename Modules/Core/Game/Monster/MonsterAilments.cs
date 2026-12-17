@@ -1644,6 +1644,9 @@ public static partial class Game
         }
         if (m.Dead || m.Life == 0)
         {
+            if (PestilentMarks.TryGetValue(m, out var mark) && mark.Until > now)
+                TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, poison, now, random,
+                    poisonSkill, out _, out _, playerAilmentOwned, preCursed, 0, owned, fatalPestilent: true);
             CountKillingHitAilmentsLocked(m, now);
             if (owned) RecordKilledByCriticalStrike(m, critical);
             if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);

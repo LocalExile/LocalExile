@@ -146,26 +146,26 @@ public static partial class Game
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
-        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false)
+        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false, bool fatalPestilent = false)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
-        if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
+        if (!fatalPestilent && (target.Dead || target.Life == 0) || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
-            settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
+            settings = settings.ForTarget((fatalPestilent ? target.Poisons.StacksAtDeath(now) : target.Poisons.Stacks(now)) == 0, target.Bleeds.IgnitedAt(now));
         double duration = playerOwned && settings.RecentDuration is { } recent
             ? recent.Seconds(RecentPoisonDurationPct(player, recent.PerPoison, now)) : settings.Seconds;
         if (duration <= 0) return false;
         return TryPoisonOnHitLockedCore(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
             poisonSkill, duration, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance, ownHit,
-            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly);
+            wasNotChilledBefore, appliedPoisonDamage, scriptedAlly, fatalPestilent);
     }
 
     static bool TryPoisonOnHitLockedCore(Player player, SpawnedMonster target, DamagePacket mitigated, bool spell, bool critical,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, MonsterPoisons.Settings settings,
         double now, Random random, SkillPoisonStats poisonSkill, double duration, out double perSecond, out double seconds,
         bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit, bool? wasNotChilledBefore,
-        List<double>? appliedPoisonDamage, bool scriptedAlly)
+        List<double>? appliedPoisonDamage, bool scriptedAlly, bool fatalPestilent)
     {
         perSecond = seconds = 0;
         int Player(uint key) => playerStats.GetValueOrDefault(key);
@@ -188,10 +188,11 @@ public static partial class Game
         if (phys + chaos + elemental <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
-        if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
+        int stacks = fatalPestilent ? target.Poisons.StacksAtDeath(now) : target.Poisons.Stacks(now);
+        if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && stacks > 0) return false;
 
         int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
-        if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
+        if (stackLimit > 0 && stacks >= stackLimit) return false;
         // Scripted allies already captured their global and attack or spell chance at release.
         long chance = scriptedAlly ? settings.Chance
             : (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance
@@ -235,7 +236,7 @@ public static partial class Game
         if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
             doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
-        int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
+        int extraOnFreshTarget = additionalAllowed && stacks == 0 ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
         int extraFromChance = additionalAllowed
             && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
@@ -245,9 +246,15 @@ public static partial class Game
             QuadrupleChance = !spell && !settings.Secondary ? settings.WeaponQuadrupleDamageChance : 0,
             StackLimit = stackLimit,
         };
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
+        var poisons = fatalPestilent ? new MonsterPoisons() : target.Poisons;
+        if (!ApplyHitPoisonsLocked(poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
             appliedPoisonDamage: appliedPoisonDamage, preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
+        if (fatalPestilent)
+        {
+            RecordPestilentFatalPoison(target, now, appliedDps * seconds);
+            return true;
+        }
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
