@@ -3084,7 +3084,8 @@ public static partial class Game
         bool meleeClock = false;
         const int KosisBeamEffect = 11012;
         bool kosisBeam = a.Effect == KosisBeamEffect && !a.NoContact;
-        bool rayTotem = a.Effect == MercenaryScorchingRayTotemEffect && a.Proxy && !a.NoContact;
+        bool totemChannel = a.Proxy && !a.NoContact
+            && a.Effect is (MercenaryScorchingRayTotemEffect or MercenaryWitherTotemEffect);
         double kosisBeamEnd = 0;
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
@@ -3137,7 +3138,7 @@ public static partial class Game
             }
             if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
                 a = a with { KnockbackDirection = GroundSlamWave.Direction(from, playerAt) };
-            if (rayTotem && double.IsFinite(m.ExpiresAt)) m.BusyUntil = m.ExpiresAt + player.LockstepActionTail;
+            if (totemChannel && double.IsFinite(m.ExpiresAt)) m.BusyUntil = m.ExpiresAt + player.LockstepActionTail;
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1). Prefer the skill's
@@ -3362,9 +3363,11 @@ public static partial class Game
             await RunMercenaryShockNova(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
-        if (rayTotem)
+        if (totemChannel)
         {
-            await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
+            if (a.Effect == MercenaryWitherTotemEffect)
+                await RunMercenaryWitherTotem(player, id, m, a, action, seq, startedAt, seconds);
+            else await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
             return false;
         }
         if (a.Effect == MercenaryPurifyingFlameEffect)
