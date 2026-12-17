@@ -933,14 +933,14 @@ public static partial class Game
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)
             {
-                if (!state.Struck.Add(id)) continue;
                 if (player.Area.Monsters.TryGetValue(id, out var s))
                 {
                     if (!s.Dead && s.Life > 0 && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
-                        && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
+                        && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false })
+                        && state.Struck.Add(id))
                         state.Targets.Add((id, s));
                 }
-                else if (state.OwnerContact && overlay.AdditionalStrikeTargets is null
+                else if (state.Struck.Add(id) && state.OwnerContact && overlay.AdditionalStrikeTargets is null
                     && player.ProjectileRuntime is { Active: true } spiritRuntime)
                     spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
                         state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
