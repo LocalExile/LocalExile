@@ -366,7 +366,8 @@ internal static class DeepwaterMonsters
             : run.Plan?.Global.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0;
         if (minimumMagic && rarity == MonsterRarity.Normal) rarity = MonsterRarity.Magic;
         // map_rare_monsters_trapped_in_essences: imprison rare monsters in Essence monoliths (respecting cell/upgrade mods).
-        if (m.Rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
+        var touched = rarity == MonsterRarity.Rare ? PantheonTouchFor(player, run, cell) : null;
+        if (!wave && rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
             && (uint)cell < (uint)essenceRules.Length && essenceRules[cell].RareTrappedInEssence)
         {
             var cellMods = run.Plan is not null ? new MapMods(run.Plan.Effective(cell)) : (MapModsOf(player) ?? MapMods.None);
