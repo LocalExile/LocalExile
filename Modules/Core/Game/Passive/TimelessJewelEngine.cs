@@ -1,5 +1,7 @@
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Data;
+using GameServer.Data.Ggpk;
 
 
 /// <summary>
@@ -44,14 +46,18 @@ public sealed class TimelessJewelEngine
     /// returned stats are additions.</summary>
     public AlternateNode? Alternate(PassiveTree.Node node, TimelessSpec spec, uint graphId)
     {
-        if (_data is not { } data || !CanConquer(node)) return null;
+        if (_data is not { } data || !data.Versions.TryGetValue(spec.TreeVersion, out var version)) return null;
+        if (node.IsAscendancy)
+            return spec.AbyssAscendancyNotable && node is { IsNotable: true, IsStart: false }
+                ? Replace(data, spec, graphId, version, 5) : null;
+        if (!CanConquer(node)) return null;
         int type = Type(node);
-        if (!data.Versions.TryGetValue(spec.TreeVersion, out var version)) return null;
 
         if (type == 4)
         {
             if (!data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, spec.ConquerorVersion), out var stone)
-                && !data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, 0), out stone)) return null;
+                && !data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, 0), out stone)
+                && (!spec.IsAbyss || !data.Keystones.TryGetValue((spec.TreeVersion, 0, 0), out stone))) return null;
             if (stone.StatsKeys.Length == 0 || stone.Min.Length == 0) return null;
             return new(true, [((uint)stone.StatsKeys[0] + 1, stone.Min[0])], stone.Name);
         }
@@ -59,12 +65,12 @@ public sealed class TimelessJewelEngine
         bool replace = type switch
         {
             3 => version.NotableWeight >= 100
-                 || version.NotableWeight > 0 && Roll(graphId, spec.Seed, 0, 100) < (uint)version.NotableWeight,
+                 || version.NotableWeight > 0 && Roll(graphId, spec, 0, 100) < (uint)version.NotableWeight,
             1 => version.ReplaceSmallAttribute,
             _ => version.ReplaceSmallNormal,
         };
         return replace
-            ? Replace(data, node, spec, graphId, version, type)
+            ? Replace(data, spec, graphId, version, type)
             : Augment(data, node, spec, graphId, version, type);
     }
 
@@ -81,24 +87,27 @@ public sealed class TimelessJewelEngine
         : node.Stats.Count == 1 && node.Stats[0].Key is 576 or 579 or 582 ? 1
         : 2;
 
-    static AlternateNode? Replace(Data data, PassiveTree.Node node, TimelessSpec spec, uint graphId,
+    static AlternateNode? Replace(Data data, TimelessSpec spec, uint graphId,
         TreeVersion version, int type)
     {
         if (!data.Skills.TryGetValue((spec.TreeVersion, type), out var candidates) || candidates.Length == 0)
             return null;
-        var rng = new TinyMt32(graphId, (uint)spec.Seed);
+        var rng = new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss);
         if (type == 3) rng.Generate(0, 100);   // notable pre-roll, before the weighted choice
         if (Pick(rng, candidates) is not { } chosen) return null;
         var stats = Stats(rng, chosen.StatsKeys, chosen.Min, chosen.Max, 4);
-        var (min, max) = Additions(version, type);
-        stats.AddRange(RollAdditions(rng, data, spec.TreeVersion, type, min + chosen.RandomMin, max + chosen.RandomMax));
+        if (type != 5)
+        {
+            var (min, max) = Additions(version, type);
+            stats.AddRange(RollAdditions(rng, data, spec.TreeVersion, type, min + chosen.RandomMin, max + chosen.RandomMax));
+        }
         return new(true, stats, chosen.Name);
     }
 
     static AlternateNode? Augment(Data data, PassiveTree.Node node, TimelessSpec spec, uint graphId,
         TreeVersion version, int type)
     {
-        var rng = new TinyMt32(graphId, (uint)spec.Seed);
+        var rng = new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss);
         if (type == 3) rng.Generate(0, 100);   // notable pre-roll
         var (min, max) = Additions(version, type);
         return new(false, RollAdditions(rng, data, spec.TreeVersion, type, min, max), "");
@@ -165,8 +174,8 @@ public sealed class TimelessJewelEngine
         return result;
     }
 
-    static uint Roll(uint graphId, int seed, uint min, uint max) =>
-        new TinyMt32(graphId, (uint)seed).Generate(min, max);
+    static uint Roll(uint graphId, TimelessSpec spec, uint min, uint max) =>
+        new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss).Generate(min, max);
 
     static Data? Load(string folder)
     {
@@ -240,8 +249,7 @@ public sealed class TimelessJewelEngine
     static int[] Ints(ClientRow e, string name) => e.Ints(name);
 }
 
-/// <summary>The client's TinyMT32 generator, ported from Vilsol/timeless-jewels' random/main.go. Legion jewels use the
-/// plain modulo draw (not the Abyss MSVC rejection draw).</summary>
+/// <summary>The client's TinyMT32 generator, with the bounded-draw rules of both the Legion and Abyss jewels.</summary>
 public sealed class TinyMt32
 {
     const uint InitialStateConstant0 = 0x40336050, InitialStateConstant1 = 0xCFA3723C,
@@ -250,14 +258,33 @@ public sealed class TinyMt32
         TinyMT32Alpha = 0x19660D, TinyMT32Bravo = 0x5D588B65;
 
     readonly uint[] state = new uint[4];
+    readonly bool abyss;
 
-    public TinyMt32(uint graphId, uint seed)
+    public TinyMt32(uint graphId, uint seed) : this(graphId, seed, abyss: false) { }
+
+    internal TinyMt32(uint graphId, uint seed, bool abyss)
     {
+        this.abyss = abyss;
         state[0] = InitialStateConstant0;
         state[1] = InitialStateConstant1;
         state[2] = InitialStateConstant2;
         state[3] = InitialStateConstant3;
         Initialize(graphId, seed);
+    }
+
+    internal TinyMt32(uint seed)
+    {
+        abyss = true;
+        state[0] = seed;
+        state[1] = 0x8F7011EE;
+        state[2] = 0xFC78FF1F;
+        state[3] = InitialStateConstant3;
+        for (uint i = 1; i < 8; i++)
+        {
+            uint previous = state[(i - 1) & 3];
+            state[i & 3] ^= unchecked(i + 1812433253u * (previous ^ (previous >> 30)));
+        }
+        for (int i = 0; i < 8; i++) GenerateNextState();
     }
 
     void Initialize(uint graphId, uint seed)
@@ -302,8 +329,12 @@ public sealed class TinyMt32
 
     public uint GenerateSingle(uint exclusiveMaximum)
     {
-        if (exclusiveMaximum == 0) return 0;
-        return GenerateUInt() % exclusiveMaximum;
+        if (exclusiveMaximum == 0 || abyss && exclusiveMaximum == 1) return 0;
+        if (!abyss) return GenerateUInt() % exclusiveMaximum;
+        ulong limit = (1UL << 32) / exclusiveMaximum * exclusiveMaximum;
+        uint value;
+        do value = GenerateUInt(); while (value >= limit);
+        return value % exclusiveMaximum;
     }
 
     uint GenerateUInt()

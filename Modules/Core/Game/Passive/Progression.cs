@@ -641,8 +641,7 @@ public static partial class Game
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
-        // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
-        // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
+        // A timeless jewel replaces or augments allocated passives according to its local alternate-tree stats.
         var pathJewels = treeJewels.Count == 0 ? treeJewels : JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
             sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))
