@@ -1,4 +1,5 @@
 using GameServer.Core.Diagnostics;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 
@@ -7,6 +8,43 @@ public static partial class Game
     internal const int SiphoningBaseRadius = 30;
     internal static bool IsSiphoningTrap(string? id) =>
         id is "SiphoningTrap" or "SiphoningTrapAltX" or "SiphoningTrapAltY" or "SiphoningTrapRoyale";
+
+    static void ThrowSiphoningTrapFromMine(Player player, PlacedSkills.Placed mine, double now, double more, WorldRecordBuilder bytes)
+    {
+        if (mine.TrapPayload is not { } proxy) return;
+        var gem = SupportedSkill(player, mine.Skill);
+        int limit = PlacedSkillLimit(player, gem, mine: false);
+        if (limit == 0) return;
+        var target = PlacedSpellTarget(player, mine.At, PlacedThrowMaxRange, now).Value;
+        var aim = target?.Walk.Position(now) ?? mine.At;
+        if (ClampPlacedThrowAim(player.Layout, mine.At, aim) is not { } at) return;
+        var caster = mine.Offense?.Caster ?? CharacterPlayerStats(player);
+        int Get(uint key) => GolemStat(mine.Own, key) + GolemStat(caster, key);
+        double flight = PlacedFlightSeconds(false, Get);
+        double land = now + flight;
+        uint id = player.TakeObjectId();
+        var trap = WithPlacedDistiller(mine, new PlacedSkills.Placed(id, mine.Skill, mine.Effect, at, false, land,
+            land + PlacedDurationSeconds(false, Get), mine.Damage, mine.Own, 0, 0, false, 0)
+        {
+            LandAt = land, PlacedAt = now, Landed = false, Offense = mine.Offense, Source = mine.Source,
+            TriggerRadius = TrapTriggerRadius(Get), TrapRepeatChance = Get(Stat.TrapPctChanceToTriggerTwice),
+            EffectDurationSeconds = mine.EffectDurationSeconds, OuterDeviceDamageMore = more,
+        });
+        while (player.Placed.All.Values.Count(p => !p.Mine) >= limit)
+            RemovePlacedLocked(player, player.Placed.All.Values.Where(p => !p.Mine).MinBy(p => p.Id)!, bytes);
+        player.Placed.All.Add(id, trap);
+        player.Placed.Dirty = true;
+        player.Minions.StatRevision++;
+        player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
+        var trapObject = new TrapMineObject(mine.At.X, mine.At.Y, false, [proxy], PlacedObjectStats(false, flight));
+        bytes.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(PlacedObjectPath(false, Get)), trapObject.Blob()));
+        bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+        foreach (var record in PlacedThrowRecords(player, id, mine.At, at, flight)) bytes.Presentation(id, record);
+        bool detonation = CanDetonateMines(player);
+        bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
+            [new(id, mine.Skill, PlacedMinionType(false))], detonation));
+        player.Placed.DetonationPublished = detonation;
+    }
 
     public sealed partial class ProjectileSession
     {

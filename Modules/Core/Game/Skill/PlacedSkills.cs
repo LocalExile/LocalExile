@@ -1502,7 +1502,10 @@ public static partial class Game
         if (IsSiphoningTrap(effect))
         {
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
-            ProjectilesFor(player).StartSiphoningTrap(placed, releaseMore);
+            if (placed.Mine)
+                ThrowSiphoningTrapFromMine(player, placed, now, releaseMore, bytes);
+            else
+                ProjectilesFor(player).StartSiphoningTrap(placed, now, releaseMore * placed.OuterDeviceDamageMore);
             return;
         }
         if (SeismicTraps.TryGetValue(original, out var seismic))
