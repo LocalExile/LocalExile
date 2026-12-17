@@ -1355,6 +1355,16 @@ public static class BossKits
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
         if (effect == MercenaryVaalMoltenStrikeEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
+        if (effect == MercenaryRingBallista && body)
+        {
+            if (ArtShot(catalog, effect, level) is not { } ballistaBolt) return null;
+            ballistaBolt = ballistaBolt with { Count = 1, SpreadRadians = 0 };
+            return attack with
+            {
+                Summon = null, Ranged = true, StationaryAttack = true, Projectile = ballistaBolt, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, ballistaBolt),
+            };
+        }
         if (effect == MercenaryScorchingRayTotemEffect && body)
             return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
                 StationaryAttack = true };

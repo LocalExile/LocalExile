@@ -4612,7 +4612,10 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         int created = 0;
-        double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
+        bool ringBallista = summon.Effect == MercenaryRingBallista;
+        double formationRadius = ringBallista ? (summon.Count + 1d) * GolemData.Skill(SkillsFor(player), summon.Effect, m.Level)
+            .Stats.GetValueOrDefault(Stat.TotemFormationRadiusOverride) : 0;
+        double angle = ringBallista || summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
         var member = variety;
         for (int k = 0; k < summon.Count; k++)
         {
@@ -4633,7 +4636,9 @@ public static partial class Game
                 member = selected;
             }
             var spot = at;
-            if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
+            if (ringBallista)
+                spot = MercenaryBallistaSpot(player, at, formationRadius, angle + k * Math.Tau / summon.Count, member.ObjectSize);
+            else if (summon.Count > 1 && summon.PlacementRadiusPercent is int radiusPct)
             {
                 const double baseRadius = 20;
                 double radius = baseRadius * Math.Max(0, 1 + radiusPct / 100d);
@@ -4654,8 +4659,8 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: falling is not null || hurricane, instanceOwned: hurricane || healing,
-                extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
+                scripted: ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
+                extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (spawnedId, summoned) =>
                 {
@@ -4670,7 +4675,9 @@ public static partial class Game
             created++;
             if (summonBody is not null)
             {
-                if (falling is not null) StartFallingMercenaryZombie(player, spawnedId, summonBody, falling);
+                if (ringBallista && acts?.Projectile is { } bolt)
+                    StartMercenaryRingBallista(player, spawnedId, summonBody, acts, bolt, at);
+                else if (falling is not null) StartFallingMercenaryZombie(player, spawnedId, summonBody, falling);
                 else if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
                 else await StartIncursionHurricane(player, spawnedId, summonBody, member, spawnedAt, aim ?? playerAt);
             }
@@ -4824,7 +4831,7 @@ public static partial class Game
 
     static async Task MonsterAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, int action, (int X, int Y) aim, double radius, ushort sequence,
-        (int X, int Y)? reaveFrom, (int X, int Y)? pathFrom = null)
+        (int X, int Y)? reaveFrom, (int X, int Y)? pathFrom = null, Func<(int X, int Y), bool>? coverage = null)
     {
         if (a.Damage.IsZero)
         {
@@ -4842,12 +4849,12 @@ public static partial class Game
             if (a.AreaHitsAllPlayers)
                 peers = AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray();
             return (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom,
-                includePeerAllies: !a.AreaHitsAllPlayers))?.HitPacket;
+                includePeerAllies: !a.AreaHitsAllPlayers, coverage: coverage))?.HitPacket;
         }, $"0x01af monster 0x{id:x} area hit on the player");
         if (!contacted) return;
         if (peers.Length != 0)
             await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, m, a, aim,
-                radius, sequence, pathFrom, reaveFrom)));
+                radius, sequence, pathFrom, reaveFrom, coverage: coverage)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (a.Effect == MinotaurSlamEffect && player.Layout.Id == MinotaurArea)
@@ -5468,6 +5475,7 @@ public static partial class Game
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
         var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
             nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now));
+        if (!damageSuppressed) baseDamage = ApplyEnemyAttackResources(player.Area, id, m, a, baseDamage, now);
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
             baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround
@@ -5847,7 +5855,7 @@ public static partial class Game
             ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
                 skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
                 skillAlwaysBleeds: a.AlwaysBleedsOnHit, skillStats: a.Ailments.SourceStats,
-                spell: spellHit, melee: meleeHit);
+                spell: spellHit, melee: meleeHit, skillBleedChance: a.BleedChanceOnHitPct);
         if (!damageSuppressed)
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
@@ -6314,7 +6322,7 @@ public static partial class Game
         bool coveredInFrost = e[Stat.CoverInFrostOnHit] > 0
             || e[Stat.CoverInFrostOnHitPct] > 0
                 && GameServer.Core.World.RandomRolls.Chance(e[Stat.CoverInFrostOnHitPct], 100, random);
-        if (!coveredInFrost && !crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
+        if (!intimidate && !coveredInFrost && !crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0 && !debilitate)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;

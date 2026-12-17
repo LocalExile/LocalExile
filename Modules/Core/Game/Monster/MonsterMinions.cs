@@ -276,11 +276,15 @@ public static partial class Game
             : catalog.IsSpell(effect) ? 3 : Get(Stat.IsRangedAttackTotem) != 0 ? 2 : -1;
         if (!TotemSkins.TryGetValue((key, skin), out int body) || Monsters.Find(body.ToString()) is not { Supported: true }) return null;
         double seconds = Get(Stat.BaseTotemDuration) / 1000.0 * Math.Max(0, 100 + Get(Stat.TotemDurationPlusPct)) / 100;
-        return new(body, Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation)), 0, true, catalog.CastTimeMs(effect) / 1000.0,
+        int ring = effect == MercenaryRingBallista && Get(Stat.TotemFireInFormation) != 0
+            ? Get(Stat.ActiveSkillSummonXTotemsInRingOverride) : 0;
+        int count = ring > 0 ? ring : Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation));
+        return new(body, count, 0, true, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
-            Limit = MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
+            Limit = ring > 0 ? ring : MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
             Lifetime = seconds > 0 ? seconds : double.PositiveInfinity,
+            AtTarget = ring > 0,
             Effect = effect,
             FillTotemFormation = Get(Stat.SummonYourMaximumNumberOfTotemsInFormation) != 0,
             ParentActivationRange = Math.Max(0, Get(Stat.AncestorTotemParentActiviationRange)),
