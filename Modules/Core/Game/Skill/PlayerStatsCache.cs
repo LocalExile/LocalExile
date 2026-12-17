@@ -16,8 +16,10 @@ public static partial class Game
     /// <summary>One of the player's stats: in an area's frames a read of the graph's last step, no copy; off them a build.
     /// For a per-hit or per-kill read of a few stats.</summary>
     public static int PlayerStat(Player player, uint key) =>
-        FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
-            ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
+        BuildScopeOf(player) is { Building: true, CharacterSnapshot: { } building }
+            ? building.GetValueOrDefault(key)
+            : FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
+                ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
     // The last Sources step is usable between rules while its inventory is current. A weapon swap can change it mid-frame.
     static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
@@ -30,14 +32,20 @@ public static partial class Game
 
     /// <summary>The raw passive and item stats. Uses the current frame's sources when available, otherwise rebuilds them.
     /// Stat rules can read their in-scope <see cref="StatMap"/> for inputs tracked by <see cref="StatGraph"/>.</summary>
-    public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player) =>
-        CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
+    public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player)
+    {
+        var sources = CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
+        return BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker }
+            ? new TrackedStatMap(sources, tracker) : sources;
+    }
 
     /// <summary>The player's stats, not to be changed: in an area's frames the graph's last step's values, off them a
     /// fresh build.</summary>
     public static IReadOnlyDictionary<uint, int> PlayerStatValues(Player player) =>
-        FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
-            ? graph.Values : CharacterPlayerStatsSnapshot(player, out _, out _);
+        BuildScopeOf(player) is { Building: true, CharacterSnapshot: { } building }
+            ? building
+            : FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
+                ? graph.Values : CharacterPlayerStatsSnapshot(player, out _, out _);
 
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out _);

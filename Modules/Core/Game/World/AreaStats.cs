@@ -35,7 +35,26 @@ public static partial class Game
     {
         var stats = MergeSkillStats(playerStats is null ? AreaPlayerStats(player)
             : SkillArea.WithoutPlayerBase(new(playerStats), SkillArea.BaseIncreased), own);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        ResolveSkillAreaStats(player, own, effect, stats, stats.GetValueOrDefault,
+            (key, value) => stats[key] = value, key => stats.Remove(key));
+        return stats;
+    }
+
+    // The same area projection over a skill's dependency-tracked stat map, reading the player's base stats without
+    // copying them (GemSkills).
+    internal static SkillStatMap SkillAreaStatsTracked(Player player, IReadOnlyDictionary<uint, int> own, int effect,
+        IReadOnlyDictionary<uint, int> playerStats, SkillStatTracker tracker)
+    {
+        var stats = new SkillStatMap(playerStats, tracker);
+        stats.Remove(SkillArea.BaseIncreased);
+        MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own);
+        ResolveSkillAreaStats(player, own, effect, stats, stats.GetValueOrDefault, stats.Set, key => stats.Remove(key));
+        return stats;
+    }
+
+    static void ResolveSkillAreaStats(Player player, IReadOnlyDictionary<uint, int> own, int effect,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int> Get, Action<uint, int> set, Action<uint> remove)
+    {
         var skills = SkillsFor(player);
         bool known = effect >= 0;
         var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
@@ -47,13 +66,13 @@ public static partial class Game
         if (Get(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace) != 0
             && !WeaponProfileFor(player, activeSet: true).Mace
             && ActiveMainHand(player)?.Type?.Class != "Sceptre" && ActiveOffHand(player)?.Type?.Class != "Sceptre")
-            stats.Remove(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace);
+            remove(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace);
         int typed = SkillArea.TypedIncrease(Get, types);
         if (known && skills.IsSpell(effect) && skills.IsNova(effect)
             && Get(Stat.LocalRingNovaSpellsAreaOfEffectPlusPctFinal) is not 0 and var ringNova)
         {
             const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
-            stats[more] = ActorScale.Saturate(Math.Max(0L, 100L + Get(more)) * Math.Max(0L, 100L + ringNova) / 100 - 100);
+            set(more, ActorScale.Saturate(Math.Max(0L, 100L + Get(more)) * Math.Max(0L, 100L + ringNova) / 100 - 100));
         }
         if (types.Attack && Get(Stat.UniqueAttacksHaveAreaPlusPctWhileInMainHand) != 0 && ActiveMainHand(player) is { } main)
             typed = ActorScale.Saturate((long)typed + PlainItemSum(main.Item, ItemsFor(player).Mods)
@@ -70,14 +89,14 @@ public static partial class Game
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
-                stats[more] = ActorScale.Saturate(Math.Max(0L, 100L + Get(more))
-                    * Math.Max(0L, 100L + dischargeArea) / 100 - 100);
+                set(more, ActorScale.Saturate(Math.Max(0L, 100L + Get(more))
+                    * Math.Max(0L, 100L + dischargeArea) / 100 - 100));
             }
             if (IsGalvanicArrow(id))
             {
                 typed += Get(Stat.ShrapnelShotRadiusPlusPct);
                 if (Get(Stat.AdditiveArrowSpeedModifiersApplyToAreaOfEffect) != 0)
-                    typed += stats.GetValueOrDefault(Stat.ProjectileSpeedPlusPct)
+                    typed += Get(Stat.ProjectileSpeedPlusPct)
                         + own.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct)
                         + Get(Stat.GalvanicArrowProjectileSpeedPlusPct);
             }
@@ -105,7 +124,7 @@ public static partial class Game
             if (additional > 0)
             {
                 int bonus = ActorScale.Saturate((long)additional * perRange);
-                stats[Stat.VirtualCycloneSkillAreaOfEffectPlusPctFromMeleeRange] = bonus;
+                set(Stat.VirtualCycloneSkillAreaOfEffectPlusPctFromMeleeRange, bonus);
                 typed = ActorScale.Saturate((long)typed + bonus);
             }
         }
@@ -113,11 +132,10 @@ public static partial class Game
             typed = ActorScale.Saturate((long)typed + deadArea);
         typed = ActorScale.Saturate((long)typed + LightRadiusAreaOfEffectBonusPct(player, stats));
         if (typed != 0)
-            stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
+            set(SkillArea.Increase, Get(SkillArea.Increase) + typed);
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)
-            stats[Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem] = types.Totem
-                ? ActorScale.Saturate((long)totemMore * TotemAllowance(player, effect, own, stats)) : 0;
-        return stats;
+            set(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem, types.Totem
+                ? ActorScale.Saturate((long)totemMore * TotemAllowance(player, effect, own, stats)) : 0);
     }
 
     static int CycloneAdditionalMeleeRange(Player player, int effect, IReadOnlyDictionary<uint, int> own)

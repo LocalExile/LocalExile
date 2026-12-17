@@ -52,9 +52,12 @@ public static partial class Game
             return skill;
         }
         // The same gems with the stats of a later step (a build that found its skills unchanged).
-        public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
+        public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next,
+            IReadOnlyList<(uint, int)>? final = null, Dictionary<uint, int>? finalMap = null,
+            HashSet<uint>? finalChanged = null, Dictionary<ushort, SupportedGem>? supported = null,
+            bool preserveCaches = false)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, Supported, null)
+            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, supported ?? Supported, final)
             {
                 Sources = Sources,
                 PassiveMoltenBurst = PassiveMoltenBurst,
@@ -63,7 +66,15 @@ public static partial class Game
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
-            later.FinalMap = FinalMap;
+            later.FinalMap = finalMap is null ? FinalMap : new Dictionary<uint, int>(finalMap);
+            if (finalMap is not null && final is not null)
+            {
+                later.FinalMapOf = final;
+                if (finalChanged is { Count: > 0 })
+                    foreach (var graph in later.Graphs.Values) graph.Changed(finalChanged);
+            }
+            if (preserveCaches)
+                foreach (var (gem, reason) in Requirements) later.Requirements[gem] = reason;
             return later;
         }
     }

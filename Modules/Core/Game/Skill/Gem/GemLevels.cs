@@ -25,7 +25,7 @@ public static partial class Game
             return SkillGemLevel.Resolve(intrinsic, supportedBonus, []);
         var skills = SkillsFor(player);
         int variant = info.Variant(gem.GemVariant).Index;
-        Dictionary<uint, int>? raw = null;
+        IReadOnlyDictionary<uint, int>? raw = null;
         int Get(uint stat) => (raw ??= RawGemStats(player)).GetValueOrDefault(stat);
 
         long bonus = (long)intrinsic + supportedBonus;
@@ -77,20 +77,26 @@ public static partial class Game
 
     public static int RawGemStat(Player player, uint stat) => RawGemStats(player).GetValueOrDefault(stat);
 
-    static Dictionary<uint, int> RawGemStats(Player player)
+    static IReadOnlyDictionary<uint, int> RawGemStats(Player player)
     {
         var scope = GemSources.Value;
-        if (scope is null || !ReferenceEquals(scope.Player, player)) return CharacterStatSources(player).Stats;
-        if (scope.Sources is { } own) return own;
-        if (scope.Build is not { } build) return scope.Sources = CharacterStatSources(player).Stats;
-        // One skill-list build reads the character's sources once for all its skills, until a league's code or a mod
-        // runs: either can change them between two skills. Marked before the read, so a provider of theirs is asked per skill.
-        long runs = GameEventOwners.OutsideRuns;
-        if (build.GemSources is not { } shared || build.GemSourcesAt != runs)
+        Dictionary<uint, int> raw;
+        if (scope is null || !ReferenceEquals(scope.Player, player)) raw = CharacterStatSources(player).Stats;
+        else if (scope.Sources is { } own) raw = own;
+        else if (scope.Build is not { } build) raw = scope.Sources = CharacterStatSources(player).Stats;
+        else
         {
-            build.GemSourcesAt = runs;
-            build.GemSources = shared = CharacterStatSources(player).Stats;
+            // One skill-list build reads the character's sources once for all its skills, until a league's code or a mod
+            // runs: either can change them between two skills. Marked before the read, so a provider of theirs is asked per skill.
+            long runs = GameEventOwners.OutsideRuns;
+            if (build.GemSources is not { } shared || build.GemSourcesAt != runs)
+            {
+                build.GemSourcesAt = runs;
+                build.GemSources = shared = CharacterStatSources(player).Stats;
+            }
+            raw = scope.Sources = shared;
         }
-        return scope.Sources = shared;
+        return BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker }
+            ? new TrackedStatMap(raw, tracker) : raw;
     }
 }

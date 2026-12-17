@@ -34,6 +34,17 @@ public readonly record struct SpellCastTiming(int BaseMilliseconds, int? Duratio
             if (name is var key) stats[key] = value;
     }
 
+    internal void ApplyTo(Game.SkillStatMap stats, StatCatalog catalog)
+    {
+        foreach (var (name, value) in new[]
+        {
+            (Stat.BaseSpellCastTimeMs, BaseMilliseconds),
+            (Stat.VirtualBaseSpellCastTimeMs, BaseMilliseconds),
+            (Stat.HundredTimesCastsPerSecond, HundredTimesCastsPerSecond),
+        })
+            if (name is var key) stats[key] = value;
+    }
+
     public static SpellCastTiming? ForSkill(SkillCatalog skills, int effect, int increasedCastSpeed, bool unmodified = false) =>
         skills.IsSpell(effect) && !skills.IsAttack(effect)
             ? Calculate(skills.CastMs(effect), increasedCastSpeed, skills.IsInstant(effect),

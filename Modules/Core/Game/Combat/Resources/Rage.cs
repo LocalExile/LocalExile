@@ -297,7 +297,10 @@ public static partial class Game
               ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
               LyciaPanel = LyciaPanelState(player), BowArrows = NextBowArrows(player, stats) };
 
-        public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
+        public bool StatsMatch(IReadOnlyDictionary<uint, int> stats) =>
+            Stats.Count == stats.Count && Stats.All(kv => stats.TryGetValue(kv.Key, out int value) && value == kv.Value);
+
+        public bool MatchesNonStat(Player player, IReadOnlyDictionary<uint, int> stats)
         {
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
@@ -305,16 +308,20 @@ public static partial class Game
                 || FxOverlayRevision != GameData.OverlayRevision || ChargeEffectsRevision != ChargeEffects.TableRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
-                || BowArrows != NextBowArrows(player, stats)
-                || Stats.Count != stats.Count
-                || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
-            var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();
-            if (equipment.Length != Equipment.Length) return false;
-            for (int i = 0; i < equipment.Length; i++)
-                if (equipment[i].Id != Equipment[i].Id || !SameSkillItem(equipment[i].Item, Equipment[i].Item, ItemsFor(player))) return false;
+                || BowArrows != NextBowArrows(player, stats)) return false;
+            var equipment = ItemsOf(player).EquipmentSnapshot();
+            if (equipment.Count != Equipment.Length) return false;
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var held = equipment[i].Item;
+                if (held.Id != Equipment[i].Id || !SameSkillItem(held.Item, Equipment[i].Item, ItemsFor(player))) return false;
+            }
             var cosmetics = CharacterSaves.SkillCosmetics(CharacterName(player));
             return cosmetics.Count == Cosmetics.Count && Cosmetics.All(kv => cosmetics.TryGetValue(kv.Key, out var value) && value == kv.Value);
         }
+
+        public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats) =>
+            StatsMatch(stats) && MatchesNonStat(player, stats);
     }
 
     // Gem XP rewrites an equipped host on every kill. XP within the same gem level changes neither its requirements

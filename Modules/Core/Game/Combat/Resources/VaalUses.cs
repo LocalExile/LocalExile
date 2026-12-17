@@ -303,7 +303,7 @@ public static partial class Game
         return OwnAuraAcknowledgementAllowed(player, effect, skillId, nativeUse);
     }
 
-    static void PublishVaalRageCost(Player player, ushort id, Dictionary<uint, int> stats)
+    static void PublishVaalRageCost(Player player, ushort id, SkillStatMap stats)
     {
         if (PlanVaalUse(player, id) is not { } plan) return;
         void Put(uint name, int value) { if (name is var key) stats[key] = value; }

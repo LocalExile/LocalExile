@@ -45,6 +45,26 @@ public static class SkillAttackTiming
         if (skills.IsAttack(effect)) Apply(stats, skills.AttackSpeedMultiplier(effect, level), localSpeedInPercent);
     }
 
+    internal static void Apply(SkillCatalog skills, int effect, int level, Game.SkillStatMap stats, int localSpeedInPercent = 0)
+    {
+        if (skills.IsAttack(effect)) Apply(stats, skills.AttackSpeedMultiplier(effect, level), localSpeedInPercent);
+    }
+
+    static void Apply(Game.SkillStatMap stats, int inherentPercent, int localSpeedInPercent = 0)
+    {
+        if (!stats.TryGetValue(Stat.MainHandBaseWeaponAttackDurationMs, out int main) || main <= 0) return;
+        int additional = AdditionalMilliseconds(stats);
+        if (additional != 0)
+        {
+            stats[Stat.MainHandTotalBaseWeaponAttackDurationMs] = BaseMilliseconds(main, additional);
+            if (stats.TryGetValue(Stat.OffHandBaseWeaponAttackDurationMs, out int off) && off > 0)
+                stats[Stat.OffHandTotalBaseWeaponAttackDurationMs] = BaseMilliseconds(off, additional);
+        }
+        stats[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100
+            / Seconds(main, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct), inherentPercent, additional,
+                localSpeedInPercent: localSpeedInPercent));
+    }
+
     // Native 0x14270a02b..0x14270a0a3: float multiply, round halves away from zero, then floor at -99 percent.
     // Both the action's final speed and its attack-rate row must use this quantized value.
     public static int FinalSpeedPercent(int increased, double more)

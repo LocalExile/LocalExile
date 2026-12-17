@@ -870,7 +870,8 @@ public static partial class Game
     {
         var own = skillId == 0 ? new Dictionary<uint, int>() : SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
-        var merged = MergeSkillStats(playerStats, own);
+        var merged = new SkillStatMap(playerStats, BuildScopeOf(player)?.CurrentTracker);
+        MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
         return SpellTiming(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault, merged.GetValueOrDefault);
     }
 

@@ -12,7 +12,7 @@ public static partial class Game
         Math.Max(0, ActorScale.Saturate((long)get(Stat.BloodSpearsBaseNumberOfSpears)
             + (changedStance ? get(Stat.BloodSpearsAdditionalNumberOfSpearsIfChangedStanceRecently) : 0)));
 
-    static void PublishPerforateStats(Player player, SkillCatalog skills, int effect, Dictionary<uint, int> stats)
+    static void PublishPerforateStats(Player player, SkillCatalog skills, int effect, SkillStatMap stats)
     {
         stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;

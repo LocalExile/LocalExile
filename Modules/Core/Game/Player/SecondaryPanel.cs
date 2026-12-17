@@ -23,7 +23,8 @@ public static partial class Game
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
         var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
             AdditionalLifeCostPercent(SkillCostScopeFor(SkillsFor(player), supported), playerStats, supported.Stats));
-        var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
+        var merged = new SkillStatMap(playerStats, BuildScopeOf(player)?.CurrentTracker);
+        MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
             SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
         int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
         Func<uint, int> rawGet = lifeCostChaos <= 0 ? get : stat =>
