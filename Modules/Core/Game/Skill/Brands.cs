@@ -1818,8 +1818,11 @@ public static partial class Game
         // Base Penance Brand explodes & removes itself when reaching max energy (20)
         if (!brand.PenanceExplodesOnDetach && targetMark.PenanceEnergy >= PenanceMaxEnergy)
         {
-            TriggerPenanceExplosionLocked(player, state, brand, targetId, target, at, playerStats, now, bytes);
-            RemoveBrandCleanlyLocked(player, state, brand, bytes);
+            var oldest = state.Brands
+                .Where(other => other.EffectId == brand.EffectId && ReferenceEquals(other.AttachedMonster, target))
+                .MinBy(other => (other.AttachedAt, other.Id)) ?? brand;
+            TriggerPenanceExplosionLocked(player, state, oldest, targetId, target, at, playerStats, now, bytes);
+            RemoveBrandCleanlyLocked(player, state, oldest, bytes);
         }
     }
 
