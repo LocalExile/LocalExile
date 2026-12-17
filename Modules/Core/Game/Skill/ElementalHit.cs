@@ -124,12 +124,13 @@ static partial class Game
 
     static void AddElementalHitNearby(Player player, (int X, int Y) centre, double now, int radius,
         (int Radius, double More)? splash, List<(uint Id, SpawnedMonster M)> targets, HashSet<uint> struck,
-        Dictionary<uint, double> splashMore, ISet<uint>? once)
+        Dictionary<uint, double> splashMore, ISet<uint>? once, bool melee)
     {
         int reach = Math.Max(radius, splash?.Radius ?? 0);
         foreach (var (id, monster) in player.Area.MonstersNear(centre, reach))
         {
-            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.WorldHidden) continue;
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.WorldHidden
+                || (melee && !MonsterFlight.IsMeleeReachable(monster))) continue;
             double distance = Dist(centre, monster.Walk.Position(now));
             if (distance > reach) continue;
             if (distance <= radius) splashMore.Remove(id);

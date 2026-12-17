@@ -35,6 +35,39 @@ public static class AbyssTables
     public static int ScarabChestQuantityPct { get; private set; }
     public static bool HasLesserScarabChest { get; private set; }
     public static int LesserScarabChestQuantityPct { get; private set; }
+    internal sealed record FinalReward(string Path, string Parent, int Weight, int Quantity, bool HardMode);
+    static FinalReward[] finalRewards = [];
+    const string CurrencyChestPath = "Metadata/Chests/LeagueAbyss/FinalChestRareCurrency";
+    const string CurrencyChestHardModePath = "Metadata/Chests/LeagueAbyss/FinalChestRareCurrencyHardMode";
+
+    internal static FinalReward? FinalRow(string? path) => finalRewards.FirstOrDefault(r => r.Path == path);
+
+    /// <summary>Whether a chest path is an Abyssal Coffer (currency) row, including its HardMode variant.</summary>
+    internal static bool IsCurrencyChest(string? path) =>
+        path is not null && (path.EndsWith("Currency", StringComparison.Ordinal) || path.EndsWith("CurrencyHardMode", StringComparison.Ordinal));
+
+    /// <summary>Rolls the final pit's Greater Abyssal Trove reward row. The final pit uses the Rare tier (non-final pits
+    /// use the Magic-tier <see cref="LesserChestFor"/> rows): the family's Rare Trove row (<c>__col7</c> weight 12) and
+    /// the Greater Abyssal Coffer row (weight 18; HardMode replaces it with <c>FinalChestRareCurrencyHardMode</c>,
+    /// weight 12, as the client's HardMode chest variant rows do). The generic FinalChestRare/Magic rows are not
+    /// family-specific reward pools, and Abyssal Skitterlocks stay on the separate Skittering Darkness replacement
+    /// (<c>RollSkitterlock</c>, 25% ESTIMATED) so scarabs cannot roll without that Atlas passive.</summary>
+    internal static string RollFinalChest(Random rng, string family, bool hardMode)
+    {
+        var familyChest = RewardChestFor(family);
+        var candidates = new List<FinalReward>(2);
+        if (FinalRow(familyChest) is { } familyRow) candidates.Add(familyRow);
+        string currencyPath = hardMode ? CurrencyChestHardModePath : CurrencyChestPath;
+        if (FinalRow(currencyPath) is { } currencyRow) candidates.Add(currencyRow);
+        else if (hardMode && FinalRow(CurrencyChestPath) is { } normalCurrency) candidates.Add(normalCurrency);
+        int total = candidates.Sum(r => r.Weight);
+        if (total <= 0) return familyChest;
+        int pick = rng.Next(total);
+        foreach (var row in candidates)
+            if ((pick -= row.Weight) < 0) return row.Path;
+        return familyChest;
+    }
+
     public static bool IsScarabChest(string? path) => path is ScarabChest or LesserScarabChest;
 
     // KeywordPopups AbyssFactionUlaman/Amanamu/Kurgal specify jewellery/armour/weapons. Chests.dat
@@ -182,6 +215,16 @@ public static class AbyssTables
         EnvironmentRow = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.TextOrNull("Id") == "LeagueAbyss") is { Table: not null } env
             ? (ushort)env.Index : (ushort)363;
         var chests = ClientTables.TableOrEmpty("Chests");
+        // The client's IsHardmode column is true on all 14 FinalChest rows in 3.29.3d, so the Ruthless variant rows are
+        // identified by their HardMode Id suffix (the Deepwater/Strongbox/Expedition chest convention).
+        finalRewards = [.. chests.Where(row => row.TextOrNull("Id")?.StartsWith("Metadata/Chests/LeagueAbyss/FinalChest", StringComparison.Ordinal) == true
+                && row.TextOrNull("InheritsFrom") is { Length: > 0 })
+            .Select(row =>
+            {
+                string path = row.Text("Id")!;
+                return new FinalReward(path, row.Text("InheritsFrom")!, Math.Max(0, row.IntOrNull("__col7") ?? 0),
+                    StatOf(row, "chest_item_quantity_+%"), path.EndsWith("HardMode", StringComparison.Ordinal));
+            })];
         var chest = chests.FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
         ChestQuantityPct = HasRewardChest ? StatOf(chest, "chest_item_quantity_+%") : 0;

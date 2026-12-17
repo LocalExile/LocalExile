@@ -20,6 +20,7 @@ public sealed class AbyssModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(_encounter.Clear));
+        module.Lifetime.Own(new Cleanup(AbyssEncounter.CleanupLichBeams));
         module.Lifetime.Own(RegisterDeliriumPauseSource(_encounter.IsActivePause));
         GameEvents.MapOpening.Add(id, AbyssScarabs.Opening);
         GameEvents.MapOpening.Add(id, AbyssZorath.Opening);
@@ -32,12 +33,20 @@ public sealed class AbyssModule : IModule
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.TransferFailed.Add(id, _encounter.ReconcileDepthGates);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
+        GameEvents.PlayerEntered.Add(id, AbyssPinnacle.Entered);
+        GameEvents.ObjectUse.Add(id, AbyssPinnacle.OnUse);
+        GameEvents.Packet(AbyssPinnacle.ObjectTaskAction).Add(id, AbyssPinnacle.OnTask);
+        GameEvents.PlayerEntered.Add(id, AbyssReclamation.Entered);
+        GameEvents.Packet(AbyssPinnacle.ObjectTaskAction).Add(id, AbyssReclamation.OnTask);
+        GameEvents.ObjectUse.Add(id, AbyssReclamation.OnUse);
+        GameEvents.InventoryPlacementRefusal.Add(id, AbyssReclamation.Refusal);
         GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteAbysses && _encounter.AllCompleted(player));
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => _encounter.Tick(player, seconds)));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("AbyssLeagueBoss", AbyssEncounter.AdvanceLichBeams));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);
         GameEvents.Experience.Add(id, _encounter.OnExperience);

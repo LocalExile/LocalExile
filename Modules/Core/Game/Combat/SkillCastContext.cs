@@ -291,6 +291,7 @@ public static partial class Game
         public bool VaalGlacialHammerRingReleased;
         public SkillHitPlan HitPlan = default!;
         public bool Spell;
+        public bool Melee;
         public bool FinalSpellRepeat;
         public bool Attack;
         public bool HoldsItsSwing;

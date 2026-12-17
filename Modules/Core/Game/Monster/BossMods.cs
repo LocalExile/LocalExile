@@ -93,7 +93,8 @@ public static class BossMods
             ? Math.Max(.01, 1 + row.SlowFloorPct / 100d) : null;
 
     /// <summary>Whether the monster's death gives no items and no experience.</summary>
-    public static bool NoRewards(MonsterCatalog.Variety? variety) => Has(variety, NoDropsOrExperience);
+    public static bool NoRewards(MonsterCatalog.Variety? variety) =>
+        Has(variety, NoDropsOrExperience) || variety is not null && TypeGivesNoRewardsOrExperience(variety.BaseType);
 
     /// <summary>How far slows may take the monster's action speed, as a factor of its own: the floor its row states
     /// (<c>CannotBeSlowedBelowValueBosses</c>, -50% → half speed), else the .25 every monster has had.</summary>
@@ -105,9 +106,17 @@ public static class BossMods
     /// <summary>Whether the monster's death gives no items (its experience may still be rolled): its row's no-drop mods, or
     /// its object type's <c>Stats { set_monster_no_drops = 1 }</c> (<see cref="TypeDropsNothing"/>).</summary>
     public static bool GivesNoItems(MonsterCatalog.Variety? variety) =>
-        Has(variety, NoDropsOrExperience) || Has(variety, NoDrops) || variety is not null && TypeDropsNothing(variety.BaseType);
+        Has(variety, NoDropsOrExperience) || Has(variety, NoDrops)
+        || variety is not null && (TypeDropsNothing(variety.BaseType) || TypeGivesNoRewardsOrExperience(variety.BaseType));
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> TypeNoDrops = new(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> TypeNoRewardsOrExperience = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the type's .ot (or a parent it extends) sets <c>set_monster_no_drops_or_experience = 1</c>
+    /// (the Unravelling Horror's first four forms and other staged bosses whose stages give neither items nor XP).</summary>
+    internal static bool TypeGivesNoRewardsOrExperience(string? type) =>
+        type is { Length: > 0 } && TypeNoRewardsOrExperience.GetOrAdd(type, static t =>
+            TypeStat(t, "set_monster_no_drops_or_experience", 0) is > 0);
 
     /// <summary>Whether a monster is a boss's first form that drops nothing: its .ot (or the first of its parents that
     /// says) sets both <c>set_monster_no_drops = 1</c> and <c>set_monster_has_second_form = 1</c> in its Stats (Merveil, the

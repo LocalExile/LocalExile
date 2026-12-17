@@ -307,7 +307,9 @@ public static class BossKits
             var attack = AttackFor(conn, variety, level, effect, (ushort)(0x4000 + kit.Count));
             if (attack.Damage.IsZero && attack.Summon is null && attack.Projectile is null) continue;
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, attack.Range);
-            kit.Add(new(effect, attack, catalog.CooldownMs(effect, effectLevel) / 1000d)
+            double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, GolemData.Skill(SkillsFor(conn), effect, level).Stats));
+            kit.Add(new(effect, attack, cooldown)
             {
                 MinRange = minRange,
                 CooldownGroup = cdGroup,
@@ -1079,6 +1081,9 @@ public static class BossKits
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
             var scaled = Scaled(attack);
             var stats = GolemData.Skill(catalog, effect, level).Stats;
+            // Nor is an Orb of Storms while the caster has all it may keep: a new one takes the oldest away, and an orb
+            // replaced sooner than its first bolt never strikes.
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, stats));
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range, stats);
             bool chargedBlast = SkillCatalog.ActionTypeId(effect) == "ChargedBlast";
             // Only hostile direct spells use ordinary engagement distance. The sweep, orb and charged blast
@@ -1088,7 +1093,7 @@ public static class BossKits
                     Summon: null, Storm: null, Strike: null, Trap: null }
                 && (scaled.Ground is null || effect == ArchitectBloodExplosion)
                 && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
-                && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
+                && effect != PietyBeamEffect && !MonsterStormOrb(effect))
             {
                 int distancePct = stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
                 double reach = MonsterSpellReach(catalog, variety, effect, distancePct);
@@ -1308,6 +1313,11 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (effect == Game.MercenaryDivineIreEffect)
+            return attack with { AreaRadius = SkillArea.Radius(Game.DivineIreBaseRadius, Get, spell: true) };
+        if (effect == Game.MercenaryConflagrationEffect)
+            return attack with { Ranged = true, AreaRadius = SkillArea.Radius(
+                Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false) };
         if (Game.IsVaganSwordTornado(variety.Row, effect))
             return attack with
             {

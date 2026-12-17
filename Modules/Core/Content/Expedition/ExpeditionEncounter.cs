@@ -982,13 +982,18 @@ public sealed class ExpeditionEncounter : IDisposable
         }
     }
 
+    static double ExpeditionAreaQuantity(MapMods? mapMods, InstanceState? instance) =>
+        (LootModifiers.Neutral with { AreaIiqPct = AreaQuantityRarityPct(mapMods, instance).Iiq }).AreaQuantityFactor;
+
+    public static double MonsterArtifactIiqScale(MapMods? mapMods, Func<uint, int> monsterStat) =>
+        MonsterArtifactIiqScale(ExpeditionAreaQuantity(mapMods, null), monsterStat);
+
     // The client data exposes the Infusion switch, not its scaling curve. These values are server calibration.
-    public static double MonsterArtifactIiqScale(MapMods? mapMods, Func<uint, int> monsterStat)
+    static double MonsterArtifactIiqScale(double areaQuantity, Func<uint, int> monsterStat)
     {
-        double mapIiq = mapMods?.QuantityFactor ?? 1.0;
-        double monsterIiq = Math.Max(0.0, 1.0
+        double monsterIiq = Math.Max(0.25, 1.0
             + (monsterStat(Stat.BaseItemFoundQuantityPlusPct) + monsterStat(Stat.FromLeagueItemQuantityPlusPctPermyriad) / 100.0) / 100.0);
-        return Math.Max(0.25, mapIiq * monsterIiq);
+        return areaQuantity * monsterIiq;
     }
 
     public static IReadOnlyList<(uint Stat, int Value)> Enhancement(int remnants) =>
@@ -1020,7 +1025,8 @@ public sealed class ExpeditionEncounter : IDisposable
         // so only apply astrolabeRewardMult to flat Logbook and Ward drop rolls below.
         double astrolabeRewardMult = 1.0 + 0.25 * astrolabe;
         double levelScale = ExpeditionTables.ArtifactLevelScale(level, isLogbook);
-        double iiqScale = MonsterArtifactIiqScale(mapMods, mStat);
+        double areaQuantity = ExpeditionAreaQuantity(mapMods, roll.Player.Instance);
+        double iiqScale = MonsterArtifactIiqScale(areaQuantity, mStat);
         double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
         double monsterArtInc = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)
             + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
@@ -1034,7 +1040,7 @@ public sealed class ExpeditionEncounter : IDisposable
             int quantity = mStat(Stat.ExpeditionMonstersLogbookChancePlusPct)
                 + mapStat(Stat.ExpeditionMonstersLogbookChancePlusPct);
             double chance = 0.015 * Math.Max(0, 1 + quantity / 100d)
-                * leagueDropMult * astrolabeRewardMult;
+                * leagueDropMult * astrolabeRewardMult * areaQuantity;
             if (rng.NextDouble() < chance && ExpeditionLogbooks.Create(level, rng, false) is { } book)
                 roll.Made.Add(book);
         }
@@ -2011,7 +2017,9 @@ public sealed class ExpeditionEncounter : IDisposable
         double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)) / 100.0;
         double chestArtInc = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)
             + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
-        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0 * leagueDropMult;
+        double areaQuantity = isLogbook ? 1.0 : ExpeditionAreaQuantity(mapMods, player.Instance);
+        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0
+            * leagueDropMult * areaQuantity;
 
         void AddStackable(ItemCatalog.BaseType? type, int count)
         {
@@ -2039,8 +2047,8 @@ public sealed class ExpeditionEncounter : IDisposable
         }
 
         // Excavated chests scale with area level (ExpeditionBalancePerLevel), remnant chest artifact quantity,
-        // Atlas/Logbook MapExpeditionArtifactQuantityPlusPct, and Ruthless multiplier (NOT map/player IIQ).
-        double chestArtScale = chestArtInc * ExpeditionTables.ArtifactLevelScale(level, isLogbook) * leagueDropMult;
+        // the dedicated Atlas/Logbook artifact stat and the league multiplier. Map excavations also use area quantity.
+        double chestArtScale = chestArtInc * ExpeditionTables.ArtifactLevelScale(level, isLogbook) * leagueDropMult * areaQuantity;
         void AddChestArtifact(Dictionary<uint, int> dest, int faction, ExpeditionTables.ChestTier pickTier, int baseCount)
         {
             if (chestArtScale <= 0 || PickArtifactType(pools, faction, level, pickTier, forChest: true, rng) is not { } pick) return;
@@ -2104,7 +2112,7 @@ public sealed class ExpeditionEncounter : IDisposable
         }) + (isSagaChest ? 0.03 : 0.0);
         double logbookChance = baseLogbookChance
             * (1.0 + Math.Max(0, StatOf(mods, Stat.ExpeditionChestLogbookChancePct)) / 100.0)
-            * leagueDropMult;
+            * leagueDropMult * areaQuantity;
         for (double rem = logbookChance; rem > 0; rem -= 1.0)
             if ((rem >= 1.0 || rng.NextDouble() < rem)
                 && ExpeditionLogbooks.Create(level, rng, false) is { } book && catalog.ByHash(book.TypeHash) is { } bookType)

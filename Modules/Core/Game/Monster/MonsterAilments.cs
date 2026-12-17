@@ -1232,7 +1232,7 @@ public static partial class Game
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
-        bool secondaryHit = false, TotemState.Totem? sourceTotem = null,
+        bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
         DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
     {
@@ -1264,6 +1264,7 @@ public static partial class Game
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
             GainPhasing(player, 4);
+        if (owned && !spell && !hallowHandledByMelee) HallowOnWeaponHitLocked(player, m, skill, now, playerStats);
         if (owned && m.Hostile && m.Effects.ChillEnemyWhenHitMs is > 0 and var retaliatoryChill)
         {
             double magnitude = 10 * DamageFactor(m.Effects.ChillEffectPlusPct);
@@ -1983,7 +1984,7 @@ public static partial class Game
     internal static IReadOnlyList<(byte[] Packet, string Log)> AreaAilmentChangesReadOnlyLocked(Player player, double now) =>
         CollectAreaAilmentChangesLocked(player, now) is { } list ? list : [];
 
-    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now)
+    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now, MonsterAiPlan? plan = null)
     {
         ProliferateLocked(player, now);
         List<(byte[] Packet, string Log)>? changes = null;
@@ -1998,7 +1999,7 @@ public static partial class Game
             {
                 var (id, m) = living[i];
                 if (m.Dead || m.Life <= 0 || m.Asleep) continue;
-                ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+                ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
             }
             return changes;
         }
@@ -2011,13 +2012,13 @@ public static partial class Game
                         && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
                         && !ExtinguishedMonsters.TryGetValue(m, out _))))
                 continue;
-            ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+            ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
         }
         return changes;
     }
 
     static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now,
-        ref List<(byte[] Packet, string Log)>? packets)
+        ref List<(byte[] Packet, string Log)>? packets, MonsterAiPlan? plan)
     {
         if (m.TemporaryAllyUntil > 0 && (now >= m.TemporaryAllyUntil || m.Dead || m.Life == 0))
             EndConversionTrap(player, id, m, now, packets ??= []);
@@ -2027,8 +2028,9 @@ public static partial class Game
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
-            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
+            string log = $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})";
+            if (plan is null) (packets ??= []).Add((MonsterPositionCorrection(id, m, (kx, ky)), log));
+            else (plan.Knockbacks ??= []).Add((id, m, (kx, ky), log));
         }
         var a = m.Ailments;
         const ushort HoarfrostBuffRow = 2513;

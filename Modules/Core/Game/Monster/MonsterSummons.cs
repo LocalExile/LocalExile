@@ -18,7 +18,17 @@ public static partial class Game
     // Identity matters: a replacement actor under the same id is not this summon skill's parent.
     public static bool MonsterSummonerCurrentLocked(Player player, uint id, SpawnedMonster parent) =>
         CurrentGameWork && !player.Closed && !player.LeavingArea && !parent.Dead && parent.Life > 0
+        && !(parent.Variety?.Row == 7363 && parent.ScriptHeld && double.IsPositiveInfinity(parent.TemporaryAllyUntil))
         && player.Area.Monsters.TryGetValue(id, out var held) && ReferenceEquals(held, parent);
+
+    public static void EndElreonSummons(Player player, uint elreonId)
+    {
+        double now = AreaTime(player);
+        foreach (var (id, child) in player.Area.Monsters.Concat(player.Area.DormantMonsters))
+            if (!child.Dead && child.Life > 0 && child.SummonerId == elreonId
+                && child.Variety?.Row is 7513 or 7514 or 7516)
+                EndMonsterSummonLocked(player, id, child, now);
+    }
 
     public static void RegisterMonsterSummonLocked(SpawnedMonster child, uint id, SpawnedMonster parent,
         SkillCatalog.MonsterSummonInfo summon)

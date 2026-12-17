@@ -87,6 +87,7 @@ public static partial class Game
         if (overlay.TriggeredSpellSource?.CapturedSpellBase is { } capturedBase && state.HitPlan.Kind == SkillHitKind.Spell)
             state.HitPlan = state.HitPlan with { SpellBase = capturedBase };
         state.Spell = state.HitPlan.Kind == SkillHitKind.Spell;
+        state.Melee = !state.Spell && (overlay.Melee ?? MeleeAttack(player, gem.Effect));
         state.Attack = state.HitPlan.Kind == SkillHitKind.Attack;
         // A gem melee swing keeps its hit when the player only walks on: the client queues a Move until its clip's
         // cut-in instead of running it, so the Move the server hears first is a queued order, not a replacement.
@@ -375,7 +376,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
                 (state.Spirit, state.Echo, memoryBuff) = StrikeExtrasLocked(player, skillId, gem.Effect, state.SkillStats,
                     state.From, state.Centre, context.Sequence, state.TargetId, ProjectileWorldTime(player),
-                    exertedTargets: state.AncestralTargets, hitHydrosphere: state.OwnerContact);
+                    exertedTargets: state.AncestralTargets, hitHydrosphere: state.OwnerContact, meleeOnly: state.Melee);
         if (memoryBuff is not null)
         {
             string description = $"0x01c1 player buff skill_location_memory for skill 0x{skillId:x4}";
@@ -748,6 +749,7 @@ public static partial class Game
                     double distance = flameDashSegment
                         ? PointToSegmentDistance(at, state.From, c) : Dist(at, c);
                     if (key == excludeMonster || !value.Hostile || value.Dead || value.Life == 0 || value.OwnerId is not null) return;
+                    if (state.Melee && !MonsterFlight.IsMeleeReachable(value)) return;
                     if (singleTarget is uint only && key != only) return;
                     int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
                         ? LivingCollision.Size(value) : 0;
@@ -787,12 +789,12 @@ public static partial class Game
                 }
             }
 
-            bool meleeSingleStrike = !state.Spell && overlay.SingleStrikeTarget is null && overlay.ContactTargets is null
+            bool meleeSingleStrike = state.Melee && overlay.SingleStrikeTarget is null && overlay.ContactTargets is null
                 && overlay.TargetFilter is null && overlay.Boneshatter?.Pulse != true && overlay.InfernalBlast is null && overlay.Hammer is null
                 && !IsSmite(gem.Effect) && state.Sunder is null && state.IceCrash is null && state.Tectonic is null && state.ShieldUse is null
                 && state.Lacerate is null && state.Cleave is null && state.ReaveArc is null && !state.CrushingFist && !state.Wave
                 && !state.VaalWave && !state.Fissure && !state.InfernalStrike && !state.KatabasisStrike && !state.ElementalHit
-                && !state.PestilentStrike && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect);
+                && !state.PestilentStrike && SkillsFor(player).IsStrike(gem.Effect);
 
             List<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> found;
             if (state.Fissure)
@@ -852,7 +854,7 @@ public static partial class Game
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool Eligible(uint id, SpawnedMonster monster, (int X, int Y) pos) =>
                     id != overlay.ExcludeMonster && monster.Hostile && !monster.Dead && monster.Life > 0
-                    && monster.OwnerId is null && !monster.WorldHidden
+                    && monster.OwnerId is null && !monster.WorldHidden && MonsterFlight.IsMeleeReachable(monster)
                     && SwingInReach(player, monster, state.From, pos, strikeReach)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true)
                     && (overlay.TargetFilter is null || overlay.TargetFilter(id, pos));
@@ -896,6 +898,7 @@ public static partial class Game
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool EligibleStrike(uint id, SpawnedMonster m) =>
                     id != overlay.ExcludeMonster && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden
+                    && MonsterFlight.IsMeleeReachable(m)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true);
                 (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) primary = default;
                 if (state.TargetId != 0 && player.Area.Monsters.TryGetValue(state.TargetId, out var targeted)
@@ -1060,14 +1063,15 @@ public static partial class Game
                 var struckSet = StruckSet();
                 foreach (uint id in state.Spirit)
                 {
-                    if (!struckSet.Add(id)) continue;
+                    if (struckSet.Contains(id)) continue;
                     if (player.Area.Monsters.TryGetValue(id, out var s))
                     {
-                        if (!s.Dead && s.Life > 0
-                            && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
+                        if (!s.Dead && s.Life > 0 && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
+                            && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false })
+                            && struckSet.Add(id))
                             state.Targets.Add((id, s));
                     }
-                    else if (state.OwnerContact && overlay.AdditionalStrikeTargets is null
+                    else if (struckSet.Add(id) && state.OwnerContact && overlay.AdditionalStrikeTargets is null
                         && player.ProjectileRuntime is { Active: true } spiritRuntime)
                         spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
                             state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
@@ -1081,6 +1085,7 @@ public static partial class Game
                 var struckSet = StruckSet();
                 foreach (var entry in player.Area.MonstersNear(at, state.Radius))
                     if (entry.Value.Hostile && !entry.Value.Dead && entry.Value.Life > 0
+                        && (!state.Melee || MonsterFlight.IsMeleeReachable(entry.Value))
                         && Dist(entry.Value.Walk.Position(now), at) <= state.Radius && struckSet.Add(entry.Key))
                         state.Targets.Add((entry.Key, entry.Value));
             }
@@ -1089,9 +1094,9 @@ public static partial class Game
                 state.ElementalHitStruck = StruckSet();
                 state.ElementalHitContacts = state.Targets.Count;
             }
-            if (!state.Spell && overlay.Hammer is null && overlay.AllowMeleeSplash && overlay.Boneshatter?.Pulse != true
+            if (state.Melee && overlay.Hammer is null && overlay.AllowMeleeSplash && overlay.Boneshatter?.Pulse != true
                 && overlay.InfernalBlast is null && (state.Targets.Count > 0 || state.ElementalHit)
-                && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect))
+                && SkillsFor(player).IsStrike(gem.Effect))
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
@@ -1157,7 +1162,7 @@ public static partial class Game
                 foreach (var (id, monster) in player.Area.MonstersNear((midpoint.X, midpoint.Y), state.Radius + (next - start) / 2))
                 {
                     if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
-                        || monster.WorldHidden || struck.Contains(id)
+                        || monster.WorldHidden || struck.Contains(id) || (state.Melee && !MonsterFlight.IsMeleeReachable(monster))
                         || (overlay.SingleStrikeTarget is not null && id != overlay.SingleStrikeTarget)
                         || (state.Context.StrikeIndex > 0
                             ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) == true))

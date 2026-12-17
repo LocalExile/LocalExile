@@ -156,7 +156,7 @@ public static partial class Game
         {
             bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await Send(player, [], log, still, atGate: () =>
+            await SendImmediate(player, [], log, still, atGate: () =>
             {
                 if (create() is not { } bytes) return null;
                 sent = true;
@@ -362,7 +362,7 @@ public static partial class Game
         {
             bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await Send(player, [], log, still, atGate: () =>
+            await SendImmediate(player, [], log, still, atGate: () =>
             {
                 sent = true;
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
@@ -396,7 +396,7 @@ public static partial class Game
         {
             bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await Send(player, InstanceProtocol.RemoveObject(id), log, still, atGate: () =>
+            await SendImmediate(player, InstanceProtocol.RemoveObject(id), log, still, atGate: () =>
             {
                 var current = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
                 if (current is { Length: > 0 })
@@ -462,7 +462,7 @@ public static partial class Game
         {
             bool sent = false;
             var viewer = Program.ViewOf.Value;
-            await Send(player, [], log, still, atGate: () =>
+            await SendImmediate(player, [], log, still, atGate: () =>
             {
                 var bytes = record();
                 sent = bytes is not null;

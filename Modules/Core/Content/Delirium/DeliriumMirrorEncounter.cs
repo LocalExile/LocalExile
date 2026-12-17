@@ -44,6 +44,7 @@ public sealed class DeliriumMirrorEncounter
     const double SpawnIntervalSeconds = 2.5;
     const double FogDifficultyInterval = .25;
     readonly string FogDifficultySource = $"delirium-mirror-fog-{Guid.NewGuid():N}";
+    readonly string AstrolabeRewardSource = $"delirium-astrolabe-reward-{Guid.NewGuid():N}";
     static readonly Dictionary<MonsterRarity, IReadOnlyDictionary<uint, int>[]> FogDifficulty =
         Enum.GetValues<MonsterRarity>().Distinct().ToDictionary(rarity => rarity, rarity => Enumerable.Range(0, 21).Select(band =>
     {
@@ -74,7 +75,9 @@ public sealed class DeliriumMirrorEncounter
         "AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion3",
         "AfflictionMinion4", "AfflictionMinion5_", "AfflictionMinion6_",
     ];
-    static readonly string[] BossVarieties = [SimulacrumRules.Omniphobia, SimulacrumRules.Kosis];
+    const string WildOmniphobia = SimulacrumRules.Omniphobia + "Wild";
+    const string WildKosis = SimulacrumRules.Kosis + "Wild";
+    static readonly string[] BossVarieties = [WildOmniphobia, WildKosis];
 
     readonly ConditionalWeakTable<InstanceState, MirrorState> _states = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
@@ -105,6 +108,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Grips { get; set; }
         /// <summary>Whether Vengeful Bones is among them.</summary>
         public bool? Bones { get; set; }
+        /// <summary>Whether Vengeful Stalker is among them.</summary>
+        public bool? Stalkers { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
@@ -229,7 +234,7 @@ public sealed class DeliriumMirrorEncounter
             // Unlock an additional reward tile every 2 tiers of the first reward bar (3, 5, 7, 9, ...), matching retail PoE.
             int baseTiles = Math.Clamp(InitialRewards > 0 ? InitialRewards : 1, 1, MaxRewardTiles);
             int firstCount = RewardCounts.Length > 0 ? RewardCounts[0] : 0;
-            int tierUnlocks = firstCount >= 3 ? (firstCount - 1) / 2 : 0;
+            int tierUnlocks = !IsDeliriousMap && firstCount >= 3 ? (firstCount - 1) / 2 : 0;
             UnlockRewardTiles(baseTiles + tierUnlocks + MapCompletionRewardTypes, initialCount: 1);
             TilesDirty = true;
         }
@@ -363,6 +368,17 @@ public sealed class DeliriumMirrorEncounter
             state.Level = (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         if (state.MapTier == 0 && MapRunOf(player) is { } tierRun) state.MapTier = tierRun.Area.Tier;
         var stats = instance.AreaStats(() => AreaLeagueStats(player));
+        // Previous map snapshots recorded the Simulacrum variety and used only guaranteed slots on scarab maps.
+        foreach (string old in new[] { SimulacrumRules.Omniphobia, SimulacrumRules.Kosis })
+        {
+            if (state.RolledBosses.Remove(old)) state.RolledBosses.Add(old + "Wild");
+            if (!state.SpawnedBosses.Remove(old)) continue;
+            string key = (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0 ? "scarab:" : "") + old + "Wild";
+            state.SpawnedBosses.Add(key);
+            if (state.RewardedBossVarieties.Remove(old)) state.RewardedBossVarieties.Add(key);
+            foreach (uint id in state.Bosses.Keys.ToArray())
+                if (state.Bosses[id] == old) state.Bosses[id] = key;
+        }
         state.DoubleDistanceScaling = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
         state.SuppressRewardTypes = !state.IsDeliriousMap && SuppressMirrorRewardTypes(stats);
         if (state.SuppressRewardTypes)
@@ -916,6 +932,7 @@ public sealed class DeliriumMirrorEncounter
         bool pausedNow = playerPaused || AnyMemberInPausingEncounter(player);
         bool shouldEnd = false;
         bool shouldSpawn = false;
+        List<uint>? departed = null;
         byte[]? tilesPacket = null;
         byte[]? pausePacket = null;
         int? timerChange = null;
@@ -956,10 +973,23 @@ public sealed class DeliriumMirrorEncounter
                     else
                         state.PauseTimer += step;
 
-                    // Reap dead Delirium monsters from our active tracking set.
+                    // Once the fog tail passes a generated monster, retire it without awarding a kill.
+                    float inner = state.IsDeliriousMap ? 0 : state.Wave.InnerRadius(state.OuterElapsed);
                     foreach (uint id in state.Monsters.ToArray())
-                        if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0)
+                    {
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                            || m.Dead || m.Life == 0)
+                        {
                             state.Monsters.Remove(id);
+                            continue;
+                        }
+                        if (inner <= 0) continue;
+                        var at = m.Walk.Position(nowTime);
+                        double dx = (long)at.X - state.MirrorX, dy = (long)at.Y - state.MirrorY;
+                        if (dx * dx + dy * dy >= inner * inner) continue;
+                        state.Monsters.Remove(id);
+                        (departed ??= []).Add(id);
+                    }
 
                     bool anyInFog = false;
                     int maxDepth = 0;
@@ -1005,7 +1035,7 @@ public sealed class DeliriumMirrorEncounter
                             shouldEnd = true;
                     }
 
-                    bool needSave = timerChange.HasValue || pauseChanged;
+                    bool needSave = timerChange.HasValue || pauseChanged || departed is not null;
                     if (state.TilesDirty)
                     {
                         state.TilesDirty = false;
@@ -1022,17 +1052,24 @@ public sealed class DeliriumMirrorEncounter
             }
             if (!playerPaused && !shouldEnd && nowTime >= state.NextFogDifficultyAt)
             {
+                var areaStats = player.Instance.AreaStats(() => AreaLeagueStats(player));
                 using var mutation = ProjectileMutation(player);
                 lock (state)
                 {
                     state.NextFogDifficultyAt = nowTime + FogDifficultyInterval;
-                    if (!isDelirious) UpdateFogDifficulty(player, state, nowTime);
+                    if (!isDelirious) UpdateFogDifficulty(player, state, nowTime, areaStats);
                     if (DeliriumTouches.Update(player, state, nowTime, IsFogBorn)) SaveLocked(player, state);
                 }
             }
         }
         finally { state.Gate.Release(); }
 
+        if (departed is not null)
+        {
+            using (ProjectileMutation(player, advance: false, phase: "delirium fog tail"))
+                departed = RemoveFogMonsters(player, departed);
+            foreach (uint id in departed) await SendWorldRemoval(player, id);
+        }
         if (shouldEnd)
         {
             await EndEncounter(player, state, byPlayer: false);
@@ -1073,7 +1110,7 @@ public sealed class DeliriumMirrorEncounter
             DeliriumTouches.OnHit(player, state, monster);
     }
 
-    void UpdateFogDifficulty(Player player, MirrorState state, double now)
+    void UpdateFogDifficulty(Player player, MirrorState state, double now, IReadOnlyDictionary<uint, int> stats)
     {
         state.FogArea = player.Area;
         foreach (var monster in state.FogMonsters.Keys)
@@ -1087,6 +1124,7 @@ public sealed class DeliriumMirrorEncounter
 
         double radius = state.Wave.OuterRadius(state.OuterElapsed);
         if (radius <= 0) return;
+        int astrolabeTier = AstrolabeTier(state, stats);
         // Permanent fog keeps expanding. Beyond the map diagonal a grid query only adds empty cells.
         var candidates = radius >= double.Hypot(player.Layout.GridW, player.Layout.GridH)
             ? player.Area.Monsters
@@ -1099,7 +1137,20 @@ public sealed class DeliriumMirrorEncounter
             int band = state.DepthAt(at.X, at.Y) / 5;
             if (state.FogMonsters.TryGetValue(monster, out int previous) && previous == band) continue;
             state.FogMonsters[monster] = band;
-            monster.SetTemporaryStats(FogDifficultySource, FogDifficulty[monster.Rarity][band]);
+            IReadOnlyDictionary<uint, int> effects = FogDifficulty[monster.Rarity][band];
+            if (astrolabeTier > 0)
+            {
+                // Deceptive Astrolabe ("Delirium Monster Reward and Difficulty") scales every Delirium monster,
+                // including natural map monsters affected by the fog; mirror-spawned monsters carry the same stats in
+                // their spawn extras and are excluded above by IsFogBorn. Reward stats are applied at kill time in
+                // OnKill (this pass may remove dead monsters' temporary stats before their drops roll).
+                effects = new Dictionary<uint, int>(effects)
+                {
+                    [MonsterModCatalog.EncounterLifeStat] = 30 * astrolabeTier,
+                    [Stat.DamagePlusPct] = 20 * astrolabeTier,
+                };
+            }
+            monster.SetTemporaryStats(FogDifficultySource, effects);
         }
     }
 
@@ -1224,12 +1275,22 @@ public sealed class DeliriumMirrorEncounter
 
     public void OnDrop(DropRoll drop, Random rng)
     {
-        if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { Stage: MirrorStage.Active } state) return;
-        // The fog gives the monsters in it up to 50% item quantity and up to double their inbuilt item rarity, at its
-        // full depth (3.14 manifesto, forum thread 3079632; even across monster rarities, so a normal monster, with no
-        // inbuilt rarity, gets the quantity only). Growing linearly with the depth is an assumption; 3.25.0 may have
-        // retuned it without numbers, and 3.30.0 removed the quantity.
-        int depth = Math.Clamp(state.DepthPercent, 0, 100);
+        if (!IsEligibleMap(drop.Player) || Existing(drop.Player) is not { } state) return;
+        bool inFog;
+        int depth;
+        lock (state)
+        {
+            if (state.Stage != MirrorStage.Active) return;
+            // Snapshot the encounter state under its lock: OnTick/EndEncounter mutate Stage, OuterElapsed, Wave and
+            // the depth inputs while kill drops roll.
+            inFog = state.IsCellInFog(drop.Monster.X, drop.Monster.Y);
+            depth = inFog ? Math.Clamp(state.DepthAt(drop.Monster.X, drop.Monster.Y), 0, 100) : 0;
+        }
+        // The fog gives the monsters in it up to 50% item quantity and up to double their inbuilt item rarity, scaled
+        // by the monster's own fog depth (the same DepthAt used for fog difficulty; a Delirious map uses its full
+        // encounter depth). Growing linearly with depth is an assumption: the 3.14 manifesto (forum thread 3079632)
+        // gives the cap, 3.25.0 may have retuned it without numbers, and 3.30.0 removed the quantity; even across
+        // monster rarities, a normal monster with no inbuilt rarity gets the quantity only.
         if (depth > 0)
         {
             double d = depth / 100.0;
@@ -1237,10 +1298,13 @@ public sealed class DeliriumMirrorEncounter
             drop.Quantity *= 1.0 + 0.5 * d;
             drop.Rarity *= (100.0 + inbuilt * (1.0 + d)) / (100.0 + inbuilt);
         }
+        // Fog-only drops (boss clusters/unique clusters/orbs and LeagueAffliction clusters): poewiki Delirium says
+        // "Enemies killed in the fog in maps can drop Cluster Jewels and Simulacrum Splinters", so a monster outside
+        // the fog (or a non-Delirium monster inside it) stops here.
+        if (!inFog) return;
         string variety = drop.Monster.VarietyId;
-        bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
+        bool boss = variety is WildOmniphobia or WildKosis or SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
-        // poewiki Delirium: "Enemies killed in the fog in maps can drop Cluster Jewels and Simulacrum Splinters".
         if (!MapDevices.IsMapArea(drop.Player.Layout.Hash)) return;
         var clusters = ClusterBases(drop.Player);
         var stats = drop.Player.Instance?.AreaStats(() => AreaLeagueStats(drop.Player)) ?? AreaLeagueStats(drop.Player);
@@ -1302,6 +1366,10 @@ public sealed class DeliriumMirrorEncounter
         }
     }
 
+    static int AstrolabeTier(MirrorState state, IReadOnlyDictionary<uint, int> stats) => state.IsDeliriousMap
+        || stats.GetValueOrDefault(Stat.MapAstrolabeDeliriumMonsterRewardAndDifficulty) <= 0
+            ? 0 : Math.Max(0, stats.GetValueOrDefault(Stat.MapAtlasMissionNumCompletedMapsInRegion));
+
     public void OnKill(KillContext kill)
     {
         if (!IsEligibleMap(kill.Player) || Existing(kill.Player) is not { } state) return;
@@ -1310,7 +1378,13 @@ public sealed class DeliriumMirrorEncounter
         int bonusPct = stats.GetValueOrDefault(Stat.MapAfflictionRewardProgressOnKillPlusPct);
         lock (state)
         {
-            if (state.Stage != MirrorStage.Active) return;
+            if (!state.IsCellInFog(kill.At.X, kill.At.Y))
+            {
+                // A tracked mirror monster killed after leaving the fog gets no fog rewards, but must leave the
+                // active/quota set (and save) so it does not count toward the 28-monster cap or reload stuck alive.
+                if (state.Monsters.Remove(kill.Monster.ObjectId)) SaveLocked(kill.Player, state);
+                return;
+            }
             DeliriumTouches.OnKill(kill, state, SpawnPodPack);
             if (_deliriousMercenaryVarieties.Contains(kill.VarietyId) && state.IsCellInFog(kill.At.X, kill.At.Y))
             {
@@ -1335,16 +1409,30 @@ public sealed class DeliriumMirrorEncounter
                 if (!state.RewardedBossVarieties.Add(boss)) return;
                 state.RewardedBosses.Add(kill.Monster.ObjectId);
             }
-            bool deliriousMap = state.IsDeliriousMap;
+            bool immediateRewards = state.IsDeliriousMap || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
             int[]? prevCounts = null;
             int prevSplinters = state.Splinters;
-            if (deliriousMap)
+            if (immediateRewards)
             {
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
             }
             int existingRewardTypes = state.Rewards.Length;
-            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
+            // Deceptive Astrolabe ("Delirium Monster Reward and Difficulty") applies to every in-fog kill, natural map
+            // monsters and mirror-spawned monsters alike; the in-fog check above is the gate.
+            int astrolabeTier = AstrolabeTier(state, stats);
+            int counterBonusPct = stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct) + 25 * astrolabeTier;
+            if (astrolabeTier > 0 && !state.Monsters.Contains(kill.Monster.ObjectId))
+            {
+                // Natural fog monsters get the reward half here (drop rolls run after this event); mirror-spawned
+                // monsters already carry these two stats from SpawnDeliriumMonsters.
+                kill.Monster.SetTemporaryStats(AstrolabeRewardSource, new Dictionary<uint, int>
+                {
+                    [Stat.MonsterDroppedItemQuantityPlusPct] = 25 * astrolabeTier,
+                    [Stat.MonsterDroppedItemRarityPlusPct] = 25 * astrolabeTier,
+                });
+            }
+            state.RecordKill(kill.Monster.Rarity, bonusPct, counterBonusPct, kill.At);
             if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
                 || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0
                 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0
@@ -1368,7 +1456,7 @@ public sealed class DeliriumMirrorEncounter
                 for (int i = 0; i < existingRewardTypes; i++)
                     state.RewardCounts[i]++;
             }
-            if (deliriousMap && prevCounts is not null)
+            if (prevCounts is not null)
             {
                 List<int>? dropTypes = null;
                 List<int>? dropCounts = null;
@@ -1423,6 +1511,11 @@ public sealed class DeliriumMirrorEncounter
         if (!Current(player) || player.PlayerLife == 0 || !IsEligibleMap(player)) return false;
         if (Existing(player) is not { } state || !IsActive(state)) return false;
         if (state.IsDeliriousMap || state.SuppressRewardTypes) return true;
+        if (player.Instance.AreaStats(() => AreaLeagueStats(player)).GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0)
+        {
+            await PlayerOf(player).Tell("The Delirium fog cannot be ended while Unending Nightmare is active.");
+            return true;
+        }
         await EndEncounter(player, state, byPlayer: true);
         return true;
     }
@@ -1505,7 +1598,9 @@ public sealed class DeliriumMirrorEncounter
         foreach (uint id in gone)
             await SendWorldRemoval(player, id, $"0x02bd Delirium monster 0x{id:x} removed (encounter ended)");
 
-        var loot = DeliriumModule.RollMirrorRewards(player, level, rewards, counts, splinters);
+        var loot = player.Instance.AreaStats(() => AreaLeagueStats(player))
+            .GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+            ? [] : DeliriumModule.RollMirrorRewards(player, level, rewards, counts, splinters);
         await DropLootAt(player, player.Walk.Position(AreaTime(player)), loot);
 
         string reason = byPlayer ? "Delirium encounter ended." : "The Delirium fog has dissipated.";
@@ -1620,24 +1715,31 @@ public sealed class DeliriumMirrorEncounter
     static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats, Random rng)
     {
         if (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0)
-            return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
+            foreach (string variety in BossVarieties)
+                if (!state.SpawnedBosses.Contains("scarab:" + variety)) return "scarab:" + variety;
         if (state.IsDeliriousMap)
         {
-            // One roll per boss per encounter, chance = deliriousness percent (poewiki Delirium).
-            if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia)
-                && state.RolledBosses.Add(SimulacrumRules.Omniphobia) && rng.Next(100) < state.DepthPercent)
-                return SimulacrumRules.Omniphobia;
-            if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis)
-                && state.RolledBosses.Add(SimulacrumRules.Kosis) && rng.Next(100) < state.DepthPercent)
-                return SimulacrumRules.Kosis;
+            // Roll each eligible natural boss once, scaling the map depth by the Atlas modifier.
+            double chance = state.DepthPercent * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct) / 100.0);
+            if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(WildOmniphobia)
+                && state.RolledBosses.Add(WildOmniphobia) && rng.NextDouble() * 100 < chance)
+                return WildOmniphobia;
+            if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(WildKosis)
+                && state.RolledBosses.Add(WildKosis) && rng.NextDouble() * 100 < chance)
+                return WildKosis;
             return null;
         }
         int bossChancePct = stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct);
         if (bossChancePct > 0 && state.DepthPercent >= 40 && state.Spawned >= 4)
         {
             double chance = 0.08 * Math.Max(0, 100 + bossChancePct) / 100.0;
-            if (rng.NextDouble() < chance)
-                return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
+            // Natural boss rolls use the wild varieties and RolledBosses so each boss is rolled once per encounter;
+            // the scarab's guaranteed bosses above use separate "scarab:" keys and stay independent of these rolls.
+            foreach (string variety in BossVarieties)
+            {
+                if (state.SpawnedBosses.Contains(variety) || !state.RolledBosses.Add(variety)) continue;
+                if (rng.NextDouble() < chance) return variety;
+            }
         }
         return null;
     }
@@ -1688,6 +1790,7 @@ public sealed class DeliriumMirrorEncounter
 
         var rng = AreaRng(player);
         bool spawnedAny = false;
+        int tier = AstrolabeTier(state, stats);
         double podRadiusScale = podSpec is not null ? Math.Clamp((100.0 + podSpec.RadiusPct) / 100.0, 0.25, 2.0) : 1.0;
 
         for (int i = 0; i < packSize; i++)
@@ -1696,7 +1799,7 @@ public sealed class DeliriumMirrorEncounter
             string? boss = null;
             if (allowBosses)
                 lock (state) boss = NextEligibleBossLocked(state, stats, rng);
-            var variety = boss is null ? pool[rng.Next(pool.Length)] : Monsters.Find(boss);
+            var variety = boss is null ? pool[rng.Next(pool.Length)] : Monsters.Find(boss.StartsWith("scarab:", StringComparison.Ordinal) ? boss[7..] : boss);
             if (variety is not { Supported: true }) break;
             variety = variety with { StateMachine = DeliriumModule.MonsterStates(variety.StateMachine), AggroRange = Math.Max(90, variety.AggroRange) };
             int roll = rng.Next(100);
@@ -1709,6 +1812,13 @@ public sealed class DeliriumMirrorEncounter
                 [Stat.DamageTakenPlusPctFinalFromAfflictionDepth] = -LessDamageTakenPct(rarity, delirious),
                 [Stat.MonsterRarityDamagePlusPctFinal] = (int)Math.Round(30 * delirious),
             };
+            if (tier > 0)
+            {
+                extraStats[MonsterModCatalog.EncounterLifeStat] = 30 * tier;
+                extraStats[Stat.DamagePlusPct] = 20 * tier;
+                extraStats[Stat.MonsterDroppedItemQuantityPlusPct] = 25 * tier;
+                extraStats[Stat.MonsterDroppedItemRarityPlusPct] = 25 * tier;
+            }
             if (StatCatalog.IsClientId(Stat.MonsterIsInAfflictionFog)) extraStats[Stat.MonsterIsInAfflictionFog] = 1;
             if (StatCatalog.IsClientId(Stat.IsInAfflictionFog)) extraStats[Stat.IsInAfflictionFog] = 1;
             var extra = new MonsterModSet([], [], new MonsterModEffects(extraStats));

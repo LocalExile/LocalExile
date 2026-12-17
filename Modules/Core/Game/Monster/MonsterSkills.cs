@@ -547,11 +547,17 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The auras a monster's skills keep up: their stats together and the BuffDefinitions rows that draw them.</summary>
-    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level)
+    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level) =>
+        Auras(skills, variety, level, -1);
+
+    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level,
+        int auraEffect = -1)
     {
         Dictionary<uint, int> stats = [];
         List<ushort> rows = [];
-        foreach (int effect in variety.GrantedEffects ?? [])
+        IEnumerable<int> effects = variety.GrantedEffects ?? [];
+        if (auraEffect >= 0 && !effects.Contains(auraEffect)) effects = effects.Append(auraEffect);
+        foreach (int effect in effects)
         {
             if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
@@ -605,6 +611,7 @@ public static partial class MonsterSkills
     static ushort BuffRowOf(string effectId, MonsterSkillShape? shape)
     {
         if (effectId == "ExilePhysicalDamageAura") return AuraCatalog.PrideBuffRow;
+        if (effectId == "WrathMercenaryEncounter") return AuraCatalog.BuffRow("Wrath");
         string family = Family(effectId);
         if (AuraCatalog.Supported(family)) return AuraCatalog.BuffRow(family);
         string snake = Snake(family);
@@ -1004,7 +1011,7 @@ public static partial class MonsterSkills
             double now = AreaTime(player);
             departure = monster.Walk.Position(now);
             monster.Walk.Teleport(destination.X, destination.Y, now);
-            return InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            return MonsterPositionCorrection(id, monster, destination);
         })) return;
         if (attack.Damage.IsZero) return;
         double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 16) * monster.Effects.AreaScaleFactor;

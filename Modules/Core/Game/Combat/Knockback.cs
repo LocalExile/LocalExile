@@ -29,7 +29,7 @@ static partial class Game
     public static bool KnockbackAllowed(SpawnedMonster m, double now) =>
         m.Hostile && !m.Dead && m.Life > 0 && !m.StageRunning && !m.Scripted && !m.Asleep
         && m.Variety is not ({ MovementSpeed: 0 } or { Immobile: true })
-        && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0
+        && !HasKosisBeam(m) && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0
         && !(m.KnockbackImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil);
 

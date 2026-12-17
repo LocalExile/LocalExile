@@ -834,6 +834,18 @@ public partial class Program
             : Task.CompletedTask;
     }
 
+    /// <summary>Like <see cref="Send(Player, byte[], string?, Func{bool}?, Func{byte[]?}?, string?)"/> but bypasses an
+    /// active <see cref="SendBatched"/> scope so <paramref name="atGate"/> runs against the real send gate and the
+    /// caller observes actual admission instead of a queued batch placeholder.</summary>
+    public static Task SendImmediate(Player player, byte[] bytes, string? log,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
+    {
+        var saved = CurrentSendBatch.Value;
+        CurrentSendBatch.Value = null;
+        try { return Send(player, bytes, log, still, atGate, sync); }
+        finally { CurrentSendBatch.Value = saved; }
+    }
+
     static async Task SendFramedTalk(Player player, byte[] bytes, string? log,
         Func<bool>? still, Func<byte[]?>? atGate, string? sync)
     {
@@ -916,12 +928,11 @@ public partial class Program
         // A state sync the loops offer many times a second: unless its window is up, do not take the gate or the lock at
         // all. See ConnectionPerformance.SyncDue: the queue behind these is what the input handlers waited in.
         if (sync is not null && !MetricsFor(ciphers).SyncReady(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
-        // Inside a batch (SendBatched) the send waits for the batch's one turn at the gate.
-        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers))
-        {
-            batch.Items.Add(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync));
+        // Inside a batch (SendBatched) the send waits for the batch's one turn at the gate. A batch already flushed
+        // or abandoned by an earlier async flow is closed; its late sends fall back to the direct gate path.
+        if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers)
+            && batch.TryAdd(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync)))
             return Task.CompletedTask;
-        }
         // Inside an unframed wire batch this flow already holds the send gate and buffers the packet for one write.
         if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(ciphers)
             && wireBatch.OwnerThread == Environment.CurrentManagedThreadId)
@@ -1158,8 +1169,30 @@ public partial class Program
     sealed record BatchedSend(byte[] Bytes, string? Log, Func<bool>? Still, Func<byte[]?>? AtGate, Func<bool>? Guard, string? Sync = null);
     sealed class SendBatch(ConnectionCiphers ciphers)
     {
+        readonly Lock gate = new();
+        readonly List<BatchedSend> items = [];
+        bool closed;
         public readonly ConnectionCiphers Ciphers = ciphers;
-        public readonly List<BatchedSend> Items = [];
+
+        public bool TryAdd(BatchedSend item)
+        {
+            lock (gate)
+            {
+                if (closed) return false;
+                items.Add(item);
+                return true;
+            }
+        }
+
+        public void Close()
+        {
+            lock (gate) closed = true;
+        }
+
+        public BatchedSend[] Take()
+        {
+            lock (gate) return [.. items];
+        }
     }
     static readonly AsyncLocal<SendBatch?> CurrentSendBatch = new();
 
@@ -1176,8 +1209,13 @@ public partial class Program
         bool result;
         CurrentSendBatch.Value = batch;
         try { result = await body(); }
-        finally { CurrentSendBatch.Value = null; }
-        if (batch.Items.Count == 0) return result;
+        finally
+        {
+            CurrentSendBatch.Value = null;
+            batch.Close();
+        }
+        var items = batch.Take();
+        if (items.Length == 0) return result;
         var gate = SendGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
         var performance = MetricsFor(ciphers);
         long waitingAt = Stopwatch.GetTimestamp();
@@ -1187,7 +1225,7 @@ public partial class Program
         try
         {
             var all = new List<byte>();
-            foreach (var item in batch.Items)
+            foreach (var item in items)
             {
                 if (item.Sync is not null && !performance.SyncReady(item.Sync, SyncPublishMilliseconds)) continue;
                 if (item.Guard is { } guard && !guard()) continue;

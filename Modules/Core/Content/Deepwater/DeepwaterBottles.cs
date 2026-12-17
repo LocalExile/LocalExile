@@ -184,7 +184,7 @@ public static class DeepwaterBottles
             module.Log($"{modPlayer.Character} <= 0x0058 open Message in a Bottle ({item.Id}): refused (row {row} is not player inventory)");
             return true;
         }
-        if (item.Item.HeaderFlags != 0 || DeepwaterDredge.Unmarked(player, item.Item))
+        if (item.Item.HeaderFlags != 0)
         {
             module.Log($"{modPlayer.Character} <= 0x0058 open Message in a Bottle ({item.Id}): refused (Dredge item cannot be opened during a run)");
             return true;

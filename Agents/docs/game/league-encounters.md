@@ -242,12 +242,15 @@ the scarabs, that roll also adds the family's boss to the final wave: the Consor
 none), hand-checked in the client 2026-12-09. A pit that opened the Depths shows `AbyssPitInactive` under its entrance.
 Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
 `DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
-Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
-the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
-Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
-estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
-the Eye of the Inevitable has no drop source and the Hollow cannot be opened in normal play. Its Abyss league row in
-`drop_currency_sources` stays enabled (the other three Eyes' rows are retired), but nothing rolls league rows of that table.
+Zorath and the Hollow: four different Zorath's Eyes in the Map Device still open The Lightless Hollow through a
+module-side `MapOpening` recipe, because the client's head-socket window has no server path and `MapDeviceRecipes` row 73
+lists a dummy item. Inside, the skull receptacle (`AbyssPinnacle`, packet `0x02c4` and task `0x1567`) lets the map owner
+place four distinct Eyes still in the inventory, validates them live, and consumes them once on resurrection to spawn
+Zorath. After the kill the pit skull (`AbyssReclamation`, task `0x6830`) and both layout transitions serve the four-jewel
+exchange for one Reclaimed Malevolence. Eyes and state persist in ContentState. Eyes drop from Ulaman and Amanamu (20%)
+and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are estimated from
+poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so the Eye of the
+Inevitable has no drop source in normal play; its Abyss league row in `drop_currency_sources` stays enabled.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
@@ -274,9 +277,11 @@ then the lowest-level non-red fillers [ESTIMATE: filler order].
 Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
-50% nearby-party capture roll are local approximations. The official
+party capture share chance are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
-chance and guaranteed instance-owner credit, but does not publish its exact constant. Nearby non-owners use 250 cells.
+chance and guaranteed instance-owner credit, but does not publish its exact constant. A missing owner falls back to
+the capturer; nearby party members within 250 cells roll the party quantity bonus as their share chance. Restored
+imprinted beasts also record their species.
 
 Sulphite retains the shipped resource curve and existing party yield formula, with owner-only scarab bonuses,
 map quantity, mined-sulphite modifiers and equipment capacity. The three deposits have a shared single-use claim.
@@ -406,6 +411,20 @@ Normal (Pack) or Magic (Gang) demons are created 3 to 13 cells away, and it is g
 `alternate_minion`, for the daemons and for the fog's pods alike (41 summons): 473 brought AfflictionMinion6_ and 1 (38 : 7),
 482 brought 2 and 5_ (23 : 4), 483 brought 4 and 3 (37 : 5), 481 brought 6_ and 4 (42 : 36).
 
+Vengeful Stalker (Mods row 22741, the light is visual 1307) was in two of the five areas, there on 14 of 877 Normal and
+8 of 75 Magic monsters. The lethal hit leaves the carrier at 1 life and creates `AfflictionTeleportAndExplodeDaemon`,
+which 2 to 8 frames later uses `AfflictionDaemonTeleportExplodeKill` on a target (a player, minion or totem, 29 to 97
+cells away). 13 frames after the use a 0x1b7 puts both at the target's cell less 6 on each axis (9 of 10 within a cell,
+whichever side the carrier came from), and the carrier gets `ignored_by_enemy_target_selection` and
+`virtual_is_hidden_monster`. It goes on walking and attacking, and the daemon has a 0x1b7 to its cell each frame. 51
+frames after the use (also 55 and 57) the blast lands, the carrier's life goes to 0 and both are removed without
+a corpse. The centre is the place of arrival: from there it hit at 7 to 23 cells and missed from 26 up (one miss at 7
+cells is not explained), from the carrier's own cell hits and misses overlap. The server uses 20 cells, the action
+class's radius, and measures to the target's centre. The server's own choices: the daemon targets the nearest
+eligible player within 100 cells (re-picked at arrival; the official daemon also takes minions and totems), explodes
+at the carrier's own cell when nobody is there, and lets the carrier die without the blast when the encounter ends
+first.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
@@ -433,7 +452,8 @@ damage/toughness and quantity/rarity rows supplies the extra scaling. This doubl
 local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
 items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
 it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
-not receive the scarab's enhancement.
+not receive the scarab's enhancement. Crystal Resonance's pending inherited essences persist in ContentState and a map
+boss drops all pending essences on death, clearing the carrier once the drop is awarded.
 
 ## Influence, Legion, Abyss and Mercenary scarabs
 

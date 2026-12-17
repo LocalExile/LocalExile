@@ -802,6 +802,31 @@ public sealed class ItemRolls
         ModCatalog.Mod? guaranteed = null, int? maxModLevel = null, bool respectMetamods = false) =>
         RollCore(item, rarity, rng, shape, guaranteed, maxModLevel, respectMetamods, null, null)!;
 
+    internal Item RollStrandedDrop(Item item, ItemRarity rarity, Random random) =>
+        RollCore(item, rarity, random, null, null, null, false, null, null, memoryStrands: item.MemoryStrands)!;
+
+    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
+    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
+    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
+    /// low tiers get rarer. The pool unchanged without strands. Shared by crafting and stranded drops.</summary>
+    public static List<(ModCatalog.Mod Mod, int Weight)> RateMemoryStrandTiers(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
+    {
+        if (strands <= 0) return [.. pool];
+        double share = 100.0 / (2.5 * strands + 147.5);
+        var kept = new HashSet<ushort>();
+        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
+            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
+        foreach (var family in families)
+        {
+            var levels = family.Select(m => m.Level).Distinct().OrderDescending().ToArray();
+            int minimum = levels[(int)Math.Floor(share * (levels.Length - 1))];
+            foreach (var mod in family)
+                if (mod.Level >= minimum) kept.Add(mod.Hash);
+        }
+        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
+    }
+
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
     /// the base has no room for one at this item level.</summary>
     public Item? RollRequiredTag(Item item, ItemRarity rarity, Random rng, string tag) =>
@@ -821,7 +846,7 @@ public sealed class ItemRolls
 
     Item? RollCore(Item item, ItemRarity rarity, Random rng, (int Count, int MaxEach)? shape,
         ModCatalog.Mod? guaranteed, int? maxModLevel, bool respectMetamods, string? requiredTag, int? affinityPercent,
-        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null)
+        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null, byte memoryStrands = 0)
     {
         var fractured = item.FracturedIndexes();
         var rules = new MetacraftRules(item, catalog.Mods);
@@ -870,6 +895,7 @@ public sealed class ItemRolls
                 .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                     && (allow is null || allow(p.Mod))).ToList();
             if (t_affixFilter is { } filter) current = filter(current).ToList();
+            else if (memoryStrands > 0) current = RateMemoryStrandTiers(current, memoryStrands);
             return current;
         }
         var chosen = new List<ModCatalog.Mod>(count + 2);
@@ -1213,12 +1239,13 @@ public sealed class ItemRolls
         [.. pool.Select(p => (p.Mod, Math.Max(1, p.Weight * (1 + p.Mod.Level / 20))))];
 
     Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
-        bool favorHigherTiers = false, string? spawnTag = null)
+        bool favorHigherTiers = false, string? spawnTag = null, byte memoryStrands = 0)
     {
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (t_affixFilter is { } filter) allowed = filter(allowed);
+        else if (memoryStrands > 0) allowed = RateMemoryStrandTiers(allowed, memoryStrands);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);

@@ -43,6 +43,14 @@ sealed class Act11 : Act
                 On.Npc(KaruiShores, Act11Objects.HelenaIntro, "MapDeviceActive", goneWithLeagueFlag: 1035),
                 On.Npc(KaruiShores, Act11Objects.Helena, null, shownByLeagueFlag: 1035),
             },
+            // Unravelling Horror sheds one shell per death. SecondForm also holds each successor out of population.
+            new Quest("Port")
+            {
+                On.SecondForm(BossForms.PortArea, BossForms.PortFirst, BossForms.PortSecond),
+                On.SecondForm(BossForms.PortArea, BossForms.PortSecond, BossForms.PortThird),
+                On.SecondForm(BossForms.PortArea, BossForms.PortThird, BossForms.PortFourth),
+                On.SecondForm(BossForms.PortArea, BossForms.PortFourth, BossForms.PortLast),
+            },
             new Quest("CaerBlaidd")
             {
                 new PlacedDoorRule(Act11Areas.CaerBlaidd, Act11Objects.CaerBlaiddColdGate,

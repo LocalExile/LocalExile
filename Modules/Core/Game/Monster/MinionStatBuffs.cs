@@ -61,7 +61,7 @@ public static partial class Game
             var m = minion.Monster;
             if (m.Dead || m.Life == 0) { MinionStatBuffSets.Remove(minion); continue; }
             if (!player.Paused && now > from && !m.Invulnerable && !m.DamageImmune && m.Effects[Stat.BaseCannotBeDamaged] == 0
-                && minion.Definition.Kind is not ("Agony" or "SkitterCold" or "SkitterLightning"))
+                && minion.Definition.Kind is not ("Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire"))
             {
                 double total = set.Carry;
                 foreach (var buff in set.Active.GroupBy(b => b.Row).Select(group => group.MaxBy(b => b.Until)!))

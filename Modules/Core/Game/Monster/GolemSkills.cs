@@ -1685,6 +1685,9 @@ public static partial class Game
             IReadOnlyList<(uint, int)> published = [.. stats.Select(p => (p.Key, p.Value))];
             if (ability.Effect is EldritchEyeChannel or EldritchEyeBeam)
                 published = WithBehaviourVariation(player, ability.Effect, published);
+            else if (ability.Attack.Projectile is { SpellMortarRow: > 0 } spellMortar
+                && published.All(p => p.Item1 != Stat.SkillBehaviourVariation))
+                published = [.. published, (Stat.SkillBehaviourVariation, spellMortar.SpellMortarRow)];
             if (SkillsFor(player).FindByRow(ability.Skill, ability.Effect, row.Level, published) is { } skill)
                 result.Add(skill);
         }
@@ -1763,7 +1766,7 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
             hash.Add(GolemStat(playerStats, Stat.HolyRelicBuffEffectPlusPct));
         }
-        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning")
+        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning" or "SkitterFire")
             hash.Add(GolemStat(playerStats, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));

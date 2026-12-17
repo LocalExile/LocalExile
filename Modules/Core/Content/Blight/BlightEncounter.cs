@@ -230,6 +230,11 @@ public sealed class BlightEncounter
         return player.Layout.Level?.RoomObjects.Any(o => o.Type == PumpObject) == true ? (row, null) : null;
     }
 
+    static int AstrolabeTier(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.IsBlightedMap) > 0 || stats.GetValueOrDefault(Stat.IsUberBlightedMap) > 0
+            || stats.GetValueOrDefault(Stat.MapAstrolabeBlightMonsterRewardAndDifficulty) <= 0
+            ? 0 : Math.Max(0, stats.GetValueOrDefault(Stat.MapAtlasMissionNumCompletedMapsInRegion));
+
     static bool EligibleArea(Player player)
     {
         if (AllowsRandomLeagueEncounters(player)) return true;
@@ -314,10 +319,35 @@ public sealed class BlightEncounter
         return AreaLeagueStats(player);
     }
 
+    /// <summary>Whether lane <paramref name="lane"/> has a spawn portal currently open: the defence is Running and
+    /// the lane has begun spawning (first monster emerged) but has not finished its quota. The HUD shows
+    /// <c>LanePortalActive</c> for every lane during Running, so this narrows the Delirium pause radius to lanes that
+    /// are actually delivering monsters; a timed-out lane sets LaneSpawned to its target and stops pausing.</summary>
+    static bool LanePortalOpenLocked(Defence d, int lane) =>
+        d.Phase == Phase.Running
+        && d.LaneSpawned.GetValueOrDefault(lane) is var spawned
+        && spawned > 0 && spawned < LaneTargetCount(d, lane);
+
     public bool IsActivePause(Player player)
     {
         if (player.Instance is not { } instance || !Runs.TryGetValue(instance, out var run)) return false;
-        lock (run.Gate) return run.Defences.Any(d => d.Phase is Phase.Building or Phase.Running);
+        var at = player.Walk.Position(AreaTime(player));
+        // ESTIMATED: estimate the enlarged portal radius (100 cells) until the retail boundary is measured.
+        const int pauseRadius = 100;
+        lock (run.Gate)
+            foreach (var defence in run.Defences)
+                lock (defence)
+                {
+                    if (defence.Phase != Phase.Running || defence.Plan is not { } plan) continue;
+                    for (int i = 0; i < plan.Lanes.Count; i++)
+                    {
+                        if (!LanePortalOpenLocked(defence, i)) continue;
+                        var end = plan.Lanes[i].End;
+                        long dx = at.X - (long)end.X, dy = at.Y - (long)end.Y;
+                        if (dx * dx + dy * dy <= pauseRadius * pauseRadius) return true;
+                    }
+                }
+        return false;
     }
 
     /// <summary>GameEvents.MapOpening: claims "Blight", handles <c>AtlasNode 144</c> (<c>BlightedMap</c>, <c>0xf0bc</c>),
@@ -1309,10 +1339,18 @@ public sealed class BlightEncounter
         if (d.Plan is not { } plan) return;
         var rng = AreaRng(player);
         var stats = AreaStats(player);
+        int astrolabe = AstrolabeTier(stats);
         int playerDamageTaken = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
         if (playerDamageTaken == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) playerDamageTaken = -75;
         MonsterModSet? laneDamage = playerDamageTaken == 0 ? null : new([], [], new MonsterModEffects(
             new Dictionary<uint, int> { [Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] = playerDamageTaken }));
+        if (astrolabe > 0)
+        {
+            laneDamage ??= MonsterModSet.None;
+            laneDamage = laneDamage with { Effects = laneDamage.Effects
+                .Plus(MonsterModCatalog.EncounterLifeStat, astrolabe * 30)
+                .Plus(Stat.DamagePlusPct, astrolabe * 20) };
+        }
         double spawnRateFactor = Math.Max(0.25, 1.0 + stats.GetValueOrDefault(Stat.MapBlightEncounterSpawnRatePlusPct) / 100.0);
         // If a Blighted/Blight-ravaged timer has elapsed (300s - Teal Oil), stop spawning new wave monsters.
         bool timedOut = d.EncounterDuration > 0 && now >= d.StartedAt + Frames(BuildFrames) + d.EncounterDuration;
@@ -1342,6 +1380,8 @@ public sealed class BlightEncounter
             }
             var end = plan.Lanes[lane].End;
             uint? ownedLife = rarity == MonsterRarity.Unique ? BlightWaves.ComputeBossLife(variety, d.Level, stats) : null;
+            if (ownedLife is uint bossLife && astrolabe != 0)
+                ownedLife = (uint)Math.Clamp(Math.Round(bossLife * (1.0 + astrolabe * 0.30)), 1, uint.MaxValue);
             // Set blight_boss=1 on Unique Blight Bosses; leave shape=null on normal/magic/rare lane monsters so
             // PR #1618 S5 MonsterStates.DefaultVisibleStates and S6 MonsterKitHooks.ApplyStateTransitions apply unhindered.
             Func<MonsterObject, MonsterObject>? bossShape = rarity == MonsterRarity.Unique && variety.StateMachine?.IndexOf("blight_boss") >= 0
@@ -1603,6 +1643,10 @@ public sealed class BlightEncounter
         var areaStats = AreaStats(player);
         int monsterIiq = areaStats.GetValueOrDefault(Stat.MapBlightMonsterItemQuantityPlusPct);
         if (monsterIiq > 0) roll.Quantity *= 1.0 + monsterIiq / 100.0;
+        int astrolabe = AstrolabeTier(areaStats);
+        double astrolabeReward = 1.0 + astrolabe * 0.25;
+        roll.Quantity *= astrolabeReward;
+        roll.Rarity *= astrolabeReward;
         if (enhanced > 0)
         {
             roll.Quantity *= 1 + enhanced * (LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5) - 1);

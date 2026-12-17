@@ -20,6 +20,7 @@ public static partial class Game
         {
             if (actor.Weapon is null) continue;
             if (!player.Area.Monsters.TryGetValue(actorId, out var w) || w.OwnerId != player.Id || w.Dead || w.Life == 0) continue;
+            if (monster.Attack is { } skill && !MonsterAttackCanReach(w, skill)) continue;
             double wd = Dist(from, w.Walk.Position(now));
             if (wd < bestDist) { bestDist = wd; bestId = actorId; bestWeapon = w; }
         }
@@ -64,7 +65,7 @@ public static partial class Game
         if (attacker.Attack is not { } attack) return;
         bool TargetCurrent() => CurrentRampageWork && player.OwnedCombatState is RampageWorld world
             && world.Actors.ContainsKey(targetId) && !weapon.Dead && weapon.Life > 0 && weapon.OwnerId == player.Id
-            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), weapon);
+            && MonsterAttackCanReach(weapon, attack) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), weapon);
         double startedAt = 0;
         if (!await SendMonsterAction(player, id, attacker, action, () =>
         {
@@ -90,7 +91,8 @@ public static partial class Game
             accuracy = MonsterBlindRating(player, id, attacker, accuracy, now, sources);
             if (!RampageAttackHits(player, targetId, weapon, accuracy, now, AreaRng(player), sources)) return null;
             var random = AreaRng(player);
-            var packet = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+            var packet = MonsterModHit(attacker,
+                MonsterTemporaryHit(player, attacker, attack, random).Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
                 weapon.Life, weapon.MaxLife, random, out bool critical, now: now,
                 cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(SappedDamageFactor(attacker, now));
             int fireConversion = attacker.Ignites.ActivePhysicalConversion(now);

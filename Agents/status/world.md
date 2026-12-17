@@ -5,6 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Viridian Wildwood (`AzmeriPlugin` terrain + `AzmeriRules` `0x91` darkness/fuel/wisps): T16+ maps roll Twisted
+  Burrows that open on approach, enter `AzmeriLeagueArea`, burn Sacred Wisp fuel, collect wisps, trigger clearing
+  phenomena, seal one-way on exit, and disperse wisps into `MapWisps` (verified live in Predictive and Lockstep;
+  [wildwood.md](../docs/game/wildwood.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -292,11 +296,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:
   the Sanctum Cellar, Nave and Vaults now fail as the client does). The 34 areas the client cannot
   generate at seed 1 (and that need no server data) were toured at random seeds the port generates: all 73 loads match.
-  A Betrayal fort (the Fortification job, stat 8609 = 1, on The Vastiri Desert) is laid in from the extra room pool's
-  tiles; verified live (2026-12-07, level 61): the client's tile hash equals the server's on every seed tried, and the
-  fort's walls stop the player. Nothing sets the job stat yet (#1877).
+  A Betrayal fort (Fortification, stat 8609 = 1; set by `BetrayalModule.PlanTerrain` for maps and Act 9 jobs) is laid
+  in from the extra room pool: on room-layout maps into a matching `room_injector` room (`0x142108750`, #2242), on
+  tile-graph maps into a tagged room injector room (`0x142128680`; Beach Map's tile hash equals the client's on 5
+  seeds, #2194; the other tile-graph maps are not compared).
+  Verified live (2026-12-07, level 61): the client's tile hash equals the server's and the fort's walls stop the player
+  ([011](../docs/re/011-level-generation.md)).
   Elder Guardian and Conqueror maps add their arena as a secondary record (live check for an Elder map, offline
-  for Conqueror; [011](../docs/re/011-level-generation.md)).
+  for Conqueror; [011](../docs/re/011-level-generation.md)). Those arena records are marked `FeatureWorldArea` so
+  map population and transitions stay out of the arena rooms for both map families.
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3

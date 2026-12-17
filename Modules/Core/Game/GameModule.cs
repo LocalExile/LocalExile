@@ -60,6 +60,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
@@ -83,6 +84,7 @@ public sealed class GameModule : IModule, IDisposable
     /// Gateway's own (WorldLoader). Tests that use the module call it once.</summary>
     public static void LoadData()
     {
+        Rules.ResetMonsterPartsOnLoad();
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
         ModScaling.LoadClientTable();
@@ -240,6 +242,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, player => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); });
+        GameEvents.ItemVolatileCorruptionAccepted.Add(module.Manifest.Id, global::VaalCorruption.CanVolatileCorrupt);
         global::Game.LoadStats(module);
         module.Lifetime.Own(Rules.CleanupTemporaryAuras());
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
@@ -264,7 +267,18 @@ public sealed class GameModule : IModule, IDisposable
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
-        GameEvents.MonsterKilled.Add(module.Manifest.Id, kill => Rules.TickMapRunBoss(kill.Player, force: true));
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
+        {
+            Rules.RecordMapBossKill(kill.Player, kill.Monster.VarietyId, kill.Monster.ObjectId);
+            return Rules.TickMapRunBoss(kill.Player, force: true);
+        });
+        // Minion, projectile-commit and other non-playerKill deaths emit GameEvents.Kill without MonsterKilled;
+        // record the boss row and re-check the run even when the corpse left the roster before the kill event.
+        GameEvents.Kill.Add(module.Manifest.Id, kill =>
+        {
+            Rules.RecordMapBossKill(kill.Player, kill.VarietyId, kill.Monster.ObjectId);
+            kill.Later(() => Rules.TickMapRunBoss(kill.Player, force: true));
+        });
         // A dead monster's debuffs come off: each player's step for it.
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
         {
@@ -315,6 +329,12 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, HunterCitadel.Leaving);
         GameEvents.AreaTick.Add(module.Manifest.Id, HunterCitadel.ForArea);
         GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.ElderMapKill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderMapTick);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderArenaTick);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ElderArenaEntered);
+        GameEvents.Resurrected.Add(module.Manifest.Id, Rules.ElderArenaResurrected);
+        module.Lifetime.Own(new global::Game.ElderMapCleanup());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);

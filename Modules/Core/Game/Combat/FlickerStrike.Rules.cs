@@ -283,7 +283,7 @@ public static partial class Game
         bool WalkableCell(int x, int y) => InBounds(x, y) && floor(x, y) && !barrier.Contains((x, y));
 
         bool InStrikeReach((int X, int Y) cell) =>
-            targetMonster is null || SwingInReach(player, targetMonster, cell, targetAt, strikeReach);
+            targetMonster is null || (MonsterFlight.IsMeleeReachable(targetMonster) && SwingInReach(player, targetMonster, cell, targetAt, strikeReach));
 
         int SightCell(int x, int y) =>
             !InBounds(x, y) || sightBarrier.Contains((x, y)) ? 0

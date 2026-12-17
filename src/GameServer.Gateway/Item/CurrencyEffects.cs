@@ -19,6 +19,7 @@ public static class CurrencyEffects
     public const string OrbOfAugmentation = "Metadata/Items/Currency/CurrencyAddModToMagic";
     public const string RegalOrb = "Metadata/Items/Currency/CurrencyUpgradeMagicToRare";
     public const string ExaltedOrb = "Metadata/Items/Currency/CurrencyAddModToRare";
+    public const string UnravelAction = "consume_zana_influence_upgrade_mods";
     public const string FoulbornOrbOfAugmentation = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
     public const string FoulbornRegalOrb = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
     public const string FoulbornExaltedOrb = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
@@ -425,6 +426,10 @@ public static class CurrencyEffects
             || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
             ? item with { MemoryStrands = RollRemembranceStrands(random) } : null;
 
+    internal static bool MemoryStrandEquipment(ItemCatalog.BaseType type) =>
+        !type.Unmodifiable && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+            || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver");
+
     static byte RollRemembranceStrands(Random random)
     {
         while (true)
@@ -734,7 +739,8 @@ public static class CurrencyEffects
     /// items and empty pools are refused before the inventory handler spends an orb.</summary>
     public static Item? Alchemy(Item item, ItemRolls rolls, Random random) => rolls.Alchemy(item, random);
 
-    // Kept with its earlier signature for compiled mods.
+    // Kept with its earlier signature for compiled mods. Memory Strands are the caller's wrapper's concern:
+    // the crafting entry points wrap the effect in MemoryStrands.Craft.
     public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random, false);
 
     /// <summary>Chaos Orb: a modifiable rare item gets all unprotected explicit affixes rerolled (4-6 new ones, new

@@ -47,6 +47,8 @@ public sealed record HarvestStats
     public int AdditionalMonsterChance { get; init; }
     public int DuplicatedMonsterChance { get; init; }
     public int MonsterMoreLife { get; init; }
+    public int AstrolabeTier { get; init; }
+    public double AstrolabeRewardFactor => 1.0 + AstrolabeTier * 0.25;
     public int PackSize { get; init; }
 
     // Lifeforce, experience and the rest (read by the drop and experience rules).
@@ -81,6 +83,7 @@ public sealed record HarvestStats
         AdditionalMonsterChance = mods.Get(Stat.MapHarvestSeedsPctChanceToSpawnAdditionalMonster),
         DuplicatedMonsterChance = mods.Get(Stat.MapHarvestSeedsPctChanceToSpawnDuplicatedMonsters),
         MonsterMoreLife = mods.Get(Stat.MapHarvestMonsterLifePlusPctFinalFromSextant),
+        AstrolabeTier = mods.Get(Stat.MapAstrolabeHarvestMonsterRewardAndDifficulty) > 0 ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0,
         PackSize = mods.PackSize,
         ExperienceIncrease = mods.Get(Stat.MapHarvestMonsterGrantedExperiencePlusPct),
         LifeforceIncrease = mods.Get(Stat.MapHarvestLifeforceDroppedPlusPct),

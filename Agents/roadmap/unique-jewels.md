@@ -160,7 +160,8 @@ Reference, measurements and live evidence: [timeless-jewels](../docs/game/timele
 The catalogue also has 1 Special row, 8 cluster rows and 9 abyss rows, for 185 entries in total.
 
 - **Abyss jewels (9):** they fit allocated passive sockets and equipment Abyss sockets (items status); only the
-  Stygian Vise rolls its Abyss socket so far, and the Gaze and Historic effects need their own consumers.
+  Stygian Vise rolls its Abyss socket so far. Historic Abyss jewels apply alternate-tree substitutions; the Gaze rows
+  and most keystone/ascendancy marker consumers remain open.
 - **Cluster jewels (8):** the separate cluster-jewel change (in progress, see
   [status/progression.md](../status/progression.md)): the item, nesting by size, allocation of the client's own node ids,
   the theme/notable stats, the keystones, the vendor recipe and the radius rules are in; the id-to-node mapping (partly

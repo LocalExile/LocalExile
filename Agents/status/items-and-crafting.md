@@ -28,7 +28,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
-  flagged.
+  flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -86,10 +86,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   divination buffs, degrading-speed flasks, Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks'
   own buff icons, and crit-taken / unusable-flask charge rules); Oriath explosion parity remains open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
+- The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
+  and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and
+  for the mana-flask copy-to-life, Indigon's life on mana-flask use and utility-flask instant life. Mana stays the
+  user's. Blood of the Karui's end-of-effect full-life recovery stays on the user (poewiki, The Druggery);
+  `local_flask_minion_heal_%` and the share do not stack on the same minion. NPC allies, hired mercenaries and
+  totems get nothing. Untested on a client: a flask used at full life, and the shared mana, Indigon and utility life.
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
   weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str
-  all-resistance, Bramblejack melee physical reflect, block lightning return, and Matua Tupuna block tar ground.
+  all-resistance, Bramblejack melee physical reflect, block lightning return, Matua Tupuna block tar ground,
+  and The Supreme Truth's Hallowing Flame on the attack hits of its own hand.
+- Ambu's Charge: a party member within 6 metres (the tables omit a radius; PoEDB/wiki gives 6 m) has the wearer's
+  maximum Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers
+  each keep their own. Hired mercenaries and minions get nothing; a wearer whose own maximum is 0 shares 0.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
@@ -259,6 +269,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Strands on found strand items to one enchant, up to three; other items, a fourth orb, corrupted and mirrored
   maps are refused (`OrbOfIntention`). Equipment found in Originator maps can carry strands (estimated odds,
   `OriginatorStrandDrops`).
+  Ground and kill petals collected there raise the chance (`OriginatorPetals`).
+  Memory Line maps only drop in Atlas maps once the Neglect, Fear and Dread Incarnations are defeated.
 - **Memory Strands and Orb of Unravelling** (live 2026-12-12): currencies listed in `ZanaInfluenceCostPerCurrency`
   rate random affixes and spend strands through `MemoryStrands.Craft`, including Awakener's Orb previews and commits.
   `MemoryStrands.Unravel` consumes all strands to attempt explicit mod upgrades. Of the crafting bench options only
@@ -268,6 +280,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Exalted 14, Foulborn 24), Foulborn 40 at 2 mods and √mods for its other counts, the uniform consumption, the
   bench rerolls' tier rating and the community Unravelling model (poewiki Memory strand). Scroll of Wisdom gives no
   identify bonus.
+  Stranded equipment drops roll affixes at the same tier rating, and Vesper's Allflame crafts wrap every Zana action
+  through the same `MemoryStrands.Craft`/`MemoryStrands.Unravel` path (not checked live).
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
@@ -307,7 +321,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Hinekora's Lock** (server rules verified live; the Awakener's Orb's two-item 0x29e preview and the Shift by-type
   0x29f preview live 2026-12-11).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
-  Anointing clears the foresight.
+  Anointing clears the foresight; talisman bases cannot be anointed.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).

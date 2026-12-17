@@ -46,6 +46,11 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Permanent shrine buffs whose stats have already been folded into <see cref="Effects"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ushort>? ShrineBuffRows { get; init; }
+
+    /// <summary>The converted increased area-of-effect and critical-strike-chance stats added by a wisp roll
+    /// (<c>MapWisps.ApplyAmounts</c>), recorded so re-empowering a living monster can remove the old conversion exactly.</summary>
+    public int WispAddedBaseSkillAreaOfEffectPct { get; init; }
+    public int WispAddedCriticalStrikeChancePct { get; init; }
 }
 
 /// <summary>

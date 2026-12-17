@@ -783,7 +783,7 @@ public static partial class Game
             ClearPlayerDebuff(player, debuff);
             if (debuff.Row == HinderedBuffRow && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
                 && ReferenceEquals(debuff.Holder, exposure.HinderHolder))
-                exposure.Hindered = false;
+                exposure.HinderPct = 0;
             removed = true;
         }
         if (!removed) return;

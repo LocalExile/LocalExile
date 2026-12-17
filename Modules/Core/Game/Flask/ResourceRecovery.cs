@@ -98,7 +98,7 @@ public static partial class Game
         // A synchronous observer; the queue retains no rule delegate. Only continuous earned Mana is eligible.
         var result = player.FlaskEffects.Advance(from, to, (effect, seconds) =>
         {
-            if (ResourceEffectsCurrent(player, owner) && effect.CopyManaToLife) copy += effect.ManaPerSecond * seconds;
+            if (ResourceEffectsCurrent(player, owner) && effect.CopyManaToLife) copy += effect.ManaPerSecond * effect.LifeShare * seconds;
         }, waiver is null && manaRate == 0 ? null : (effect, at) =>
         {
             if (effect.ManaAtEnd > 0 && manaRestrictions?.ManaRecoveryAllowedAt(at) != false) manaAtEnd += effect.ManaAtEnd;
@@ -109,6 +109,8 @@ public static partial class Game
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double lifeRate = Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d);
         double lifeSpeed = PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+        // Blood of the Karui's end-of-effect recovery is applied to the user, not to nearby Allies (poewiki, The
+        // Druggery Interactions), so the share is not applied to it.
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
         flaskLife = result.Life * lifeRate * lifeSpeed + lifeAtEnd;
         double continuousMana = Math.Max(0, result.Mana - manaAtEnd);

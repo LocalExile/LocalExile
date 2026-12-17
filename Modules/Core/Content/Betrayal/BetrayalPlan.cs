@@ -122,11 +122,11 @@ public static class BetrayalPlan
 
     public static int JobBit(Job job) => job is >= Job.Fortification and <= Job.Research ? 1 << ((int)job - 1) : 0;
 
-    internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null)
+    internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null, HashSet<int>? reserved = null)
     {
         // Division leaders join field encounters as reinforcements. Only filter
         // primary targets here, so leaders still defend their own safehouses.
-        var available = board.Available().Where(m => !board.Leaders.ContainsValue(m.Row)
+        var available = board.Available().Where(m => reserved?.Contains(m.Row) != true && !board.Leaders.ContainsValue(m.Row)
             && Monsters.Find(m.Variety) is { Supported: true }).ToArray();
         var eligible = available.Where(m => planned is { } job ? m.Job == job || m.Job == Job.Unassigned
             : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention).ToArray();

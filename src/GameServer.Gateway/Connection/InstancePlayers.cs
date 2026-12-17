@@ -270,6 +270,7 @@ public partial class Program
         size = Math.Max(1, size);
         if (player.PartySize == size) return;
         player.PartySize = size;
+        player.AuraStatsDirtied?.Invoke();   // what only the party receives nearby
         int more = size - 1;
         string text = more == 0 ? "Party bonus: none"
             : $"Party bonus ({size} players): monster life +{50 * more}% normal, +{60 * more}% magic, +{80 * more}% rare, +{100 * more}% unique; currency and gold +{100 * more}%, armour, jewellery and gems +{23 * more}% (+{53 * more}% in Ruthless), unique items +{50 * more}%";
@@ -345,6 +346,9 @@ public sealed partial class Player
     public volatile bool PartyLevelDownscaling;
     public byte PartyDownscaledLevelSent;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
+    /// <summary>The maximum Endurance Charges of a party member nearby who wears Ambu's Charge, which is this player's too
+    /// (-1: none; 0: the wearer's maximum is 0).</summary>
+    public volatile int PartyMaximumEnduranceCharges = -1;
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;
     public uint TradeRequestTo;

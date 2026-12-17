@@ -32,14 +32,20 @@ public static partial class Game
         bool CanUseUniqueWeaponsShieldsAndQuivers)
     {
         /// <summary>Combined final damage multiplier for a permanent mercenary (and its minions):
-        /// Noble Blood (-30% less) multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
-        public double MercenaryDamageMoreFactor(int equippedUniqueCount)
+        /// Noble Blood multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
+        public double MercenaryDamageMoreFactor(int equippedUniqueCount) => MercenaryDamageMoreFactor(83, equippedUniqueCount);
+
+        public double MercenaryDamageMoreFactor(int mercenaryLevel, int equippedUniqueCount)
         {
-            double luminary = Math.Max(0, 1 + DamageMoreFromLuminaryPct / 100.0);
+            double luminary = Math.Max(0, 1 + MercenaryDamagePenalty(mercenaryLevel) / 100.0);
             long perUnique = (long)DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount);
             double uniques = Math.Max(0, 1 + perUnique / 100.0);
             return luminary * uniques;
         }
+
+        // 3.29.1 starts the penalty at 45 and caps it at 83. Approximate the unpublished curve linearly.
+        public int MercenaryDamagePenalty(int level) =>
+            (int)Math.Round(DamageMoreFromLuminaryPct * (Math.Clamp(level - 44, 0, 39) / 39.0));
 
         /// <summary>Non-curse aura effect multiplier for a permanent mercenary (Bestowed Knighthood: +50% / HM +30%).</summary>
         public double NonCurseAuraEffectFactor => Math.Max(0, 1 + NonCurseAuraEffectPct / 100.0);
@@ -96,7 +102,10 @@ public static partial class Game
     /// <summary>Builds the mercenary-entity mirror stats to publish on a spawned mercenary's <c>Stats</c> component
     /// (both for client <c>CanMercenaryEquipItem</c> checks outside town/hideout and for live entity stat inspection).
     /// Returns an empty list for temporary mercenaries.</summary>
-    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent)
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent) =>
+        LuminaryCompanionStats(player, 83, equippedUniqueCount, isPermanent);
+
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int mercenaryLevel, int equippedUniqueCount, bool isPermanent)
     {
         if (!isPermanent) return [];
         var b = LuminaryBonusesOf(player);
@@ -105,8 +114,9 @@ public static partial class Game
             (Stat.IsPermanentMercenary, 1),
         };
         void AddIf(uint key, int value) { if (value != 0) list.Add((key, value)); }
-        AddIf(Stat.DamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
-        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
+        int penalty = b.MercenaryDamagePenalty(mercenaryLevel);
+        AddIf(Stat.DamagePlusPctFinalFromLuminary, penalty);
+        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, penalty);
         AddIf(Stat.DamagePlusPctAndMinionDamagePlusPct, b.DamageIncreasedPct);
         AddIf(Stat.MaximumLifePlusPctAndMinionMaximumLifePlusPct, b.MaxLifeIncreasedPct);
         int perUniqueTotal = ActorScale.Saturate((long)b.DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount));
@@ -297,7 +307,7 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current)
+        if (current != null && CompanionAliveInArea(player, current) && MonsterAttackCanReach(current.Monster, attack)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
@@ -412,10 +422,17 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
-                CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
-            else if (hit.Target.Observer!.TryGetTarget(out var ally))
+            {
+                if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now))
+                    GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
+            }
+            else if (MonsterAttackCanReach(hit.Target.Monster, hit.Attack) && hit.Target.Observer!.TryGetTarget(out var ally))
+            {
                 ally.Hit(hit.Enemy, now);
+                GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
+            }
         }
     }
 
@@ -566,6 +583,7 @@ public static partial class Game
         bool projectileContact = false)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
+            || !projectileContact && !MonsterAttackCanReach(comp.Monster, attack)
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
             || BastionProtectionStat(player.Area, comp.Monster, BastionInvulnerabilityBuffRow, now) != 0
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
@@ -590,9 +608,9 @@ public static partial class Game
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
         int hitChance = 100;
         bool attackHit = !attack.Spell && !attack.Secondary;
-        bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
+        bool melee = attackHit && MonsterAttackIsMelee(attack) && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
-        if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
+        if (attackHit && !attack.GuaranteedAccuracy && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));

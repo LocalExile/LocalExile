@@ -119,7 +119,8 @@ public static partial class Game
             foreach (var target in player.Area.MonstersNear(origin, reach))
             {
                 var at = target.Value.Walk.Position(now);
-                if (!TotemTargetable(target.Value) || !GroundSlamWave.Covers(direction, origin, at, angle, reach)) continue;
+                if (!TotemTargetable(target.Value) || !MonsterFlight.IsMeleeReachable(target.Value)
+                    || !GroundSlamWave.Covers(direction, origin, at, angle, reach)) continue;
                 double distance = Dist(origin, at);
                 double scale = GroundSlamWave.CloseHitMultiplier(distance, reach,
                     skill.Stats.GetValueOrDefault(Stat.GroundslamDamageToCloseTargetsPlusPctFinal));
