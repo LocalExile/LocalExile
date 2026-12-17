@@ -170,7 +170,7 @@ public static partial class Game
                     if (attackProgress < 1) return;
                     attackProgress -= 1;
                     var centre = storm.Position(when);
-                    var pulseAttack = attack;
+                    var pulseAttack = attack with { Weapon = HandWeapon(Player, attack.Hand) };
                     if (attack.Gem.BladestormBaseBleedMore is int baseMore)
                     {
                         int stanceMore = Player.Stance == StanceCatalog.SandSelection ? 0
@@ -180,7 +180,7 @@ public static partial class Game
                             [Stat.ActiveSkillBleedingDamagePlusPctFinal] =
                                 ActorScale.Saturate((100L + baseMore) * (100L + stanceMore) / 100 - 100),
                         };
-                        pulseAttack = attack with { Gem = attack.Gem with { Stats = liveStats } };
+                        pulseAttack = pulseAttack with { Gem = attack.Gem with { Stats = liveStats } };
                     }
                     var hit = AreaSkillHitStrike(Player, gem.Id, gem, centre, centre, immediate: true, sequence,
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0,

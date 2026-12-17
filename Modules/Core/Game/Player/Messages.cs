@@ -1223,7 +1223,6 @@ public static partial class Game
                             if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
                             else RecomputePoolsAndSpeed(player);
                             ReconcileBeastCompanionsLocked(player);
-                            if (player.ProjectileRuntime is ProjectileSession storms) storms.ReconcileStormWeapons();
                             ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                             RefreshVaalSouls(player);
                         }
