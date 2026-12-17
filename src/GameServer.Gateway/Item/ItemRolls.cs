@@ -198,40 +198,55 @@ public sealed class ItemRolls
         return PoolWithTags(t, itemLevel, item.Influences, extra);
     }
 
-    internal Item? Unravel(Item item, Random random)
+    /// <summary>Orb of Unravelling: consumes all of the item's Memory Strands to try to upgrade each explicit mod.
+    /// ESTIMATED, the community model of 3.29 (unravel.port8080.sh; exact at 100%, within about 6 points of the one
+    /// measured sample): with s strands a mod upgrades with chance min(1, s × weight of its family's higher tiers / (2 ×
+    /// weight of its side's pool)), to a higher tier drawn by its own weight plus every better tier's, so mostly by one.
+    /// Fractured mods and mods outside the item's pool (crafted, essence-only) stay, influence mods never become
+    /// Elevated ones, and Prefixes/Suffixes Cannot Be Changed does not protect (poewiki Orb of Unravelling). Null when
+    /// the item has no strands, is unidentified or is not modifiable.</summary>
+    public Item? Unravel(Item item, Random random) => Unravel(catalog, item, random);
+
+    /// <summary>Orb of Unravelling against <paramref name="itemCatalog"/> (the caller's catalog when it differs from
+    /// this roller's): the same rules as <see cref="Unravel(Item, Random)"/>.</summary>
+    public Item? Unravel(ItemCatalog itemCatalog, Item item, Random rng)
     {
-        if (item is not { Rarity: ItemRarity.Rare, Identified: true, MemoryStrands: > 0 }
-            || !TryModifiable(item, out var type)) return null;
-
+        int strands = item.MemoryStrands;
+        if (strands == 0 || !item.Identified || !Modifiable(item)
+            || itemCatalog.ByHash(item.TypeHash) is not { } type) return null;
         var pool = Pool(type, item);
-        var fractured = item.FracturedIndexes();
-        ItemMod[]? changed = null;
-        for (int i = 0; i < item.Mods.Count; i++)
+        var weights = new Dictionary<ushort, int>(pool.Count);
+        long prefixWeight = 0, suffixWeight = 0;
+        foreach (var (mod, weight) in pool)
         {
-            var affix = item.Mods[i];
-            if (affix.Section != ModSection.Explicit || fractured.Contains(i)) continue;
-            var (current, _) = pool.FirstOrDefault(p => p.Mod.Hash == affix.Hash);
-            if (current is null) continue;
-
-            var side = pool.Where(p => p.Mod.GenerationType == current.GenerationType);
-            var better = side.Where(p => p.Mod.Level > current.Level
-                    && p.Mod.Families.Intersect(current.Families).Any()
-                    && p.Mod.Stats.Select(s => s.Id).SequenceEqual(current.Stats.Select(s => s.Id)))
-                .OrderByDescending(p => p.Mod.Level).ToArray();
-            if (better.Length == 0) continue;
-
-            // shortcut: use the observed 3.29 upgrade weights until the official roll is available.
-            long chanceNumerator = item.MemoryStrands * better.Sum(p => (long)p.Weight);
-            if (random.NextInt64(2 * side.Sum(p => (long)p.Weight)) >= chanceNumerator) continue;
-
-            int cumulativeWeight = 0;
-            var destinations = new List<(ModCatalog.Mod, int)>(better.Length);
-            foreach (var (mod, weight) in better)
-                destinations.Add((mod, cumulativeWeight += weight));
-            changed ??= item.Mods.ToArray();
-            changed[i] = Pick(destinations, random).Roll(ModSection.Explicit, random);
+            weights.TryAdd(mod.Hash, weight);
+            if (mod.GenerationType == Prefix) prefixWeight += weight;
+            else if (mod.GenerationType == Suffix) suffixWeight += weight;
         }
-        return item with { MemoryStrands = 0, Mods = changed ?? item.Mods };
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToArray();
+        for (int i = 0; i < mods.Length; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
+                || itemCatalog.Mods.ByHash(mods[i].Hash) is not { } current || !weights.ContainsKey(current.Hash)) continue;
+            // Equal-level variants are alternatives, never upgrades (MaximumZombiesUber1 and MaximumSkeletonsUber1).
+            var higher = pool.Select(p => p.Mod).Where(m => m.Level > current.Level
+                && m.GenerationType == current.GenerationType && m.ModType == current.ModType
+                && m.Families.SequenceEqual(current.Families)).OrderBy(m => m.Level).ToArray();
+            if (higher.Length == 0) continue;
+            long higherWeight = higher.Sum(m => (long)weights[m.Hash]);
+            long sideWeight = current.GenerationType == Prefix ? prefixWeight : suffixWeight;
+            if (rng.NextDouble() >= Math.Min(1, strands * (double)higherWeight / (2.0 * sideWeight))) continue;
+            // Tier j weighs its own weight plus every better tier's.
+            var draw = new long[higher.Length];
+            long better = 0;
+            for (int j = higher.Length - 1; j >= 0; j--) draw[j] = better += weights[higher[j].Hash];
+            long pick = rng.NextInt64(draw.Sum());
+            int to = 0;
+            while (pick >= draw[to]) pick -= draw[to++];
+            mods[i] = higher[to].Roll(ModSection.Explicit, rng);
+        }
+        return item with { Mods = mods, MemoryStrands = 0 };
     }
 
     /// <summary>A base's spawn tags with those its influences open.</summary>
@@ -357,22 +372,11 @@ public sealed class ItemRolls
 
     /// <summary>Exalted Orb's validated rare addition: the affixes and name stay and one more weighted affix is
     /// added within the base's rare limits. Flasks and tinctures are magic-only and cannot be rare.</summary>
-    public Item? Exalted(Item item, Random random) => Exalted(item, random, useMemoryStrands: false);
-
-    // Observed 3.29 caps by the number of explicit mods before the new one.
-    static readonly int[] ExaltedStrandCaps = [16, 22, 26, 32, 34, 38];
-
-    internal Item? Exalted(Item item, Random random, bool useMemoryStrands)
+    public Item? Exalted(Item item, Random random)
     {
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type))
             return null;
-        byte strands = useMemoryStrands ? item.MemoryStrands : (byte)0;
-        var added = AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true,
-            requiredTag: null, memoryStrands: strands);
-        if (added is null || strands == 0) return added;
-
-        int count = item.Mods.Count(m => m.Section == ModSection.Explicit);
-        return SpendMemoryStrands(added, ExaltedStrandCaps[Math.Min(count, ExaltedStrandCaps.Length - 1)], random);
+        return AddAffix(item, MaxAffixesPerSide(type, item), random);
     }
 
     /// <summary>Foulborn Exalted Orb (<c>mutated_add_mod_to_rare</c>): augments a rare item with a new random modifier
@@ -390,18 +394,12 @@ public sealed class ItemRolls
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable) =>
-        Chaos(item, random, ignoreUnmodifiable, useMemoryStrands: false);
-
-    internal Item? Chaos(Item item, Random random, bool ignoreUnmodifiable, bool useMemoryStrands)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable)
     {
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
             !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||
             Pool(type, item).Count == 0) return null;
-        byte strands = useMemoryStrands ? item.MemoryStrands : (byte)0;
-        var rolled = RollCore(item, ItemRarity.Rare, random, null, null, null, true, null, null, memoryStrands: strands)!
-            with { Identified = true };
-        return strands == 0 ? rolled : SpendMemoryStrands(rolled, 50, random);
+        return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
 
     /// <summary>Eldritch Chaos Orb: as <see cref="Chaos(Item, Random)"/>, but only the explicits of one side
@@ -432,10 +430,6 @@ public sealed class ItemRolls
         int exarch = EldritchImplicitOn(item, ExarchImplicit)?.Tier ?? 0, eater = EldritchImplicitOn(item, EaterImplicit)?.Tier ?? 0;
         return exarch == eater ? null : exarch > eater ? Prefix : Suffix;
     }
-
-    // shortcut: the 3.29 sample supports a uniform draw; replace it if the exact distribution is known.
-    static Item SpendMemoryStrands(Item item, int max, Random random) =>
-        item with { MemoryStrands = (byte)Math.Max(0, item.MemoryStrands - random.Next(max + 1)) };
 
     /// <summary>A Tainted Chaos Orb's "removes all of its modifiers": every explicit but the fractured ones leaves a
     /// modifiable rare, which drops to the lowest rarity its fractured mods allow (none normal, at most one prefix and
@@ -862,22 +856,26 @@ public sealed class ItemRolls
     internal Item RollStrandedDrop(Item item, ItemRarity rarity, Random random) =>
         RollCore(item, rarity, random, null, null, null, false, null, null, memoryStrands: item.MemoryStrands)!;
 
-    // shortcut: 3.29 observed tier cutoffs, until the official roll is available.
-    static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> MemoryStrandTiers(
-        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, byte strands)
+    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
+    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
+    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
+    /// low tiers get rarer. The pool unchanged without strands. Shared by crafting and stranded drops.</summary>
+    public static List<(ModCatalog.Mod Mod, int Weight)> RateMemoryStrandTiers(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
     {
-        if (strands == 0) return pool;
-        var allowed = new List<(ModCatalog.Mod, int)>(pool.Count);
-        foreach (var series in pool.GroupBy(p =>
-            (p.Mod.GenerationType, Family: p.Mod.Families.Count == 0 ? -p.Mod.Row - 1 : p.Mod.Families[0],
-                Stats: string.Join(",", p.Mod.Stats.Select(s => s.Id)))))
+        if (strands <= 0) return [.. pool];
+        double share = 100.0 / (2.5 * strands + 147.5);
+        var kept = new HashSet<ushort>();
+        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
+            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
+        foreach (var family in families)
         {
-            var tiers = series.GroupBy(p => p.Mod.Level).OrderByDescending(tier => tier.Key).ToArray();
-            int count = 200 * (tiers.Length - 1) / (5 * strands + 295) + 1;
-            foreach (var tier in tiers.Take(count))
-                allowed.AddRange(tier.Select(p => (p.Mod, (int)((long)p.Weight * tiers.Length / count))));
+            var levels = family.Select(m => m.Level).Distinct().OrderDescending().ToArray();
+            int minimum = levels[(int)Math.Floor(share * (levels.Length - 1))];
+            foreach (var mod in family)
+                if (mod.Level >= minimum) kept.Add(mod.Hash);
         }
-        return allowed;
+        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
     }
 
     /// <summary>A Harvest reforge that must include one modifier with this Tags.dat tag (fire, life, attack �?�). Null when
@@ -944,10 +942,11 @@ public sealed class ItemRolls
         HashSet<string>? rolledTags = t.Cluster is null ? null : new(StringComparer.Ordinal);
         List<(ModCatalog.Mod Mod, int Weight)> CurrentPool()
         {
-            var current = MemoryStrandTiers(ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags), memoryStrands)
+            var current = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags)
                 .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                     && (allow is null || allow(p.Mod))).ToList();
             if (t_affixFilter is { } filter) current = filter(current).ToList();
+            else if (memoryStrands > 0) current = RateMemoryStrandTiers(current, memoryStrands);
             return current;
         }
         var chosen = new List<ModCatalog.Mod>(count + 2);
@@ -1255,11 +1254,11 @@ public sealed class ItemRolls
     /// <summary><see cref="AffixesToAdd(Item, (int Prefix, int Suffix), bool, string?)"/> filtered by
     /// <paramref name="rules"/> (none when null), which may be read from the item before a removal.</summary>
     IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
-        MetacraftRules? rules, string? requiredTag, byte memoryStrands = 0)
+        MetacraftRules? rules, string? requiredTag)
     {
         if (catalog.ByHash(item.TypeHash) is not { } t) return [];
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        return [.. MemoryStrandTiers(Pool(t, item), memoryStrands).Where(p => (rules is null || rules.Allows(p.Mod)) &&
+        return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && p.Mod.CanGenerateWith(t.Tags, have) &&
             (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
@@ -1293,10 +1292,11 @@ public sealed class ItemRolls
     Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
         bool favorHigherTiers = false, string? spawnTag = null, byte memoryStrands = 0)
     {
-        var allowed = AffixesToAdd(item, max, respectMetamods ? new MetacraftRules(item, catalog.Mods) : null, requiredTag, memoryStrands);
+        var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (t_affixFilter is { } filter) allowed = filter(allowed);
+        else if (memoryStrands > 0) allowed = RateMemoryStrandTiers(allowed, memoryStrands);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);
