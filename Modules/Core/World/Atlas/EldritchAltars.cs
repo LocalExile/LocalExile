@@ -448,7 +448,12 @@ public static class EldritchAltars
     /// <c>Eldritch Gaze</c> (extra downside + increased upside effect), <c>Wrath of the Cosmos</c> (increased
     /// Searing Exarch downside effect on options with an extra upside), and extra upside/downside altar stats.</summary>
     public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
-        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng)
+        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng) =>
+        RollAltarChoices(boss, hardMode, allowBossTarget, areaStats, rng, []);
+
+    static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
+        PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats,
+        Random rng, HashSet<int> offeredDownsides)
     {
         int[] targetCandidates = allowBossTarget
             ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
@@ -484,27 +489,39 @@ public static class EldritchAltars
             var downsides = new List<RolledMod>(3);
             var upsides = new List<RolledMod>(3);
 
-            var primaryDown = PickChoice(downsidePool, usedModRows, rng);
-            var primaryUp = PickChoice(upsidePool, usedModRows, rng);
+            var usedUpsideRows = new HashSet<int>();
+            var primaryDown = PickChoice(downsidePool, offeredDownsides, rng);
+            var primaryUp = PickChoice(upsidePool, usedUpsideRows, rng);
             if (primaryDown is null || primaryUp is null) return null;
 
-            usedModRows.Add(primaryDown.ModRow);
-            usedModRows.Add(primaryUp.ModRow);
+            offeredDownsides.Add(primaryDown.ModRow);
+            usedUpsideRows.Add(primaryUp.ModRow);
+            // Wrath of the Cosmos doubles downsides only when it adds a distinct upside.
+            AltarModDef? wrathUpside = null;
+            if (exarchExtraUpsideChance > 0 && rng.Next(100) < exarchExtraUpsideChance)
+                wrathUpside = PickChoice(upsidePool, usedUpsideRows, rng);
+
             downsides.Add(RollValues(primaryDown, rng));
             upsides.Add(RollValues(primaryUp, rng));
+            if (wrathUpside is not null)
+            {
+                usedUpsideRows.Add(wrathUpside.ModRow);
+                upsides.Add(RollValues(wrathUpside, rng));
+            }
 
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
             for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
             {
-                if (PickChoice(downsidePool, usedModRows, rng) is { } extraDown)
+                if (PickChoice(downsidePool, offeredDownsides, rng) is { } extraDown)
                 {
-                    usedModRows.Add(extraDown.ModRow);
+                    offeredDownsides.Add(extraDown.ModRow);
                     downsides.Add(RollValues(extraDown, rng));
                 }
             }
 
-            // Wrath of the Cosmos: chance for an extra upside on Searing Exarch altars.
-            if (exarchExtraUpsideChance > 0 && upsides.Count < 3 && rng.Next(100) < exarchExtraUpsideChance)
+            if (extraInfluencePair && downsides.Count < 3 && upsides.Count < 3
+                && PickChoice(downsidePool, offeredDownsides, rng) is { } bonusDown
+                && PickChoice(GetPool(otherBoss, target, isUpside: true, hardMode), usedUpsideRows, rng) is { } bonusUp)
             {
                 offeredDownsides.Add(bonusDown.ModRow);
                 downsides.Add(RollValues(bonusDown, rng));
@@ -540,16 +557,7 @@ public static class EldritchAltars
         int totalWeight = 0;
         for (int i = 0; i < pool.Count; i++)
             if (!exclude.Contains(pool[i].ModRow)) totalWeight += pool[i].Weight;
-        if (totalWeight <= 0)
-        {
-            // Fallback to full pool if every entry was already used.
-            for (int i = 0; i < pool.Count; i++) totalWeight += pool[i].Weight;
-            if (totalWeight <= 0) return null;
-            int r2 = rng.Next(totalWeight);
-            for (int i = 0; i < pool.Count; i++)
-                if ((r2 -= pool[i].Weight) < 0) return pool[i];
-            return pool[^1];
-        }
+        if (totalWeight <= 0) return null;
         int roll = rng.Next(totalWeight);
         for (int i = 0; i < pool.Count; i++)
         {
@@ -650,21 +658,33 @@ public static class EldritchAltars
             ? cfg.AltarMetadataPath
             : ctx.Boss == PrimordialBoss.Tangle ? PrimordialAltarObject.TanglePath : PrimordialAltarObject.CleansingFirePath;
 
-        uint entityId = player.TakeObjectId();
-        var altar = new SpawnedAltar
-        {
-            EntityId = entityId,
-            Boss = ctx.Boss,
-            MetadataPath = path,
-            X = cell.X,
-            Y = cell.Y,
-            Choice1 = rolled.Value.Choice1,
-            Choice2 = rolled.Value.Choice2,
-        };
-
+        SpawnedAltar altar;
         lock (ctx.Gate)
         {
-            if (ctx.AltarsSpawned >= MaxAltarsPerMap) return null;
+            // Both options reserve their downsides so two unactivated altars cannot offer the same penalty.
+            var offeredDownsides = new HashSet<int>();
+            foreach (var existing in ctx.Altars.Values)
+            {
+                foreach (var mod in existing.Choice1.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+                foreach (var mod in existing.Choice2.Downsides) offeredDownsides.Add(mod.Def.ModRow);
+            }
+
+            // Jungle Valley places the Queen in the population plan, but its altars have no map-boss options.
+            bool allowBossTarget = !ctx.MapBossDead && player.Layout.Id != "MapWorldsJungleValley";
+            var rolled = RollAltarChoices(ctx.Boss, ctx.HardMode, allowBossTarget, areaStats, rng, offeredDownsides);
+            if (rolled is null) return null;
+
+            uint entityId = player.TakeObjectId();
+            altar = new SpawnedAltar
+            {
+                EntityId = entityId,
+                Boss = ctx.Boss,
+                MetadataPath = path,
+                X = cell.X,
+                Y = cell.Y,
+                Choice1 = rolled.Value.Choice1,
+                Choice2 = rolled.Value.Choice2,
+            };
             ctx.Altars[entityId] = altar;
             ctx.AltarsSpawned++;
         }
