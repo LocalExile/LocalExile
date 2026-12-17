@@ -204,6 +204,9 @@ Rules the code cannot tell:
   revival restarts it and a replaced minion keeps it.
   Only whole seconds count, up to 150% increased damage and 50% increased damage taken.
   Minions that cannot be damaged are left out.
+- Bound Flesh (Necromantic): the client shows the stored Baryatic Tension as the number on its icon.
+  Only spells fill it. It ends at death, with the area, with a refund of the passive and with a right click on the icon;
+  a lower maximum life lowers it.
 - Prolonged Servitude (Catarina): the first lethal hit leaves the minion at 1 Life and it dies the stat's seconds later,
   even if healed.
   A held minion dies with its area and is not saved.
