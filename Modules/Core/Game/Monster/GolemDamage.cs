@@ -968,6 +968,7 @@ public static partial class Game
         if (!blocked)
         {
             EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+            if (actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
             if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
                 ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
             if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))
