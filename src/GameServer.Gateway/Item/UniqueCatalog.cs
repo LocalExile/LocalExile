@@ -253,16 +253,19 @@ public sealed partial class UniqueCatalog
 
     public IReadOnlyList<Definition> All => CurrentSnapshot().All;
 
-    /// <summary>The names a tool can pass to <see cref="Find"/> for this unique: its own name, each named variant of a
-    /// unique with several bases, and each class/Uber variant of a Forbidden jewel.</summary>
-    public IReadOnlyList<string> SelectableNames(Definition definition)
+    /// <summary>The names a tool can pass to <see cref="Find"/> for this unique — its own name, each named variant of a
+    /// unique with several bases, and each class/Uber variant of a Forbidden jewel — each resolved to the definition it
+    /// creates: the definition itself for its own name, and it with the matching variant or Forbidden class/Uber variant
+    /// selected.</summary>
+    public IEnumerable<(string Name, Definition Definition)> Selectable(Definition definition)
     {
-        var names = new List<string> { definition.Name };
+        yield return (definition.Name, definition);
         if (definition.Variants is { Length: > 0 } variants)
-            names.AddRange(variants.Select(v => $"{definition.Name} ({v.Name})"));
+            foreach (var variant in variants)
+                yield return ($"{definition.Name} ({variant.Name})", definition with { CreationVariant = variant.Name });
         if (ForbiddenJewels.Is(definition.Name))
-            names.AddRange(ForbiddenJewels.VariantNames().Select(v => $"{definition.Name} ({v})"));
-        return names;
+            foreach (var variant in ForbiddenJewels.VariantNames())
+                yield return ($"{definition.Name} ({variant})", definition with { CreationVariant = variant });
     }
 
     /// <summary>The drop weight registered on a runtime overlay unique, or null when none was specified.</summary>
@@ -332,6 +335,39 @@ public sealed partial class UniqueCatalog
             ?? All.FirstOrDefault(d => name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
                 && items.Find(d.BaseTypeId)?.Name.Equals(name[(d.Name.Length + 1)..], StringComparison.OrdinalIgnoreCase) == true)
             ?? All.FirstOrDefault(d => d.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary><see cref="Find(string)"/> restricted to the definition whose base type Id or name is
+    /// <paramref name="baseType"/>: variants and Forbidden class/Uber names resolve on that base. Null when the base is
+    /// unknown or no definition of the name has it.</summary>
+    public Definition? Find(string name, string baseType)
+    {
+        if (items.Find(baseType) is not { } wanted) return null;
+        bool MatchesBase(Definition d, string? variantBase) =>
+            (variantBase ?? d.BaseTypeId).Equals(wanted.Id, StringComparison.OrdinalIgnoreCase);
+
+        int variantStart = name.LastIndexOf(" (", StringComparison.Ordinal);
+        if (variantStart > 0 && name.EndsWith(')'))
+        {
+            string parent = NameKey(name[..variantStart]), wantedVariant = name[(variantStart + 2)..^1];
+            foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (definition.Variants is { Length: > 0 } variants
+                    && variants.FirstOrDefault(v => v.Name.Equals(wantedVariant, StringComparison.OrdinalIgnoreCase)) is { } selected
+                    && MatchesBase(definition, selected.BaseTypeId))
+                    return definition with { CreationVariant = selected.Name };
+                // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
+                // Uber Eldritch pool whose ascendancy notable the jewel rolls.
+                if (ForbiddenJewels.Is(parent) && (ForbiddenJewels.IsClass(wantedVariant) || ForbiddenJewels.IsUberVariant(wantedVariant, out _))
+                    && MatchesBase(definition, null))
+                    return definition with { CreationVariant = wantedVariant };
+            }
+            return null;
+        }
+        return All.FirstOrDefault(d => NameKey(d.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase) && MatchesBase(d, null))
+            ?? All.FirstOrDefault(d => name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
+                && MatchesBase(d, null)
+                && items.Find(d.BaseTypeId)?.Name.Equals(name[(d.Name.Length + 1)..], StringComparison.OrdinalIgnoreCase) == true);
     }
 
     /// <summary>The word-list word a unique's name resolves to, or null when the client data has no such name. The

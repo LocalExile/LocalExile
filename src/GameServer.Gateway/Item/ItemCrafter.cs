@@ -137,13 +137,14 @@ public static class ItemCrafter
         var uniqueLines = new List<JsonObject>();
         if (uniques is not null)
         {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var definition in uniques.All)
             {
-                foreach (string selectable in uniques.SelectableNames(definition))
+                foreach (var (selectable, resolved) in uniques.Selectable(definition))
                 {
-                    if (uniques.Find(selectable) is not { } resolved) continue;
                     var template = uniques.Create(resolved, new Random(0));
                     if (template is null || items.ByHash(template.TypeHash) is not { } type) continue;
+                    if (!seen.Add(selectable + "\u0000" + type.Id)) continue;
                     var roll = uniques.RollsOf(template);
                     var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolved.Name, items.Mods).ToDictionary(s => s.Index);
                     var uniqueMods = new JsonArray();
@@ -157,6 +158,7 @@ public static class ItemCrafter
                         {
                             var (min, max) = roll?.Invoke(mod, m.Section, i) ?? mod.RangeAt(i);
                             if (min > max) (min, max) = (max, min);
+                            if (i < m.Values.Count && (m.Values[i] < min || m.Values[i] > max)) (min, max) = (m.Values[i], m.Values[i]);
                             ranges.Add((JsonNode)new JsonArray(min, max));
                         }
                         var entry = new JsonObject
@@ -476,7 +478,12 @@ public static class ItemCrafter
         if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
             uniques ??= new UniqueCatalog(items, "data", rolls);
-            if (uniques.Find(spec.Unique) is not { } definition) { error = $"No unique \"{spec.Unique}\""; return null; }
+            var definition = string.IsNullOrWhiteSpace(spec.Base) ? uniques.Find(spec.Unique) : uniques.Find(spec.Unique, spec.Base);
+            if (definition is null)
+            {
+                error = string.IsNullOrWhiteSpace(spec.Base) ? $"No unique \"{spec.Unique}\"" : $"No unique \"{spec.Unique}\" on base \"{spec.Base}\"";
+                return null;
+            }
             if (uniques.Create(definition, random) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
             { error = $"{spec.Unique} could not be created"; return null; }
             type = uniqueType;
