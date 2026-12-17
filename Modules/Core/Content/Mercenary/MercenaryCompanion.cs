@@ -89,6 +89,8 @@ public sealed partial class MercenaryModule
         public double LastDamagedAt = double.NegativeInfinity;
         public double LastBlasphemySync = double.NegativeInfinity;
         public double RegenCarry;
+        public double PoisonChaosCarry;
+        public double PoisonNonChaosCarry;
         public readonly global::Game.CompanionHitRecovery HitRecovery = new();
         public required Action<Player, CompanionRuntime> OnLifeDepleted { get; init; }
         public readonly global::Game.CompanionCharges Charges = new();
@@ -517,8 +519,8 @@ public sealed partial class MercenaryModule
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ModifyTakenHitLocked = (amount, now) => ConsumeCompanionIceShell(player, runtime, amount, now),
-            ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
-            ApplyHitTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
+            ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs, isHit: false),
+            ApplyHitTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs, isHit: true),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
             RecoverEnergyShieldLocked = (p, amount) =>
             {
@@ -2183,7 +2185,8 @@ public sealed partial class MercenaryModule
                 goto FlushAsync;
             }
 
-            double elapsed = Math.Max(0, now - comp.LastTick);
+            double dotFrom = comp.LastTick;
+            double elapsed = Math.Max(0, now - dotFrom);
             comp.LastTick = now;
 
             // 1. Expire self-buffs, ally target buffs (Prismplate, etc.) & guard shield
@@ -2195,6 +2198,23 @@ public sealed partial class MercenaryModule
                 LeaveCompanionBootGroundLocked(player, activeCompanion, now);
                 TickCompanionBootScorchLocked(player, activeCompanion, now);
                 TickCompanionDeathWalkLocked(player, activeCompanion, now);
+                var (dotNonChaos, dotChaos, dotChaosBypassesEs, dotAt, dotHealed, _) = StepCompanionDotsLocked(
+                    player, activeCompanion, dotFrom, now, ref comp.PoisonChaosCarry, ref comp.PoisonNonChaosCarry);
+                if (dotHealed)
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                if (dotNonChaos > 0)
+                {
+                    ApplyCompanionDamageLocked(player, comp, dotNonChaos, dotAt ?? now, enqueueDeathPackets: true,
+                        out _, out var dotRefresh, bypassEnergyShield: false, diverted: false, isHit: false);
+                    if (dotRefresh is not null) (allyStatRefresh ??= []).UnionWith(dotRefresh);
+                }
+                if (dotChaos > 0 && !m.Dead && !comp.Closed)
+                {
+                    ApplyCompanionDamageLocked(player, comp, dotChaos, dotAt ?? now, enqueueDeathPackets: true,
+                        out _, out var chaosRefresh, bypassEnergyShield: dotChaosBypassesEs, diverted: false, isHit: false);
+                    if (chaosRefresh is not null) (allyStatRefresh ??= []).UnionWith(chaosRefresh);
+                }
+                if (m.Dead || comp.Closed) goto FlushAsync;
             }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             ApplyCompanionWitheringStepLocked(player, comp, now);
@@ -5642,7 +5662,7 @@ public sealed partial class MercenaryModule
                 now, suppressed: false, critical: false, enemy: false);
         if (player.Companion is { } handle && handle.EntityId == comp.EntityId)
             value = handle.PhysicalAegis.Absorb(value, now);
-        if (value > 0) ApplyCompanionDamageLocked(player, comp, value, now);
+        if (value > 0) ApplyCompanionDamageLocked(player, comp, value, now, isHit: true, selfDamage: true);
     }
 
     void ReleaseCompanionBoneshatterPulse(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -7009,11 +7029,13 @@ public sealed partial class MercenaryModule
     // ---- Taking Damage (Guard / Post-Mitigation / Loyal Bodyguard Diversion), Recoup & Death ----------------------------------
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets = true, bool bypassEnergyShield = false)
-        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, out _, bypassEnergyShield);
+        bool enqueueDeathPackets = true, bool bypassEnergyShield = false, bool isHit = false, bool selfDamage = false)
+        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, out _, bypassEnergyShield,
+            diverted: false, isHit: isHit, selfDamage: selfDamage);
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false, bool diverted = false)
+        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh,
+        bool bypassEnergyShield = false, bool diverted = false, bool isHit = false, bool selfDamage = false)
     {
         cleanupIds = null;
         allyRefresh = null;
@@ -7032,11 +7054,11 @@ public sealed partial class MercenaryModule
             SetStats(player, comp.EntityId, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
         }
 
-        if (!diverted) CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, damage, comp.Recoup, now);
+        if (!diverted && isHit && !selfDamage) CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, damage, comp.Recoup, now);
 
-        // Guard skill absorption (Molten Shell / Steelskin) before ES & Life
+        // Guard skill absorption (Molten Shell / Steelskin) applies to hits only, before ES & Life
         int remaining = damage;
-        if (!diverted && comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
+        if (isHit && !diverted && comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
         {
             int absorb = Math.Min(comp.GuardPoolRemaining, remaining * comp.GuardAbsorbPct / 100);
             comp.GuardPoolRemaining -= absorb;
@@ -7119,6 +7141,7 @@ public sealed partial class MercenaryModule
         m.Aggro = false;
         comp.Closed = true;
         var cleanupIds = CollectAndClearCompanionObjects(player, comp);
+        ClearCompanionDotsLocked(player, comp.EntityId, m);
         ClearCompanionSharedAuras(player, comp.EntityId);
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);

@@ -384,7 +384,7 @@ public static partial class Game
             foreach (uint id in active)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
-                if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
+                if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 MonsterPoisons dots;
                 if (leechReflection)
                 {
