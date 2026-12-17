@@ -256,6 +256,14 @@ public static class Tinctures
             lock (_lock) return _active.Any(a => Math.Abs(a.Slot - slot) == 1);
         }
 
+        public bool HasEffectiveAdjacentTo(byte slot, double now)
+        {
+            if (!_anyEffective) return false;
+            lock (_lock)
+                return _active.Any(a => Math.Abs(a.Slot - slot) == 1)
+                    || _lingering.Any(a => a.Ends > now && Math.Abs(a.Slot - slot) == 1);
+        }
+
         public void QueuePendingBarInactive(uint itemId)
         {
             lock (_lock)

@@ -647,11 +647,10 @@ public static partial class Game
             retainOutput: true);
     }
 
-    // Extra flask effect granted by Nature's Concoction / Tincture Mastery 4 to flasks adjacent to an active tincture
-    // when the player has hit an enemy with a weapon recently. Zero-allocation fast path when no tincture is active.
+    // Extra flask effect from an adjacent tincture still applying to the player after a recent weapon hit.
     public static int AdjacentTinctureFlaskEffect(Player player, byte slot, Func<uint, int> character, double now)
     {
-        if (!player.TinctureEffects.HasActiveAdjacentTo(slot)) return 0;
+        if (!player.TinctureEffects.HasEffectiveAdjacentTo(slot, now)) return 0;
         int bonus = character(Stat.FlasksAdjacentToActiveTincturesHaveEffectPlusPctIfHitWithWeaponRecently);
         if (bonus == 0) return 0;
         return player.RecentEvents.Happened(StatConditions.HitEnemyWithWeapon, now) ? bonus : 0;
