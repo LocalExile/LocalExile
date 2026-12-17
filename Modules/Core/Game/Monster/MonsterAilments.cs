@@ -1011,6 +1011,7 @@ public static partial class Game
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
             GainPhasing(player, 4);
+        if (owned && !spell) HallowOnWeaponHitLocked(player, m, skill, now, playerStats);
         if (owned && m.Hostile && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var retaliatoryChill)
         {
             double magnitude = 10 * DamageFactor(m.Effects[Stat.ChillEffectPlusPct]);

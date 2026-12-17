@@ -94,7 +94,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
   weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str
-  all-resistance, Bramblejack melee physical reflect, block lightning return, and Matua Tupuna block tar ground.
+  all-resistance, Bramblejack melee physical reflect, block lightning return, Matua Tupuna block tar ground,
+  and The Supreme Truth's Hallowing Flame on the attack hits of its own hand.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.

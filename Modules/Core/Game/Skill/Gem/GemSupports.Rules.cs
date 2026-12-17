@@ -1090,6 +1090,16 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
     }
 
+    /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit): an attack hit with the weapon, melee or not. A melee
+    /// hit that Hallow supports has put on its own flame already, of the same size.</summary>
+    static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
+            || m is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0 }) return;
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
+    }
+
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
 
     internal static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,

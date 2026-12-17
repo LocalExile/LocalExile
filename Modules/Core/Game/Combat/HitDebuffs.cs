@@ -495,9 +495,11 @@ public static partial class Game
             otherWeapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0);
         int freezeAsThough = Math.Max(weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) ?? 0);
+        bool hallows = (weapon?.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) ?? 0) != 0
+            || (otherWeapon?.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) ?? 0) != 0;
         if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
             && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0 && freezeAsThough == 0
-            && intimidate == 0) return skill;
+            && intimidate == 0 && !hallows) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
@@ -508,6 +510,7 @@ public static partial class Game
         if (witherPoisonMin > 0) hit[Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons] = witherPoisonMin;
         if (alwaysAilments != 0) hit[Stat.LocalHitsAlwaysInflictElementalAilments] = alwaysAilments;
         if (intimidate != 0) hit[Stat.LocalChanceToIntimidateOnHitPct] = intimidate;
+        if (hallows) hit[Stat.LocalInflictHallowingFlameOnHit] = 1;
         if (shockAsThough != 0) hit[Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal] = shockAsThough;
         if (freezeAsThough != 0) hit[Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal] = freezeAsThough;
         return hit;
