@@ -917,6 +917,8 @@ public sealed partial class BetrayalEncounter
             // ever queued for a non-minion). Invulnerable already holds through the kneel gate (LifePhases.Active).
             body.TemporaryAllyUntil = double.PositiveInfinity;
         }
+        if (plan.Member.Id == "Elreon")
+            EndElreonSummons(player, run.Member);
         if (!live.Reinforcement && plan.Job == Job.Transportation)
             foreach (var companion in AllOf(player).Where(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight))
             {
