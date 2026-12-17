@@ -41,12 +41,27 @@ public static partial class Game
     // The trap's skill: its own stats with the trap flags cleared, as the player's proxy is (PlaceSkill), so the object
     // plays the skill rather than another throw.
     public static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, SpawnedMonster? source = null)
     {
         var payload = new Dictionary<uint, int>(stats);
         foreach (uint flag in new[] { Stat.IsTrap, Stat.IsRemoteMine, Stat.BaseSkillIsTrapped, Stat.BaseSkillIsMined })
             payload[flag] = 0;
         var catalog = SkillsFor(player);
+        if (effect == MercenaryLightningSpireTrapEffect && source is not null)
+        {
+            var strikes = MonsterLightningSpirePattern(player, source, stats);
+            payload[Stat.SkillBehaviourVariation] = strikes.Variation;
+            payload[Stat.LightningTowerTrapNumberOfBeams] = strikes.Count;
+            payload[Stat.LightningTowerTrapIntervalDurationMs] = strikes.IntervalMs;
+            payload[Stat.SkillEffectDuration] = (int)Math.Round(strikes.Seconds * 1000);
+            payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = (strikes.Radius - 12) * 100 / 12;
+        }
+        if (effect == MercenaryBladeTrap && source is not null)
+        {
+            var motion = MonsterBladeTrapMotion(source, stats);
+            payload[Stat.WeaponTrapTotalRotationPct] = motion.Rotation;
+            payload[Stat.WeaponTrapRotationSpeedPlusPct] = motion.Speed;
+        }
         return catalog.FindByRow(0x4000, effect, catalog.MaxLevelAt(effect, level), [.. payload.Select(p => (p.Key, p.Value))]) is { } skill
             ? skill with { Parent = (owner, a.SkillId) } : null;
     }
@@ -69,7 +84,7 @@ public static partial class Game
         double flight = PlacedFlightSeconds(false, Get);
         string path = PlacedObjectPath(false, Get);
         int powerChance = Get(Stat.GainPowerChargeWhenThrowingTrapPct);
-        if (MonsterTrapSkill(player, id, a, effect, m.Level, stats) is not { } skill) return;
+        if (MonsterTrapSkill(player, id, a, effect, m.Level, stats, m) is not { } skill) return;
         var selected = circle > 0 && count > 1 ? new HashSet<(int X, int Y)>() : null;
         bool awardedThrow = false;
         for (int i = 0; i < count; i++)
@@ -154,7 +169,7 @@ public static partial class Game
     {
         var area = player.Area;
         List<MonsterPlacedObjects.Trap> friendlyFired = [];
-        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim)> fired = [];
+        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim, LightningSpireStrikes? Spire, BladeTrapMotion? Blades)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.Paused) return null;
@@ -234,12 +249,19 @@ public static partial class Game
                     ?? companion?.Monster.Walk.Position(now)
                     ?? target.Walk.Position(now);
                 bool singleTarget = trap.Payload.Effect is int effect && SkillCatalog.ActionTypeId(effect) == "TrapBeartrap";
-                PlacedActionRecords(bytes, trap.Id, trap.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags,
+                LightningSpireStrikes? spire = trap.Payload.Effect == MercenaryLightningSpireTrapEffect
+                    ? MonsterLightningSpirePattern(player, trap.Monster,
+                        GolemData.Skill(SkillsFor(player), MercenaryLightningSpireTrapEffect, trap.Monster.Level).Stats) : null;
+                BladeTrapMotion? blades = trap.Payload.Effect == MercenaryBladeTrap
+                    ? MonsterBladeTrapMotion(trap.Monster,
+                        GolemData.Skill(SkillsFor(player), MercenaryBladeTrap, trap.Monster.Level).Stats) : null;
+                PlacedActionRecords(bytes, trap.Id, trap.At, spire is null && blades is null ? aim : trap.At,
+                    0x4000, 0xffff, player.MonsterOrderFlags,
                     targetObjectId: singleTarget ? minion?.Id ?? companion?.EntityId ?? target.Id : null);
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     placed.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else placed.Traps.Remove(trap.Id);
-                fired.Add((trap, target, minion, companion, singleTarget, aim));
+                fired.Add((trap, target, minion, companion, singleTarget, aim, spire, blades));
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
@@ -266,12 +288,22 @@ public static partial class Game
             }
             await PublishMinionOutcomes(player);
         }
-        foreach (var (trap, target, minion, companion, singleTarget, aim) in fired)
+        foreach (var (trap, target, minion, companion, singleTarget, aim, spire, blades) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");
             bool Owner() => ReferenceEquals(target.Area, player.Area)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
             ushort sequence = target.NextActionSequence();
+            if (spire is not null)
+            {
+                StartMonsterLightningSpireTrap(player, trap, spire, sequence);
+                continue;
+            }
+            if (blades is not null)
+            {
+                StartMonsterBladeTrap(player, trap, blades, sequence);
+                continue;
+            }
             var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence);
             if (JeineiCloneArrows.IsTrap(trap.Monster.Variety, payload.Effect))
             {
