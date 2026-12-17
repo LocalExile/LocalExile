@@ -43,8 +43,8 @@ public sealed partial class AbyssEncounter
             fight.Beam = 0;
             fight.ActiveLane = null;
             if (beam == 0 || fight.Instance is not { } instance) continue;
-            foreach (var member in instance.PlayersExcept(0).Where(p => !p.Closed && !p.LeavingArea))
-                _ = SendWorldRemoval(member, beam, "Abyss Lich beam removed on module unload");
+            _ = SendToAreaMembers(instance.PlayersExcept(0).Where(p => !p.Closed && !p.LeavingArea),
+                member => SendWorldRemoval(member, beam, "Abyss Lich beam removed on module unload"));
         }
         LichBeams.Clear();
     }
@@ -71,7 +71,7 @@ public sealed partial class AbyssEncounter
                 uint beamId = fight.Beam;
                 fight.Beam = 0;
                 fight.ActiveLane = null;
-                foreach (var peer in Peers()) await SendWorldRemoval(peer, beamId, null);
+                await SendToAreaMembers(Peers(), peer => SendWorldRemoval(peer, beamId, null));
             }
             if (boss is null || !Active()) return;
 
