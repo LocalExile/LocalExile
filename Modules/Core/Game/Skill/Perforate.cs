@@ -13,12 +13,13 @@ public static partial class Game
         Math.Max(0, ActorScale.Saturate((long)get(Stat.BloodSpearsBaseNumberOfSpears)
             + (changedStance ? get(Stat.BloodSpearsAdditionalNumberOfSpearsIfChangedStanceRecently) : 0)));
 
-    static void PublishPerforateStats(Player player, SkillCatalog skills, int effect, Dictionary<uint, int> stats)
+    static void PublishPerforateStats(Player player, SkillCatalog skills, int effect, SkillStatMap stats)
     {
         stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
         stats[Stat.VirtualBloodSpearsTotalNumberOfSpears] = PerforateSpikeCount(stats.GetValueOrDefault,
-            player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)));
+            SkillDynamic.RecordBool(SkillDynamicKey.RecentChangedStance,
+                player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player))));
     }
 
     static void SchedulePerforateCountExpiryLocked(Player player)

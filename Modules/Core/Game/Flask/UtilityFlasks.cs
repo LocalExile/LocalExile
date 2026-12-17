@@ -449,7 +449,9 @@ public static partial class Game
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
             var stats = CharacterPlayerStats(player);
             int Get(uint key) => stats.GetValueOrDefault(key);
+            bool wasPhasing = player.Phasing;
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
+            if (wasPhasing != player.Phasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
             SyncFlaskSelfShockLocked(player, AreaTime(player), Get);
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
             SyncFlaskPetrificationLocked(player, AreaTime(player));

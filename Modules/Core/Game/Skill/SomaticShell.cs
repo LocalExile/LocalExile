@@ -49,6 +49,7 @@ public static partial class Game
 
     sealed record SomaticImmunity(double Until);
     static readonly RuleTable<SpawnedMonster, SomaticShellState> SomaticShells = new();
+    static volatile bool AnySomaticShells;
     static readonly RuleTable<SpawnedMonster, SomaticImmunity> SomaticImmunities = new();
 
     internal static void ClearSomaticShellLocked(SpawnedMonster target)
@@ -59,7 +60,8 @@ public static partial class Game
     static int AbsorbSomaticShell(SpawnedMonster target, int damage, ref int chaos, double now, bool bypassesShell)
     {
         damage = MonsterSkills.AbsorbMercenaryAllyGuard(target, damage, ref chaos, now);
-        if (bypassesShell || damage <= 0 || target.Invulnerable || !SomaticShells.TryGetValue(target, out var shell))
+        if (bypassesShell || damage <= 0 || target.Invulnerable || !AnySomaticShells
+            || !SomaticShells.TryGetValue(target, out var shell))
             return damage;
         if (now >= shell.Until || !shell.Session.Active)
         {
@@ -119,6 +121,7 @@ public static partial class Game
                 new(SomaticShellEffect, radius, Multiplier: areaMore), capacity, percent, now + duration,
                 Own(Stat.KineticShellImmunityAfterExplosionMs));
             own.Add(shell);
+            AnySomaticShells = true;
             SomaticShells.AddOrUpdate(target, shell);
             shell.Area.Buffs.Set(target.ObjectId, new(KineticShellBuff, Player.Id, shot.SourceSkill,
                 Values: [(uint)percent], U68: Buff.Seconds(duration), F6c: 1));

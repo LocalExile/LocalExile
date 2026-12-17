@@ -38,6 +38,7 @@ public sealed class SystemSettings
 
     IReadOnlyDictionary<string, double> _values = Empty;
     long _uniqueWeightRevision;
+    double _monsterAilmentThresholdScaling = 1.0;
 
     public IReadOnlyDictionary<string, double> Values => Volatile.Read(ref _values);
     internal long UniqueWeightRevision => Volatile.Read(ref _uniqueWeightRevision);
@@ -122,7 +123,7 @@ public sealed class SystemSettings
     public bool MonsterEsEnabled => GetIntOrDefault("monster_es_enabled", 1) != 0;
     public bool MonsterArmourEnabled => GetIntOrDefault("monster_armour_enabled", 1) != 0;
     public int MonsterBaseCritChancePermyriad => Math.Clamp(GetIntOrDefault("monster_base_crit_chance_permyriad", 500), 0, 10_000);
-    public double MonsterAilmentThresholdScaling => Math.Clamp(GetOrDefault("monster_ailment_threshold_scaling", 1.0), 0, 100);
+    public double MonsterAilmentThresholdScaling => Volatile.Read(ref _monsterAilmentThresholdScaling);
     public double CampaignChestDensityMultiplier => Math.Clamp(GetOrDefault("campaign_chest_density_multiplier", 1.0), 0, 100);
     public bool CampaignDoorsEnabled => GetIntOrDefault("campaign_doors_enabled", 1) != 0;
     public double CampaignPackMagicChancePct => Math.Clamp(GetOrDefault("campaign_pack_magic_chance_pct", 12.0), 0, 100);
@@ -139,6 +140,8 @@ public sealed class SystemSettings
     public void Replace(IReadOnlyDictionary<string, double> values)
     {
         var next = new Dictionary<string, double>(values, StringComparer.OrdinalIgnoreCase);
+        Volatile.Write(ref _monsterAilmentThresholdScaling,
+            Math.Clamp(next.GetValueOrDefault("monster_ailment_threshold_scaling", 1.0), 0, 100));
         var previous = Interlocked.Exchange(ref _values, next);
         // Only the T0 multiplier changes the cached candidate weights. The Chance rate is read at roll time.
         const string key = "unique_t0_weight_multiplier";

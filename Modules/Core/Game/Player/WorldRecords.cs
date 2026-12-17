@@ -237,10 +237,23 @@ public static partial class Game
 
     // The caller declares one complete World record and its target. Opaque sends retain their original path.
     public static Task SendWorldRecord(Player player, uint id, byte[] bytes, string? log, Func<bool>? still = null,
-        Func<byte[]?>? atGate = null, string? sync = null)
+        Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendWorldRecord(player, id, bytes, log, still, atGate, sync, owned: false);
+
+    // For a freshly allocated packet buffer the caller will not reuse or retain: the single-record path can hand it
+    // to the wire and history without the defensive copy public callers get.
+    internal static Task SendFreshWorldRecord(Player player, uint id, byte[] bytes, string? log, Func<bool>? still = null,
+        Func<byte[]?>? atGate = null, string? sync = null) =>
+        SendWorldRecord(player, id, bytes, log, still, atGate, sync, owned: true);
+
+    static Task SendWorldRecord(Player player, uint id, byte[] bytes, string? log, Func<bool>? still,
+        Func<byte[]?>? atGate, string? sync, bool owned)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
+            if (atGate is null && still is null && sync is null
+                && Program.TrySendDirectWorldInBatch(player, id, bytes, log) is { } directBatched)
+                return directBatched;
             var viewer = Program.ViewOf.Value;
             return Send(player, bytes, log, still, atGate: () =>
             {
@@ -251,7 +264,18 @@ public static partial class Game
             }, sync);
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
+        if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null
+            && !InAreaFrame(player)
+            && (player.Connection.LockstepFrame is null || bytes.Length < 21
+                || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool)
+            && Program.TrySendLockstepWorldInBatch(player, id, bytes, log, owned) is { } batched)
+            return batched;
         var target = player.Connection.WorldOutput.PublishedObject(id);
+        if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null
+            && !InAreaFrame(player) && player.Connection.WorldOutput.IsReady(target)
+            && (player.Connection.LockstepFrame is null || bytes.Length < 21
+                || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool))
+            return Program.SendSingleWorldRecord(player, target, bytes, log, owned);
         return SendWorldBatch(player, QuestKillCommitOutput is not null && atGate is null ? [] : [target], _ =>
         {
             var current = atGate is null ? bytes : atGate();

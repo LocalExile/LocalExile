@@ -121,7 +121,7 @@ public static partial class Game
     {
         public bool Current(Player player, ChannelPaymentReceipt paid, PlayerInventories? items) =>
             Generation == paid.Generation && ReferenceEquals(items, Items) && Items.Changes == ItemChanges
-            && ReferenceEquals(player.Pools, Pools) && ReferenceEquals(player.PlayerSkillsCache, PublishedSkills)
+            && ReferenceEquals(player.Pools, Pools) && ReferenceEquals(CurrentPlayerSkills(player), PublishedSkills)
             && ExtraModsRevision == GameEvents.ItemExtraMods.Revision && RequirementsRevision == GameEvents.RequirementExemptions.Revision;
     }
     static readonly RuleTable<Player, ChannelHitSupport> ChannelHitSupports = new();
@@ -131,7 +131,7 @@ public static partial class Game
         int pct = skill.Effect == paid.Effect && skill.RequirementsMet
             ? skill.Stats.GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling) : 0;
         double factor = Math.Max(0, 1 + pct / 100d);
-        ChannelHitSupports.AddOrUpdate(player, new(paid.Generation, items, items.Changes, player.Pools, player.PlayerSkillsCache,
+        ChannelHitSupports.AddOrUpdate(player, new(paid.Generation, items, items.Changes, player.Pools, CurrentPlayerSkills(player),
             GameEvents.ItemExtraMods.Revision, GameEvents.RequirementExemptions.Revision, factor));
         return factor;
     }

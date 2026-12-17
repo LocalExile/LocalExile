@@ -72,8 +72,11 @@ public static partial class Game
         public double BaselineLifePerSecond;
         public double BaselineEnergyShieldFromLifePerSecond;
         public (long Flat, long Percent) TimedLifeRegeneration;
-        /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
-        public IReadOnlyDictionary<uint, int>? Sources;
+        /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them,
+        /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
+        internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock, int TattooRevision);
+        internal SourcesSnapshot? SourcesState;
+        public IReadOnlyDictionary<uint, int>? Sources => Volatile.Read(ref SourcesState)?.Sources;
     }
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
@@ -91,8 +94,30 @@ public static partial class Game
         {
             List<ushort> nodes;
             nodes = [.. player.Character.Passives];
-            var sources = CharacterStatSources(player, nodes).Stats;
-            outputs.Sources = sources;
+            IReadOnlyDictionary<uint, int> sources;
+            // Seqlock validation: a provider changed while the sources were built cannot publish those sources under
+            // the newer revision/clock. Retry a few times, then leave the cache invalid so CurrentFrameStatSources
+            // rebuilds and mark Sources for the next Stats phase.
+            for (int attempt = 0; ; attempt++)
+            {
+                long beforeClock = SourceRevisionClock.Value;
+                long beforeRevision = PlayerSourceInputRevision(player);
+                int beforeTattoo = player.Character.TattooRevision;
+                sources = CharacterStatSources(player, nodes).Stats;
+                if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
+                    && player.Character.TattooRevision == beforeTattoo)
+                {
+                    Volatile.Write(ref outputs.SourcesState,
+                        new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo));
+                    break;
+                }
+                if (attempt >= 2)
+                {
+                    Volatile.Write(ref outputs.SourcesState, null);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    break;
+                }
+            }
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)

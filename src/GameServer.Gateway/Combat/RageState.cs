@@ -84,6 +84,8 @@ public sealed class RageState
     double nonDelayingRegenProgress;
     double pendingActiveDrain, activeDrainCarry;
     public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
+    /// <summary>The current Rage balance (read-only).</summary>
+    public int Current => current;
     Inputs previous;
 
     /// <summary>The Rage regeneration from mana and life regeneration that the last advance was given.</summary>

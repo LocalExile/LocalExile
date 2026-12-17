@@ -252,6 +252,14 @@ static partial class Game
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;
+        return CommitKnockbackDestinationLocked(player, m, from, at, cells, reversed, minSeparation, size,
+            effAttackerSize, attackerHasReversedStat, presentNativeHit, now);
+    }
+
+    static bool CommitKnockbackDestinationLocked(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) at,
+        double cells, bool reversed, int minSeparation, int size, int effAttackerSize, bool attackerHasReversedStat,
+        bool presentNativeHit, double now)
+    {
         if (KnockbackDestination(from, at, cells,
                 (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
                 reversed: reversed, minSeparation: minSeparation) is not { } to) return false;

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Projectiles;
@@ -509,8 +510,10 @@ public sealed record MonsterMovement
     public double? ReorderSeconds { get; init; }
 }
 
-public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
+public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife) : IHasComponents
 {
+    Components? components;
+    public Components Components => components ??= new();
     public uint ObjectId { get; set; }
     public bool IsWildRogueExile { get; set; }
     /// <summary>Set while <see cref="Game"/> holds an active monster Aegis state for this monster, avoiding a
@@ -528,6 +531,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public Action? PresentationChanged;
     public MadnessExplosion? MadnessExplosion;
     public readonly SpiderWebState SpiderWebs = new();
+    /// <summary>Set once a projected bundle with when-hit monster rules is attached; a cheap gate for per-hit rule
+    /// dispatch (a stale true only runs the full rule check).</summary>
+    public bool HasProjectedMonsterRules;
 
     /// <summary>How it moves where its variety's row does not say (SpawnMonster's <c>movement</c>).</summary>
     public MonsterMovement Movement { get; init; } = MonsterMovement.Default;
@@ -851,7 +857,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var (id, value) in stats) if (value != 0) into.Add(id, value);
     }
-    void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
+    void MarkStats(int layer) { Graph.MarkLayer(layer); statsDirty = true; System.Threading.Interlocked.Increment(ref statsMarks); StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
     // A rejoin under the same ID is a new binding for work queued on the previous visit.
@@ -874,8 +880,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
     public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
-    MonsterModEffects? effects;
-    public bool StatsDirty { get; private set; } = true;
+    volatile MonsterModEffects? effects;
+    volatile bool statsDirty = true;
+    int statsMarks;
+    public bool StatsDirty => statsDirty;
     public bool StatsByFrame { get; set; }
     readonly List<Action<MonsterModEffects, MonsterModEffects>> afterRebuild = [];
     /// <summary>Runs once after the next build, with the stats before and after (a maximum life that follows them).</summary>
@@ -888,10 +896,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         get
         {
+            var cached = effects;
+            if (cached is not null && (StatsByFrame || !statsDirty)) return cached;
             var graph = Graph;
             lock (graph)
             {
-                if (effects is not null && (!StatsDirty || StatsByFrame)) return effects;
+                if (effects is not null && (!statsDirty || StatsByFrame)) return effects;
             }
             RebuildStats();
             lock (graph) return effects!;
@@ -906,9 +916,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         lock (graph)
         {
             before = effects ?? MonsterModEffects.None;
-            StatsDirty = false;
+            int marks = System.Threading.Volatile.Read(ref statsMarks);
             if (graph.Step() || effects is null) effects = new MonsterModEffects(graph.Values);
-            after = effects;
+            after = effects!;
+            if (System.Threading.Volatile.Read(ref statsMarks) == marks) statsDirty = false;
             if (afterRebuild.Count > 0)
             {
                 then = afterRebuild.ToArray();
@@ -1100,7 +1111,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// of this and an earlier mark).</summary>
     public void MarkSource(uint source, string key, double until)
     {
-        if (until > sourceMarks.GetValueOrDefault((source, key), double.NegativeInfinity)) sourceMarks[(source, key)] = until;
+        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
+        if (existed) { if (until > slot) slot = until; }
+        else if (until > double.NegativeInfinity) slot = until;
+        else sourceMarks.Remove((source, key));
     }
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
     public bool SourceMarked(uint source, string key, double now) =>
@@ -1177,6 +1191,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
+    public double CachedAilmentThresholdScale;
+    public int CachedAilmentThresholdLevel;
+    public MonsterCatalog.Variety? CachedAilmentThresholdVariety;
+    public bool CachedAilmentThresholdValid;
     uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
@@ -2009,6 +2028,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.
     public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
+    // Bumped when an external skill input outside the stat graph changes (a dynamic key's owner), so cached skill
+    // records/SupportedGem are not served stale before the next Stats phase refresh.
+    public long SkillDynamicRevision;
+    // Keys whose dynamic value may have changed since the cached skill set was built (bit of SkillDynamicKey).
+    public ulong SkillDynamicChangedMask;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
     public EnergyShield EnergyShield => energyShield ??= new()

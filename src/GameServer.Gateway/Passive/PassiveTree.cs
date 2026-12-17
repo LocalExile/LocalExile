@@ -66,7 +66,10 @@ public sealed class PassiveTree
             var next = value is null ? null : new StatsHookState(value);
             var prev = Interlocked.Exchange(ref _statsHook, next);
             if (!ReferenceEquals(prev?.Hook, value))
+            {
                 Interlocked.Increment(ref _statsHookRevision);
+                SourceRevisionClock.Bump();
+            }
         }
     }
 
@@ -126,7 +129,10 @@ public sealed class PassiveTree
             var next = value is null ? null : new MasteryHookState(value);
             var prev = Interlocked.Exchange(ref _masteryStatsHook, next);
             if (!ReferenceEquals(prev?.Hook, value))
+            {
                 Interlocked.Increment(ref _masteryStatsHookRevision);
+                SourceRevisionClock.Bump();
+            }
         }
     }
 

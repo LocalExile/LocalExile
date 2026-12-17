@@ -201,6 +201,7 @@ public static partial class Game
             .Select(kv => kv.Key).ToList())
             player.Character.Tattoos.Remove(node);
         player.Character.TattooRevision++;
+        SourceRevisionClock.Bump();
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
         // Persist the pre-existing ordinary level/mastery normalization once. The compare protects a newer connection.
         if (save?.Passives is { } original && original.Any(id => PassivesFor(player).Find(id) is null))
@@ -371,7 +372,9 @@ public static partial class Game
                     string.Join(", ", worn.Where(w => inactive.Contains(w.Id)).Select(w =>
                         $"{w.Id} {ItemsFor(player).ByHash(w.Item.TypeHash)?.Name} (str {w.Strength}, dex {w.Dexterity}, int {w.Intelligence}, level {w.Level})")));
         }
+        bool wasSourcePhasing = player.SourcePhasing;
         player.SourcePhasing = player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("source_phasing") == true;
+        if (wasSourcePhasing != player.SourcePhasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         if (player.SourcePhasing)
             foreach (uint key in new[] { Stat.PhaseThroughObjects, Stat.VirtualPhaseThroughObjects })
                 sources[key] = Math.Max(1, sources.GetValueOrDefault(key));
@@ -622,7 +625,11 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision, SourceInputRevision: SourceRevisionClock.Value)
+        {
+            QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision,
+            HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player), Selection = selection,
+        };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
@@ -2136,17 +2143,19 @@ public static partial class Game
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
         int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0,
         (uint Left, uint Right) RingIds = default,
-        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
+        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0,
+        long SourceInputRevision = 0)
     {
         internal int QuantityRevision { get; init; }
         internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
+        internal AscendancyIdentity? Selection { get; init; }
         public bool Matches(StatSourcesKey o) =>
             WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
-            ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
+            Selection == o.Selection && ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
-            && StatConditionsRevision == o.StatConditionsRevision
+            && StatConditionsRevision == o.StatConditionsRevision && SourceInputRevision == o.SourceInputRevision
             && ReferenceEquals(Catalog, o.Catalog)
             && ReferenceEquals(Masteries, o.Masteries)
             && Nodes.AsSpan().SequenceEqual(o.Nodes) && ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives)
@@ -2171,8 +2180,10 @@ public static partial class Game
         /// [latency-lookup] line: why a lookup built its result again.</summary>
         public string Difference(StatSourcesKey o) =>
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
+            : Selection != o.Selection ? "ascendancy"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
+            : SourceInputRevision != o.SourceInputRevision ? "source providers"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
             : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
@@ -2724,7 +2735,9 @@ public static partial class Game
         if (GameEvents.PoolBonuses.Any)
             foreach (var apply in GameEvents.PoolBonuses.For(player)) bonus = apply(player, bonus);
         // Set on pool builds as well as RecomputePoolsAndSpeed so new area entry activates Quartz phasing at spawn.
+        bool wasPhasing = player.Phasing;
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
+        if (wasPhasing != player.Phasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
             || EquipmentInput(Stat.CriticalStrikeMultiplierIs100) != 0 || EquipmentInput(Stat.VirtualCriticalStrikesDealNoExtraDamage) != 0
