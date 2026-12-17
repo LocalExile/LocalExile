@@ -247,6 +247,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { Rules.ClearUniqueCombatEffects(player); return Task.CompletedTask; });
         module.Lifetime.Own(Rules.Mania.Cleanup());
         module.Lifetime.Own(Rules.Barnacles.Cleanup());
+        module.Lifetime.Own(Rules.CleanupBrineRot());
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());

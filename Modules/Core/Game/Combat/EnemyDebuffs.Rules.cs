@@ -177,6 +177,7 @@ public static partial class Game
             ForgetMalignantMadnessSource(player, m, now);
             Mania.ForgetSource(player, m, now);
             Barnacles.ForgetSource(player, m, now);
+            ForgetBrineRot(player, m);
             RemovePassiveEnemyAuraStats(m, player.Id);
             if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
             {
@@ -929,6 +930,7 @@ public static partial class Game
                 .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>(),
                 .. cursing ? flaskCurses.Select(c => (c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
+        SyncDrowningDomain(player, cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayTriggerBrineRotAuraOnGainSkill) != 0, here);
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
         var hash = new HashCode();

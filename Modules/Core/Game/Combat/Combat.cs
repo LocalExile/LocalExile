@@ -4582,6 +4582,7 @@ public static partial class Game
     static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
         int damage, uint lifeBefore, uint shieldBefore, double now)
     {
+        StoreBrineRotLocked(m, damage);
         if (!GameEvents.MonsterDamageOverTime.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0
