@@ -817,7 +817,8 @@ public static partial class Game
         List<(uint Id, Quests.ChestRule Rule, GlyphQuest.Placement At)> chests;
         lock (player.QuestChests) chests = [.. player.QuestChests.Where(c => c.Value.Rule.OpensWith is { } f && effective.Contains(f)).Select(c => (c.Key, c.Value.Rule, c.Value.At))];
         foreach (var (id, rule, at) in chests)
-            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0 && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)))
+            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
+                && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)) && !PersonalChestComplete(player, rule))
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
                     $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}"));
     }
@@ -939,7 +940,7 @@ public static partial class Game
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
                 await SendWorldRemoval(player, id, null);
                 await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ChestType),
-                    QuestChestBlob(player, rule, at, player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)), hideMinimapIcon: true)),
+                    QuestChestBlob(player, rule, at, opened: true, hideMinimapIcon: true)),
                         $"0x02bb quest chest 0x{next:x}: hide collected item marker ({rule.Item})", wake: true, awaitBirth: false);
             });
             hidden.Add(next);
@@ -973,6 +974,7 @@ public static partial class Game
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
+        if (collected) HiddenQuestMarkers.GetOrCreateValue(player).Add(id);
         if (pending) PendingEncounterChests.GetOrCreateValue(player)[id] = rule;
     }
 
