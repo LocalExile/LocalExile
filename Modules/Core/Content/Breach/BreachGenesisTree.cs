@@ -1632,7 +1632,7 @@ public static partial class BreachGenesisTree
                 }
                 if (drops.Card(rng, ilvl, null) is { } card)
                 {
-                    results.Add(card.Item);
+                    results.Add(card.Item with { StackSize = (ushort)Math.Min(rng.Next(1, 3), (int)card.Type.MaxStack) });
                     continue;
                 }
             }
