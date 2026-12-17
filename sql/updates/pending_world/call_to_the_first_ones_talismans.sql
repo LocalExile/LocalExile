@@ -2,7 +2,7 @@
 -- Equal weights are a server estimate. The two corruption-only talismans are excluded.
 UPDATE divination_card_rewards
 SET corrupted = 0, source = 'PoE 3.29 and BaseItemTypes.TalismanEnchants',
-    notes = 'Modern rare talisman; equal server weights, no retail pool weights published.'
+    notes = 'Modern rare talisman, equal server weights, no retail pool weights published.'
 WHERE card_id = 'Metadata/Items/DivinationCards/DivinationCardCallToTheFirstOnes';
 
 DELETE FROM divination_reward_members WHERE card_id = 'Metadata/Items/DivinationCards/DivinationCardCallToTheFirstOnes';
