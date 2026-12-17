@@ -168,7 +168,7 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.ClassAttributes);
         MarkPlayerStats(player, PlayerStatStep.Blind);
         MarkPlayerStats(player, PlayerStatStep.Recovery);
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBlind);
     }
     static void WithBlind(Player player, StatMap stats)
     {

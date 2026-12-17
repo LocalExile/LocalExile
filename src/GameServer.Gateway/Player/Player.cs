@@ -2001,6 +2001,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // Bumped when an external skill input outside the stat graph changes (a dynamic key's owner), so cached skill
     // records/SupportedGem are not served stale before the next Stats phase refresh.
     public long SkillDynamicRevision;
+    // Keys whose dynamic value may have changed since the cached skill set was built (bit of SkillDynamicKey).
+    public ulong SkillDynamicChangedMask;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
     public EnergyShield EnergyShield => energyShield ??= new()

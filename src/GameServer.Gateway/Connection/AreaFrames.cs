@@ -1154,6 +1154,12 @@ public sealed class AreaFrames
         lock (gate) keptBudgets = [];
     }
 
+    /// <summary>Whether the budget recording has completed an entry for <paramref name="frame"/>.</summary>
+    public bool BudgetRecordedThrough(long frame)
+    {
+        lock (gate) return keptBudgets is { Count: > 0 } kept && kept[^1].Frame >= frame;
+    }
+
     /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>
     public FrameBudget[] EndBudgetRecording()
     {

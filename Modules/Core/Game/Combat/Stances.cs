@@ -127,7 +127,6 @@ public static partial class Game
         foreach (var aura in proposed.Where(a => StanceCatalog.IsStance(a.EffectId))) player.Auras[aura.SkillId] = aura;
         var committed = player.Auras[skillId];
         player.Stance = plan.Aura.Stance ?? StanceCatalog.Selected(proposed);
-        SkillDynamic.MarkChanged(player);
         player.PlayerMana = plan.ManaAfter;
         player.PlayerLife = plan.LifeAfter;
         if (plan.Changed)
@@ -150,6 +149,9 @@ public static partial class Game
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         player.AuraStatsDirty = true;
+        SkillDynamic.MarkChanged(player,
+            (1UL << (int)SkillDynamicKey.BloodAndSand) | (1UL << (int)SkillDynamicKey.ReservedMana)
+            | (1UL << (int)SkillDynamicKey.UnreservedMana) | (1UL << (int)SkillDynamicKey.PlayerMana));
         foreach (var aura in proposed.Where(a => StanceCatalog.IsStance(a.EffectId)))
             CharacterSaves.SetAuraActive(CharacterName(player), aura.EffectId, true);
         CharacterSaves.SetActiveStance(CharacterName(player), player.Stance);
@@ -160,7 +162,10 @@ public static partial class Game
     public static void ReconcileStanceSelectionLocked(Player player, bool persist)
     {
         bool owned = player.Auras.Values.Any(a => StanceCatalog.IsStance(a.EffectId));
-        player.Stance = owned ? StanceCatalog.Selected(player.Auras.Values) : StanceCatalog.BloodSelection;
+        var stance = owned ? StanceCatalog.Selected(player.Auras.Values) : StanceCatalog.BloodSelection;
+        bool changed = player.Stance != stance;
+        player.Stance = stance;
+        if (changed) SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodAndSand);
         if (persist) CharacterSaves.SetActiveStance(CharacterName(player), owned ? player.Stance : null);
     }
 

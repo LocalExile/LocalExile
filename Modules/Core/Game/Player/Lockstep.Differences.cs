@@ -160,16 +160,22 @@ public static partial class Game
             long pending = state > 0 ? state : -state;
             if (Stopwatch.GetElapsedTime(pending, stamp).TotalMilliseconds < LockstepLatency.Lost) return;
             if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, -stamp, state) != state) return;
-            player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
-            player.Connection.Performance.LockstepProbe(null);
+            // Only a probe that reached a frame write is a lost round trip; a probe replaced while still queued never
+            // went out, so it is not counted as Lost.
+            if (state > 0)
+            {
+                player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
+                player.Connection.Performance.LockstepProbe(null);
+            }
         }
         else if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, -stamp, 0) != 0) return;
         await SendPong(player, InstanceProtocol.AfkRequest());
     }
 
     // The client's answer to 0x194: readAt is when its bytes reached the socket, so handlers running late do not count.
-    // LockstepProbeSentAt is positive only after the frame write that actually sent the probe (negative while a probe
-    // is claimed/queued), so a late answer to an older timed-out probe cannot match a new probe before it goes out.
+    // LockstepProbeSentAt is positive once a frame has taken the probe into its WritePackets call (negative while a probe
+    // is claimed/queued; the stamp is written before awaiting socket-write completion), so a late answer to an older
+    // timed-out probe cannot match a new probe before it goes out.
     public static void AnswerLockstepProbe(Player player, long readAt)
     {
         long sent = Volatile.Read(ref player.Connection.LockstepProbeSentAt);

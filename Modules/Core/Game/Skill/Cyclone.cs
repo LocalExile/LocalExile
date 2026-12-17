@@ -62,6 +62,7 @@ public static partial class Game
                 if (state.Stages != previous.Stages) PublishCycloneStages(player, state.Stages);
             }
             CycloneStages.AddOrUpdate(player, state);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
             player.ChannelMovement = (state.Skill, CycloneMovementPercent(state));
             if (state.Stages < state.Maximum) ScheduleCycloneStep(player, state, held: true);
         }
@@ -86,7 +87,11 @@ public static partial class Game
                 player.ApplyMovementSpeedAt(state.LastTransition);
             }
             if (state.Stages > 0) ScheduleCycloneStep(player, state, held: false);
-            else CycloneStages.Remove(player);
+            else
+            {
+                CycloneStages.Remove(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+            }
         }
     }
 
@@ -115,7 +120,10 @@ public static partial class Game
             if (held ? state.Stages < state.Maximum : state.Stages > 0)
                 ScheduleCycloneStep(player, state, held);
             else if (!held)
+            {
                 CycloneStages.Remove(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+            }
         });
     }
 
@@ -137,6 +145,18 @@ public static partial class Game
             player.Area.Buffs.Set(player.Id, new(CycloneStagesBuffRow, player.Id, Stacks: (ushort)count, KeepInstance: true));
         else
             player.Area.Buffs.Clear(player.Id, CycloneStagesBuffRow, player.Id);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
+    }
+
+    internal static double? CycloneNextChangeAt(Player player, double now)
+    {
+        if (!CycloneStages.TryGetValue(player, out var state) || !state.InArea(player) || player.PlayerLife == 0) return null;
+        if (!state.Held && state.Stages == 0) return null;
+        double seconds = state.Held ? state.GainSeconds : state.DecaySeconds;
+        if (seconds <= 0) return null;
+        if (state.Held && state.Stages >= state.Maximum) return null;
+        double next = state.LastTransition + seconds;
+        return next > now ? next : now;
     }
 
     static void ClearCycloneStages(Player player)
@@ -145,6 +165,7 @@ public static partial class Game
         {
             if (!CycloneStages.TryGetValue(player, out var state)) return;
             CycloneStages.Remove(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CycloneStages);
             if (!state.InArea(player) || player.LeavingArea || player.Closed) return;
             if (state.Stages != 0) PublishCycloneStages(player, 0);
             if (state.Held && player.ChannelMovement.Skill == state.Skill)

@@ -1673,7 +1673,8 @@ public partial class Program
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PendingLockstepProbe> PendingLockstepProbes = new();
     /// <summary>Queues the lockstep probe's AFK request (0x194) for the connection's next frame write. The probe rides
     /// that frame's own WritePackets, so it never holds the wire gate across a blocked client socket ahead of frame
-    /// writes; only the latest queued probe is kept and EndWorldFrame stamps LockstepProbeSentAt when it is written.</summary>
+    /// writes; only the latest queued probe is kept and EndWorldFrame stamps LockstepProbeSentAt when it builds the
+    /// frame's WritePackets call (before awaiting socket-write completion).</summary>
     public static Task SendPong(Player player, byte[] bytes)
     {
         if (bytes.Length == 0) return Task.CompletedTask;

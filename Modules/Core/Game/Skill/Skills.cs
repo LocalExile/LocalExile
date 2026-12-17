@@ -47,11 +47,15 @@ public static partial class Game
         double now, long dynamicRevision, out IReadOnlyList<GrantedSkill> skills)
     {
         skills = state.Container.Current;
+        ulong dynamicMarks = Interlocked.Exchange(ref player.SkillDynamicChangedMask, 0);
         if (!state.Inputs.MatchesNonStat(player, currentStats)) return false;
-        ulong dynamicChanged = state.Inputs.Dynamic.ChangedMask(player);
+        ulong checkDynamic = SkillDynamic.CheapPollMask | state.Inputs.Dynamic.Conflicts | dynamicMarks;
+        // A revision bump with no recorded key (or a mark that raced the exchange) is validated conservatively.
+        if (dynamicMarks == 0 && dynamicRevision != Volatile.Read(ref state.DynamicRevision)) checkDynamic = ulong.MaxValue;
+        ulong dynamicChanged = state.Inputs.Dynamic.ChangedMask(player, checkDynamic);
         if (state.Inputs.StatsMatch(currentStats) && dynamicChanged == 0)
         {
-            state.DynamicRevision = dynamicRevision;
+            state.AdvanceDynamicRevision(dynamicRevision);
             EnsureActiveSkills(player, state);
             return true;
         }
@@ -66,7 +70,7 @@ public static partial class Game
         DiffPlayerStats(state.CharacterStats, character, changed);
         if (changed.Count == 0 && dynamicChanged == 0)
         {
-            state.DynamicRevision = dynamicRevision;
+            state.AdvanceDynamicRevision(dynamicRevision);
             EnsureActiveSkills(player, state);
             return true;
         }
@@ -161,6 +165,7 @@ public static partial class Game
         var nextDynamic = SkillDynamicSnapshot.Merge(state.Inputs.Dynamic, player, dynamicMask,
             build.DynamicDraftMask, build.DynamicDraft, build.DynamicDraftConflict);
         var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Dynamic = nextDynamic };
+        long nextDynamicRevision = Math.Max(dynamicRevision, Volatile.Read(ref state.DynamicRevision));
         PlayerSkillsStates.AddOrUpdate(player, new PlayerSkillsState
         {
             Inputs = nextInputs,
@@ -171,12 +176,12 @@ public static partial class Game
             Entries = entries,
             Gems = state.Gems,
             DefaultCount = defaultIndex,
-            DynamicRevision = dynamicRevision,
+            DynamicRevision = nextDynamicRevision,
             HasExtraOrSentinel = state.HasExtraOrSentinel,
             RawSources = rawSources ?? state.RawSources,
         });
         KeepActiveSkillsUpdate(player, finalList, finalStats, finalChanged, entries, state, rawSourcesSame,
-            nextDynamic, dynamicRevision, now);
+            nextDynamic, nextDynamicRevision, now);
         player.PlayerSkillsAt = now;
         return true;
     }
@@ -214,7 +219,7 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
-        double validUntil = DynamicValidUntil(player, dynamic, now);
+        var validity = DynamicValidityOf(player, dynamic);
         if (!ActiveSkillSets.TryGetValue(player, out var set))
         {
             var supported = new Dictionary<ushort, SupportedGem>();
@@ -222,7 +227,7 @@ public static partial class Game
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
             ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
-                GameHooks.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validUntil));
+                GameHooks.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
             return;
         }
         if (!ReferenceEquals(items, set.Items)
@@ -239,9 +244,9 @@ public static partial class Game
         }
         if (ReferenceEquals(set.Values, graph.Values) && changed is null
             && ReferenceEquals(set.Dynamic, dynamic) && set.DynamicRevision == dynamicRevision
-            && set.DynamicValidUntil == validUntil) return;
+            && set.DynamicValidity == validity) return;
         ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, final, finalMap, finalChanged,
-            changed, preserveCaches, dynamic, dynamicRevision, validUntil));
+            changed, preserveCaches, dynamic, dynamicRevision, validity));
     }
 
     // The stat phase's cache-hit path: the ActiveSkillSet keeps current for server uses, even before its first build in
@@ -250,16 +255,16 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return;
         var items = ItemsOf(player);
-        double now = AreaTime(player);
-        double validUntil = DynamicValidUntil(player, state.Inputs.Dynamic, now);
+        var validity = DynamicValidityOf(player, state.Inputs.Dynamic);
         if (ActiveSkillSets.TryGetValue(player, out var set))
         {
             if (!ReferenceEquals(items, set.Items)
                 || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
             if (ReferenceEquals(set.Values, graph.Values) && ReferenceEquals(set.Dynamic, state.Inputs.Dynamic)
-                && set.DynamicRevision == state.DynamicRevision && set.DynamicValidUntil == validUntil) return;
+                && set.DynamicRevision == Volatile.Read(ref state.DynamicRevision) && set.DynamicValidity == validity) return;
             ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, state.FinalList, state.FinalStats,
-                dynamic: state.Inputs.Dynamic, dynamicRevision: state.DynamicRevision, dynamicValidUntil: validUntil));
+                dynamic: state.Inputs.Dynamic, dynamicRevision: Volatile.Read(ref state.DynamicRevision),
+                dynamicValidity: validity));
             return;
         }
         var supported = new Dictionary<ushort, SupportedGem>();
@@ -268,7 +273,7 @@ public static partial class Game
         var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
         ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes,
             GameHooks.SkillHooksRevision, gems, supported, state.FinalList,
-            state.Inputs.Dynamic, state.DynamicRevision, validUntil));
+            state.Inputs.Dynamic, Volatile.Read(ref state.DynamicRevision), validity));
     }
 
     static GemSkillResult? ComputeGemSkill(Player player, GemSkillInfo info, IReadOnlyDictionary<uint, int> baseStats,
@@ -309,6 +314,7 @@ public static partial class Game
     static IReadOnlyList<GrantedSkill> BuildPlayerSkills(Player player, IReadOnlyDictionary<uint, int> currentStats, double now,
         long dynamicRevision)
     {
+        Interlocked.Exchange(ref player.SkillDynamicChangedMask, 0);
         var inputs = SkillSnapshotInputs.Capture(player, currentStats);
         // One build reads one snapshot of the character's stats, final stats and supported gems: every gem's cast time,
         // hit, crit and panel rows used to recompute them (CharacterPlayerStats, FinalPlayerStats, SupportedSkill) five or
@@ -328,6 +334,10 @@ public static partial class Game
             var defaultSkills = PlayerDefaultSkills(player, playerStats, character).ToList();
             var gemSkills = GemSkills(player, playerStats, character, panelSources!).ToList();
             var dynamicSnapshot = build.DynamicSnapshot();
+            // A full build already recomputed every gem as it read it. Keep a fresh conflict for one validation pass,
+            // but never let the same conflict stay dirty across repeated full builds.
+            ulong priorConflicts = PlayerSkillsStates.TryGetValue(player, out var priorSkills) ? priorSkills.Inputs.Dynamic.Conflicts : 0;
+            if (dynamicSnapshot.Conflicts != 0) dynamicSnapshot = dynamicSnapshot.WithoutConflicts(priorConflicts);
             inputs = inputs with { Dynamic = dynamicSnapshot };
             var gemResults = build.CapturedGems!;
             var extraSkills = GameEvents.ExtraSkills(player).ToList();

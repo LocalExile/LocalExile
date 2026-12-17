@@ -115,7 +115,7 @@ public sealed class RecentEvents
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
     readonly Dictionary<string, double> windows = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(double At, long Amount)>> amounts = new(StringComparer.Ordinal);
-    Dictionary<string, List<(int Kind, double At)>>? indexed;
+    Dictionary<string, List<(int Kind, double At, double Retention)>>? indexed;
     Queue<double>? attackCriticals;
 
     public void RecordIndexed(string key, int kind, double now, double retention)
@@ -127,7 +127,7 @@ public sealed class RecentEvents
             int expired = 0;
             while (expired < events.Count && !Recent(events[expired].At, now, retention)) expired++;
             if (expired != 0) events.RemoveRange(0, expired);
-            events.Add((kind, now));
+            events.Add((kind, now, retention));
         }
     }
 
@@ -142,7 +142,7 @@ public sealed class RecentEvents
             double expiry = double.PositiveInfinity;
             for (int index = events.Count - 1; index >= 0; index--)
             {
-                var (kind, at) = events[index];
+                var (kind, at, _) = events[index];
                 if (at > now) continue;
                 if (totalWindow > 0 && Recent(at, now, totalWindow))
                 {
@@ -160,7 +160,7 @@ public sealed class RecentEvents
         }
     }
 
-    static bool RecurredLater(List<(int Kind, double At)> events, int index, int kind, double now, double window)
+    static bool RecurredLater(List<(int Kind, double At, double Retention)> events, int index, int kind, double now, double window)
     {
         for (int later = index + 1; later < events.Count; later++)
             if (events[later].Kind == kind && events[later].At <= now && Recent(events[later].At, now, window)) return true;
@@ -244,6 +244,13 @@ public sealed class RecentEvents
                 double candidate = at + EightSecondWindow;
                 if (Recent(at, now, EightSecondWindow) && (expiry is null || candidate < expiry)) expiry = candidate;
             }
+            if (indexed is not null)
+                foreach (var events in indexed.Values)
+                    foreach (var (_, at, retention) in events)
+                    {
+                        double candidate = at + retention;
+                        if (Recent(at, now, retention) && (expiry is null || candidate < expiry)) expiry = candidate;
+                    }
         }
         return expiry;
     }

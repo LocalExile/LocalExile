@@ -26,19 +26,31 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
     {
         if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
-            || frame.Graph is not { } graph || graph.RulePending((int)PlayerStatStep.Sources)
-            || frame.Outputs.Sources is not { } sources) return null;
-        if (Volatile.Read(ref frame.Outputs.SourcesTattooRevision) != player.Character.TattooRevision) return null;
+            || frame.Graph is not { } graph || graph.RulePending((int)PlayerStatStep.Sources)) return null;
+        var outputs = frame.Outputs;
+        var snapshot = Volatile.Read(ref outputs.SourcesState);
+        if (snapshot is null) return null;
+        if (snapshot.TattooRevision != player.Character.TattooRevision) return null;
         long clock = SourceRevisionClock.Value;
-        if (Volatile.Read(ref frame.Outputs.SourcesRevisionClock) != clock)
+        if (snapshot.Clock != clock)
         {
             long revision = PlayerSourceInputRevision(player);
-            if (revision != Volatile.Read(ref frame.Outputs.SourcesRevision)) return null;
-            if (SourceRevisionClock.Value == clock) Volatile.Write(ref frame.Outputs.SourcesRevisionClock, clock);
-            else if (PlayerSourceInputRevision(player) != Volatile.Read(ref frame.Outputs.SourcesRevision)) return null;
+            if (revision != snapshot.Revision) return null;
+            if (SourceRevisionClock.Value == clock)
+            {
+                var updated = snapshot with { Clock = clock };
+                if (Interlocked.CompareExchange(ref outputs.SourcesState, updated, snapshot) != snapshot) return null;
+                snapshot = updated;
+            }
+            else
+            {
+                if (PlayerSourceInputRevision(player) != snapshot.Revision) return null;
+                return null;
+            }
         }
+        if (SourceRevisionClock.Value != snapshot.Clock) return null;
         var items = ItemsOfUnread(player);
-        return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
+        return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? snapshot.Sources : null;
     }
 
     // Condition-aware raw sources: the last Stats step's sources while nothing is pending and their inputs are current,
@@ -301,9 +313,26 @@ public static partial class Game
     ];
 
     /// <summary>The framework's hand-over (Player.StatsChanged): marks the steps that read the input.</summary>
+    static readonly ulong WalkDynamicKeys =
+        (1UL << (int)SkillDynamicKey.StationaryWalk) | (1UL << (int)SkillDynamicKey.DoubleStrikeStages)
+        | (1UL << (int)SkillDynamicKey.Intensity) | (1UL << (int)SkillDynamicKey.Momentum)
+        | (1UL << (int)SkillDynamicKey.ActionFactor) | (1UL << (int)SkillDynamicKey.NearbyEnemies);
+
     internal static void PlayerStatInputChanged(Player player, StatInput input)
     {
-        if (input == StatInput.Pools) RefreshBloodRageDegen(player);
+        if (input == StatInput.Walk) SkillDynamic.MarkChanged(player, WalkDynamicKeys);
+        if (input == StatInput.Mana)
+            SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.PlayerMana)
+                | (1UL << (int)SkillDynamicKey.UnreservedMana));
+        if (input == StatInput.Pools)
+        {
+            SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.EnergyShieldMaximum)
+                | (1UL << (int)SkillDynamicKey.ReservedMana) | (1UL << (int)SkillDynamicKey.UnreservedMana)
+                | (1UL << (int)SkillDynamicKey.PlayerMana) | (1UL << (int)SkillDynamicKey.ActionFactor));
+            RefreshBloodRageDegen(player);
+        }
+        if (input == StatInput.EnergyShield)
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.EnergyShieldMaximum);
         if (input == StatInput.Life) GrantLowLifeElusiveLocked(player);
         if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
         switch (input)
@@ -360,6 +389,7 @@ public static partial class Game
             | (player.Walk.Moving(AreaTime(player)) ? 128L : 0);
         if (Interlocked.Exchange(ref frame.Conditions, conditions) == conditions) return;
         frame.Updated = true;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PetrifiedBlood);
         foreach (var step in ConditionReaders) graph.MarkRule((int)step);
     }
 
@@ -505,10 +535,24 @@ public static partial class Game
         if (!built && !skillHooksChanged && !quantitiesChanged && !fxChanged && !bowArrowsChanged && !skillsFollow
             && PlayerSkillsStates.TryGetValue(player, out var skillState))
         {
-            skillsRevisionDirty = Volatile.Read(ref player.SkillDynamicRevision) != skillState.DynamicRevision;
-            skillsDynamicChanged = skillState.Inputs.Dynamic.ChangedMask(player) != 0;
+            bool revisionMoved = Volatile.Read(ref player.SkillDynamicRevision)
+                != Volatile.Read(ref skillState.DynamicRevision);
+            ulong marks = Volatile.Read(ref player.SkillDynamicChangedMask);
+            // Marks for keys no cached skill reads do not invalidate the skill cache or rebuild it.
+            bool relevantMarks = marks == 0 || (marks & skillState.Inputs.Dynamic.Mask) != 0;
+            skillsRevisionDirty = revisionMoved && relevantMarks;
+            // Cheap keys are polled every Stats phase; expensive state readers only when their key was marked.
+            ulong check = SkillDynamic.CheapPollMask | skillState.Inputs.Dynamic.Conflicts;
+            if (skillsRevisionDirty) check |= marks != 0 ? marks : SkillDynamic.AllKeysMask;
+            skillsDynamicChanged = skillState.Inputs.Dynamic.ChangedMask(player, check) != 0;
         }
-        bool skillsExpired = !built && !skillsFollow && ActiveSkillsExpired(player, clock);
+        bool skillsExpired = !built && !skillsFollow && ActiveSkillsExpired(player);
+        if (skillsExpired)
+        {
+            // A timed dynamic input expired: validate every tracked key once when PlayerSkills refreshes.
+            SkillDynamic.MarkChanged(player);
+            skillsDynamicChanged = true;
+        }
         if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsFollow
             || skillsRevisionDirty || skillsDynamicChanged || skillsExpired)
         {
@@ -577,15 +621,22 @@ public static partial class Game
         // The connection's timed states report their changes; the steps that read them report when they change by
         // themselves (StatsChangeIn, StatsChangeAt).
         void On(PlayerStatStep[] steps, Action<Action> wire) => wire(() => { foreach (var s in steps) MarkPlayerStats(player, s); });
+        const ulong RecentDynamicKeys =
+            (1UL << (int)SkillDynamicKey.RecentShatteredEnemy) | (1UL << (int)SkillDynamicKey.RecentConsumedCorpse)
+            | (1UL << (int)SkillDynamicKey.RecentDetonatedMine) | (1UL << (int)SkillDynamicKey.RecentChangedStance)
+            | (1UL << (int)SkillDynamicKey.ElementalOverloadWindows);
         On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = () =>
         {
             a();
-            SkillDynamic.MarkChanged(player);
+            SkillDynamic.MarkChanged(player, RecentDynamicKeys);
         });
         player.RecentEvents.AmountChanged = key =>
         {
             if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0)
+            {
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.ActionFactor);
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
+            }
             if (key == StatConditions.UsedSkill && MapSkillCostPerUse(player) != 0
                 || player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
@@ -604,14 +655,32 @@ public static partial class Game
         On([PlayerStatStep.SpiritLeadership], a => player.SpiritChieftains.Changed = a);
         On([PlayerStatStep.Ward, PlayerStatStep.Sources], a => player.Ward.Changed = a);
         On([PlayerStatStep.Sources, PlayerStatStep.TimedRecovery], a => player.WardBreak.Changed = a);
-        On([PlayerStatStep.TotemAura], a => player.Totems.Changed = a);
-        On([PlayerStatStep.Recovery, PlayerStatStep.Rampage], a => player.Rampage.Changed = a);
+        On([PlayerStatStep.TotemAura], a => player.Totems.Changed = () =>
+        {
+            a();
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.TotemLiving);
+        });
+        On([PlayerStatStep.Recovery, PlayerStatStep.Rampage], a => player.Rampage.Changed = () =>
+        {
+            a();
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.RampageStacks);
+        });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.Leech], a => LeechOf(player).Changed = a);
         LeechOf(player).DisplayChanged = () => PresentStats(player);
         player.PetrifiedBlood.Changed = () => PresentStats(player);
         player.PhysicalAegis.Changed = () => PresentStats(player);
         player.BlockersChanged = () => PresentNearby(player);
-        player.AuraStatsDirtied = () => PresentNearby(player);
+        const ulong AuraDynamicKeys =
+            (1UL << (int)SkillDynamicKey.AuraSummary) | (1UL << (int)SkillDynamicKey.BloodAndSand)
+            | (1UL << (int)SkillDynamicKey.Phasing) | (1UL << (int)SkillDynamicKey.ActionFactor)
+            | (1UL << (int)SkillDynamicKey.MadnessActive) | (1UL << (int)SkillDynamicKey.PetrifiedBlood)
+            | (1UL << (int)SkillDynamicKey.ReservedMana) | (1UL << (int)SkillDynamicKey.UnreservedMana)
+            | (1UL << (int)SkillDynamicKey.PlayerMana);
+        player.AuraStatsDirtied = () =>
+        {
+            PresentNearby(player);
+            SkillDynamic.MarkChanged(player, AuraDynamicKeys);
+        };
         var items = ItemsOf(player);
         Action onItemsChanged = () => PresentStats(player);
         frame.ItemsChangedHandler = onItemsChanged;

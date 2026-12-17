@@ -93,7 +93,7 @@ static partial class Game
         if (player.ChannelSkill != skill)
         {
             player.ChannelSkill = skill;
-            SkillDynamic.MarkChanged(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
         }
     }
 

@@ -729,7 +729,7 @@ public static partial class Game
                             break;
                         case "phasing":
                             recipient.PhasingUntil = 0;
-                            SkillDynamic.MarkChanged(recipient);
+                            SkillDynamic.MarkChanged(recipient, SkillDynamicKey.Phasing);
                             if (!recipient.IsPhasing) recipient.Area.Buffs.Clear(recipient.Id, PhasingBuffRow, recipient.Id);
                             MarkPlayerStats(recipient, PlayerStatStep.Sources);
                             PresentStats(recipient);

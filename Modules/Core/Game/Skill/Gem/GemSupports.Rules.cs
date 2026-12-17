@@ -887,9 +887,13 @@ public static partial class Game
             + skill.GetValueOrDefault(Stat.LightningSkillManaCostPlusPctFinalWhileShocked) != 0
         ? ShockedForSkillCost(player) : null;
 
-    static bool ShockedForSkillCost(Player player) =>
-        SkillDynamic.RecordBool(SkillDynamicKey.ShockForCost,
-            player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, ProjectileWorldTime(player)) > 0);
+    static bool ShockedForSkillCost(Player player)
+    {
+        bool shocked = player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, ProjectileWorldTime(player)) > 0;
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.RecordBool(SkillDynamicKey.ShockForCost, shocked);
+        return shocked;
+    }
 
     static double ScopedManaCostMore(double more, bool lightning, Func<uint, int> read, bool? shocked = null) =>
         lightning && (shocked ?? (read(Stat.IsShocked) != 0))
@@ -1615,7 +1619,7 @@ public static partial class Game
         bool changed = until > player.CombatRushUntil || speed > player.CombatRushAttackSpeed;
         player.CombatRushUntil = Math.Max(player.CombatRushUntil, until);
         player.CombatRushAttackSpeed = Math.Max(player.CombatRushAttackSpeed, speed);
-        if (changed) SkillDynamic.MarkChanged(player);
+        if (changed) SkillDynamic.MarkChanged(player, SkillDynamicKey.CombatRush);
     }
 
     public static double CombatRushMore(Player player, ushort skillId, SupportedGem gem, double now)
@@ -1642,7 +1646,7 @@ public static partial class Game
             gem.Supports.Any(s => s.Effect.Id == "SupportCloseCombat") ? 0 : player.CombatRushAttackSpeed);
         player.CombatRushUntil = 0;
         player.CombatRushAttackSpeed = 0;
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.CombatRush);
     }
 
     public static GameServer.Core.World.DamagePacket SupportedProjectileHit(Player player, ushort skillId, bool area,
@@ -1655,6 +1659,15 @@ public static partial class Game
 
     // A supported skill's hit inputs before conversion and modifiers, shared by the hit itself and the panel's ailment
     // rows, which apply their own buckets to the same raw packet and conversion. Null when the skill cannot hit.
+    static int BurningWeaponMeleeBonusAt(Player player, int modifier)
+    {
+        if (modifier == 0) return 0;
+        bool burning = PlayerBurningAt(player, ProjectileWorldTime(player));
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.RecordBool(SkillDynamicKey.PlayerBurning, burning);
+        return burning ? modifier : 0;
+    }
+
     public sealed record SupportedHitInputs(GameServer.Core.World.DamagePacket Raw, Func<uint, int> Get,
         GameServer.Core.World.DamageConversion Conversion, bool Attack, bool Melee, bool Area, bool Projectile,
         List<(uint Id, int Value)> Modifiers, HashSet<int> Types, SkillHitPlan Plan, Dictionary<uint, int> Caster,
@@ -1984,8 +1997,9 @@ public static partial class Game
             traumaMeleeMore = types.Contains(19) ? stats.GetValueOrDefault(Stat.SupportTraumaMeleeDamagePlusPctFinalPerTrauma) : 0;
             if (traumaMin != 0 || traumaMax != 0 || traumaMeleeMore != 0)
             {
-                traumaStacks = SkillDynamic.RecordInt(SkillDynamicKey.TraumaStacks,
-                    CurrentTraumaCount(player, ProjectileWorldTime(player)));
+                traumaStacks = CurrentTraumaCount(player, ProjectileWorldTime(player));
+                if (SkillDynamic.Tracker is not null)
+                    SkillDynamic.RecordInt(SkillDynamicKey.TraumaStacks, traumaStacks);
                 if (traumaStacks > 0)
                 {
                     if (traumaMin != 0)
@@ -2181,9 +2195,7 @@ public static partial class Game
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
             BurningWeaponMeleeModifier = burningWeaponModifier,
-            BurningWeaponMeleeBonus = burningWeaponModifier != 0
-                && SkillDynamic.RecordBool(SkillDynamicKey.PlayerBurning, PlayerBurningAt(player, ProjectileWorldTime(player)))
-                ? burningWeaponModifier : 0,
+            BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
             ReleaseAilmentMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
                 ? OverheatAilmentMore(player, skillId) : 1,
@@ -2425,8 +2437,12 @@ public static partial class Game
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
             extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
-            extraIncrease += (long)perSpectre * SkillDynamic.RecordInt(SkillDynamicKey.LivingSpectres,
-                LivingSummons(player, "Spectre", AreaTime(player)));
+        {
+            int livingSpectres = LivingSummons(player, "Spectre", AreaTime(player));
+            if (SkillDynamic.Tracker is not null)
+                SkillDynamic.RecordInt(SkillDynamicKey.LivingSpectres, livingSpectres);
+            extraIncrease += (long)perSpectre * livingSpectres;
+        }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
             Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);

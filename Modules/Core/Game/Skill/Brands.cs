@@ -588,6 +588,14 @@ public static partial class Game
     public static void RecordBrandSkillUsedLocked(Player player, double at)
     {
         BrandStates.GetOrCreateValue(player).LastBrandCastAt = at;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandRecentCast);
+    }
+
+    internal static double? BrandRecentCastUntil(Player player, double now)
+    {
+        if (!BrandStates.TryGetValue(player, out var state) || !double.IsFinite(state.LastBrandCastAt)) return null;
+        double until = state.LastBrandCastAt + 4.0;
+        return until > now ? until : null;
     }
 
     public static IDisposable CleanupBrandsOnUnload() => new BrandUnloadHandle();
@@ -623,8 +631,10 @@ public static partial class Game
         ClearWintertideEndsLocked(player, state, AreaTime(player));
         Array.Clear(state.ActiveByFamily);
         Array.Clear(state.InactiveByFamily);
+        bool hadBrands = state.TotalBrands != 0;
         state.TotalBrands = 0;
         BrandStates.Remove(player);
+        if (hadBrands) SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandCount);
     }
 
     // ---- Casting: Brand, Brand Recall, Brandsurge -----------------------------------------------------------------------
@@ -680,7 +690,11 @@ public static partial class Game
         double now = AreaTime(player);
         var state = BrandStates.GetOrCreateValue(player);
         state.Epoch = player.ProjectileEpoch;
-        if (recoveryGeneration is not null) state.LastBrandCastAt = now;
+        if (recoveryGeneration is not null)
+        {
+            state.LastBrandCastAt = now;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandRecentCast);
+        }
 
         var playerStats = CharacterPlayerStats(player);
         var own = supported.Stats;
@@ -2556,7 +2570,9 @@ public static partial class Game
         // 1. Recompute HUD counters
         Array.Clear(state.ActiveByFamily);
         Array.Clear(state.InactiveByFamily);
+        int previousTotal = state.TotalBrands;
         state.TotalBrands = state.Brands.Count;
+        if (state.TotalBrands != previousTotal) SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandCount);
 
         // Per-monster desired attached brand buffs by family
         foreach (var vis in state.MonsterVisuals.Values)

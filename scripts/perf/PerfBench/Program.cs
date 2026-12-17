@@ -1231,9 +1231,12 @@ static class PerfBench
             }
         }
 
-        public (long First, long Last) ActiveFrameSpan()
+        // Frame-budget coordinates of the active trace window: OnOutgoing sees the frame end before BeginStep
+        // increments AreaFrames.Frame, and BeginBudget records that frame's budget entry one number later.
+        public (long First, long Last) ActiveBudgetFrameSpan()
         {
-            lock (Gate) return (activeFirstFrame, activeLastFrame);
+            lock (Gate) return (activeFirstFrame < 0 ? -1 : activeFirstFrame + 1,
+                activeLastFrame < 0 ? -1 : activeLastFrame + 1);
         }
 
         public (long[] Requested, long[] Responded, long[] Unmatched) KindCounts()
@@ -1519,9 +1522,14 @@ static class PerfBench
                     })
                     : null;
                 await Task.Run(() => Inject(frameCount));
+                // Snapshot the end counters before stopping the active clock/window so CPU/allocation/GC numerators
+                // cover the same active interval as elapsed, never the post-active drain gap.
+                int gen0End = GC.CollectionCount(0), gen2End = GC.CollectionCount(2);
+                self.Refresh();
+                double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+                long allocated = Allocated() - allocatedBefore;
                 // The measured active window ends with the last injected request, before waiting for the final
-                // responses to drain. The clock, trace recording and frame counters stop at the same gate boundary;
-                // CPU/allocation/GC sampling after it belongs to the drain, not the active denominator.
+                // responses to drain. The clock, trace recording and frame counters stop at the same gate boundary.
                 double elapsed;
                 long frameActiveEnd, activeEndTicks;
                 lock (trace.Gate)
@@ -1530,13 +1538,9 @@ static class PerfBench
                     frameActiveEnd = trace.EndActiveWindow();
                     activeEndTicks = Stopwatch.GetTimestamp();
                 }
-                int gen0Delta = GC.CollectionCount(0) - gen0Before, gen2Delta = GC.CollectionCount(2) - gen2Before;
-                self.Refresh();
-                double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
-                long allocated = Allocated() - allocatedBefore;
-                var measuredBudgets = player.Frames.EndBudgetRecording();
-                // Drain (post-active sampling above, stopping/printing the probe and pending responses) is accounted
-                // from the active window's end, so no interval between windows is dropped.
+                int gen0Delta = gen0End - gen0Before, gen2Delta = gen2End - gen2Before;
+                // Drain (stopping/printing the probe and pending responses) is accounted from the active window's end,
+                // so no interval between windows is dropped.
                 probeStop.Cancel();
                 var probeDrain = Stopwatch.StartNew();
                 if (probeTask is not null)
@@ -1549,10 +1553,20 @@ static class PerfBench
                 }
                 double probeDrainMs = probeDrain.Elapsed.TotalMilliseconds;
                 while (trace.HasPending && Stopwatch.GetElapsedTime(activeEndTicks).TotalMilliseconds < 1000) await Task.Delay(2);
+                // The last active frame end's budget entry is finalized on the next area step; keep drain timing
+                // bounded while waiting for that entry so the budget count matches the trace's active frames.
+                var (firstBudgetFrame, lastBudgetFrame) = trace.ActiveBudgetFrameSpan();
+                if (lastBudgetFrame >= 0)
+                {
+                    var budgetWait = Stopwatch.StartNew();
+                    while (!player.Frames.BudgetRecordedThrough(lastBudgetFrame) && budgetWait.ElapsedMilliseconds < 250)
+                        await Task.Delay(1);
+                }
                 double drainMs = Stopwatch.GetElapsedTime(activeEndTicks).TotalMilliseconds;
                 lock (trace.Gate) trace.Active = false;
                 Program.Outgoing = null;
                 loadStop.Cancel();
+                var measuredBudgets = player.Frames.EndBudgetRecording();
 
                 Report(frameBefore, frameActiveEnd, elapsed, cpuMs, allocated, gen0Delta, gen2Delta, drainMs, probeDrainMs, measuredBudgets);
             }
@@ -1836,7 +1850,10 @@ static class PerfBench
                 Record("lockstep", $"{prefix} LockstepResponse telemetry avg ms", lockstepResponse.TotalMilliseconds / lockstepResponse.Count, "ms");
                 Record("lockstep", $"{prefix} LockstepResponse telemetry max ms", lockstepResponse.MaximumMilliseconds, "ms");
             }
-            long activeFrames = Math.Max(0, frameActiveEnd - frameBefore);
+            var (firstBudgetFrame, lastBudgetFrame) = trace.ActiveBudgetFrameSpan();
+            long activeFrames = firstBudgetFrame >= 0
+                ? Math.Max(0, lastBudgetFrame - firstBudgetFrame + 1)
+                : Math.Max(0, frameActiveEnd - frameBefore);
             Record("lockstep", $"{prefix} active window seconds", elapsed, "s");
             Record("lockstep", $"{prefix} active window frames", activeFrames, "");
             Record("lockstep", $"{prefix} drain ms", drainMs, "ms");
@@ -1847,7 +1864,6 @@ static class PerfBench
             Record("lockstep", $"{prefix} gen0 GCs", gen0Delta, "");
             Record("lockstep", $"{prefix} gen2 GCs", gen2Delta, "");
 
-            var (firstBudgetFrame, lastBudgetFrame) = trace.ActiveFrameSpan();
             var budgets = measuredBudgets.Where(b => firstBudgetFrame >= 0
                 ? b.Frame >= firstBudgetFrame && b.Frame <= lastBudgetFrame
                 : b.Frame > frameBefore && b.Frame <= frameActiveEnd).ToArray();

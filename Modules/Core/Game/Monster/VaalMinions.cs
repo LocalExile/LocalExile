@@ -151,6 +151,7 @@ public static partial class Game
         {
             if (!Live() || !GolemCurrent(player, refreshed) || !LivingSummonAt(player, refreshed, now)) return false;
             player.Summons.Until[refreshed.Id]=now+duration;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.VaalMinionRoster);
             foreach(var m in player.Minions.All.Where(m=>m.Id==refreshed.Id)) m.Until=now+duration;
             return true;
         }

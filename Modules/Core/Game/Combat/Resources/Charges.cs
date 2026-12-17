@@ -176,6 +176,9 @@ public static partial class Game
         _ => SkillDynamicKey.ChargePower,
     };
 
+    internal static void MarkChargeDynamicChanged(Player player, ChargeType type) =>
+        SkillDynamic.MarkChanged(player, ChargeDynamicKey(type));
+
     static long ChargeDynamicValue(ChargeSession session, ChargeType type, int standard) =>
         ((long)session.State.Held(type) & 0x1FFFFFL)
         | (((long)session.Effective(type) & 0x1FFFFFL) << 21)

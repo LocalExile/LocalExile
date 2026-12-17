@@ -174,8 +174,9 @@ public sealed partial class Connection(Player player)
     public volatile bool DefaultAttackRecordLockstep;
     public volatile string? ClientDrawnShot;
     // The real round trip (LockstepLatency), its probe in flight and the next one's time. LockstepProbeSentAt is the
-    // Stopwatch timestamp written when the frame carried the probe, 0 for none, or the negated claim timestamp while a
-    // probe is queued for its frame write (so no late answer can match an unwritten probe).
+    // Stopwatch timestamp written when the frame takes the probe into WritePackets (before awaiting socket completion),
+    // 0 for none, or the negated claim timestamp while a probe is queued for its frame write (so no late answer can
+    // match an unwritten probe).
     public LockstepLatency LockstepLatency = new();
     public long LockstepProbeSentAt;
     // Where the player was at each recent frame start (Game.LockstepClientCell), and the teleport epoch it belongs to.

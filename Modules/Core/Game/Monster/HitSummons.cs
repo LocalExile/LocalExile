@@ -168,6 +168,7 @@ public static partial class Game
                 {
                     var refresh = sameSource.MinBy(g => player.Summons.Until[g.Id])!;
                     player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
+                    SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
                     foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
                     refresh.Monster.Life = refresh.Monster.MaxLife;
                     player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));

@@ -19,7 +19,7 @@ public static partial class Game
     {
         if (player.PaidChannel is null) return;
         player.PaidChannel = null;
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
     }
 
     // Record the first paid use of a channel before asynchronous output. Under conn.Monsters.
@@ -39,7 +39,7 @@ public static partial class Game
         if (player.Connection.LockstepClient) player.LockstepSkill.Channelling(sequence);
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
         ArmPaidChannelThresholds(player, generation, player.LastChannelUpdateAt);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return generation;
@@ -421,9 +421,13 @@ public static partial class Game
         int bonus = MeleeWeaponRangeBonus(weapon, Val);
         if (OffhandWeaponFor(player) is not null) bonus += Val(Stat.MeleeRangePlusWhileDualWielding);
         else if (ActiveOffHand(player)?.Type?.Class == "Shield") bonus += Val(Stat.MeleeRangePlusWhileWieldingShield);
-        if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0
-            && SkillDynamic.RecordBool(SkillDynamicKey.NearbyEnemies, HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius)))
-            bonus += nearbyBonus;
+        if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0)
+        {
+            bool nearby = HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius);
+            if (SkillDynamic.Tracker is not null)
+                SkillDynamic.RecordBool(SkillDynamicKey.NearbyEnemies, nearby);
+            if (nearby) bonus += nearbyBonus;
+        }
         return Math.Max(1, weapon.Range + bonus);
     }
 
@@ -3665,7 +3669,7 @@ public static partial class Game
                             && prior.Action == action && prior.Skill == skillId && ReferenceEquals(prior.Rules, rules)
                             && double.IsFinite(prior.StartedAt) ? prior with { }
                             : new(skillId, gem.Effect, action, generation, rules) { StartedAt = now };
-                        if (!Equals(priorPaid, player.PaidChannel)) SkillDynamic.MarkChanged(player);
+                        if (!Equals(priorPaid, player.PaidChannel)) SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
                     }
                     if (cost > 0 && SkillsFor(player).IsAttack(gem.Effect) && WeaponProfileFor(player, activeSet: true).Bow)
                     {

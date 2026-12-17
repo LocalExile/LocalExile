@@ -53,7 +53,7 @@ public static partial class Game
         if (state.CrueltyActiveAt(now).Pct != before)
         {
             state.PendingStats = true;
-            SkillDynamic.MarkChanged(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.CrueltyPct);
         }
         PresentStats(player);
     }

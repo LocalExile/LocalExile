@@ -457,6 +457,19 @@ public static partial class Game
                 Changed: id => UpdateSlipstreamRecipient(owner, id.Value, AreaTime(owner))));
     }
 
+
+    internal static double? SlipstreamNextExpiryAt(Player player, double now)
+    {
+        if (player.Area is not { } area || !SlipstreamOwners.TryGetValue(area, out var owners)) return null;
+        double next = double.PositiveInfinity;
+        foreach (var (owner, _) in owners)
+            if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, area))
+                foreach (var ground in owner.FlaskGrounds.Grounds)
+                    if (ground.Kind == FlaskGrounds.Kind.Slipstream && ground.Ends > now)
+                        next = Math.Min(next, ground.Ends);
+        return double.IsFinite(next) ? next : null;
+    }
+
     static void UpdateSlipstreamRecipient(Player owner, uint id, double now)
     {
         int speed;
@@ -474,6 +487,7 @@ public static partial class Game
             {
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
                 RecomputePoolsAndSpeed(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.ActionFactor);
             }
         }
         else return;

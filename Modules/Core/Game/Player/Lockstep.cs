@@ -66,6 +66,9 @@ public static partial class Game
         {
             var (dx, dy) = InstanceProtocol.ReadLockstepMoveUpdate(bytes);
             bool holdActive = player.LockstepHold.Held || player.LockstepSkill.Held;
+            // Both hold updates are no-ops while the button is up: no state changed, so do not mutate any state or
+            // leave a pending telemetry wait for a response that will never come.
+            if (!holdActive) return false;
             player.LockstepHold.Update((here.X + dx, here.Y + dy), (dx, dy));
             player.LockstepSkill.Update((here.X + dx, here.Y + dy));
             if (HeldLockstepAimedChannel(player)) player.LockstepChannelAimPending = true;
@@ -74,23 +77,22 @@ public static partial class Game
                 player.LastChannelUpdateAt = AreaTime(player);
                 SnipeAimedAt(player, (here.X + dx, here.Y + dy));
             }
-            // Both hold updates are no-ops while the button is up: no state changed, so do not leave a pending
-            // telemetry wait for a response that will never come.
-            return holdActive;
+            return true;
         }
         else if (id == InstanceProtocol.LockstepMoveStopId)
         {
             ClearFreshLockstepMovePress(player);
-            bool channelRelease = player.LockstepSkill.Channel is not null;
+            bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
             player.LockstepHold.Release();
             player.LockstepSkill.Release();
-            // Only an active channel answers a release (0x1ae); a held walk or non-channel skill release is unanswered.
+            // An active channel answers a release (0x1ae); a pending channel can still start and then answer, while a
+            // held walk or non-channel skill release is unanswered.
             return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
         {
             if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
-            bool channelRelease = player.LockstepSkill.Channel is not null;
+            bool channelRelease = player.LockstepSkill.Channel is not null || LockstepPendingChannel(player);
             player.LockstepSkill.Release();
             return channelRelease;
         }
@@ -100,53 +102,69 @@ public static partial class Game
             skill = InteractionSkill(player, target, skill);
             if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
                 && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return false;
+            bool gemOrDefault = SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId;
+            int effect = gemOrDefault && SkillsFor(player).IsGemSkill(skill)
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+            var animated = gemOrDefault ? AnimatedCastDefinition(player, effect) : null;
+            // Rejection checks happen before mutating lockstep holds/channels so a rejected use cannot queue an 0x1ae
+            // (or clear an existing hold) while reporting no response.
+            if (gemOrDefault && animated is not null && AnimatedGroundTargetHidden(player, target)) return false;
+            var m = gemOrDefault ? player.Area.Monsters.GetValueOrDefault(target) : null;
+            bool groundPlaceable = gemOrDefault
+                && m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target);
+            (int X, int Y)? groundCell = null;
+            (int X, int Y) aim = here;
+            string? effectId = null;
+            bool corpseRaise = false;
+            (int X, int Y)? animatedAim = null;
+            uint? pressedTarget = target;
+            bool keepTarget = false;
+            if (gemOrDefault)
+            {
+                if (groundPlaceable)
+                {
+                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is not { } cell) return false;
+                    groundCell = cell;
+                }
+                else
+                {
+                    animatedAim = animated is not null ? AnimatedObjectAim(player, animated, target) : null;
+                    aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
+                    effectId = SkillsFor(player).EffectId(effect);
+                    corpseRaise = CorpseRaiseEffect(effectId);
+                    if (corpseRaise)
+                    {
+                        // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
+                        if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return false;
+                        if (target != player.Id && m is { Dead: true })
+                            keepTarget = true;
+                        else
+                        {
+                            pressedTarget = null;
+                            keepTarget = false;
+                        }
+                    }
+                    else
+                    {
+                        keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                            && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                    }
+                }
+            }
             WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             ClearFreshLockstepMovePress(player);
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);
-            if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
+            if (gemOrDefault)
             {
-                int effect = SkillsFor(player).IsGemSkill(skill)
-                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
-                var animated = AnimatedCastDefinition(player, effect);
-                // An inaccessible equipment click must not become an untargeted cast or proxy placement.
-                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return false;
-
-                var m = player.Area.Monsters.GetValueOrDefault(target);
-                if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target))
-                {
-                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is not { } cell) return false;
-                    player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
-                    return true;
-                }
-                var animatedAim = animated is not null
-                    ? AnimatedObjectAim(player, animated, target) : null;
-                var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
-                string? effectId = SkillsFor(player).EffectId(effect);
-                bool corpseRaise = CorpseRaiseEffect(effectId);
-                uint? pressedTarget = target;
-                bool keepTarget;
-                if (corpseRaise)
-                {
-                    // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
-                    if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return false;
-                    if (target != player.Id && m is { Dead: true })
-                        keepTarget = true;
-                    else
-                    {
-                        pressedTarget = null;
-                        keepTarget = false;
-                    }
-                }
+                if (groundPlaceable)
+                    player.LockstepSkill.Press(groundCell!.Value, null, skill, flags,
+                        target != player.Id && LockstepRepeats(player, skill));
                 else
-                {
-                    keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
-                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
-                }
-                player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
-                    (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
-                    keepObjectTarget: keepTarget);
+                    player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
+                        (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
+                        keepObjectTarget: keepTarget);
             }
             else
             {
@@ -189,6 +207,11 @@ public static partial class Game
     static bool LockstepRepeats(Player player, ushort skill) =>
         !(GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
             && SkillsFor(player).IsChannelled(gem.Effect) && !IsTotemSkill(player, skill));
+
+    // A pending, not-yet-started channelled skill still starts on a release and answers with 0x1ae.
+    static bool LockstepPendingChannel(Player player) =>
+        player.LockstepSkill.Pending && player.LockstepSkill.Skill != 0
+        && !LockstepRepeats(player, player.LockstepSkill.Skill);
 
     static double LockstepScheduledAt(Player player, double fallback) =>
         player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame

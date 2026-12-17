@@ -198,7 +198,7 @@ public static partial class Game
             state.Initial + state.Rate * state.RisingSeconds, rng);
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
         return state.Effect(now) > 0;
     }
 
@@ -306,7 +306,7 @@ public static partial class Game
             state.Initial + state.Rate * state.RisingSeconds, AreaRng(player));
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
         ElusivePresentation(player);
         return state.Effect(now) > 0;
     }
@@ -317,7 +317,7 @@ public static partial class Game
         if (Elusives.TryGetValue(player, out var state)) state.Clear();
         player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
 
     public static CarriedElusive? CaptureElusive(Player player, double at) =>
@@ -333,14 +333,14 @@ public static partial class Game
         state.FromWitheringStep = value.FromWitheringStep;
         state.FromVaalUse = value.FromVaalUse;
         state.Initial = value.Initial; state.Rate = value.Rate; state.Minimum = value.Minimum; state.RisingSeconds = value.RisingSeconds;
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
     public static void RetireElusive(Player player)
     {
         player.ElusiveUntil = 0;
         if (!Elusives.TryGetValue(player, out var state)) return;
         state.Clear(); foreach (ushort b in state.Retired) player.RetiredResourceBuffs.Add((player.Id, b)); state.Retired.Clear();
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
     public static Task SendElusive(Player player) =>
         SendWorldRecords(player, player.Id, () => ElusivePresentation(player));

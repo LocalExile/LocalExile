@@ -83,8 +83,9 @@ call; with the probe off each measuring point is one check. Times are millisecon
 `LockstepResponse` appears in `[latency-totals]` only with the lag probe or verbose latency trace (`Game_TRACE=lag` or
 `latency`): it times a matching accepted lockstep request's read time to the action record written for this player (S→C
 `0x1ab`, `0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation. Rejected/ignored requests are not recorded:
-a `0x192` update is accepted only while a hold is active, a `0x195`/`0x196` stop only when it releases an active channel
-that answers `0x1ae`, and a ground-placeable `0x18f` object use only when its aim cell resolves. Pending accepted
+a `0x192` update is accepted only while a hold is active, a `0x195`/`0x196` stop when it releases a running channel or
+a pending channelled skill that can still answer `0x1ae`, and a ground-placeable `0x18f` object use only when its aim
+cell resolves (rejection happens before holds/channels are cleared). Pending accepted
 requests are kept for one second, newer overlapping requests drop older ones (a stop also drops older start/update/use),
 and a matching response consumes older compatible requests (`0x1ab` ← `0x18e`/`0x18f`/`0x192`, `0x1ad` ←
 `0x18e`/`0x192`, `0x1ae` ← `0x195`/`0x196`, `0x1b7` ← `0x18e`/`0x18f`/`0x192`), so a superseded request or an older

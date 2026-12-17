@@ -1152,6 +1152,7 @@ public static partial class Game
     {
         if (player.RighteousFire is not { } rf || expected is not null && !ReferenceEquals(rf, expected)) return null;
         player.RighteousFire = null;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
         var buffs = player.Area.Buffs;
         buffs.Clear(player.Id, RighteousFireBuffRow, player.Id);
         buffs.Clear(player.Id, RighteousFireAuraBuffRow, player.Id);
@@ -1287,6 +1288,7 @@ public static partial class Game
                     Instance = player.Instance,
                 };
                 player.RighteousFire = state;
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
                 SetRighteousFireSupportProfileLocked(player, state, supported.Stats);
                 player.Minions.StatRevision++;
                 // The initial create/wake/receipt are immutable originals captured in the same admission mutation. A

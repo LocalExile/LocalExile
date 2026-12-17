@@ -187,6 +187,23 @@ public static partial class Game
             }
         }
 
+        public double? NextChangeAt(Player player, double now)
+        {
+            if (!Current(player) || player.PlayerLife == 0) return null;
+            double next = double.PositiveInfinity;
+            if (OverloadedStacks > 0 && OverloadedUntil > now) next = Math.Min(next, OverloadedUntil);
+            double interval = IntervalMs / 1000d;
+            if (Stacks > 0 && interval > 0 && player.Walk.Moving(now))
+            {
+                double active = player.Walk.ObserveTravel(now).Moving - observed.Moving;
+                next = Math.Min(next, now + Math.Max(0, interval - active));
+            }
+            if (double.IsFinite(nextLoss) && nextLoss > now && nextLoss < recentlyUntil) next = Math.Min(next, nextLoss);
+            if (double.IsFinite(nextGain) && nextGain > now && nextGain < recentlyUntil) next = Math.Min(next, nextGain);
+            if (recentlyUntil > now) next = Math.Min(next, recentlyUntil);
+            return double.IsFinite(next) ? next : null;
+        }
+
         public SupportedGem Project(ushort id, SupportedGem gem, int stacks, int overloadedStacks)
         {
             if (projections.TryGetValue(id, out var previous)
@@ -255,6 +272,7 @@ public static partial class Game
         if (state.Stacks == before) return;
         state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
         state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Intensity);
         PresentStats(player);
     }
 
@@ -272,6 +290,13 @@ public static partial class Game
         if (!Intensities.TryGetValue(player, out var state)) return 0;
         state.Refresh(player, now);
         return ((long)state.Stacks) | ((long)state.CurrentOverloadedStacks(now) << 32);
+    }
+
+    internal static double? IntensityNextChangeAt(Player player, double now)
+    {
+        if (!Intensities.TryGetValue(player, out var state)) return null;
+        state.Refresh(player, now);
+        return state.NextChangeAt(player, now);
     }
 
     internal static SupportedGem ApplyCurrentIntensity(Player player, ushort skillId, SupportedGem gem)

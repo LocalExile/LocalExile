@@ -61,9 +61,11 @@ public static partial class Game
 
         SkillDynamicSnapshot(ulong mask, long[] values, ulong conflicts) { Mask = mask; this.values = values; Conflicts = conflicts & mask; }
 
-        public ulong ChangedMask(Player player)
+        public ulong ChangedMask(Player player) => ChangedMask(player, ~0UL);
+
+        public ulong ChangedMask(Player player, ulong keys)
         {
-            ulong mask = Mask, changed = Conflicts;
+            ulong mask = Mask & keys, changed = Conflicts & keys;
             while (mask != 0)
             {
                 int bit = System.Numerics.BitOperations.TrailingZeroCount(mask);
@@ -78,10 +80,17 @@ public static partial class Game
         internal static SkillDynamicSnapshot FromDraft(ulong mask, long[]? draft, ulong conflicts = 0) =>
             mask == 0 ? Empty : new(mask, (long[])draft!.Clone(), conflicts);
 
+        internal SkillDynamicSnapshot WithoutConflicts(ulong clear = ~0UL)
+        {
+            ulong remaining = Conflicts & ~clear & Mask;
+            return remaining == Conflicts ? this : new(Mask, values, remaining);
+        }
+
         internal static SkillDynamicSnapshot Merge(SkillDynamicSnapshot old, Player player, ulong newMask,
             ulong draftMask, long[]? draft, ulong conflicts = 0)
         {
-            conflicts &= newMask;
+            // A conflict retried on the next refresh is consumed: it is reported once, not every frame.
+            conflicts &= newMask & ~old.Conflicts;
             if (newMask == 0 && old.Mask == 0) return old;
             if (newMask == old.Mask && conflicts == old.Conflicts)
             {
@@ -129,6 +138,13 @@ public static partial class Game
     {
         [ThreadStatic] internal static SkillStatTracker? Tracker;
         [ThreadStatic] internal static SkillBuildScope? Scope;
+        internal const ulong AllKeysMask = (1UL << (int)SkillDynamicKey.Count) - 1;
+        // Keys whose value readers scan live game state; do not poll them from the Stats phase every frame.
+        internal const ulong ExpensiveKeysMask =
+            (1UL << (int)SkillDynamicKey.ActionFactor) | (1UL << (int)SkillDynamicKey.NearbyEnemies)
+            | (1UL << (int)SkillDynamicKey.AuraSummary) | (1UL << (int)SkillDynamicKey.LivingSpectres)
+            | (1UL << (int)SkillDynamicKey.VaalMinionRoster) | (1UL << (int)SkillDynamicKey.TotemLiving);
+        internal const ulong CheapPollMask = AllKeysMask & ~ExpensiveKeysMask;
 
         public static long Record(SkillDynamicKey key, long value)
         {
@@ -140,7 +156,13 @@ public static partial class Game
 
         /// <summary>The player's tracked dynamic inputs may have changed outside a build: invalidate cached skill uses
         /// until the next refresh validates them.</summary>
-        public static void MarkChanged(Player player) => Interlocked.Increment(ref player.SkillDynamicRevision);
+        public static void MarkChanged(Player player) => MarkChanged(player, AllKeysMask);
+        public static void MarkChanged(Player player, SkillDynamicKey key) => MarkChanged(player, 1UL << (int)key);
+        public static void MarkChanged(Player player, ulong keys)
+        {
+            Interlocked.Or(ref player.SkillDynamicChangedMask, keys);
+            Interlocked.Increment(ref player.SkillDynamicRevision);
+        }
 
         public static int RecordInt(SkillDynamicKey key, int value)
         {

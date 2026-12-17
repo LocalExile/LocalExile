@@ -63,7 +63,7 @@ public static partial class Game
     {
         int before = player.BloodCharges;
         player.BloodCharges = BloodCharges.Settle(before, kills, survivors, BloodChargeMaximum(playerStats));
-        if (player.BloodCharges != before) SkillDynamic.MarkChanged(player);
+        if (player.BloodCharges != before) SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodCharges);
         return player.BloodCharges != before;
     }
 

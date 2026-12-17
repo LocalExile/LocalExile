@@ -24,7 +24,7 @@ public static partial class Game
         else
             player.Area.Buffs.Clear(player.Id, DoubleStrikeStagesBuffRow, player.Id);
         player.PlayerSkillsCache = null;
-        SkillDynamic.MarkChanged(player);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.DoubleStrikeStages);
         if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
     }
 
@@ -61,7 +61,7 @@ public static partial class Game
             else
             {
                 player.PlayerSkillsCache = null;
-                SkillDynamic.MarkChanged(player);
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.DoubleStrikeStages);
             }
         }
     }

@@ -372,7 +372,9 @@ public static partial class Game
                     string.Join(", ", worn.Where(w => inactive.Contains(w.Id)).Select(w =>
                         $"{w.Id} {ItemsFor(player).ByHash(w.Item.TypeHash)?.Name} (str {w.Strength}, dex {w.Dexterity}, int {w.Intelligence}, level {w.Level})")));
         }
+        bool wasSourcePhasing = player.SourcePhasing;
         player.SourcePhasing = player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("source_phasing") == true;
+        if (wasSourcePhasing != player.SourcePhasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         if (player.SourcePhasing)
             foreach (uint key in new[] { Stat.PhaseThroughObjects, Stat.VirtualPhaseThroughObjects })
                 sources[key] = Math.Max(1, sources.GetValueOrDefault(key));
@@ -2733,7 +2735,9 @@ public static partial class Game
         if (GameEvents.PoolBonuses.Any)
             foreach (var apply in GameEvents.PoolBonuses.For(player)) bonus = apply(player, bonus);
         // Set on pool builds as well as RecomputePoolsAndSpeed so new area entry activates Quartz phasing at spawn.
+        bool wasPhasing = player.Phasing;
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
+        if (wasPhasing != player.Phasing) SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
             || EquipmentInput(Stat.CriticalStrikeMultiplierIs100) != 0 || EquipmentInput(Stat.VirtualCriticalStrikesDealNoExtraDamage) != 0

@@ -104,6 +104,7 @@ public static partial class Game
         if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch || !state.Hosts.SequenceEqual(hosts))
         {
             state.Clear(); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch; state.Hosts = hosts; state.At = now;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
         }
         raw ??= player.StatSourcesCache?.Sources;
         state.GainMilliseconds = raw is null ? 0 : GolemStat(raw, HerEmbraceGain);
@@ -128,6 +129,7 @@ public static partial class Game
         player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
         state.PerSecond = Math.Max(0, state.Degeneration) * (double)player.Pools.Level
             * ((double)player.PlayerMaxLife + player.Pools.EnergyShield) / 6000d;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
     }
 
     static Dictionary<uint, int> WithHerEmbrace(Player player, Dictionary<uint, int> sources)

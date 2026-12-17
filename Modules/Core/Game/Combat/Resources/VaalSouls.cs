@@ -32,7 +32,7 @@ public static partial class Game
             if (!ShepherdOfSouls(CharacterPlayerStats(player))) return;
             RefreshVaalSouls(player, onlyWhenChanged: true);
             player.PlayerSkillsCache = null;
-            SkillDynamic.MarkChanged(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.RecentVaalUses);
             if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
         }
     }

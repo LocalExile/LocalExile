@@ -132,12 +132,10 @@ public static partial class Game
             if (lose > 0 && player.SupportGems.InspirationSpent >= lose)
             {
                 player.SupportGems.InspirationSpent = 0;
-                if (player.SupportGems.InspirationCharges != 0)
-                {
-                    player.SupportGems.PendingStats = true;
-                    SkillDynamic.MarkChanged(player);
-                }
+                int hadCharges = player.SupportGems.InspirationCharges;
+                if (hadCharges != 0) player.SupportGems.PendingStats = true;
                 player.SupportGems.InspirationCharges = 0;
+                if (hadCharges != 0) SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
                 PresentStats(player);
             }
             else
@@ -154,7 +152,7 @@ public static partial class Game
                 if (player.SupportGems.InspirationCharges != before)
                 {
                     player.SupportGems.PendingStats = true;
-                    SkillDynamic.MarkChanged(player);
+                    SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
                 }
                 if (player.SupportGems.InspirationRefresh || player.SupportGems.PendingStats) PresentStats(player);
             }
@@ -273,7 +271,7 @@ public static partial class Game
         {
             state.InspirationCharges = 0;
             state.PendingStats = true;
-            SkillDynamic.MarkChanged(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.InspirationCharges);
         }
     }
 

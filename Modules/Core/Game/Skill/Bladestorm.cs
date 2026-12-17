@@ -281,6 +281,7 @@ public static partial class Game
             if (next == BladestormOwnerBonuses) return;
             var previous = BladestormOwnerBonuses;
             BladestormOwnerBonuses = next;
+            SkillDynamic.MarkChanged(Player, SkillDynamicKey.Bladestorm);
             ChangeBuff(1306, previous.MoveIncreased > 0, next.MoveIncreased > 0);
             ChangeBuff(1307, previous.Blood, next.Blood);
             MarkPlayerStats(Player, PlayerStatStep.AttackSpeed);

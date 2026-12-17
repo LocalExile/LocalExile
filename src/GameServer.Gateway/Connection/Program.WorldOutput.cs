@@ -435,6 +435,8 @@ public partial class Program
                 bytes += PongPacketLength;
                 slowTickReadAt = tickReadAt;
             }
+            // Arm probe matching when the frame takes the probe into its WritePackets call, before the socket write
+            // completes (a later answer from the client is still after this timestamp).
             if (probe is not null) Volatile.Write(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, trailingPong);
             if (slowTickReadAt != 0)
@@ -607,6 +609,7 @@ public partial class Program
                 packets.Add((probe, null, null));
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
+            // As in EndWorldFrame: the probe is armed when this paused frame takes it into its WritePackets call.
             if (probe is not null) Volatile.Write(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, pendingPong);
             if (tickReadAt != 0) player.Connection.Performance.Elapsed(LatencyPhase.PongWait, tickReadAt);

@@ -39,9 +39,10 @@ public sealed class StatGraph
         public bool ReadsAll, Queued;
         public volatile bool HasHighInputs;
         public int InputMask;
-        // Pending/queued and running bits, updated atomically so a reader never sees a gap between them.
-        public int State;
-        public const int PendingBit = 1, RunningBit = 2;
+        // Mark and completion versions: a concurrent mark during a run stays pending until another run consumes it,
+        // without a pending-bit CAS racing the mark. Running is its own flag for RulePending.
+        public long MarkedVersion, CompletedVersion;
+        public volatile bool Running;
     }
 
     readonly List<Layer> layers = [];
@@ -106,6 +107,7 @@ public sealed class StatGraph
         {
             var rule = new Rule { Index = rules.Count, Run = run };
             rules.Add(rule);
+            Interlocked.Increment(ref rule.MarkedVersion);
             Queue(rule);
             return rule.Index;
         }
@@ -123,7 +125,7 @@ public sealed class StatGraph
     public void MarkRule(int rule)
     {
         var target = rules[rule];
-        Interlocked.Or(ref target.State, Rule.PendingBit);
+        Interlocked.Increment(ref target.MarkedVersion);
         if (reading is { } view && view.Precedes(this, rule)) Queue(target);
         else markedRules.Enqueue(rule);
     }
@@ -138,7 +140,7 @@ public sealed class StatGraph
     {
         if (Volatile.Read(ref pendingLayerMarks) > 0 || dirtyLayers) return true;
         var target = rules[rule];
-        if ((Volatile.Read(ref target.State) & (Rule.PendingBit | Rule.RunningBit)) != 0) return true;
+        if (target.Running || Volatile.Read(ref target.MarkedVersion) != Volatile.Read(ref target.CompletedVersion)) return true;
         int mask = Volatile.Read(ref target.InputMask);
         for (int input = 0; input < pendingInputs.Length && mask != 0; input++)
             if ((mask & (1 << input)) != 0 && Volatile.Read(ref pendingInputs[input]) > 0) return true;
@@ -200,12 +202,8 @@ public sealed class StatGraph
             while (queue.TryDequeue(out var rule, out _))
             {
                 rule.Queued = false;
-                while (true)
-                {
-                    int state = Volatile.Read(ref rule.State);
-                    int next = (state & ~Rule.PendingBit) | Rule.RunningBit;
-                    if (Interlocked.CompareExchange(ref rule.State, next, state) == state) break;
-                }
+                long version = Volatile.Read(ref rule.MarkedVersion);
+                rule.Running = true;
                 RuleRuns++;
                 foreach (uint id in rule.Reads) readers[id].Remove(rule);
                 rule.Reads.Clear();
@@ -231,7 +229,10 @@ public sealed class StatGraph
                     }
                     Volatile.Write(ref rule.InputMask, inputMask);
                     rule.HasHighInputs = high;
-                    Interlocked.And(ref rule.State, ~Rule.RunningBit);
+                    // Marks arriving during the run incremented MarkedVersion past this completed version, so the
+                    // rule stays pending for the next step without losing the mark.
+                    Volatile.Write(ref rule.CompletedVersion, version);
+                    rule.Running = false;
                 }
                 ApplyRule(rule, view.Written);
             }
@@ -298,7 +299,7 @@ public sealed class StatGraph
     {
         if (rule.Queued) return;
         rule.Queued = true;
-        Interlocked.Or(ref rule.State, Rule.PendingBit);
+        Interlocked.Increment(ref rule.MarkedVersion);
         queue.Enqueue(rule, rule.Index);
     }
 

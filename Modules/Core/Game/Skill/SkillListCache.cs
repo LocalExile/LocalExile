@@ -49,6 +49,12 @@ public static partial class Game
         public required IReadOnlyList<(uint, int)> FinalList;
         public required List<SkillListEntry> Entries;
         public required long DynamicRevision;
+        public void AdvanceDynamicRevision(long revision)
+        {
+            long current;
+            while (revision > (current = Volatile.Read(ref DynamicRevision)))
+                if (Interlocked.CompareExchange(ref DynamicRevision, revision, current) == current) break;
+        }
         public required GemSkillInfo[] Gems;
         public required int DefaultCount;
         public bool HasExtraOrSentinel;

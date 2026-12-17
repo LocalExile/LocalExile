@@ -803,7 +803,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
             if (player.PaidChannel is not null)
             {
                 player.PaidChannel = null;
-                Rules.SkillDynamic.MarkChanged(player);
+                Rules.SkillDynamic.MarkChanged(player, Rules.SkillDynamicKey.PaidChannel);
             }
         }
         player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
