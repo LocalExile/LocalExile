@@ -877,16 +877,26 @@ public static class EldritchAltars
         IReadOnlyDictionary<uint, int> stats, bool isBoss)
     {
         if (player.Area is null || stats.Count == 0) return;
+        using var mutation = global::Game.ProjectileMutation(player, advance: false);
+        var area = player.Area;
         var node = AtlasProgress.OfArea(player.Layout.Id);
-        foreach (var kv in player.Area.Monsters.Concat(player.Area.DormantMonsters))
+        bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
         {
-            var m = kv.Value;
             if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             bool match = isBoss
                 ? (m.Rarity == MonsterRarity.Unique && (node is null || node.Bosses.Contains(m.Variety?.Id ?? "")))
-                : EldritchInfluence.IsEldritchMonster(ctx, kv.Key, m.Variety?.Id ?? "");
-            if (match)
-                m.SetTemporaryStats("eldritch.altar", stats);
+                : EldritchInfluence.IsEldritchMonster(ctx, id, m.Variety?.Id ?? "");
+            if (!match) continue;
+            m.SetTemporaryStats("eldritch.altar", stats);
+            if (!addsEnergyShield) continue;
+            m.AfterStatsRebuild((_, effects) =>
+            {
+                if (m.Dead || m.Life == 0) return;
+                long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
+                uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
+                global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
+            });
         }
     }
 
