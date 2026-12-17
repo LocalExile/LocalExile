@@ -5342,7 +5342,7 @@ public static partial class Game
         // indefinitely). A new counter starts after 3.33 s without an attack.
         int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, meleeHit,
             attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
-        if (attackHit && !a.GuaranteedAccuracy && !cannotEvade && EvadesLocked(player, hitChance, now))
+        if (attackHit && !a.GuaranteedAccuracy && !cannotEvade && a.Effect != MercenaryVaalMoltenStrikeEffect && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) evaded: accuracy {monsterAccuracy} " +

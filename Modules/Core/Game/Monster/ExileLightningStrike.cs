@@ -10,6 +10,12 @@ public static partial class Game
     {
         var from = monster.Walk.Position(now);
         var outcome = CommitMonsterHitLocked(player, id, monster, attack, now, here, from, checkRange: true, sequence: sequence);
+        if (attack.Effect == MercenaryVaalMoltenStrikeEffect && attack.Projectile is null)
+        {
+            var origin = outcome is { Blocked: false }
+                ? ProjectileSession.Vector(here) : MoltenStrikeGeometry.SwingOrigin(from, here, attack.Range);
+            ReleaseMercenaryVaalMoltenStrike(player, id, monster, attack, origin, here, now, sequence);
+        }
         if (attack.Effect == ExileLightningStrikeEffect && CurrentGameWork)
             QueueExileLightningStrike(player, id, monster, attack, from, aim ?? here, outcome, sequence);
         if (outcome is { Blocked: false }) GainStaticEnergy(player, id, monster, attack);
