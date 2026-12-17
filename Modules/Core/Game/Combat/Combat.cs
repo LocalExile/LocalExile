@@ -4843,8 +4843,8 @@ public static partial class Game
         int afterWard = dot ? afterShell
             : m.Effects.BaseWardPct > 0 || AnyMonsterWardState
                 ? AbsorbMonsterWardLocked(hitArea, m, afterShell, ref chaosDamage, hitNow) : afterShell;
-        int lifeDamage = dot ? afterWard
-            : AnyMonsterEsState ? AbsorbMonsterEnergyShieldLocked(hitArea, m, afterWard, chaosDamage, AreaTime(player))
+        int lifeDamage = AnyMonsterEsState
+            ? AbsorbMonsterEnergyShieldLocked(hitArea, m, afterWard, chaosDamage, AreaTime(player))
             : afterWard;
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
