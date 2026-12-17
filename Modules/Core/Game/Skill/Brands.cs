@@ -711,7 +711,10 @@ public static partial class Game
         for (int i = 0; i < count; i++)
         {
             while (state.Brands.Count >= maxTotal && state.Brands.Count > 0)
-                ExpireBrandLocked(player, session, state, state.Brands[0], now, bytes, replaced: true);
+            {
+                var oldest = state.Brands.Find(brand => !brand.Attached) ?? state.Brands[0];
+                ExpireBrandLocked(player, session, state, oldest, now, bytes, replaced: true);
+            }
 
             var brand = CreateBrandLocked(state, skillId, effect, effectId!, family, supported, playerStats, place, now);
             var distiller = totem is null ? CastingMasterDistiller(player, skillId)
