@@ -4607,6 +4607,7 @@ public static partial class Game
         else
         {
             chaos = Math.Clamp(chaosDamage, 0, baseDamage);
+            phys = Math.Max(0, baseDamage - chaos);
         }
         phys += extraPhys;
         return (phys, fire, cold, lightning, chaos);
@@ -4717,7 +4718,8 @@ public static partial class Game
         uint shieldBefore = dot
             ? CaptureMonsterShieldForDotLocked(player.Area, m)
             : CaptureMonsterShieldForHitLocked(player.Area, m);
-        int afterAegis = (hitContact || reflected) && damageOverTimeType is null
+        // Non-DOT indirect hits (impale, Call of Steel, reflected guards, secondary explosions) are hits for Aegis absorption too.
+        int afterAegis = damageOverTimeType is null
             ? AbsorbMonsterAegisLocked(player.Area, m, damage, totalImpaleBonus, chaosDamage, breakdown, singleType, hitNow)
             : damage;
         int afterShell = dot ? damage : AbsorbSomaticShell(m, afterAegis, ref chaosDamage, hitNow, bypassesShell);
