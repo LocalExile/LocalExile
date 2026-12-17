@@ -346,12 +346,15 @@ public sealed partial class DeepwaterModule : IModule
                     allowAutoEquip: false, pickupHeaderFlags: DeepwaterDredge.DredgeFlags);
                 return true;
             }
-            if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(catalog, ground.Item))
+            return false;
+        });
+        GameEvents.GroundItemPicked.Add(id, async (player, item, _) =>
+        {
+            if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(ItemsFor(player), item))
             {
                 await SetQuestFlags(player, [DeepwaterCharts.ChartFound]);
                 module.Log($"{PlayerOf(player).Character}: first Allflame chart picked up, {DeepwaterCharts.ChartFound} set");
             }
-            return false;
         });
         // Quest reward items: Valerie's tutorial chart component + Offers#131–138 tutorial rings & Sulphur stacks.
         GameEvents.RewardItem.Add(id, (player, offer, item, type) =>
