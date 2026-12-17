@@ -155,10 +155,6 @@ public sealed class DamagePacket
             R0 = ranges[0], R1 = ranges[1], R2 = ranges[2], R3 = ranges[3], R4 = ranges[4],
         };
 
-        public static Ranges5 FromSpan(ReadOnlySpan<DamageRange> ranges) => new()
-        {
-            R0 = ranges[0], R1 = ranges[1], R2 = ranges[2], R3 = ranges[3], R4 = ranges[4],
-        };
     }
 
     Ranges5 AsRanges() => new() { R0 = _r0, R1 = _r1, R2 = _r2, R3 = _r3, R4 = _r4 };

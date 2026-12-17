@@ -873,8 +873,6 @@ public static partial class Game
         PhysicalAfterReduction(1, MonsterPhysicalReduction(m, physical, now, derived, e),
             rules.IgnorePhysicalReduction || e[Stat.NoPhysicalDamageReduction] != 0, rules.OverwhelmPhysicalReduction);
 
-    static double MonsterFinalTakenFactor(MonsterModEffects e, DamageType type) => Derived(e).FinalTaken[(int)type];
-
     static double MonsterTypedFinal(SpawnedMonster m, DamageType type, double now) =>
         MonsterTypedFinal(m, type, now, Derived(m.Effects));
 

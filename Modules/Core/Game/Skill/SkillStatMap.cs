@@ -342,8 +342,6 @@ public static partial class Game
             }
         }
 
-        public void MarkReadsAll() => tracker?.ReadAll();
-
         public void Set(uint key, int value)
         {
             if (removed.Count > 0 && removed.Remove(key)) reAdded = true;
