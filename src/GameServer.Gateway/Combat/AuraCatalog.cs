@@ -27,6 +27,7 @@ public static class AuraCatalog
         public int SecondaryMoreEffectPct { get; init; }
         public bool FixedManaReservation { get; init; }
         public bool FixedLifeReservation { get; init; }
+        public int AllyAuraAttackCastSpeedPct { get; init; }
     }
 
     // The source supplies the ground art; the received buff supplies the HUD icon and active-skill association.
@@ -421,7 +422,7 @@ public static class AuraCatalog
         int fireMax = 0, coldMax = 0, lightningMax = 0, chaosMax = 0;
         int accuracy = 0, criticalChance = 0, attackSpeed = 0, movementSpeed = 0;
         int armour = 0, evasion = 0, energyShield = 0, armourMore = 0, evasionMore = 0, spellCrit = 0;
-        int commanderSpeed = 0, commanderResistance = 0;
+        int commanderSpeed = 0, commanderResistance = 0, allyFlatSpeed = 0;
         foreach (var group in auras.GroupBy(StatFamily))
         {
             var aura = group.First();
@@ -432,6 +433,7 @@ public static class AuraCatalog
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(candidate, auraEffectPct));
                     commanderResistance = Math.Max(commanderResistance, candidate.CommanderElementalResistancePct);
+                    allyFlatSpeed = Math.Max(allyFlatSpeed, candidate.AllyAuraAttackCastSpeedPct);
                 }
             commanderSpeed += groupCommanderSpeed;
             switch (Family(aura.EffectId))
@@ -482,7 +484,7 @@ public static class AuraCatalog
         }
         // Commander of Darkness: each eligible aura family grants the caster's speed (scaled by that aura's effect,
         // rounded down per aura), and the resistance once for any aura affecting the recipient.
-        attackSpeed += commanderSpeed;
+        attackSpeed += commanderSpeed + allyFlatSpeed;
         fire += commanderResistance; cold += commanderResistance; lightning += commanderResistance;
         return new CharacterStats.Bonus(FireResistance: fire, ColdResistance: cold, LightningResistance: lightning,
             ChaosResistance: chaos, FireMaxResistance: fireMax, ColdMaxResistance: coldMax,
@@ -536,7 +538,7 @@ public static class AuraCatalog
         SkillCatalog skills, StatCatalog stats, int heraldEffectPct, Func<Aura, int>? extraEffect)
     {
         var result = new Dictionary<uint, int>();
-        int commanderCastSpeed = 0, commanderDamage = 0;
+        int commanderCastSpeed = 0, commanderDamage = 0, allyFlatSpeed = 0;
         foreach (var group in auras.GroupBy(StatFamily))
         {
             var family = new Dictionary<uint, int>();
@@ -557,6 +559,7 @@ public static class AuraCatalog
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(aura, auraEffectPct));
                     commanderDamage = Math.Max(commanderDamage, aura.CommanderDamagePct);
+                    allyFlatSpeed = Math.Max(allyFlatSpeed, aura.AllyAuraAttackCastSpeedPct);
                 }
                 switch (Family(aura.EffectId))
                 {
@@ -684,9 +687,10 @@ public static class AuraCatalog
             commanderCastSpeed += groupCommanderSpeed;
         }
         // Commander of Darkness: the speed per eligible aura family (as in Bonus) reaches cast speed here, and the
-        // damage once for any aura affecting the recipient, unscaled by aura effect.
-        if (commanderCastSpeed != 0)
-            result[Stat.CastSpeedPlusPct] = ActorScale.Add(Stat.CastSpeedPlusPct, result.GetValueOrDefault(Stat.CastSpeedPlusPct), commanderCastSpeed);
+        // damage (and Loyalty flat ally speed) once for any aura affecting the recipient, unscaled by aura effect.
+        int totalCastSpeed = ActorScale.Saturate((long)commanderCastSpeed + allyFlatSpeed);
+        if (totalCastSpeed != 0)
+            result[Stat.CastSpeedPlusPct] = ActorScale.Add(Stat.CastSpeedPlusPct, result.GetValueOrDefault(Stat.CastSpeedPlusPct), totalCastSpeed);
         if (commanderDamage != 0)
             result[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, result.GetValueOrDefault(Stat.DamagePlusPct), commanderDamage);
         return result.Select(kv => (kv.Key, kv.Value));

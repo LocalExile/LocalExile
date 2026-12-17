@@ -58,10 +58,11 @@ public static partial class Game
     static IEnumerable<SharedAura> SharedEquipmentAndAscendancyAuras(Player player)
     {
         if (player.PlayerLife == 0 || InTown(player)) yield break;
-        var (_, resistance, damage) = CommanderOfDarkness(StatSourceValues(player));
-        if (resistance > 0 || damage > 0)
+        var (_, resistance, damage, allySpeed) = CommanderAndAllyAuraBonuses(player, StatSourceValues(player), AreaTime(player));
+        if (resistance > 0 || damage > 0 || allySpeed > 0)
             yield return new(new(ushort.MaxValue, -1, AuraCatalog.CommanderProximity, "Commander of Darkness",
-                0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
+                0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage)
+                { AllyAuraAttackCastSpeedPct = allySpeed }, AuraCatalog.BaseRadius, 0);
 
         // Ambu's Charge: "Your nearby party members maximum Endurance Charges is equal to yours". The wearer's own
         // maximum is the panel row already computed from its stats (no charge maximum rebuild here).
@@ -408,15 +409,17 @@ public static partial class Game
         if (!immuneToAllyBuffs && player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
-            var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(StatSourceValues(player));
-            if (ownCommanderRes > 0 || ownCommanderDamage > 0)
+            var (_, ownCommanderRes, ownCommanderDamage, ownAllySpeed) = CommanderAndAllyAuraBonuses(
+                player, StatSourceValues(player), auraTime);
+            if (ownCommanderRes > 0 || ownCommanderDamage > 0 || ownAllySpeed > 0)
             {
-                int auraRes = 0, auraDmg = 0;
+                int auraRes = 0, auraDmg = 0, auraAllySpeed = 0;
                 foreach (var a in auras)
                     if (AuraCatalog.CommanderEligible(a, skills))
                     {
                         auraRes = Math.Max(auraRes, a.CommanderElementalResistancePct);
                         auraDmg = Math.Max(auraDmg, a.CommanderDamagePct);
+                        auraAllySpeed = Math.Max(auraAllySpeed, a.AllyAuraAttackCastSpeedPct);
                     }
                 if (ownCommanderRes > auraRes)
                 {
@@ -426,6 +429,12 @@ public static partial class Game
                     Add(Stat.BaseLightningDamageResistancePct, extraRes);
                 }
                 if (ownCommanderDamage > auraDmg) Add(Stat.DamagePlusPct, ownCommanderDamage - auraDmg);
+                if (ownAllySpeed > auraAllySpeed)
+                {
+                    int extraSpeed = ownAllySpeed - auraAllySpeed;
+                    Add(Stat.AttackSpeedPlusPct, extraSpeed);
+                    Add(Stat.CastSpeedPlusPct, extraSpeed);
+                }
             }
         }
         if (!immuneToAllyBuffs)

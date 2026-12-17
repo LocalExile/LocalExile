@@ -339,9 +339,16 @@ public static partial class Game
     {
         string family = AuraCatalog.Family(minion.EffectId);
         var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == family)
-            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0 && a.CommanderDamagePct == 0
+            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0
+                && a.CommanderDamagePct == 0 && a.AllyAuraAttackCastSpeedPct == 0
                 ? a
-                : a with { CommanderAttackCastSpeedPct = 0, CommanderElementalResistancePct = 0, CommanderDamagePct = 0 })
+                : a with
+                {
+                    CommanderAttackCastSpeedPct = 0,
+                    CommanderElementalResistancePct = 0,
+                    CommanderDamagePct = 0,
+                    AllyAuraAttackCastSpeedPct = 0,
+                })
             .ToArray();
         if (same.Length == 0) return false;
         var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();

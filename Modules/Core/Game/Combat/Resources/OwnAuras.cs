@@ -15,7 +15,7 @@ public static partial class Game
         (byte Row, InventoryItem Item)[] Equipment, AuraCatalog.Aura[] Auras,
         string[] Remembered, string? SavedStance, bool SavedBlood, string Stance,
         bool ActiveBlood, ushort BloodBuff, int ManaReserved, int LifeReserved,
-        bool CanRestore, bool Town, bool Dirty, int Restricted, bool DisabledSpells)
+        bool CanRestore, bool Town, bool Dirty, int Restricted, bool DisabledSpells, uint DivinationBuff)
     {
         public static AuraReconcileInputs Capture(Player player)
         {
@@ -28,13 +28,14 @@ public static partial class Game
                 PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false),
                 PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true),
                 !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0,
-                InTown(player), player.AuraStatsDirty, OwnAuraRestrictionValue(player, new(sources)), SpellsDisabled(player, sources));
+                InTown(player), player.AuraStatsDirty, OwnAuraRestrictionValue(player, new(sources)), SpellsDisabled(player, sources),
+                ActiveDivinationBuffKey(player));
         }
 
         public bool Matches(AuraReconcileInputs b) => ReferenceEquals(ItemSources, b.ItemSources)
             && ReferenceEquals(Items, b.Items) && ReferenceEquals(Skills, b.Skills) && Pools == b.Pools
             && CanRestore == b.CanRestore && Town == b.Town && Dirty == b.Dirty
-            && Restricted == b.Restricted && DisabledSpells == b.DisabledSpells
+            && Restricted == b.Restricted && DisabledSpells == b.DisabledSpells && DivinationBuff == b.DivinationBuff
             && SavedStance == b.SavedStance && SavedBlood == b.SavedBlood && Stance == b.Stance
             && ActiveBlood == b.ActiveBlood && BloodBuff == b.BloodBuff
             && ManaReserved == b.ManaReserved && LifeReserved == b.LifeReserved
@@ -401,6 +402,20 @@ public static partial class Game
         return changed;
     }
 
+    internal static bool RestampOwnAurasLocked(Player player, IReadOnlyDictionary<uint, int> sources)
+    {
+        List<AuraCatalog.Aura>? restamped = null;
+        foreach (var aura in player.Auras.Values)
+        {
+            var next = WithCasterAuraStamps(player, aura, sources);
+            if (!ReferenceEquals(next, aura)) (restamped ??= []).Add(next);
+        }
+        if (restamped is null) return false;
+        foreach (var updated in restamped) player.Auras[updated.SkillId] = updated;
+        player.AuraStatsDirty = true;
+        return true;
+    }
+
     public static void ReconcileOwnAuras(Player player, bool validateSkills = false)
     {
         ExpireTemporaryAuras(player);
@@ -419,17 +434,7 @@ public static partial class Game
         // Commander of Darkness: the caster's current values, stamped onto each running aura so the allies
         // and minions it reaches learn them (AuraCatalog.Aura's Commander* fields). The reconcile cache
         // compares Sources, so allocating or removing the node re-runs this loop.
-        List<AuraCatalog.Aura>? restamped = null;
-        foreach (var aura in player.Auras.Values)
-        {
-            var next = WithCasterAuraStamps(player, aura, inputs.Sources);
-            if (!ReferenceEquals(next, aura)) (restamped ??= []).Add(next);
-        }
-        if (restamped is not null)
-        {
-            foreach (var updated in restamped) player.Auras[updated.SkillId] = updated;
-            player.AuraStatsDirty = true;
-        }
+        RestampOwnAurasLocked(player, inputs.Sources);
         if (inputs.Sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0)
         {
             var extraHeralds = player.Auras.Values.Where(a => a.IsHerald).OrderBy(a => a.SkillId).Skip(1).ToArray();

@@ -444,6 +444,8 @@ public static partial class Game
         RefreshRighteousFireProfileLocked(player);
         using (new PlayerStatScope(player, fresh: true))
         {
+            if (player.AuraStatsDirty && player.Auras.Count > 0)
+                RestampOwnAurasLocked(player, CharacterStatSources(player).Stats);
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeedAt(AreaTime(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
@@ -488,7 +490,7 @@ public static partial class Game
         AdvanceUniqueUtilityFlaskEffectsLocked(player, now, dead, out bool uniqueRecompute);
         uniqueRecompute |= vaalResetRecompute;
         if (ended.Count == 0 && !geniusEnded && !uniqueRecompute) return;
-        if (ended.Count == 0 && !geniusEnded && uniqueRecompute)
+        if (uniqueRecompute)
             RecomputePoolsAndSpeed(player);
         var state = Automation(player);
         foreach (var effect in ended)

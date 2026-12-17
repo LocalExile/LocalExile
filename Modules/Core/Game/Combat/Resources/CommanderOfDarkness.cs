@@ -32,6 +32,19 @@ static partial class Game
             sources.GetValueOrDefault(Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras));
     }
 
+    internal static (int Speed, int Resistance, int Damage, int AllyFlatSpeed) CommanderAndAllyAuraBonuses(
+        Player player, IReadOnlyDictionary<uint, int> sources, double now)
+    {
+        var (speed, resistance, damage) = CommanderOfDarkness(sources);
+        int divDamage = DivinationBuffStatValue(player, Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras, now);
+        int divRes = DivinationBuffStatValue(player, Stat.ElementalResistancesPlusPctForYouAndAlliesAffectedByYourAuras, now);
+        int allySpeed = ActorScale.Saturate(
+            (long)sources.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctForYouAndAlliesAffectedByYourAuras)
+            + DivinationBuffStatValue(player, Stat.AttackAndCastSpeedPlusPctForYouAndAlliesAffectedByYourAuras, now));
+        return (speed, ActorScale.Saturate((long)resistance + divRes),
+            ActorScale.Saturate((long)damage + divDamage), allySpeed);
+    }
+
     // The Sundered Will: increases and reductions to chaos damage (chaos_damage_+%) also apply to the effect of auras
     // from chaos skills at additive_chaos_damage_modifiers_apply_to_chaos_aura_effect_at_%_value of their value (two
     // rings add), the result capped at 150% (and at -150% for reductions).
@@ -50,7 +63,7 @@ static partial class Game
 
     internal static AuraCatalog.Aura WithCasterAuraStamps(Player player, AuraCatalog.Aura aura, IReadOnlyDictionary<uint, int> sources)
     {
-        var commander = CommanderOfDarkness(sources);
+        var commander = CommanderAndAllyAuraBonuses(player, sources, AreaTime(player));
         int grantedDamage = SkillsFor(player).IsAura(aura.Effect)
             ? sources.GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies) : 0;
         bool supreme = sources.GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0 && SkillsFor(player).IsAura(aura.Effect);
@@ -67,7 +80,8 @@ static partial class Game
             && aura.PerAuraEffectPct == perAura
             && aura.GrantedDamagePct == grantedDamage
             && aura.CommanderAttackCastSpeedPct == commander.Speed
-            && aura.CommanderElementalResistancePct == commander.Resistance && aura.CommanderDamagePct == commander.Damage)
+            && aura.CommanderElementalResistancePct == commander.Resistance && aura.CommanderDamagePct == commander.Damage
+            && aura.AllyAuraAttackCastSpeedPct == commander.AllyFlatSpeed)
             return aura;
         if (GameServer.Core.Diagnostics.ServerTrace.Skills && aura.PerAuraEffectPct != perAura)
             Console.WriteLine($"[gateway] aura {aura.EffectId}: per-aura effect {perAura}% (chaos damage share {ChaosDamageAuraEffectPct(player, aura, sources)}%)");
@@ -80,6 +94,7 @@ static partial class Game
             CommanderAttackCastSpeedPct = commander.Speed,
             CommanderElementalResistancePct = commander.Resistance,
             CommanderDamagePct = commander.Damage,
+            AllyAuraAttackCastSpeedPct = commander.AllyFlatSpeed,
             GrantedDamagePct = grantedDamage,
         };
     }
