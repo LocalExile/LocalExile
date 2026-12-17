@@ -364,19 +364,13 @@ public static partial class Game
     {
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
-        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
-        {
-            var stats = playerStats ?? StatSourceValues(player);
-            long extraChance = (long)stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
-                + (skillStats?.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) ?? 0);
-            if (extraChance != 0)
-                settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
-        }
         var e = target.Effects;
         return settings with
         {
             Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
-            Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
+            Chance = IgniteChanceOnTarget(target, now, settings.Chance, playerIgnite,
+                playerStats ?? (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now)))
+                    ? StatSourceValues(player) : null), skillStats, cursedBeforeHit),
             CriticalNeedsIgniteChance = settings.CriticalNeedsIgniteChance || e[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
         };
     }
@@ -478,6 +472,19 @@ public static partial class Game
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         return [];
+    }
+
+    static int IgniteChanceOnTarget(SpawnedMonster target, double now, int chance, bool playerIgnite,
+        IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        bool? cursedBeforeHit = null)
+    {
+        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
+        {
+            uint bonus = Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies;
+            chance = ActorScale.Saturate((long)chance + (playerStats?.GetValueOrDefault(bonus) ?? 0)
+                + (skillStats?.GetValueOrDefault(bonus) ?? 0));
+        }
+        return ActorScale.Saturate((long)chance + target.Effects[Stat.ChanceToBeIgnitedPct]);
     }
 
     static double LifeOnFreshIgnite(Player player, SpawnedMonster target, double now)

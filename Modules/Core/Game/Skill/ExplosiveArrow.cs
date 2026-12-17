@@ -69,7 +69,7 @@ public static partial class Game
         public uint TargetId { get; } = targetId;
         public Func<long, ProjectileVector>? AttachedPosition { get; init; }
         public DamagePacket Hit { get; private set; } = DamagePacket.Empty;
-        readonly List<(ExplosiveFuseSpec Spec, double HitMore, double AilmentMore)> hitSources = [];
+        readonly List<(Player Owner, ProjectileOffense Shot, ExplosiveFuseSpec Spec, double HitMore, double AilmentMore)> hitSources = [];
         public double IgniteMin, IgniteMax, IgniteCritMin, IgniteCritMax;
         public double BleedMin, BleedMax, BleedCritMin, BleedCritMax;
         public int Count { get; private set; }
@@ -77,13 +77,13 @@ public static partial class Game
         public bool Detonated => Volatile.Read(ref detonated) != 0;
         public bool TryDetonate() => Interlocked.Exchange(ref detonated, 1) == 0;
 
-        public void Add(ProjectileOffense shot, ExplosiveFuseSpec fuse)
+        public void Add(Player owner, ProjectileOffense shot, ExplosiveFuseSpec fuse)
         {
             Count++;
             var damage = fuse.Damage;
             Hit = Hit.Add(damage.Hit.Scale(shot.HitProfileMore));
             double more = shot.AilmentProfileMore;
-            hitSources.Add((fuse, shot.HitProfileMore, more));
+            hitSources.Add((owner, shot, fuse, shot.HitProfileMore, more));
             IgniteMin += damage.Ignite.Min * more;
             IgniteMax += damage.Ignite.Max * more;
             IgniteCritMin += damage.Ignite.CriticalMin * more;
@@ -100,7 +100,7 @@ public static partial class Game
             {
                 MonsterIgnites.DamageRanges regular = default, vines = default;
                 bool hasVines = false;
-                foreach (var (fuse, _, ailmentMore) in hitSources)
+                foreach (var (_, _, fuse, _, ailmentMore) in hitSources)
                 {
                     var ranges = fuse.Damage.Poison.RangesFor(condition).Scale(ailmentMore, ailmentMore);
                     regular = Sum(regular, ranges.Regular);
@@ -134,27 +134,89 @@ public static partial class Game
             if (!addedPhysical.IsZero || burning)
             {
                 hit = DamagePacket.Empty;
-                foreach (var (fuse, more, _) in hitSources)
+                foreach (var (_, _, fuse, more, _) in hitSources)
                 {
-                    var fuseHit = fuse.Damage.Hit;
-                    if (fuse.HitInputs is { } inputs)
-                    {
-                        var fire = default(DamageRange);
-                        if (burning)
-                        {
-                            int min = inputs.Get(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
-                            int max = inputs.Get(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
-                            fire = new(min, Math.Max(min, max));
-                        }
-                        if (!fire.IsZero)
-                            inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Fire, fire.Scale(inputs.AddedDamageEffectiveness)) };
-                        if (!fire.IsZero || !addedPhysical.IsZero)
-                            fuseHit = SupportedHitFrom(inputs, suppress: false, addedPhysical);
-                    }
-                    hit = hit.Add(fuseHit.Scale(more));
+                    hit = hit.Add(FuseHit(fuse, addedPhysical, burning).Scale(more));
                 }
             }
             return hit.Scale(Math.Max(0, 1 + Count * Spec!.HitPerFuse / 100d));
+        }
+
+        static DamagePacket FuseHit(ExplosiveFuseSpec fuse, DamageRange addedPhysical, bool burning)
+        {
+            var fuseHit = fuse.Damage.Hit;
+            if (fuse.HitInputs is { } inputs)
+            {
+                var fire = default(DamageRange);
+                if (burning)
+                {
+                    int min = inputs.Get(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
+                    int max = inputs.Get(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
+                    fire = new(min, Math.Max(min, max));
+                }
+                if (!fire.IsZero)
+                    inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Fire, fire.Scale(inputs.AddedDamageEffectiveness)) };
+                if (!fire.IsZero || !addedPhysical.IsZero)
+                    fuseHit = SupportedHitFrom(inputs, suppress: false, addedPhysical);
+            }
+            return fuseHit;
+        }
+
+        public (DamagePacket Hit, MonsterIgnites.Settings Ignite, bool Critical, bool IgniteCritical) Resolve(
+            SpawnedMonster target, uint targetId, double at, DamageRange addedPhysical, Random random,
+            IReadOnlyDictionary<uint, int> firstOwnerStats)
+        {
+            var hit = DamagePacket.Empty;
+            var ignite = MonsterIgnites.Settings.None;
+            bool critical = false, igniteCritical = false;
+            double igniteMin = 0, igniteMax = 0;
+            bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0;
+            bool burning = BurningTarget(Session.Player, target, at);
+            foreach (var (owner, shot, fuse, _, _) in hitSources)
+            {
+                var stats = shot.ActualCaster ?? (ReferenceEquals(owner, Session.Player)
+                    ? firstOwnerStats : CharacterPlayerStats(owner));
+                var weapon = shot.WeaponAttack ? shot.WeaponLocal : null;
+                int chance = CriticalChanceOn(owner, targetId, shot.CriticalChance,
+                    shot.VsBlindedCriticalChance, shot.VsGroundCriticalChance, applyTargetStateFactors: false);
+                chance = TargetStateCriticalChance(owner, target, chance, stats, shot.SkillStats, shot.Spell,
+                    includeFullLifeIncrease: true, at: at, targetId: targetId, melee: false);
+                bool twice = false;
+                bool fuseCrit = !target.Effects.CannotBeCrit
+                    && RollCriticalStrike(owner, WeaponCriticalChanceOverride(chance, weapon), out twice,
+                        shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: stats);
+                var fuseHit = FuseHit(fuse, addedPhysical, burning);
+                double hitMore = shot.HitProfileMore;
+                if (fuseCrit)
+                {
+                    int multiplier = CriticalMultiplierOn(target, CriticalMultiplierWithWeapon(shot.CriticalMultiplier, target, weapon),
+                        shot.TargetCritical, at, shot.NoExtraCriticalDamage, owner);
+                    hitMore *= BifurcatedCriticalMultiplier(multiplier, twice) / 100d;
+                    critical = true;
+                }
+                hit = hit.Add(fuseHit.Scale(hitMore));
+
+                var settings = fuse.Damage.Ignite;
+                bool ailmentCrit = fuseCrit && !settings.NeverFromCrit;
+                if (settings.Seconds <= 0 || settings.OnlyFromCrit && !ailmentCrit || !settings.CanIgnite(fuseHit))
+                    continue;
+                var ranges = chilled && settings.ChilledTarget is { } onChilled ? onChilled : settings.Ranges;
+                double maximum = ailmentCrit ? ranges.CriticalMax : ranges.Max;
+                if (maximum <= 0 || (!ailmentCrit || settings.CriticalNeedsIgniteChance)
+                    && !RandomRolls.Chance(IgniteChanceOnTarget(target, at, settings.Chance, shot.ActualCaster is null,
+                        stats, shot.SkillStats), 100, random))
+                    continue;
+                if (ignite.Seconds <= 0) ignite = settings;
+                igniteMin += (ailmentCrit ? ranges.CriticalMin : ranges.Min) * shot.AilmentProfileMore;
+                igniteMax += maximum * shot.AilmentProfileMore;
+                igniteCritical |= ailmentCrit;
+            }
+            double ailments = Math.Max(0, 1 + Count * Spec!.AilmentPerFuse / 100d);
+            ignite = ignite.WithRanges(new(igniteMin, igniteMax, igniteMin, igniteMax)).ScaleDamage(ailments) with
+            {
+                Chance = int.MaxValue, ChilledTarget = null, NeverFromCrit = false, OnlyFromCrit = false,
+            };
+            return (hit.Scale(Math.Max(0, 1 + Count * Spec.HitPerFuse / 100d)), ignite, critical, igniteCritical);
         }
     }
 
@@ -252,7 +314,7 @@ public static partial class Game
             if (target is null)
             {
                 group = CreateGroup();
-                group.Add(shot, fuse);
+                group.Add(Player, shot, fuse);
                 first = true;
                 immediate = group.Count >= fuse.Limit;
             }
@@ -265,7 +327,7 @@ public static partial class Game
                     var existing = fuses.Find(candidate => candidate.Spec is not null);
                     first = existing is null;
                     group = existing ?? CreateGroup();
-                    group.Add(shot, fuse);
+                    group.Add(Player, shot, fuse);
                     immediate = group.Count >= group.Spec!.Limit || target.Dead;
                     if (immediate) fuses.Remove(group);
                     else if (first) fuses.Add(group);
@@ -371,10 +433,7 @@ public static partial class Game
             double ailments = Math.Max(0, 1 + group.Count * spec.AilmentPerFuse / 100d);
             var blast = first with
             {
-                AreaHit = group.ExplosionHit(),
                 ExplosiveBlast = group,
-                Ignite = spec.Damage.Ignite with { Min = group.IgniteMin * ailments, Max = group.IgniteMax * ailments,
-                    CriticalMin = group.IgniteCritMin * ailments, CriticalMax = group.IgniteCritMax * ailments },
                 Bleed = spec.Damage.Bleed with { Min = group.BleedMin * ailments, Max = group.BleedMax * ailments,
                     CriticalMin = group.BleedCritMin * ailments, CriticalMax = group.BleedCritMax * ailments },
                 Poison = group.ExplosionPoison(ailments),

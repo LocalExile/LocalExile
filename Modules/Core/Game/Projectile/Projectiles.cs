@@ -1398,10 +1398,16 @@ public static partial class Game
                 shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
+            var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
+            bool? explosiveCritical = null;
+            bool? explosiveIgniteCritical = null;
             if (contact.IsArea && shot.ExplosiveBlast is { } blast)
             {
-                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical, BurningTarget(Player, target, at)) };
+                var explosion = blast.Resolve(target, contact.Target.Id, at, addedPhysical, random, player);
+                shot = shot with { AreaHit = explosion.Hit, Ignite = explosion.Ignite };
                 immolateResolved = true;
+                explosiveCritical = explosion.Critical;
+                explosiveIgniteCritical = explosion.IgniteCritical;
             }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
@@ -1419,7 +1425,6 @@ public static partial class Game
                 chainsMore *= Math.Max(0, 1 + (double)shot.CompletedChainDamagePercent
                     * contact.Projectile.CompletedChains / 100);
             // One stat build per contact: every input below reads the same owner state (about 120 µs per build).
-            var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
             int shotExertWarcries = !exertedAttack ? 0 : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
             double returnMore = contact.Phase > 0 ? shot.ReturnMultiplier : 1;
@@ -1525,11 +1530,11 @@ public static partial class Game
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool twiceCritical = false;
-            bool critical = CanCritTarget(target, player, at)
+            bool critical = explosiveCritical ?? (CanCritTarget(target, player, at)
                 && RollCriticalStrikeCore(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical,
                     shot.SkillStats, attack: !shot.Spell, spell: shot.Spell, shot.CriticalRoll, player,
                     forced: false, random: null, shot.FinalSpellRepeat)
-                && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
+                && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom)));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage, lightningLuck);
             int sourceMultiplier = CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage, Player);
@@ -1560,7 +1565,7 @@ public static partial class Game
                 random, trapOrMine: shot.FromTrapOrMine,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
-            if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
+            if (critical && explosiveCritical is null) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
             if (monsterBlocked)
             {
                 if (damage > 0)
@@ -1808,11 +1813,11 @@ public static partial class Game
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, maimPhysicalTaken, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault);
-            if (!immune && hit.Value.Life == 0 && shot.Ignite.CanIgnite(rolled))
-                KillIgnitedLocked(Player, target, shot.Ignite, critical, at, playerIgnite: shot.ActualCaster is null,
+            if (!immune && hit.Value.Life == 0 && (explosiveIgniteCritical is not null ? shot.Ignite.Seconds > 0 : shot.Ignite.CanIgnite(rolled)))
+                KillIgnitedLocked(Player, target, shot.Ignite, explosiveIgniteCritical ?? critical, at, playerIgnite: shot.ActualCaster is null,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
-            if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
-                IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
+            if (!immune && hit.Value.Life > 0 && (explosiveIgniteCritical is not null ? shot.Ignite.Seconds > 0 : shot.Ignite.CanIgnite(rolled)))
+                IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, explosiveIgniteCritical ?? critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed,
