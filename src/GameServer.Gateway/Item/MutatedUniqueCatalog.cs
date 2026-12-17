@@ -23,9 +23,9 @@ public static class MutatedUniqueCatalog
             ? [.. pairs.Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>().Distinct()]
             : [];
 
-    /// <summary>A unique explicit modifier slot that has Foulborn counterparts: the item mod index, the original mod
-    /// Id on the generated unique, and the Foulborn replacement mods that may take that slot.</summary>
-    public sealed record FoulbornSlot(int Index, string OriginalId, IReadOnlyList<ModCatalog.Mod> Options);
+    /// <summary>A unique explicit modifier slot that has Foulborn counterparts: the item mod index and the Foulborn
+    /// replacement mods that may take that slot.</summary>
+    public sealed record FoulbornSlot(int Index, IReadOnlyList<ModCatalog.Mod> Options);
 
     /// <summary>The explicit slots of <paramref name="uniqueItem"/> that have Foulborn counterparts, in item mod order.
     /// Each original goes to the explicit with its exact Id, else to one with the same stats in the same order (a
@@ -55,7 +55,7 @@ public static class MutatedUniqueCatalog
         }
         return [.. bySlot.Where(s => s.Value.Count > 0)
             .OrderBy(s => s.Key)
-            .Select(s => new FoulbornSlot(s.Key, explicits.First(e => e.Index == s.Key).Mod.Id, s.Value))];
+            .Select(s => new FoulbornSlot(s.Key, s.Value))];
     }
 
     /// <summary>Replaces up to <paramref name="count"/> of <paramref name="uniqueItem"/>'s explicit modifiers with their own

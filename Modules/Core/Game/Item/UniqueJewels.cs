@@ -17,12 +17,15 @@ public static partial class Game
             mods.Add(new ItemMod(ModSection.Explicit, mod.Hash, values));
         }
         if (mods.Count == 0) return null;
+        ushort? visual = GameDataCatalog.UniqueItemVisualIdentity(entry.Name, baseType.Id) is { Length: > 0 } identity
+            ? Items.Visual(identity) : null;
+        visual ??= UniqueJewelVisuals.Of(entry.Name);
         return ItemCatalog.Create(baseType) with
         {
             Rarity = ItemRarity.Unique,
             Corrupted = entry.Corrupted,
             ItemLevel = (byte)Math.Clamp(entry.Level, 1, 100),
-            VisualIdentity = UniqueJewelVisuals.Of(entry.Name) ?? baseType.VisualIdentity,
+            VisualIdentity = visual ?? baseType.VisualIdentity,
             NameWords = RadiusJewelCatalogue.WordHash(entry.Name, "data") is uint word ? [word] : [],
             Mods = mods,
         };

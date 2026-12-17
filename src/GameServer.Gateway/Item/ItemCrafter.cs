@@ -53,7 +53,7 @@ public static class ItemCrafter
         string folder = "data") => Catalog(items, rolls, bench, descriptions, null, folder);
 
     /// <summary>The catalog with the selectable uniques added (the "unique" lines). Passing no UniqueCatalog keeps the
-    /// older output unchanged.</summary>
+    /// older output's lines (additive mod fields, such as unscalable and scalable, still appear).</summary>
     public static IEnumerable<JsonObject> Catalog(ItemCatalog items, ItemRolls rolls, BenchCrafting bench, StatDescriptions descriptions,
         UniqueCatalog? uniques, string folder = "data")
     {
@@ -142,12 +142,14 @@ public static class ItemCrafter
             {
                 foreach (var (selectable, resolved) in uniques.Selectable(definition))
                 {
-                    var template = uniques.Create(resolved, new Random(0));
+                    var templateRandom = new Random(0);
+                    var resolvedForTemplate = uniques.ResolveVariant(resolved, templateRandom);
+                    var template = uniques.Create(resolvedForTemplate, templateRandom);
                     if (template is null || items.ByHash(template.TypeHash) is not { } type) continue;
                     if (!seen.Add(selectable + "\u0000" + type.Id)) continue;
                     var roll = uniques.RollsOf(template);
-                    var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolved.Name, items.Mods).ToDictionary(s => s.Index);
-                    var rollPools = uniques.RollPools(resolved);
+                    var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolvedForTemplate.Name, items.Mods).ToDictionary(s => s.Index);
+                    var rollPools = uniques.RollPools(resolvedForTemplate);
                     var rollLines = new JsonArray();
                     foreach (var pool in rollPools)
                     {
@@ -182,8 +184,13 @@ public static class ItemCrafter
                             if (option.Label is not null) optionLine["label"] = option.Label;
                             options.Add(optionLine);
                         }
-                        var rollLine = new JsonObject();
+                        var rollLine = new JsonObject
+                        {
+                            ["section"] = pool.Section.ToString().ToLowerInvariant(),
+                            ["count"] = pool.Count,
+                        };
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
+                        if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
                         rollLine["options"] = options;
                         rollLines.Add(rollLine);
                     }
@@ -239,6 +246,8 @@ public static class ItemCrafter
                     var states = new JsonArray();
                     if (template.Corrupted) states.Add(JsonValue.Create("corrupted"));
                     if (template.Mirrored) states.Add(JsonValue.Create("mirrored"));
+                    if (template.Synthesised) states.Add(JsonValue.Create("synthesised"));
+                    if (template.Split) states.Add(JsonValue.Create("split"));
                     foreach (var influence in Influences)
                         if ((template.Influences & influence) != 0) states.Add(JsonValue.Create(influence.ToString().ToLowerInvariant()));
                     var uniqueLine = new JsonObject
@@ -250,7 +259,7 @@ public static class ItemCrafter
                         ["itemLevel"] = template.ItemLevel,
                         ["states"] = states,
                         ["fractured"] = template.FracturedCount,
-                        ["volatile"] = CanVolatileCorrupt(items, template),
+                        ["volatile"] = GameEvents.ResolveItemVolatileCorruptionAccepted(items, template) ?? false,
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
@@ -488,10 +497,17 @@ public static class ItemCrafter
         return names;
     }
 
-    /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md).</summary>
+    /// <summary>What a tool sends with /item_give (one JSON object, Agents/docs/dev/item-crafter.md). Unique and
+    /// Foulborn are init properties rather than positional parameters to keep the original compiled constructor.</summary>
     public sealed record Spec(string Base, string? Rarity = null, int? ItemLevel = null, int? Quality = null, bool Identified = true,
         IReadOnlyList<string>? States = null, int Fractured = 0, IReadOnlyList<uint>? Name = null, string? Sockets = null,
-        IReadOnlyList<SpecMod>? Mods = null, string? Unique = null, bool? Foulborn = null);
+        IReadOnlyList<SpecMod>? Mods = null)
+    {
+        /// <summary>Creates an authentic unique instead of a normal item (<see cref="UniqueCatalog.Find"/> name).</summary>
+        public string? Unique { get; init; }
+        /// <summary>Marks the created unique Foulborn (the unique must have a Foulborn version).</summary>
+        public bool? Foulborn { get; init; }
+    }
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -521,6 +537,13 @@ public static class ItemCrafter
         List<ItemMod> mods;
         if (!string.IsNullOrWhiteSpace(spec.Unique))
         {
+            if (spec.Rarity is { } uniqueRarityText)
+            {
+                if (!Enum.TryParse(uniqueRarityText, true, out ItemRarity requestedRarity) || !Enum.IsDefined(requestedRarity))
+                { error = $"no rarity {uniqueRarityText}"; return null; }
+                if (requestedRarity != ItemRarity.Unique)
+                { error = $"\"{spec.Unique}\" is a unique; rarity {uniqueRarityText} does not apply"; return null; }
+            }
             uniques ??= new UniqueCatalog(items, "data", rolls);
             var definition = string.IsNullOrWhiteSpace(spec.Base) ? uniques.Find(spec.Unique) : uniques.Find(spec.Unique, spec.Base);
             if (definition is null)
@@ -528,18 +551,17 @@ public static class ItemCrafter
                 error = string.IsNullOrWhiteSpace(spec.Base) ? $"No unique \"{spec.Unique}\"" : $"No unique \"{spec.Unique}\" on base \"{spec.Base}\"";
                 return null;
             }
-            if (uniques.Create(definition, random) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
+            if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
+            { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
+            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
+            int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);
+            var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
+            if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
             { error = $"{spec.Unique} could not be created"; return null; }
             type = uniqueType;
-            int uniqueLevel = Math.Clamp(spec.ItemLevel ?? created.ItemLevel, 1, 100);
-            item = created with
-            {
-                ItemLevel = (byte)uniqueLevel,
-                Quality = (byte)Math.Clamp(spec.Quality ?? created.Quality, 0, 100),
-                Identified = spec.Identified,
-            };
+            item = created with { Identified = spec.Identified };
             if (spec.Mods is null) mods = [.. item.Mods];
-            else if (!TryBuildMods(items, spec.Mods, random, out mods, out error)) return null;
+            else if (!TryBuildMods(items, spec.Mods, random, out mods, out error, createdDefinition)) return null;
             item = item with
             {
                 Mods = mods,
@@ -548,7 +570,7 @@ public static class ItemCrafter
                     : item.FracturedCount,
                 Foulborn = item.Foulborn || spec.Foulborn == true,
             };
-            if (spec.Mods is not null && spec.Sockets is null && uniques.RollPools(definition).Count > 0)
+            if (spec.Mods is not null && spec.Sockets is null)
                 item = UniqueCatalog.WithUniqueSockets(item, uniqueType, items, random);
         }
         else
@@ -651,34 +673,20 @@ public static class ItemCrafter
         return result;
     }
 
-    static bool TryBuildMods(ItemCatalog items, IReadOnlyList<SpecMod>? specs, Random random, out List<ItemMod> mods, out string? error)
+    static bool TryBuildMods(ItemCatalog items, IReadOnlyList<SpecMod>? specs, Random random, out List<ItemMod> mods, out string? error,
+        UniqueCatalog.Definition? unique = null)
     {
         mods = [];
         error = null;
         foreach (var m in specs ?? [])
         {
             if (items.Mods.ById(m.Id) is not { } mod) { error = $"No mod \"{m.Id}\" in Mods.dat"; return false; }
-            var section = mod.DefaultSection;
+            var section = unique is null ? mod.DefaultSection : UniqueCatalog.DefaultSectionOf(unique, mod);
             if (m.Section is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return false; }
-            mods.Add(mod.With(section, m.Values ?? [], random));
+            mods.Add(unique is null
+                ? mod.With(section, m.Values ?? [], random)
+                : UniqueCatalog.RollOwn(mod, section, m.Values ?? [], random, stat => UniqueCatalog.RollOf(unique, mod, section, stat)));
         }
-        return true;
-    }
-
-    /// <summary>Whether a Volatile Vaal Orb accepts this item: a unique equipment item (or one that can be modified while
-    /// corrupted, such as Hands of the High Templar), not mirrored, vestigial, unidentified, a gem, flask, tincture, map,
-    /// jewel or an unmodifiable/uncorruptible base. Shared by the orb and the catalog's "volatile" flag.</summary>
-    public static bool CanVolatileCorrupt(ItemCatalog catalog, Item item)
-    {
-        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
-        // currency (poewiki "Corrupted", "Modifying corrupted items").
-        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
-            || item.Vestigial || !item.Identified
-            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
-            || !item.Components.Contains("Mods")
-            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
-            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
-            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return false;
         return true;
     }
 

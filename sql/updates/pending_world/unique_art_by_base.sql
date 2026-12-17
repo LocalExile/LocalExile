@@ -1,7 +1,7 @@
 -- Uniques with art per base: UniqueStashLayout has one row per art but no base, so by name alone every base got the last
 -- row's art. Precursor's Emblem art is coloured by attribute (red Strength, green Dexterity, blue Intelligence), as on
 -- Ahkeli's, Uzaza's and Putembo's rings. Grand Spectrum has three arts per colour; which variant has which is not known,
--- so all use the third set, the one Cobalt already had.
+-- so each base uses one of its colour's third set (UniqueJewel168 red, 169 green, 170 blue).
 INSERT INTO unique_item_identities (name,base_type,visual_identity) VALUES
 ('Precursor''s Emblem','Metadata/Items/Rings/Ring7','UniqueRing54a'),
 ('Precursor''s Emblem','Metadata/Items/Rings/Ring6','UniqueRing54b'),

@@ -2,25 +2,30 @@ using GameServer.Core.Protocol.Instance;
 
 public sealed partial class UniqueCatalog
 {
-    /// <summary>One option of a random modifier pool: the mod, its draw weight and, when the mod's wording cannot name
-    /// the choice, a label (a passive's or keystone's name). <paramref name="Values"/> pins the option's values when
-    /// one mod stands for many choices (Forbidden jewels, Impossible Escape).</summary>
-    public sealed record RollOption(ModCatalog.Mod Mod, int Weight = 1, string? Label = null, int[]? Values = null);
+    /// <summary>One option of a random modifier pool: the mod, its draw weight (a real number: the Forbidden jewel
+    /// pools share each class's weight equally among its notables) and, when the mod's wording cannot name the choice,
+    /// a label (a passive's or keystone's name). <paramref name="Values"/> pins the option's values when one mod stands
+    /// for many choices (Forbidden jewels, Impossible Escape).</summary>
+    public sealed record RollOption(ModCatalog.Mod Mod, double Weight = 1, string? Label = null, int[]? Values = null);
 
     /// <summary>A random modifier pool a unique draws <paramref name="Count"/> distinct entries from, optionally
-    /// keeping entries apart by <paramref name="Distinct"/> ("family" or "stats").</summary>
+    /// keeping entries apart by <paramref name="Distinct"/> ("family" or "stats"). <see cref="ExcludeExisting"/> means
+    /// options already on the item (fixed mods and earlier pools' draws) cannot be drawn again.</summary>
     public sealed record RollPool(ModSection Section, int Count, IReadOnlyList<RollOption> Options, string? Distinct = null)
     {
         internal RollSource Source { get; init; }
+        public bool ExcludeExisting { get; init; }
     }
 
     internal enum RollSource { RollGroup, GrandSpectrum, ThatWhichWasTaken, RationalDoctrine, MilitantFaith, CorruptedImplicit, Forbidden, Impossible }
 
     /// <summary>The random modifier pools of <paramref name="definition"/>, in the order <see cref="Create(Definition, Random)"/>
-    /// draws them. Empty when the unique's modifiers are all fixed (named <c>Variants</c> are separate lines).</summary>
+    /// draws them. Empty when the unique's modifiers are all fixed (named <c>Variants</c> are separate lines). Pools draw
+    /// <see cref="RollPool.Count"/> distinct options without replacement; <see cref="RollPool.ExcludeExisting"/> skips
+    /// options already on the item (fixed mods and earlier pools' draws).</summary>
     public IReadOnlyList<RollPool> RollPools(Definition definition)
     {
-        definition = ResolveNamedVariant(definition);
+        definition = ResolveVariant(definition);
         var pools = new List<RollPool>();
         if (definition.Name == "Impossible Escape")
         {
@@ -77,7 +82,7 @@ public sealed partial class UniqueCatalog
                     && mod.Stats[0].Id is Stat.UniqueJewelGrantsNotableHashPart1 or Stat.UniqueJewelGrantsNotableHashPart2) is { } mod)
             {
                 var options = ForbiddenJewels.RollOptions(variant)
-                    .Select(option => new RollOption(mod, Label: option.Name, Values: [option.Graph])).ToArray();
+                    .Select(option => new RollOption(mod, option.Weight, Label: option.Name, Values: [option.Graph])).ToArray();
                 if (options.Length > 0)
                     pools.Add(new RollPool(ModSection.Explicit, 1, options) { Source = RollSource.Forbidden });
             }
@@ -90,15 +95,6 @@ public sealed partial class UniqueCatalog
                     { Source = RollSource.RationalDoctrine });
         }
         return pools;
-    }
-
-    Definition ResolveNamedVariant(Definition definition)
-    {
-        if (definition.Variants is not { Length: > 0 } variants || definition.CreationVariant is not { } wanted) return definition;
-        if (variants.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is not { } selected) return definition;
-        var variantMods = variants.SelectMany(v => v.Mods).ToHashSet(StringComparer.Ordinal);
-        return definition with { BaseTypeId = selected.BaseTypeId ?? definition.BaseTypeId,
-            Mods = [.. definition.Mods.Where(id => !variantMods.Contains(id)), .. selected.Mods] };
     }
 
     IEnumerable<RollPool> RollGroupPools(Definition definition)
@@ -115,7 +111,7 @@ public sealed partial class UniqueCatalog
                 if (items.Mods.ById(group.Options[i]) is { } mod)
                     options.Add(new RollOption(mod, weight));
             }
-            yield return new RollPool(group.Section, count, options) { Source = RollSource.RollGroup };
+            yield return new RollPool(group.Section, count, options) { Source = RollSource.RollGroup, ExcludeExisting = true };
         }
     }
 

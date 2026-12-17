@@ -124,19 +124,39 @@ public static class ForbiddenJewels
     }
 
     /// <summary>Every notable the jewel for <paramref name="variant"/> (a class, "Uber", "Uber" and a class, or null for
-    /// any class) can roll, with the notable's name.</summary>
-    public static IReadOnlyList<(int Graph, string Name)> RollOptions(string? variant)
+    /// any class) can roll, with the notable's name and relative draw weight. A class-specific jewel weights every
+    /// notable equally; without a class each class has equal total weight (class picked uniformly, then a notable in
+    /// it uniformly), so an option's weight is 1/classSize summed over classes that hold its graph.</summary>
+    public static IReadOnlyList<(int Graph, string Name, double Weight)> RollOptions(string? variant)
     {
         bool uber = false;
         string? className = null;
         if (variant is not null) uber = IsUberVariant(variant, out className);
         var notables = uber ? uberByClass : byClass;
-        var result = new List<(int Graph, string Name)>();
-        var seen = new HashSet<int>();
-        foreach (string cls in ClassesFor(notables, uber ? className : variant))
+        var classes = ClassesFor(notables, uber ? className : variant).Where(cls => notables[cls].Count > 0).ToArray();
+        var result = new List<(int Graph, string Name, double Weight)>();
+        var indexOf = new Dictionary<int, int>();
+        var weights = new List<double>();
+        foreach (string cls in classes)
+        {
+            int count = notables[cls].Count;
+            var seen = new HashSet<int>();
             foreach (int graph in notables[cls])
-                if (seen.Add(graph))
-                    result.Add((graph, nameOf.GetValueOrDefault(graph, graph.ToString())));
+            {
+                if (!seen.Add(graph)) continue;
+                double weight = classes.Length <= 1 ? 1.0 : 1.0 / count;
+                if (!indexOf.TryGetValue(graph, out int at))
+                {
+                    indexOf[graph] = result.Count;
+                    result.Add((graph, nameOf.GetValueOrDefault(graph, graph.ToString()), 0));
+                    weights.Add(0);
+                    at = weights.Count - 1;
+                }
+                weights[at] += weight;
+            }
+        }
+        for (int i = 0; i < result.Count; i++)
+            result[i] = result[i] with { Weight = weights[i] };
         return result;
     }
 

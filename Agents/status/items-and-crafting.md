@@ -28,7 +28,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
-  flagged.
+  flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -53,8 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
   as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
-  The item crafter catalog exposes selectable uniques and their mods, and `/item_give` can create a named unique.
-  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption"; [item crafter](../docs/dev/item-crafter.md).
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
 
