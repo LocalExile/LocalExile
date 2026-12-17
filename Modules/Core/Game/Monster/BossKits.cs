@@ -1696,6 +1696,11 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, projectile),
             };
         }
+        if (effect == MercenarySlicingWind)
+        {
+            int radius = SkillArea.Radius(22, Get, spell: false);
+            return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, StationaryAttack = true };
+        }
         if (effect == BoarBanditReaveEffect)
         {
             int radius = SkillArea.Radius(22, Get, spell: false);

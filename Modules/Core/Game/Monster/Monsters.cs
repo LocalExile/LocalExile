@@ -4239,6 +4239,12 @@ public static partial class Game
             await MonsterSlamOrHammerContact(player, id, m, a, action, actionType, areaAim, seq);
             return false;
         }
+        if (a.Effect == MercenarySlicingWind)
+        {
+            await MonsterAreaHit(player, id, m, a, action, beamAim,
+                a.AreaRadius * m.Effects.AreaScaleFactor, seq, reaveFrom: beamOrigin);
+            return false;
+        }
         if (a.AreaRadius > 0 && !area)
         {
             if (a.Effect == MercenaryVaalReapEffect)
@@ -4412,6 +4418,7 @@ public static partial class Game
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
 
+    internal const int MercenarySlicingWind = 5920;
     static async Task DeployShadeChains(Player player, uint id, SpawnedMonster boss, (int X, int Y) at)
     {
         const string art = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Grave_Trough/chain_rune.ao";
@@ -5239,10 +5246,14 @@ public static partial class Game
         int reaveStages = 0, reaveCap = 0;
         if (reaveFrom is { } from)
         {
-            var stats = GolemData.Skill(SkillsFor(player), BoarBanditReaveEffect, m.Level).Stats;
-            reaveStages = MonsterReaveStages(m, now);
-            reaveCap = ReaveCap(key => stats.GetValueOrDefault(key));
-            double moreArea = 1 + stats.GetValueOrDefault(Stat.ReaveAreaOfEffectPlusPctFinalPerStage) * reaveStages / 100d;
+            double moreArea = 1;
+            if (a.Effect == BoarBanditReaveEffect)
+            {
+                var stats = GolemData.Skill(SkillsFor(player), BoarBanditReaveEffect, m.Level).Stats;
+                reaveStages = MonsterReaveStages(m, now);
+                reaveCap = ReaveCap(key => stats.GetValueOrDefault(key));
+                moreArea += stats.GetValueOrDefault(Stat.ReaveAreaOfEffectPlusPctFinalPerStage) * reaveStages / 100d;
+            }
             reave = ReaveArea(from, aim, (int)Math.Floor(radius * Math.Sqrt(Math.Max(0, moreArea))), 0, 0);
         }
         var start = pathFrom ?? aim;
