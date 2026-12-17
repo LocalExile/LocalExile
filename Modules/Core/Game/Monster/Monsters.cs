@@ -6388,6 +6388,12 @@ public static partial class Game
                 hitDebuffs = hitDebuffs is null ? [exposure] : [.. hitDebuffs, exposure];
             }
         }
+        if (!blocked && !damageSuppressed && life > 0)
+        {
+            long ashChance = m.Effects[Stat.CoverInAshOnHitPct];
+            if (GameServer.Core.World.RandomRolls.Chance((int)Math.Clamp(ashChance, 0, 100), 100, player.IncomingHitRandom))
+                hitDebuffs = hitDebuffs is null ? [MonsterHitCoveredInAsh] : [.. hitDebuffs, MonsterHitCoveredInAsh];
+        }
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         if (meleeHit && checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
@@ -6594,6 +6600,12 @@ public static partial class Game
         [Stat.CoveredInFrostCriticalStrikeChancePlusPctFinal] = CoveredInFrostCriticalPct,
         [Stat.ColdDamageTakenPlusPct] = CoveredInFrostColdTakenPct,
     }, HitDebuffSeconds);
+    static readonly MonsterDebuffSpec MonsterHitCoveredInAsh = new(CoveredInAshBuffRow, new Dictionary<uint, int>
+    {
+        [Stat.CoveredInAshMovementSpeedPlusPctFinal] = -20,
+        [Stat.FireDamageTakenPlusPct] = CoveredInAshFireTakenPct,
+    }, HitDebuffSeconds);
+
     static readonly IReadOnlyDictionary<uint, int> MonsterHitMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
 
     const ushort PetrifiedPlayerBuffRow = 613; // BuffDefinitions[613] = petrified
