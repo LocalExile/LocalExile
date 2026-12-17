@@ -86,6 +86,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   divination buffs, degrading-speed flasks, Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks'
   own buff icons, and crit-taken / unusable-flask charge rules); Oriath explosion parity remains open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
+- The Druggery: the share of the stat of a life flask's recovery goes to the allies within 7.5 metres (other players,
+  and the golems, summons and raised minions of both) instead of its user, over time, instant and as energy shield;
+  the flask then lasts its whole time on the user, also at full life. Mana stays the user's, also where it copies to
+  life. NPC allies, hired mercenaries and totems get nothing, and the instant life of utility flasks is not shared.
+  Untested on a client: a flask used at full life.
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
   weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str

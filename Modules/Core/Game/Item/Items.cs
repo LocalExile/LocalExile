@@ -1365,7 +1365,8 @@ public static partial class Game
                         lifeStaysAtFull, manaStaysAtFull)
                     || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
                     || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
-                || CanRecoverRaisedMinionsWithFlask(player, use, local, read);
+                || CanRecoverRaisedMinionsWithFlask(player, use, local, read)
+                || use.LifePerUse > 0 && AllyFlaskShare(read) > 0;
         }
         canRecover = blockedReason is null && RecoveryTargetAvailable(Get);
         bool CurrentRecovery()

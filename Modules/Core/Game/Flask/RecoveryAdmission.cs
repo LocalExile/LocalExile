@@ -60,6 +60,8 @@ public static partial class Game
         if (use.ManaPerUse > 0)
             player.RecentEvents.Record("used_mana_flask", now);
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
+        double toAllies = use.LifePerUse > 0 ? AllyFlaskShare(character) : 0;
+        if (toAllies > 0) ShareLifeFlaskLocked(player, (byte)slot, recovery, toAllies, character, now);
         static void RaiseFlaskUseEvent(Player player, uint flaskId, string flaskKind)
         {
             if (!(EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse)) && !GameEvents.Combat.Any)
@@ -84,7 +86,7 @@ public static partial class Game
         int unreservedMana = UnreservedMana(player);
         var effectiveRecovery = recovery with
         {
-            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife,
+            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife * (1 - toAllies),
             InstantMana = character(Stat.NoManaRecovery) != 0 ? 0 : recovery.InstantMana,
         };
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
@@ -109,7 +111,7 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
-            player.EnergyShield.Gain(recovery.InstantLife, Math.Min(EnergyShieldRecoveryCeiling(player, character),
+            player.EnergyShield.Gain(recovery.InstantLife * (1 - toAllies), Math.Min(EnergyShieldRecoveryCeiling(player, character),
                 EnergyShieldGainCeiling(player)));
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
@@ -140,9 +142,12 @@ public static partial class Game
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
             player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
-                LifeStays: recovery.LifeStaysAtFull)
-                { ItemId = flask.Id });
+                LifeStays: recovery.LifeStaysAtFull || toAllies > 0)
+                { ItemId = flask.Id, LifeShare = 1 - toAllies });
         var effects = Flasks.RecoveryEffects(recovery, (byte)slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow, flask.Id);
+        // The part on its user lasts its whole time, also at full life (poewiki, The Druggery).
+        if (toAllies > 0 && effects.FindIndex(static effect => effect.LifePerSecond > 0) is >= 0 and var sharedEffect)
+            effects[sharedEffect] = effects[sharedEffect] with { LifeShare = 1 - toAllies, LifeStays = true };
         int recoveryAtEnd = local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration);
         if (recoveryAtEnd > 0 && effects.FindIndex(static effect => effect.LifePerSecond > 0) is >= 0 and var lifeEffect)
             effects[lifeEffect] = effects[lifeEffect] with { RecoverLifeAtEndPct = recoveryAtEnd };
@@ -169,7 +174,7 @@ public static partial class Game
         bool withDuration = Environment.GetEnvironmentVariable("Game_FLASK_BUFF_DURATION") != "0";
         foreach (var effect in effects)
         {
-            uint perMinute = (uint)Math.Round((effect.LifePerSecond + effect.ManaPerSecond) * 60);
+            uint perMinute = (uint)Math.Round((effect.LifePerSecond * effect.LifeShare + effect.ManaPerSecond) * 60);
             double duration = effect.Ends - effect.Started;
             if (FlaskBuffs)
             {
