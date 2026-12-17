@@ -1039,10 +1039,7 @@ public static partial class Game
         return true;
     }
 
-    static bool StillWornActive(Player player, WornGrantedSkills.Grant grant)
-    {
-        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        return WornGrantedSkillOwner(player).StillWorn(grant, ItemsOf(player).EquipmentSnapshot(),
-            inactive is { Count: > 0 } ? item => !inactive.Contains(item.Id) : null);
-    }
+    static bool StillWornActive(Player player, WornGrantedSkills.Grant grant) =>
+        WornGrantedSkillOwner(player).StillWorn(grant, ItemsOf(player).EquipmentSnapshot(),
+            ActiveItemFilter(InactiveItems.GetValueOrDefault(CharacterName(player))));
 }

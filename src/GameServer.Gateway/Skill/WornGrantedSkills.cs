@@ -125,8 +125,19 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
         return result;
     }
 
-    bool ReflectsOtherRing(Item item) =>
-        item.Mods.Any(m => mods.ByHash(m.Hash)?.Stats.Any(s => s.Id == Stat.LocalRingDuplicateOtherRing) == true);
+    bool ReflectsOtherRing(Item item)
+    {
+        var itemMods = item.Mods;
+        for (int i = 0; i < itemMods.Count; i++)
+        {
+            if (mods.ByHash(itemMods[i].Hash) is not { } mod) continue;
+            var stats = mod.Stats;
+            for (int j = 0; j < stats.Count; j++)
+                if (stats[j].Id == Stat.LocalRingDuplicateOtherRing)
+                    return true;
+        }
+        return false;
+    }
 
     /// <summary>Whether this exact host/mod/GEPL source is still on the supplied equipment snapshot.</summary>
     public bool StillWorn(Grant grant, IReadOnlyList<(byte Row, InventoryItem Item)> equipment) =>
