@@ -142,7 +142,8 @@ public static class GameDataCatalog
                     Variants = variants[key].Any() ? [.. variants[key].Select(v => new UniqueCatalog.Variant(
                         Text(v, "variant"), v["variant_base_type"] as string,
                         [.. variantMods[Key(v, "name", "base_type", "variant")].Select(m => Text(m, "mod"))],
-                        (int)Int(v, "weight")))] : null };
+                        (int)Int(v, "weight")) { VisualIdentityId = v.GetValueOrDefault("visual_identity") as string,
+                            Influences = v.ContainsKey("influences") ? (ItemInfluence?)IntOrNull(v, "influences") : null })] : null };
         })];
     }
 

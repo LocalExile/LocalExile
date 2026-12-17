@@ -472,7 +472,7 @@ public sealed class ItemDrops
         bool KnownUnique(string name)
         {
             if (uniques is null) return true;
-            uniqueKeys ??= [.. uniques.All.Select(d => UniqueCatalog.NameKey(d.Name))];
+            uniqueKeys ??= [.. uniques.All.SelectMany(uniques.Selectable).Select(s => UniqueCatalog.NameKey(s.Name))];
             return uniqueKeys.Contains(UniqueCatalog.NameKey(name));
         }
         void Report(string table, IEnumerable<string> ids)
