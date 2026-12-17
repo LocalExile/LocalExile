@@ -1247,18 +1247,20 @@ public static partial class MonsterSkills
         }
     }
 
-    static async Task AbyssalCry(Player player, uint caster, SpawnedMonster monster, MonsterSkillUse use)
+    static async Task AbyssalCry(Player player, uint caster, SpawnedMonster monster, MonsterSkillUse use, bool mercenary = false)
     {
         double now = AreaTime(player);
         var origin = monster.Walk.Position(now);
         double radius = SkillArea.Radius(38, use.Stats.GetValueOrDefault, spell: false);
         var targets = CampaignBossHelpers.ActivePlayers(player).Where(p => p.PlayerLife > 0 && !InGracePeriod(p)
-            && Dist(origin, p.Walk.Position(AreaTime(p))) <= radius).ToArray();
+            && monster.CanFight(p) && Dist(origin, p.Walk.Position(AreaTime(p))) <= radius).ToArray();
         int speed = use.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
             + use.Stats.GetValueOrDefault(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies) * targets.Length / 100;
         ushort row = BuffRows.GetValueOrDefault("abyssal_cry");
-        if (row == 0 || speed >= 0) return;
-        var modifiers = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = speed };
+        int lifePercent = mercenary ? use.Stats.GetValueOrDefault(Stat.AbyssalCryPctMaxLifeAsChaosOnDeath) : 0;
+        if (row == 0 || speed >= 0 && lifePercent <= 0) return;
+        var modifiers = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Math.Min(0, speed) };
+        if (lifePercent > 0) modifiers[Stat.AbyssalCryPctMaxLifeAsChaosOnDeath] = lifePercent;
         foreach (var target in targets)
             await AddPlayerDebuff(target, row, caster, modifiers, use.Seconds);
     }
