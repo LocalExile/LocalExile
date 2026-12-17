@@ -24,13 +24,12 @@ public static partial class MapEssences
             essences = [.. essences.Select(row => MapEssenceCatalog.Find(row) is { } e ? MapEssenceCatalog.Transform(e, random).Row : row)];
         else if (outcome == CorruptionOutcome.Add && MapEssenceCatalog.Additional(level, essences, mods, random) is { } extra)
             essences.Add(extra.Row);
-        // Crystal Resonance (3.29; the 3.30 Commensurate Corruption node) replaces the whole list with one of the
-        // essences the monster ALREADY had — an original essence, not a transformed one, keeping the original count.
-        // That is why it disables the transform-to-corrupted outcome (the farming guides recommend avoiding the node
-        // when after corrupted essences): pick from monolith.Essences, before the outcome's upgrade/transform/add, so a
-        // group-E essence transformed to the corrupted group F cannot become the one everything is replaced with.
+        // A tier upgrade keeps the essence's family, so Crystal Resonance copies the upgraded tier.
         if (mods.Get(Stat.MapEssenceRemnantConvert) > 0)
-            essences = Enumerable.Repeat(monolith.Essences[random.Next(monolith.Essences.Count)], monolith.Essences.Count).ToList();
+        {
+            var candidates = outcome == CorruptionOutcome.Upgrade ? essences : monolith.Essences;
+            essences = Enumerable.Repeat(candidates[random.Next(candidates.Count)], monolith.Essences.Count).ToList();
+        }
         return new(monolith with { Corrupted = true, ForcedRelease = outcome == CorruptionOutcome.Release
             && mods.Get(Stat.MapEssenceCorruptionCannotReleaseMonsters) <= 0, Essences = essences }, outcome);
     }
