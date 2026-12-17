@@ -1904,7 +1904,7 @@ public static partial class Game
         if (!(baseDps > 0) || DamageStats.ProhibitedOverTime(DamageType.Cold, Get)) return 0;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
