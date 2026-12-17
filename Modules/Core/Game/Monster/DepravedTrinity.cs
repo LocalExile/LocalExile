@@ -611,7 +611,7 @@ public static class DepravedTrinity
                 foreach (var minion in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                     if (!minion.Monster.Dead && Inside(minion.Monster.Walk.Position(now))) GolemTakeHitLocked(p, minion, id, boss, minionAttack, now, area: true);
                 if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(p, id, boss, attack, now, p.Walk.Position(now), boss.Walk.Position(now), false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, id, boss, attack with { AreaHit = true }, now, p.Walk.Position(now), boss.Walk.Position(now), false, p.NextActionSequence());
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, id, outcome);

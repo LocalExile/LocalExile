@@ -535,7 +535,7 @@ public static partial class MonsterSkills
     static async Task HitFrom(Player player, uint id, SpawnedMonster m, int action, ushort seq, MonsterAttack a, (int X, int Y) from, double reach)
     {
         MonsterHitOutcome? outcome = null;
-        var hit = a with { Range = reach, Use = null };
+        var hit = a with { Range = reach, Use = null, AreaHit = true };
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             if (InGracePeriod(player) || m.Dead) return null;

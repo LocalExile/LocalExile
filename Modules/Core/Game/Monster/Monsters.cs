@@ -4565,7 +4565,7 @@ public static partial class Game
                     var here = player.Walk.Position(hitNow);
                     if (!InSweptBeam(origin, here, hitFrom, hitTo, Length, HalfWidth)) return null;
                     nextPlayerHit = hitNow + HitCooldown;
-                    outcome = CommitMonsterHitLocked(player, id, m, a, hitNow, here, origin, checkRange: false, sequence: sequence);
+                    outcome = CommitMonsterHitLocked(player, id, m, a with { AreaHit = true }, hitNow, here, origin, checkRange: false, sequence: sequence);
                     return outcome?.HitPacket;
                 }, $"0x01af monster 0x{id:x} ({m.Label}) beam hit on the player") && outcome is not null)
                     await PresentMonsterHit(player, id, outcome);
@@ -4956,7 +4956,7 @@ public static partial class Game
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
             && hitOnce?.Add(player.Id) != false)
-            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
+            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id) with { AreaHit = true }, now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         if (reave is not null && (allyHit || outcome is { Blocked: false }))
             GainMonsterReaveStage(m, now, reaveStages, reaveCap);
@@ -5432,7 +5432,7 @@ public static partial class Game
         int pantheonElemTakenPct = hitRecently
             ? StatOf(Stat.ElementalDamageTakenPlusPctIfBeenHitRecently)
             : StatOf(Stat.ElementalDamageTakenPlusPctIfNotHitRecently);
-        bool isAreaHit = a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
+        bool isAreaHit = a.AreaHit || a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
         bool halfAreaDamage = isAreaHit && StatOf(Stat.TakeHalfAreaDamageFromHitPctChance) is int halfAreaChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         int areaTaken = isAreaHit ? StatOf(Stat.AreaDamageTakenFromHitsPlusPct) : 0;

@@ -715,7 +715,7 @@ public static class SettlersBosses
                 if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)))
                     GolemTakeHitLocked(target, g, sourceId, source, attack, now, area: true);
             if (target.PlayerLife == 0 || !inside(target.Walk.Position(now))) return null;
-            outcome = CommitMonsterHitLocked(target, sourceId, source, attack, now, target.Walk.Position(now),
+            outcome = CommitMonsterHitLocked(target, sourceId, source, attack with { AreaHit = true }, now, target.Walk.Position(now),
                 source.Walk.Position(now), false, target.NextActionSequence());
             return outcome?.HitPacket;
         });
