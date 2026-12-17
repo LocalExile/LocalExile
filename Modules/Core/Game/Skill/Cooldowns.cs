@@ -666,11 +666,7 @@ public static partial class Game
     internal const uint RetaliationPreventCooldownStat = Stat.RetaliationSkillKeepUseRequirementAndPreventCooldownOnUseChancePct;
     internal const uint BaseCooldownRefreshChanceStat = Stat.BaseCooldownRefreshChancePct;
 
-    static int EffectiveEnduranceCharges(Player player)
-    {
-        var charges = ChargesOf(player);
-        return charges.Converted(ChargeType.Endurance) ? 0 : charges.Effective(ChargeType.Endurance);
-    }
+    static int EffectiveEnduranceCharges(Player player) => StandardChargeCount(player, ChargeType.Endurance);
 
     internal static bool CooldownResetTriggered(Player player, int effect, ushort? skillId, Random random) =>
         CooldownResetTriggered(player, effect, skillId, random, out _);

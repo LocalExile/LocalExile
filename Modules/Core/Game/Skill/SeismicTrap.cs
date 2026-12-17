@@ -21,7 +21,7 @@ public static partial class Game
         if (interval <= 0) return 0;
         long frequency = get(Stat.SeismicTrapFrequencyPlusPct);
         if (get(Stat.ModifiersToTrapThrowSpeedApplyToSeismicTrapFrequency) != 0)
-            frequency += PlacedThrowIncrease(get, false, ChargesOf(player).Effective(ChargeType.Frenzy),
+            frequency += PlacedThrowIncrease(get, false, StandardChargeCount(player, ChargeType.Frenzy),
                 PlacedWeaponThrowSpeed(player, get, false));
         return (int)Math.Clamp(interval / Math.Max(.01, 1 + frequency / 100d), 1, int.MaxValue);
     }

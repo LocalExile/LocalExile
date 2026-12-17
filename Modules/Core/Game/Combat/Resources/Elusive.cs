@@ -183,7 +183,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (!charges.Converted(ChargeType.Power) && GameServer.Core.World.RandomRolls.Chance(
             input.LosePower, 100, rng)) charges.Spend(ChargeType.Power);
-        int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
+        int power = StandardChargeCount(player, ChargeType.Power);
         state.Started = now; state.CarriedAge = 0;
         state.NightbladeMultiplier = nightblade?.GetValueOrDefault(Stat.NightbladeElusiveGrantsCriticalStrikeMultiplierPlusToSupportedSkills);
         state.FromWitheringStep = false;
@@ -257,7 +257,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (!charges.Converted(ChargeType.Power) && GameServer.Core.World.RandomRolls.Chance(losePower, 100, AreaRng(player)))
             charges.Spend(ChargeType.Power);
-        int power = charges.Converted(ChargeType.Power) ? 0 : charges.Effective(ChargeType.Power);
+        int power = StandardChargeCount(player, ChargeType.Power);
         state.Started = now;
         state.CarriedAge = 0;
         state.NightbladeMultiplier = null;
