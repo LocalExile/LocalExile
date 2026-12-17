@@ -158,6 +158,7 @@ public sealed partial class MercenaryModule
                         {
                             if (body.Mods.Effects.Ids.Count > 0)
                                 body.SetKit(BossKits.ScaleOwnedKit(kit, body.Mods.Effects, area.Level));
+                            BindRallyingWeapon(player, body, kit, equipment, area.Level);
                             ClearMonsterKitState(body);
                         }
                         : null,
@@ -234,11 +235,16 @@ public sealed partial class MercenaryModule
             && origin.Object.Skills is { Count: > 0 } existingSkills
             && existingSkills.Any(static s => s.Id >= MercenaryActorSkills.FirstRolledSkillId);
         bool kitRolled = body.Kit.Count == 0 || body.Kit.Any(static k => k.Attack.SkillId >= MercenaryActorSkills.FirstRolledSkillId);
-        if (originRolled && kitRolled) return;
+        if (originRolled && kitRolled)
+        {
+            BindRallyingWeapon(player, body, body.Kit, equipment, level);
+            return;
+        }
 
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         var kit = MercenaryActorSkills.RemapKit(
             KitOf(player, variety, build, level, seed, equipment, rolledSkills, mapStats, body.Mods.Effects) ?? [], rolledSkills, encounter: true);
+        BindRallyingWeapon(player, body, kit, equipment, level);
         var actorSkills = WithPortalOut(player, variety, level,
             MercenaryActorSkills.Build(player, variety, level, rolledSkills, encounter: true, kit, body.Mods.Effects)) ?? [];
         if (actorSkills.Count == 0) return;
