@@ -576,6 +576,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ref readonly var sweep = ref motion[index];
             var actor = sweep.Actor;
             if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) return;
+            if (p.Phase == 0 && p.ParentId == 0 && p.CompletedChains == 0
+                && p.Profile.NativeVolley?.InitialContactTargets is { } targets && actor.Key != targets[p.VolleyIndex]) return;
             if (cells is not null && actor.Size < 0) return;
             double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
             var gap = p.Position - sweep.From;

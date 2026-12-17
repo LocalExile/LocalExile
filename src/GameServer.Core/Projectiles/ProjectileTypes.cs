@@ -143,6 +143,8 @@ public sealed record ProjectileNativeVolley
     public bool Nova { get; init; }
     /// <summary>The host's seeded direction of each projectile from the aim (random_projectile_direction, 0x141bbbd10).</summary>
     public IReadOnlyList<double>? Angles { get; init; }
+    /// <summary>Each initial flight may contact only its assigned actor until its first chain or return.</summary>
+    public IReadOnlyList<ProjectileActorKey>? InitialContactTargets { get; init; }
 
     public double Angle(int index, int count, double distance)
     {

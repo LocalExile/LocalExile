@@ -253,7 +253,7 @@ public static partial class Game
                     sequence, 0);
                 if (effect == VaalPowerSiphonEffect)
                 {
-                    if (AimVaalPowerSiphon(player, use) is not { } aimed) return null;
+                    if (AimVaalPowerSiphon(player, session, use) is not { } aimed) return null;
                     use = aimed;
                 }
                 if (use.Profile is not { CountConsumer: ProjectileCountConsumer.Primary, Count: > 1 }) return use;
@@ -383,7 +383,7 @@ public static partial class Game
                     var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null,
                         sequence: sequence, releaseDelay: delay, sacrifice: sacrifice,
                         hitAndAilmentMore: paid.PactDamageMore, playerAction: true);
-                    if (AimVaalPowerSiphon(player, use) is { } volley) session.ReleaseNow(volley);
+                    if (AimVaalPowerSiphon(player, session, use) is { } volley) session.ReleaseNow(volley);
                     attackCompleted?.Invoke();
                 });
             return Task.CompletedTask;
@@ -654,7 +654,7 @@ public static partial class Game
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
         int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
-        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null, int additionalArrows = 0)
+        bool allowDisgorge = false, bool playerAction = false, bool? placedMine = null, int additionalArrows = 0, double? capturedOverheat = null)
     {
         // additionalArrows: those this release alone fires (TakeBowArrows).
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
@@ -1051,7 +1051,7 @@ public static partial class Game
                 return new(WithOverheat(player, skillId, WithIgniteSpread(ignite, playerStats, own, spell, hand)),
                     WithOverheat(player, skillId, BleedSettings(rows, hand, Get, local, melee: false, bow: WeaponProfileFor(player, activeSet: true).Bow,
                         projectileAttack: !somaticExplosion, player: player)),
-                    WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, Get, local, projectileAttack: !somaticExplosion, player: player)));
+                    WithOverheat(overheat, PoisonSettingsFrom(rows, hand, Get, local, projectileAttack: !somaticExplosion, player: player)));
             }
         }
         if (forbiddenRite)
