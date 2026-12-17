@@ -5916,6 +5916,9 @@ public static partial class Game
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
             + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now));
+        if (StatOf(Stat.DamageTakenPlusPctOnLowLife) is int lowLifeTaken and not 0
+            && CriticalOnLowLife(player.PlayerLife, player.PlayerMaxLife, stats))
+            sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + lowLifeTaken);
         if (attackHit && StatOf(Stat.IsIntimidated) != 0)
             sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + HitDebuffTakenPct);
         if (spellHit && StatOf(Stat.SpellDamageTakenPlusPctFromBlindedEnemies) is int blindedSpell and not 0
