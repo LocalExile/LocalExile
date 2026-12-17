@@ -1721,6 +1721,7 @@ public static class BossKits
                 Get(Stat.SkillPhysicalDamagePctToConvertToFire)));
             return attack with { Ranged = true, Damage = fireDamage, Projectile = burningArrow, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, burningArrow) };
+        }
         if ((effect == MercenaryKineticBolt || IsMercenaryKineticBlast(effect))
             && catalog.Projectile(effect == MercenaryKineticBolt ? "Metadata/Projectiles/ZigZagWandProjectile"
                 : "Metadata/Projectiles/WandProjectile") is { } bolt)

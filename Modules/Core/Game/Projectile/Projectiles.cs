@@ -1980,6 +1980,20 @@ public static partial class Game
             }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
+            if (valid && value.Kind == ProjectileEventKind.Area && value.Stage == MercenaryKineticBlastStage
+                && p.Profile.ContactArea is { } cluster && p.Use.Payload is HostileProjectileOffense kineticBlast)
+            {
+                var area = Player.Area;
+                double multiplier = p.DamageMultiplier * cluster.Multiplier;
+                RainArt(value.Position, "Metadata/Effects/Spells/cluster_burst/mini.ao", 1, value.Radius);
+                Enqueue(() => ShareMercenaryKineticBlast(Player, area, kineticBlast, (x, y), value.Radius, multiplier));
+            }
+            if (value.Kind == ProjectileEventKind.Area && value.Stage == HostileVaalBurningArrowBlast
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryVaalBurningArrow } burningArrow)
+            {
+                var area = Player.Area;
+                Enqueue(() => ShareMercenaryVaalBurningArrowBlast(Player, area, burningArrow, (x, y), value.Radius));
+            }
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
                 PlaceCausticCloud(value.Position, cloud, KillLootSupport.Read(cloudShot.SkillStats));

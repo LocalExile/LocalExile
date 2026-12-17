@@ -33,8 +33,11 @@ public static partial class Game
 
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
+
     const int MercenarySpectralThrowTrap = 2859;
     internal const int MercenaryKineticBolt = 10999;
+    const string MercenaryKineticBlastStage = "mercenary kinetic blast";
+    internal static bool IsMercenaryKineticBlast(int? effect) => effect is 4601 or 4602;
 
     internal const int PoporoLightningOrbs = 6248;
 
@@ -363,6 +366,31 @@ public static partial class Game
                 {
                     ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true,
                     Delay = ProjectileRuntime.Time(.066), Interval = ProjectileRuntime.Time(.033), PlacementAttempts = 4,
+                },
+            };
+        }
+        if (IsMercenaryKineticBlast(nativeEffect))
+        {
+            bool clustering = SkillStat(Stat.KineticBlastModifiersToNumberOfProjectilesInsteadApplyToNumberOfClusters) != 0;
+            int boltBursts = SkillStat(Stat.ClusterBurstSpawnAmount);
+            double radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: false)
+                * effects.AreaScaleFactor;
+            double offset = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), SkillStat, spell: false)
+                * effects.AreaScaleFactor;
+            System.Diagnostics.Debug.Assert(boltBursts > 0 && radius > 0 && offset > 0);
+            profile = profile with
+            {
+                Count = clustering ? 1 : profile.Count,
+                CannotSplit = clustering,
+                ContactAreaReplacesDirectContact = false,
+                ContactArea = new(MercenaryKineticBlastStage, radius,
+                    Math.Clamp(boltBursts + (clustering ? count - 1 : 0), 1, 256), offset,
+                    DamageFactor(SkillStat(Stat.ActiveSkillAreaDamagePlusPctFinal)))
+                {
+                    ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true, UpdateTimer = true,
+                    Delay = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterDelaySeconds),
+                    Interval = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterIntervalSeconds),
+                    PlacementAttempts = GatewayProjectileSkillProfiles.ClusterPlacementAttempts,
                 },
             };
         }
@@ -1122,6 +1150,16 @@ public static partial class Game
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 
+    static async Task ShareMercenaryKineticBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
+        (int X, int Y) centre, double radius, double multiplier)
+    {
+        if (!ReferenceEquals(firingView.Area, area)) return;
+        var attack = shot.Attack with { AreaRadius = radius, Projectile = null, Damage = shot.Attack.Damage.Scale(multiplier) };
+        HashSet<uint> hit = [];
+        foreach (var peer in AreaPlayers(firingView).Where(peer => !ReferenceEquals(peer, firingView)).ToArray())
+            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence, hitOnce: hit);
+    }
+
     static async Task ShareMercenaryVaalBurningArrowBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
         (int X, int Y) centre, double radius)
     {
@@ -1213,6 +1251,8 @@ public static partial class Game
             Damage = damage.Scale(multiplier),
             Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
+            AreaRadius = contact.Stage == MercenaryKineticBlastStage && contact.Projectile.Profile.ContactArea is { } blast
+                ? blast.Radius : shot.Attack.AreaRadius,
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
             ProjectileContact = !contact.IsArea,
         };
