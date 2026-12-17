@@ -685,6 +685,7 @@ public static partial class Game
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
+        if (actorSource && !reflectedPhysical) ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
                 - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0)

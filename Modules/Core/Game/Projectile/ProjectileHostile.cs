@@ -968,7 +968,7 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
-        if (!shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
+        if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -1082,6 +1082,7 @@ public static partial class Game
 public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Monster, MonsterAttack Attack, int Action, string Label)
 {
     public uint? ExcludedReceiver { get; init; }
+    public uint? ExcludedTargetId { get; init; }
     public DamagePacket? AreaDamage { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }

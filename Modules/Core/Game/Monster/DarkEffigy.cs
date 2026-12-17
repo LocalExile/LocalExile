@@ -124,6 +124,7 @@ public static partial class Game
     {
         if (!source.Hostile || !DarkEffigyCurrent(effigy, now)) return false;
         var player = effigy.Owner;
+        ApplyMercenaryStrikeContact(player, attacker, source, attack, effigy.Id, effigy.Body.Walk.Position(now), now);
         var random = player.IncomingHitRandom;
         var body = effigy.Body;
         if (FriendlyCastShieldBlocksLocked(player, source, body.Walk.Position(now), now)) return false;

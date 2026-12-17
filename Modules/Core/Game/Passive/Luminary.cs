@@ -782,6 +782,7 @@ public static partial class Game
                 return false;
             }
         }
+        ApplyMercenaryStrikeContact(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now);
         var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
             random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
