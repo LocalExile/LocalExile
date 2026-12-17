@@ -116,7 +116,7 @@ public static partial class Game
         return MonsterModHit(source, rolled, target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
-            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack, now));
     }
 
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the

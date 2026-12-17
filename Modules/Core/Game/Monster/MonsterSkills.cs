@@ -1022,6 +1022,12 @@ public static partial class MonsterSkills
                     }, null);
                 else if (a.Effect == 4885)
                     await AbyssalCry(player, id, m, use);
+                else if (a.Effect == MercenaryBattlemagesCry)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        ApplyMercenaryBattlemagesCry(player, id, m, use);
+                        return null;
+                    });
                 else if (IsCastProximityShield(a.Effect))
                     await SendMonsterAction(player, id, m, action, () =>
                     {
@@ -1713,6 +1719,24 @@ public static partial class MonsterSkills
             if (buffs.Active[i] is var buff && buff.Effect == effect && now < buff.Until)
                 return buff.Stats;
         return null;
+    }
+
+    static void ApplyMercenaryBattlemagesCry(Player player, uint id, SpawnedMonster source, MonsterSkillUse use)
+    {
+        double now = AreaTime(player);
+        if (MonsterDamageSuppressed(source, now)) return;
+        var own = GolemData.Skill(SkillsFor(player), MercenaryBattlemagesCry, source.Level).Stats;
+        int Get(uint stat) => own.GetValueOrDefault(stat);
+        int radius = MercenaryWarcryRadius(source, Get);
+        int power = MercenaryEnemyWarcryPower(player, source, now, source.Walk.Position(now), radius);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get);
+        double buffEffect = Math.Max(0, 1 + (source.Effects[Stat.WarcryBuffEffectPlusPct]
+            + source.Effects[Stat.BattlemagesCryBuffEffectPlusPct] + Get(Stat.SkillBuffEffectPlusPct)) / 100d);
+        if (seconds <= 0 || WarcryBuffStats("BattlemagesCry", power, buffEffect, Get) is not { } stats) return;
+        ApplyBuff(player, id, source, id, use with
+        {
+            BuffRow = BattlemagesCryBuffRow, Seconds = seconds, Stats = stats.ToDictionary(stat => stat.Key, stat => stat.Value),
+        }, MercenaryBattlemagesCry);
     }
 
     static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)

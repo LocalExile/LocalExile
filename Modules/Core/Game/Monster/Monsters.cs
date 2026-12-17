@@ -5789,7 +5789,7 @@ public static partial class Game
             ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom)
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
                 ActorScale.Saturate(lightningRolls), unlucky);
-        int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
+        int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a, now);
         long increasedMonsterCrit = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
         if (spellHit) increasedMonsterCrit += m.Effects[Stat.SpellCriticalStrikeChancePlusPct];
@@ -6533,10 +6533,16 @@ public static partial class Game
         };
     }
 
-    static int MonsterAttackCriticalBase(Player player, SpawnedMonster source, MonsterAttack attack) =>
-        attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
+    static int MonsterAttackCriticalBase(Player player, SpawnedMonster source, MonsterAttack attack, double now)
+    {
+        if (attack.Secondary) return 0;
+        int chance = !attack.Spell ? attack.WeaponBaseCriticalChance ?? MonsterBaseCritChancePermyriad
             : (attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0)
                 + MercenaryFrostShieldSpellCritPermyriad(source, AreaTime(player));
+        int warcry = MonsterSkills.ActiveSkillBuff(source, MercenaryBattlemagesCry, now)
+            ?.GetValueOrDefault(Stat.AdditionalBaseCriticalStrikeChance) ?? 0;
+        return ActorScale.Saturate((long)chance + warcry);
+    }
 
     static readonly IReadOnlyDictionary<uint, int> PlayerCrushedDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct };

@@ -415,7 +415,7 @@ public static partial class Game
         return MonsterModHitAgainstTarget(source, rolled, target.Life, target.MaxLife, random, out critical,
             criticalReduction, now, effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             added, () => EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus),
-            MonsterAttackCriticalBase(player, source, attack), ActorScale.Saturate(increased),
+            MonsterAttackCriticalBase(player, source, attack, now), ActorScale.Saturate(increased),
             MonsterDamageSuppressed(source, now), forceCritical: !attack.Secondary && effects[Stat.AlwaysTakeCriticalStrikes] != 0,
             criticalHitChance: hitChance);
     }
