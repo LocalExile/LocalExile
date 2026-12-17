@@ -280,6 +280,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterFirstBlow? FirstBlow { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
+    public int? WeaponBaseCriticalChance { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public int FortifyOnMeleeHitMilliseconds { get; init; }
     public int TraumaDurationMs { get; init; }

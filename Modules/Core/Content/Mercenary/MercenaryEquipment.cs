@@ -1102,6 +1102,38 @@ public static class MercenaryEquipment
         AddPerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
     }
 
+    internal static WeaponHand? DuelWeapon(SkillCatalog catalog, IReadOnlyList<Worn> equipment)
+    {
+        WeaponHand? offHand = null;
+        foreach (var worn in equipment)
+            if (worn.Slot is MercenaryGear.MainHand or MercenaryGear.OffHand
+                && Program.Items.ByHash(worn.Item.TypeHash) is { } basis
+                && BuildWeaponHand(catalog, worn.Item, basis) is { } hand)
+            {
+                if (worn.Slot == MercenaryGear.MainHand) return hand;
+                offHand = hand;
+            }
+        return offHand;
+    }
+
+    static WeaponHand? BuildWeaponHand(SkillCatalog catalog, Item item, ItemCatalog.BaseType bt)
+    {
+        if (catalog.WeaponBase(bt.Row) is not { } basis) return null;
+        var calc = ItemWeaponStats.Calculate(item, basis, Program.Items.Mods);
+        var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
+        int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
+            Program.Items.WeaponCritical(bt),
+            local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
+            local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct));
+        if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
+        int effRange = Math.Max(1, basis.Range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
+        bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);
+        bool isWand = string.Equals(bt.Class, "Wand", StringComparison.OrdinalIgnoreCase);
+        bool isTwoHand = TwoHandClasses.Contains(bt.Class);
+        return new WeaponHand(calc.Damage, calc.AttackMs, baseCrit, effRange, bt.Class,
+            isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand);
+    }
+
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
