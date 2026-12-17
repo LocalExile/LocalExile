@@ -138,9 +138,9 @@ public static partial class Game
 
     static int ReservationFighterLimit(string kind, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats) => kind switch
     {
-        "Purity" => (int)Math.Clamp(DarkMonarchLimit("Purity",
+        "Purity" => SupportedMinionLimit(DarkMonarchLimit("Purity",
             (long)GolemStat(gem.Stats, Stat.BaseNumberOfChampionsOfLightAllowed)
-            + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), 0, 200),
+            + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), gem.Stats),
         "Agony" => HeraldOfAgonyScorpionLimit(gem.Stats, playerStats),
         "SkitterFire" => GolemStat(playerStats, Stat.SummonFireSkitterbot) != 0 ? 1 : 0,   // The Arkhon's Tools
         _ => 1,

@@ -64,6 +64,24 @@ public static partial class Game
                 ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, DamageType.Lightning, percent,
                     LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius, fighter);
             }
+            if (!damageOverTime && !monster.CorpseConsumed)
+            {
+                var own = skill ?? fighter.Own;
+                int annihilation = own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
+                var rng = AreaRng(player);
+                if (annihilation > 0 && RandomRolls.Chance(annihilation, 100, rng))
+                {
+                    var element = (DamageType)rng.Next((int)DamageType.Lightning, (int)DamageType.Fire + 1);
+                    string art = element switch
+                    {
+                        DamageType.Fire => HinekoraExplosionAo,
+                        DamageType.Cold => ColdExplosionAo,
+                        _ => LightningExplosionAo,
+                    };
+                    ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, element, 10,
+                        art, "minion Annihilation explosion", KillExplosionRadius, fighter);
+                }
+            }
         }
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
         if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
@@ -277,13 +295,13 @@ public static partial class Game
                 PlayerMinions.OutputKind.Flinch, monster.FlinchUntil, monster.ActionGeneration));
         state.OutputQueue.Add(new([], $"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {hit.Life}/{monster.MaxLife}{(hit.Life == 0 ? " (dies)" : "")}",
             id, monster, PlayerMinions.OutputKind.Life));
-        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId, destroyCorpse: destroyCorpse);
+        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId, destroyCorpse: destroyCorpse, skill: playerKill && !damageOverTime ? skill : null);
     }
 
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null) =>
         CommitAcceptedKillLocked(player, victimId, monster, now, playerKill, chargeBatch, killerId: 0);
 
-    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false)
+    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false, IReadOnlyDictionary<uint, int>? skill = null)
     {
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
@@ -367,7 +385,7 @@ public static partial class Game
             QueueEquipmentKillTriggersLocked(player, monster, at);
             var explosionEquipment = CaptureKillEquipment(player, monster, at, now);
             SporeguardOnKillLocked(player, at, now);
-            ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment));
+            ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment, skill));
         }
         else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)

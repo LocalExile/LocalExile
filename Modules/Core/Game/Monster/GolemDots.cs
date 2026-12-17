@@ -80,7 +80,7 @@ public static partial class Game
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         return MinionDotTaken(minion, type, now) * MinionLinkDamageTaken(player, minion, now)
-            * GolemMeatShieldDamageFactor(minion);
+            * GolemSupportDamageTaken(player, minion, now);
     }
 
     // Campaign hazards expose a single carry per minion. Keep fractions of shifted damage

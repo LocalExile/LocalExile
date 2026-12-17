@@ -1139,10 +1139,10 @@ public static partial class Game
                 uint display = absolution ? Stat.DisplayMaxUpgradedSentinelsOfAbsolution : Stat.DisplayMaxUpgradedSentinelsOfDominance;
                 int basis = GolemStat(own, Stat.Of("base_max_number_of_vaal_" + family));
                 if (basis == 0) basis = GolemStat(own, display);
-                Publish(Stat.Of("max_number_of_vaal_" + family), ApplyDarkMonarchLimit(Math.Clamp(basis
+                Publish(Stat.Of("max_number_of_vaal_" + family), SupportedMinionLimit(ApplyDarkMonarchLimit(Math.Clamp(basis
                     + GolemStat(playerStats, Stat.Of("base_max_number_of_vaal_" + family))
                     + GolemStat(playerStats, Stat.Of("max_number_of_vaal_" + family)), 0, 200),
-                    n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"));
+                    n => GolemStat(playerStats, n), absolution ? "VaalAbsolution" : "VaalDomination"), own));
                 foreach (uint count in new[] { Stat.NumberOfActiveAbsolutionSentinels, Stat.NumberOfActiveVaalAbsolutionSentinels,
                     Stat.NumberOfDominatedMonsters, Stat.NumberOfDominatedVaalMonsters }) Publish(count, GolemStat(playerStats, count));
             }

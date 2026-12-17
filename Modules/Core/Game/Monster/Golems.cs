@@ -731,8 +731,7 @@ public static partial class Game
                         if (check.Effect == definition.Effect && check.RequirementsMet
                             && GemSkillInstanceDisabled(player, check.Effect, source, triggered: true) is null
                             && Monsters.Find(definition.Variety) is { Supported: true }
-                            && GolemCatalog.Limit(GolemStat(check.Stats, Stat.BaseNumberOfGolemsAllowed),
-                                n => GolemStat(CharacterPlayerStats(player), n)) > 0
+                            && GolemRosterLimit(check.Stats, CharacterPlayerStats(player)) > 0
                             && ++guard.Retries < MaxMinionRestoreRetries)
                         {
                             transientAbort = true;

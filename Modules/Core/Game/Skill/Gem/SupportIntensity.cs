@@ -58,7 +58,7 @@ public static partial class Game
         public int Stacks { get; private set; }
         public int Presented { get; set; }
         public int IntervalMs { get; set; }
-        public int OverloadDurationMs { get; set; }
+        public double OverloadDurationSeconds { get; set; }
         public int OverloadedStacks { get; private set; }
         public double OverloadedUntil { get; private set; }
         public int PresentedOverloadedStacks { get; set; }
@@ -72,7 +72,7 @@ public static partial class Game
 
         void RecordLoss(int lost, double at)
         {
-            if (lost <= 0 || OverloadDurationMs <= 0) return;
+            if (lost <= 0 || OverloadDurationSeconds <= 0) return;
             if (OverloadedStacks > 0 && at >= OverloadedUntil)
             {
                 OverloadedStacks = 0;
@@ -83,7 +83,7 @@ public static partial class Game
             {
                 lostForOverload -= OverloadedIntensityLossThreshold;
                 OverloadedStacks = Math.Min(OverloadedStacks + 1, OverloadedIntensityMaxStacks);
-                OverloadedUntil = Math.Max(OverloadedUntil, at + OverloadDurationMs / 1000d);
+                OverloadedUntil = Math.Max(OverloadedUntil, at + OverloadDurationSeconds);
             }
         }
 
@@ -250,11 +250,18 @@ public static partial class Game
         }
 
         state.Refresh(player, now);
+        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
+        int baseOverloadMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
+        if (baseOverloadMs > 0)
+        {
+            var playerStats = CharacterPlayerStats(player);
+            state.OverloadDurationSeconds = Math.Max(0, SkillDurationModifiers.Seconds(baseOverloadMs,
+                playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault,
+                DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff));
+        }
         int before = state.Stacks;
         state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
         if (state.Stacks == before) return;
-        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
-        state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
         PresentStats(player);
     }
 
