@@ -90,8 +90,7 @@ public static partial class Game
                 destination = clear;
             }
             sentinel.Monster.Walk.Teleport(destination.X, destination.Y, now);
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(sentinel.Id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                "Ascended Sentinel teleport", sentinel.Id, sentinel.Monster, WorldId: sentinel.Id));
+            player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(sentinel.Id, sentinel.Monster, destination, "Ascended Sentinel teleport"));
         }
         int slam = action.Ability.Effect == 6821 ? AscendedDominanceSlam : AscendedDominanceCelestialSlam;
         if (sentinel.Abilities.FirstOrDefault(a => a.Effect == slam) is { } payload)

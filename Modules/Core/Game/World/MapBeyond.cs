@@ -485,6 +485,9 @@ public static partial class MapBeyond
         double packFactor = Math.Max(0, 100 + AreaStat(player, Stat.MapBeyondDemonPackSizePlusPct)) / 100.0;
         int rawCount = rng.Next(Math.Max(1, pack.MinCount), Math.Max(pack.MinCount, pack.MaxCount) + 1);
         int count = Math.Max(1, (int)Math.Round(rawCount * packFactor));
+        // Mirage (3.30): each pack portal may spawn one more demon of its pack's kind.
+        int extraDemon = AreaStat(player, Stat.MapBeyondPortalSpawnAdditionalDemonPctChance);
+        if (extraDemon > 0 && (extraDemon >= 100 || rng.Next(100) < extraDemon)) count++;
         var extraMods = LifeExtraMods(level);
 
         // Spawn elite leader (if this is an elite pack) as Rare (60%) or Magic (40%).

@@ -388,8 +388,9 @@ public sealed partial class UniqueCatalog
             return seeded is null ? null : item with { Mods = seeded.Mods };
         }
         var mods = item.Mods.ToList();
-        // A unique has its own lists: not the enchantments a new item of its base rolls (a cluster jewel's theme and count).
-        mods.RemoveAll(m => m.Section == ModSection.Enchant);
+        // Unique cluster jewels supply their own theme and count. Fixed talisman base enchantments carry over.
+        if (type.Cluster is not null || definition.RollGroups?.Any(group => group.Section == ModSection.Enchant) == true)
+            mods.RemoveAll(m => m.Section == ModSection.Enchant);
         if (definition.Name.Equals("That Which Was Taken", StringComparison.Ordinal))
         {
             // Four random charm modifiers, ignoring attribute alignment (poewiki, "That Which Was Taken"). Charm mods
@@ -604,10 +605,19 @@ public sealed partial class UniqueCatalog
     public StatRoll? RollsOf(Item item) =>
         DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
 
+    /// <summary>Legacy base type of saved Eyes of the Greatwolf items from before the 3.29 TalismanGreatwolf move. The
+    /// client still ships Talisman4, so saved items keep that base and are resolved to the moved definition here.</summary>
+    const string LegacyEyesOfTheGreatwolfBaseId = "Metadata/Items/Amulets/Talismans/Talisman4";
+
+    bool IsLegacyEyesOfTheGreatwolfBase(Definition definition, uint itemType) =>
+        definition.Name == "Eyes of the Greatwolf"
+        && items.ByHash(itemType)?.Id == LegacyEyesOfTheGreatwolfBaseId;
+
     /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
     public Definition? DefinitionOf(Item item) =>
         item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
-            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash))
+            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash)
+                || IsLegacyEyesOfTheGreatwolfBase(d, item.TypeHash))
             && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
 
     // A unique map is catalogued on the tier-1 key but drops on the key of any tier.

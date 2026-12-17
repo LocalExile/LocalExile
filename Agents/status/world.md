@@ -292,9 +292,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:
   the Sanctum Cellar, Nave and Vaults now fail as the client does). The 34 areas the client cannot
   generate at seed 1 (and that need no server data) were toured at random seeds the port generates: all 73 loads match.
-  A Betrayal fort (the Fortification job, stat 8609 = 1, on The Vastiri Desert) is laid in from the extra room pool's
-  tiles; verified live (2026-12-07, level 61): the client's tile hash equals the server's on every seed tried, and the
-  fort's walls stop the player. Nothing sets the job stat yet (#1877).
+  A Betrayal fort (Fortification, stat 8609 = 1; set by `BetrayalModule.PlanTerrain` for maps and Act 9 jobs) is laid
+  in from the extra room pool: on room-layout maps into a matching `room_injector` room (`0x142108750`, #2242), on
+  tile-graph maps into a tagged room injector room (`0x142128680`; Beach Map's tile hash equals the client's on 5
+  seeds, #2194; the other tile-graph maps are not compared).
+  Verified live (2026-12-07, level 61): the client's tile hash equals the server's and the fort's walls stop the player
+  ([011](../docs/re/011-level-generation.md)).
   Elder Guardian and Conqueror maps add their arena as a secondary record (live check for an Elder map, offline
   for Conqueror; [011](../docs/re/011-level-generation.md)).
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state

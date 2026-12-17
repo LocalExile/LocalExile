@@ -260,8 +260,11 @@ public static partial class Game
     }
 
     static (uint Id, SpawnedMonster? Monster, (int X, int Y) Pos) PickSpellTotemTarget(
-        Player player, TotemState.Totem totem, double range, double now, bool preferSight)
+        Player player, TotemState.Totem totem, double range, double now, bool preferSight, bool melee = false)
     {
+        bool Targetable(uint id, SpawnedMonster m) =>
+            (!melee || MonsterFlight.IsMeleeReachable(m)) && SpellTotemTargetable(player, id, m);
+
         var at = totem.At;
         double rangeSq = range * range;
         uint bestId = 0;
@@ -271,7 +274,7 @@ public static partial class Game
         int count = 0;
         foreach (var p in player.Area.MonstersNear(at, range))
         {
-            if (!SpellTotemTargetable(player, p.Key, p.Value)) continue;
+            if (!Targetable(p.Key, p.Value)) continue;
             var pos = p.Value.Walk.Position(now);
             long dx = pos.X - at.X, dy = pos.Y - at.Y;
             long distSq = dx * dx + dy * dy;
@@ -294,7 +297,7 @@ public static partial class Game
         var others = new List<(uint Id, SpawnedMonster Monster, (int X, int Y) Pos, long DistSq)>(count - 1);
         foreach (var p in player.Area.MonstersNear(at, range))
         {
-            if (p.Key == bestId || !SpellTotemTargetable(player, p.Key, p.Value)) continue;
+            if (p.Key == bestId || !Targetable(p.Key, p.Value)) continue;
             var pos = p.Value.Walk.Position(now);
             long dx = pos.X - at.X, dy = pos.Y - at.Y;
             long distSq = dx * dx + dy * dy;
@@ -577,7 +580,7 @@ public static partial class Game
             FormationTargets.TryGetValue(totem, out var formation);
             bool preferSight = !nova && summon is null && golem is null;
             var target = formation is null && !zone && !brandsurge
-                ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight)
+                ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight, melee: warchief || earthbreaker)
                 : default;
             if (movement is not null && target.Monster is not null)
             {

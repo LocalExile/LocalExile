@@ -39,6 +39,7 @@ public sealed class BreachModule : IModule
         BreachGenesisTree.MarkFoulbornItem = static item => item with { Foulborn = true };
         BreachTables.AwardHiveblood = static (player, amount) => BreachHiveblood.AwardAsync(player, amount);
         BreachTables.CreateWombgift = BreachGenesisTree.CreateWombgift;
+        GameEvents.VendorRecipe.Add(id, BreachGenesisTree.VendorWombgifts);
 
         module.Lifetime.Own(new Cleanup(() =>
         {

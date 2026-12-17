@@ -8,20 +8,22 @@ namespace GameServer.Modules.Delirium;
 /// The modifiers of the fog. A few of the map's own Normal and Magic monsters in it carry one, never two: a Touch (Mods
 /// <c>MonsterAfflictionMagicRewardDebuff*</c>), whose hits put the matching debuff on a Delirious player
 /// (BuffDefinitions 1496-1499), Vengeful Blast (<see cref="DeliriumDeathBlast"/>), Vengeful Grip
-/// (<see cref="DeliriumDeathGrip"/>), Vengeful Bones (<see cref="DeliriumDeathBones"/>), Vengeful Pack or Vengeful Gang
-/// (<see cref="DeliriumDeathPack"/>). Monsters that the fog spawned never carry one.
+/// (<see cref="DeliriumDeathGrip"/>), Vengeful Bones (<see cref="DeliriumDeathBones"/>), Vengeful Stalker
+/// (<see cref="DeliriumDeathStalker"/>), Vengeful Pack or Vengeful Gang (<see cref="DeliriumDeathPack"/>). Monsters that the
+/// fog spawned never carry one.
 /// <para>Measured in the official recordings (5 areas): a Touch on 15 of 2045 Normal and 15 of 256 Magic monsters, no Rare
 /// or Unique one, and one kind in each area; Vengeful Blast in 2 of the 5 areas, there on 16 of 837 Normal and 7 of 103
 /// Magic monsters; Vengeful Grip in 4 of the 5, there on 4 of 1426 and 7 of 191; Vengeful Bones in 1 of the 5,
-/// there on 7 of 331 and 2 of 78; Vengeful Pack or Gang in all 5, on 8 of 2045 and 2 of 256. Of 10 such monsters and 10 daemons
-/// seen, 16 were Pack and 4 Gang. The Touch's time is the wiki's (three seconds since 3.10.0c), the limit the buff's.</para>
+/// there on 7 of 331 and 2 of 78; Vengeful Stalker in 2 of the 5, there on 14 of 877 and 8 of 75; Vengeful Pack or Gang in
+/// all 5, on 8 of 2045 and 2 of 256. Of 10 such monsters and 10 daemons seen, 16 were Pack and 4 Gang. The Touch's time is
+/// the wiki's (three seconds since 3.10.0c), the limit the buff's.</para>
 /// </summary>
 static class DeliriumTouches
 {
     sealed record Kind(ModCatalog.Mod Mod, ushort Debuff, ushort Light);
 
     const double DebuffSeconds = 3;
-    const ushort TouchLight = 1310, BlastLight = 1306, GripLight = 1305, BonesLight = 1309, LightTag = 1496;
+    const ushort TouchLight = 1310, BlastLight = 1306, GripLight = 1305, BonesLight = 1309, StalkerLight = 1307, LightTag = 1496;
 
     static readonly (string Mod, string Debuff)[] Names =
     [
@@ -43,7 +45,7 @@ static class DeliriumTouches
     };
 
     static Kind[] kinds = [];
-    static Kind? blast, grip, bones, pack, gang;
+    static Kind? blast, grip, bones, stalker, pack, gang;
     static ushort light;
     // Each monster is rolled once, when the fog first reaches it. One that carries a modifier shows it itself.
     static readonly ConditionalWeakTable<SpawnedMonster, object> Rolled = [];
@@ -56,6 +58,7 @@ static class DeliriumTouches
         blast = Items.Mods.ById("MonsterAfflictionFlameblastOnDeath") is { } mod ? new(mod, 0, BlastLight) : null;
         grip = Items.Mods.ById("MonsterAfflictionAnomalyOnDeath") is { } slow ? new(slow, 0, GripLight) : null;
         bones = Items.Mods.ById("MonsterAfflictionMagicRewardSpineCascadeOnDeath") is { } spikes ? new(spikes, 0, BonesLight) : null;
+        stalker = Items.Mods.ById("MonsterAfflictionHasTeleportAndExplodeOnDeathDaemon") is { } hunter ? new(hunter, 0, StalkerLight) : null;
         pack = Items.Mods.ById("MonsterAfflictionSpawnDemonPackOnDeath__") is { } demons ? new(demons, 0, TouchLight) : null;
         gang = Items.Mods.ById("MonsterAfflictionSpawnDemonPackOnDeathMagic") is { } magicDemons ? new(magicDemons, 0, TouchLight) : null;
     }
@@ -69,6 +72,7 @@ static class DeliriumTouches
             if (blast is not null && mod.Hash == blast.Mod.Hash) return (blast, mod);
             if (grip is not null && mod.Hash == grip.Mod.Hash) return (grip, mod);
             if (bones is not null && mod.Hash == bones.Mod.Hash) return (bones, mod);
+            if (stalker is not null && mod.Hash == stalker.Mod.Hash) return (stalker, mod);
             if (pack is not null && mod.Hash == pack.Mod.Hash) return (pack, mod);
             if (gang is not null && mod.Hash == gang.Mod.Hash) return (gang, mod);
         }
@@ -88,11 +92,12 @@ static class DeliriumTouches
         if (kinds.Length == 0 || light == 0) return false;
         var area = player.Area;
         var random = AreaRng(player);
-        bool fresh = state.Touch is null || state.Blasts is null || state.Grips is null || state.Bones is null;
+        bool fresh = state.Touch is null || state.Blasts is null || state.Grips is null || state.Bones is null || state.Stalkers is null;
         int chosen = (state.Touch ??= random.Next(kinds.Length)) % kinds.Length;
         bool blasts = (state.Blasts ??= random.Next(5) < 2) && blast is not null;
         bool grips = (state.Grips ??= random.Next(5) < 4) && grip is not null;
         bool cascades = (state.Bones ??= random.Next(5) < 1) && bones is not null;
+        bool stalkers = (state.Stalkers ??= random.Next(5) < 2) && stalker is not null;
         foreach (var (id, monster) in area.Monsters)
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Normal or MonsterRarity.Magic }
@@ -107,11 +112,14 @@ static class DeliriumTouches
                 else if (blasts && random.Next(magic ? 103 : 837) < (magic ? 7 : 16)) carried = blast!;
                 else if (grips && random.Next(magic ? 191 : 1426) < (magic ? 7 : 4)) carried = grip!;
                 else if (cascades && random.Next(magic ? 78 : 331) < (magic ? 2 : 7)) carried = bones!;
+                else if (stalkers && random.Next(magic ? 75 : 877) < (magic ? 8 : 14)) carried = stalker!;
                 else if (pack is not null && gang is not null && random.Next(magic ? 256 : 2045) < (magic ? 2 : 8)) carried = random.Next(5) < 4 ? pack : gang;
                 else continue;
                 Give(player, id, monster, carried.Mod.Roll(ModSection.Explicit, random));
             }
-            if (InFog(state, monster, now)) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
+            bool inFog = InFog(state, monster, now);
+            if (carried == stalker) DeliriumDeathStalker.Watch(player, state, id, monster, inFog, now);
+            if (inFog) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
             else if (area.Buffs.Has(id, light, id, tag: LightTag)) area.Buffs.Clear(id, light, id, tag: LightTag);
         }
         return fresh;
@@ -145,6 +153,7 @@ static class DeliriumTouches
         Func<Player, DeliriumMirrorEncounter.MirrorState, (int X, int Y), DeliriumVolatiles.PodSummonSpec, Task> summon)
     {
         var kind = Of(kill.Monster)?.Kind;
+        if (ReferenceEquals(kind, stalker)) DeliriumDeathStalker.Release(kill.Monster);
         if (kind is not null && light != 0)
         {
             var area = kill.Player.Area;
@@ -162,7 +171,11 @@ static class DeliriumTouches
     public static void End(Player player)
     {
         foreach (var (id, monster) in player.Area.Monsters)
-            if (Of(monster) is not null) player.Area.Buffs.Clear(id, light, id, tag: LightTag);
+        {
+            if (Of(monster) is null) continue;
+            player.Area.Buffs.Clear(id, light, id, tag: LightTag);
+            DeliriumDeathStalker.Release(monster);
+        }
     }
 
     /// <summary>The player is not Delirious any more, which ends the debuffs.</summary>

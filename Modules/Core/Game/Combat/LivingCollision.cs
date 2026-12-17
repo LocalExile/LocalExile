@@ -139,11 +139,15 @@ public static partial class Game
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is null) return;
         player.Instance.AddPlayer(player);
         // The auras shared with allies (readers skip a dead or in-town giver); their zones follow the player.
+        int sharedCharges = SharedAmbusChargeMaximum(player.SharedAuras);
         player.SharedAuras = [.. SharedSkillBuffAuras(player).Concat(SharedEquipmentAndAscendancyAuras(player))];
         double now = AreaTime(player);
         player.Fortification = OwnFortificationShareLocked(player, now);
         UpdateActionSpeedFloorShareLocked(player, now);
         SyncSharedAuraZones(player, player.SharedAuras);
+        // The zone tells the party who enters and leaves, not that the number in it changed.
+        if (SharedAmbusChargeMaximum(player.SharedAuras) != sharedCharges)
+            foreach (var peer in player.Instance.PlayersExcept(player.Id)) PresentNearby(peer);
         ReconcilePlayerMinionAuraBuffs(player, now);
     }
 

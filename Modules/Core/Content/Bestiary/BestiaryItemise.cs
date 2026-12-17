@@ -28,6 +28,9 @@ public static class BestiaryItemise
         };
     }
 
+    /// <summary>Takes a stored beast out of the Menagerie as an Imprinted Bestiary Orb, paying one Bestiary Orb.</summary>
+    public static Task<string?> TakeOut(Player player, ulong beastId) => TakeOut(player, beastId, payOrb: true);
+
     /// <summary>Takes a stored beast out of the Menagerie as an Imprinted Bestiary Orb, paying one Bestiary Orb when
     /// <paramref name="payOrb"/>. The orb goes to the first free cell of the main inventory (by item footprints), else to an
     /// empty cursor; with neither, nothing is spent. Returns a reason when it cannot.</summary>
@@ -93,16 +96,18 @@ public static class BestiaryItemise
         var items = ItemsOf(player);
         IReadOnlyList<BestiaryCaptures.Beast> added = [];
         IReadOnlyList<BestiaryCaptures.Beast> evicted = [];
+        bool newSpecies = false;
         bool done = Saves.Atomically(() =>
         {
             if (items.Remove(row, used.Id) is null) return false;
             added = BestiaryCaptures.Restore(world.AccountData, beast, out evicted);
+            newSpecies = BestiaryCaptures.RememberSpecies(player, added.Concat(evicted));
             return added.Count > 0;
         });
         if (!done) return true;
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [used.Id], []),
             "Imprinted Bestiary Orb used");
-        await BestiaryAltar.Captured(player, added, evicted);
+        await BestiaryAltar.Captured(player, added, evicted, newSpecies);
         return true;
     }
 }

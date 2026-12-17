@@ -15,8 +15,18 @@ public sealed class RuleAilments
         public uint Source { get; init; }
     }
 
+    // A held effect owned by an external source; extending it changes only Until, without allocating or firing Changed.
+    sealed class Held(int kind, double from, double until, double magnitude, uint source)
+    {
+        public readonly int Kind = kind;
+        public readonly double From = from;
+        public double Until = until;
+        public readonly double Magnitude = magnitude;
+        public readonly uint Source = source;
+    }
+
     readonly List<Instance> instances = [];
-    Dictionary<(int Kind, uint Source), Instance>? held;
+    Dictionary<(int Kind, uint Source), Held>? held;
     // What was last presented of each kind (Present): its strongest magnitude, truncated.
     readonly Dictionary<int, int> shown = [];
     double expiryRate = 1;
@@ -28,14 +38,14 @@ public sealed class RuleAilments
 
     public void CollectPeriods(double from, double until, List<(double From, double Until)> periods, Func<int, bool> include)
     {
-        void Add(Instance e)
+        void Add(int kind, double start, double end, double magnitude)
         {
-            if (include(e.Kind) && e.Magnitude > 0 && e.From < until && e.Until > from) periods.Add((e.From, e.Until));
+            if (include(kind) && magnitude > 0 && start < until && end > from) periods.Add((start, end));
         }
         lock (instances)
         {
-            foreach (var e in instances) Add(e);
-            if (held is not null) foreach (var e in held.Values) Add(e);
+            foreach (var e in instances) Add(e.Kind, e.From, e.Until, e.Magnitude);
+            if (held is not null) foreach (var e in held.Values) Add(e.Kind, e.From, e.Until, e.Magnitude);
         }
     }
 
@@ -44,16 +54,16 @@ public sealed class RuleAilments
     {
         if (Volatile.Read(ref count) == 0) return double.PositiveInfinity;
         double next = double.PositiveInfinity;
-        void Check(Instance e)
+        void Check(int kind, double from, double until)
         {
-            if (!include(e.Kind)) return;
-            if (e.From > now) next = Math.Min(next, e.From);
-            else if (e.Until > now) next = Math.Min(next, e.Until);
+            if (!include(kind)) return;
+            if (from > now) next = Math.Min(next, from);
+            else if (until > now) next = Math.Min(next, until);
         }
         lock (instances)
         {
-            foreach (var e in instances) Check(e);
-            if (held is not null) foreach (var e in held.Values) Check(e);
+            foreach (var e in instances) Check(e.Kind, e.From, e.Until);
+            if (held is not null) foreach (var e in held.Values) Check(e.Kind, e.From, e.Until);
         }
         return next;
     }
@@ -93,19 +103,19 @@ public sealed class RuleAilments
         {
             double bestMag = -1;
             double bestUntil = double.NegativeInfinity;
-            void Consider(Instance e)
+            void Consider(int entryKind, double from, double until, double magnitude)
             {
-                if (e.Kind != kind || !(e.From <= now && now < e.Until)) return;
-                int cmp = e.Magnitude.CompareTo(bestMag);
-                if (cmp > 0 || cmp == 0 && e.Until > bestUntil)
+                if (entryKind != kind || !(from <= now && now < until)) return;
+                int cmp = magnitude.CompareTo(bestMag);
+                if (cmp > 0 || cmp == 0 && until > bestUntil)
                 {
-                    bestMag = e.Magnitude;
-                    bestUntil = e.Until;
+                    bestMag = magnitude;
+                    bestUntil = until;
                 }
             }
-            foreach (var e in instances) Consider(e);
+            foreach (var e in instances) Consider(e.Kind, e.From, e.Until, e.Magnitude);
             if (held is not null)
-                foreach (var e in held.Values) Consider(e);
+                foreach (var e in held.Values) Consider(e.Kind, e.From, e.Until, e.Magnitude);
             return bestUntil;
         }
     }
@@ -134,11 +144,11 @@ public sealed class RuleAilments
         if (Volatile.Read(ref count) == 0) return false;
         lock (instances)
         {
-            bool Matches(Instance e) => e.Kind == kind && e.Source == source && e.From <= now && now < e.Until;
-            if (instances.Exists(Matches)) return true;
+            foreach (var e in instances)
+                if (e.Kind == kind && e.Source == source && e.From <= now && now < e.Until) return true;
             if (held is not null)
                 foreach (var e in held.Values)
-                    if (Matches(e)) return true;
+                    if (e.Kind == kind && e.Source == source && e.From <= now && now < e.Until) return true;
             return false;
         }
     }
@@ -171,7 +181,13 @@ public sealed class RuleAilments
         Hold(kind, source, now, until, magnitude, source);
 
     /// <summary>Use the object as the release key and its owner for credit.</summary>
-    public void Hold(int kind, uint source, double now, double until, double magnitude, uint owner)
+    public void Hold(int kind, uint source, double now, double until, double magnitude, uint owner) =>
+        Hold(kind, source, now, until, magnitude, owner, 0);
+
+    /// <summary>As <see cref="Hold(int, uint, double, double, double, uint)"/>; when <paramref name="renewWithin"/> is
+    /// positive, a still-running hold with more time left than that is left alone, so an aura renews only near its end.
+    /// Extending an active hold of the same owner and magnitude updates it in place without firing Changed.</summary>
+    public void Hold(int kind, uint source, double now, double until, double magnitude, uint owner, double renewWithin)
     {
         bool changed = false;
         lock (instances)
@@ -180,12 +196,20 @@ public sealed class RuleAilments
             {
                 held ??= [];
                 var key = (kind, source);
-                if (!held.TryGetValue(key, out var current) || current.Until != until || current.Magnitude != magnitude
-                    || current.Source != owner || now < current.From)
+                if (held.TryGetValue(key, out var current) && current.Source == owner && current.Magnitude == magnitude
+                    && current.From <= now && now < current.Until)
                 {
-                    double from = current is not null && current.Source == owner && current.Magnitude == magnitude
-                        && current.From <= now && now < current.Until ? current.From : now;
-                    held[key] = new(kind, from, until, magnitude) { Source = owner };
+                    if (until < current.Until)
+                    {
+                        current.Until = until;
+                        changed = true;
+                    }
+                    else if (until > current.Until && (renewWithin <= 0 || current.Until <= now + renewWithin))
+                        current.Until = until;
+                }
+                else
+                {
+                    held[key] = new Held(kind, now, until, magnitude, owner);
                     changed = true;
                 }
             }

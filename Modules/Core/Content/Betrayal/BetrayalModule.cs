@@ -110,8 +110,9 @@ public sealed class BetrayalModule : IModule
         var rng = new Random(unchecked((int)request.Seed) ^ 0x4a756e21);
         bool rolled = BetrayalPlan.Rolled(map.Area.Id, stats, isMap: true, rng, request.HardMode,
             BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
-        var job = rolled ? (BetrayalTables.Job)rng.Next(1, 5) : BetrayalTables.Job.Unassigned;
-        stats[Stat.BetrayalJobIndex] = BetrayalPlan.JobBit(job);
+        var third = rng.Next(2) == 0 ? BetrayalTables.Job.Transportation : BetrayalTables.Job.Fortification;
+        stats[Stat.BetrayalJobIndex] = rolled ? BetrayalPlan.JobBit(third)
+            | BetrayalPlan.JobBit(BetrayalTables.Job.Research) | BetrayalPlan.JobBit(BetrayalTables.Job.Intervention) : 0;
     }
 
     public static void Opening(MapOpening request)

@@ -472,7 +472,7 @@ public static partial class Game
         int range = GolemStat(ability.Stats, Stat.SmiteLightningTargetRange);
         int count = GolemStat(ability.Stats, Stat.BaseSmiteNumberOfTargets);
         var enemies = player.Area.Monsters.Where(p => p.Value is { Hostile: true, Dead: false, Life: > 0,
-                Invulnerable: false, Asleep: false } && !MonsterAsleep(player, p.Key))
+                Invulnerable: false, Asleep: false } && !MonsterAsleep(player, p.Key) && MinionAbilityCanReach(player, p.Value, ability))
             .Select(p => (Id: p.Key, Monster: p.Value, At: p.Value.Walk.Position(now))).ToArray();
         var centres = enemies.Where(e => Dist(origin, e.At) <= range + LivingCollision.Size(e.Monster))
             .OrderByDescending(e => e.Id == action.Target).ThenBy(e => Dist(e.At, action.Aim)).ThenBy(e => e.Id)

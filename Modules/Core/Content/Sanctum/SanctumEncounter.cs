@@ -2851,7 +2851,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         return true;
     }
 
-    static List<SanctumRun.DeferredOffer> BuildOfferChoices(SanctumRun run, int[]? shownCategories, Random rng)
+    static List<SanctumRun.DeferredOffer> BuildOfferChoices(SanctumRun run, int[]? shownCategories, Random rng,
+        bool existingPreview)
     {
         var choices = new List<SanctumRun.DeferredOffer>();
         if (shownCategories is not null)
@@ -2859,16 +2860,21 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             for (int slot = 0; slot < shownCategories.Length; slot++)
             {
                 if (shownCategories[slot] < 0) continue;
-                var mapped = slot == 0 ? NowOffer(run.CurrentFloor, shownCategories[slot], rng)
-                    : OfferOfCategory(run.CurrentFloor, shownCategories[slot], endOfSanctum: slot == 2, rng);
+                var mapped = slot == 0 ? NowOffer(run.CurrentFloor, shownCategories[slot], rng, existingPreview)
+                    : OfferOfCategory(run.CurrentFloor, shownCategories[slot], endOfSanctum: slot == 2, rng, existingPreview);
                 if (mapped is not null && (mapped.DeferredRewardRow < 0 || choices.All(o => o.DeferredRewardRow != mapped.DeferredRewardRow)))
                     choices.Add(mapped);
             }
         }
+        var nowFallback = choices.Count == 0
+            ? SanctumTables.NowRewards
+                .Where(n => SanctumTables.OfferedOnFloor(n.RewardCategoryRow, run.CurrentFloor, existingPreview: false))
+                .Select(n => n.RewardCategoryRow).Distinct().ToArray()
+            : [];
         for (int tries = 0; tries < 20 && choices.Count < 3; tries++)
         {
-            var offer = choices.Count == 0 && SanctumTables.NowRewards.Count > 0
-                ? NowOffer(run.CurrentFloor, SanctumTables.NowRewards[rng.Next(SanctumTables.NowRewards.Count)].RewardCategoryRow, rng)
+            var offer = choices.Count == 0 && nowFallback.Length > 0
+                ? NowOffer(run.CurrentFloor, nowFallback[rng.Next(nowFallback.Length)], rng, existingPreview: false)
                 : RollDeferredOffer(run.CurrentFloor, rng);
             if (offer is null) continue;
             if (offer.DeferredRewardRow >= 0 && choices.Any(o => o.DeferredRewardRow == offer.DeferredRewardRow)) continue;
@@ -2885,8 +2891,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (run.CurrentDeferralChoices.Count == 0)
         {
             // The choices are the room's own, as its Sanctum Map entry shows them (RoomNode.DeferredCategoryRows: one
-            // currency per slot: right now, end of the Floor, on completing the Sanctum).
-            run.CurrentDeferralChoices.AddRange(BuildOfferChoices(run, run.CurrentNode()?.DeferredCategoryRows, rng));
+            // currency per slot: right now, end of the Floor, on completing the Sanctum). Saved previews may predate
+            // the Sextant migration and still name Veiled Scarabs; fresh fallback rolls never do.
+            var categories = run.CurrentNode()?.DeferredCategoryRows;
+            run.CurrentDeferralChoices.AddRange(BuildOfferChoices(run, categories, rng, existingPreview: categories is not null));
             SaveRun(player, run);
         }
         if (run.CurrentDeferralChoices.Count == 0) return;
@@ -2903,7 +2911,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (pedestal.Claimed) return;
         if (pedestal.Choices.Count == 0)
         {
-            pedestal.Choices.AddRange(BuildOfferChoices(run, null, rng));
+            pedestal.Choices.AddRange(BuildOfferChoices(run, null, rng, existingPreview: false));
             SaveRun(player, run);
         }
         if (pedestal.Choices.Count == 0) return;
@@ -3003,9 +3011,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// the stack size grows with the floor (five sizes per currency).</summary>
     /// <summary>A "right now" offer of one currency: its SanctumSelectionDisplayOverride sizes (three to five), the larger
     /// ones deeper in the Sanctum.</summary>
-    static SanctumRun.DeferredOffer? NowOffer(int floor, int category, Random rng)
+    static SanctumRun.DeferredOffer? NowOffer(int floor, int category, Random rng, bool existingPreview)
     {
-        if (!SanctumTables.OfferedOnFloor(category, floor) || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
+        if (!SanctumTables.OfferedOnFloor(category, floor, existingPreview)
+            || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
         var tiers = SanctumTables.NowRewards.Where(n => n.RewardCategoryRow == category).OrderBy(n => n.StackCount).ToArray();
         if (tiers.Length == 0) return null;
         var chosen = tiers[Math.Clamp(floor + rng.Next(0, 2), 0, tiers.Length - 1)];
@@ -3019,9 +3028,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         };
     }
 
-    static SanctumRun.DeferredOffer? OfferOfCategory(int floor, int category, bool endOfSanctum, Random rng)
+    static SanctumRun.DeferredOffer? OfferOfCategory(int floor, int category, bool endOfSanctum, Random rng, bool existingPreview)
     {
-        if (!SanctumTables.OfferedOnFloor(category, floor) || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
+        if (!SanctumTables.OfferedOnFloor(category, floor, existingPreview)
+            || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
         int want = endOfSanctum ? SanctumTables.CategoryDeferredSanctum : SanctumTables.CategoryDeferredFloor;
         var rows = SanctumTables.DeferredRewards.Where(r => r.RewardCategoryRow == category).ToArray();
         var tiers = rows.Where(r => r.EffectCategory == want).OrderBy(r => r.StackCount).ToArray();

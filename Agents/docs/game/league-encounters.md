@@ -274,9 +274,11 @@ then the lowest-level non-red fillers [ESTIMATE: filler order].
 Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
-50% nearby-party capture roll are local approximations. The official
+party capture share chance are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
-chance and guaranteed instance-owner credit, but does not publish its exact constant. Nearby non-owners use 250 cells.
+chance and guaranteed instance-owner credit, but does not publish its exact constant. A missing owner falls back to
+the capturer; nearby party members within 250 cells roll the party quantity bonus as their share chance. Restored
+imprinted beasts also record their species.
 
 Sulphite retains the shipped resource curve and existing party yield formula, with owner-only scarab bonuses,
 map quantity, mined-sulphite modifiers and equipment capacity. The three deposits have a shared single-use claim.
@@ -405,6 +407,20 @@ frame later the daemon uses its nova (0x4003) and one of its three summoning ski
 Normal (Pack) or Magic (Gang) demons are created 3 to 13 cells away, and it is gone. Which demons come is the skill's
 `alternate_minion`, for the daemons and for the fog's pods alike (41 summons): 473 brought AfflictionMinion6_ and 1 (38 : 7),
 482 brought 2 and 5_ (23 : 4), 483 brought 4 and 3 (37 : 5), 481 brought 6_ and 4 (42 : 36).
+
+Vengeful Stalker (Mods row 22741, the light is visual 1307) was in two of the five areas, there on 14 of 877 Normal and
+8 of 75 Magic monsters. The lethal hit leaves the carrier at 1 life and creates `AfflictionTeleportAndExplodeDaemon`,
+which 2 to 8 frames later uses `AfflictionDaemonTeleportExplodeKill` on a target (a player, minion or totem, 29 to 97
+cells away). 13 frames after the use a 0x1b7 puts both at the target's cell less 6 on each axis (9 of 10 within a cell,
+whichever side the carrier came from), and the carrier gets `ignored_by_enemy_target_selection` and
+`virtual_is_hidden_monster`. It goes on walking and attacking, and the daemon has a 0x1b7 to its cell each frame. 51
+frames after the use (also 55 and 57) the blast lands, the carrier's life goes to 0 and both are removed without
+a corpse. The centre is the place of arrival: from there it hit at 7 to 23 cells and missed from 26 up (one miss at 7
+cells is not explained), from the carrier's own cell hits and misses overlap. The server uses 20 cells, the action
+class's radius, and measures to the target's centre. The server's own choices: the daemon targets the nearest
+eligible player within 100 cells (re-picked at arrival; the official daemon also takes minions and totems), explodes
+at the carrier's own cell when nobody is there, and lets the carrier die without the blast when the encounter ends
+first.
 
 ## Buried Sentinels
 

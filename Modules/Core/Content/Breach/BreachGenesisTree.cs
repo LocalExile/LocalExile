@@ -138,22 +138,54 @@ public static partial class BreachGenesisTree
 
     /// <summary>A Foulborn copy of a dropped unique with <paramref name="count"/> of its originals replaced
     /// (<see cref="MutatedUniqueCatalog.Mutate"/>), or null when it has no Foulborn version.</summary>
-    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng) =>
-        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng) : null;
+    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng, bool mirage = false) =>
+        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng, mirage) : null;
+
+    /// <summary>The Afarud and Restored Maraketh uniques whose Foulborn versions (the <c>MutatedUniqueUnique…</c> rows
+    /// 39564–39586) come only from Breach encounters in a Mirage (poewiki: Foulborn unique item, "List of Mirage Foulborn
+    /// unique modifiers": "only obtainable from Breach encounters in a Mirage, not from the Genesis Tree").</summary>
+    static readonly HashSet<string> MirageFoulbornNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Khatal's Weeping", "Khatal's Geyser", "The Desecrated Chalice", "The Sacred Chalice",
+        "Saresh's Darkness", "Solerai's Radiance", "The Bane of Hope", "The Flame of Hope",
+    };
 
     /// <summary><paramref name="count"/> of the unique's paired originals replaced by their Foulborn mods, marked Foulborn;
-    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item.</summary>
-    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng) =>
-        MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
+    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item, or when it is one of the
+    /// Mirage's Foulborn uniques outside a Mirage's Breach.</summary>
+    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng, bool mirage = false) =>
+        (mirage || !MirageFoulbornNames.Contains(uniqueName))
+        && MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
             ? MarkFoulbornItem is { } mark ? mark(mutated) : mutated
             : null;
 
     /// <summary>A Foulborn Breach unique: one of the Breach uniques that has a Foulborn version, by its drop weight (any
     /// weight when none has one), with one original replaced; null when none can be made.</summary>
-    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng)
+    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(BreachSpecialUniqueNames, player, level, rng, mirage: false);
+
+    /// <summary>One of the Mirage's Foulborn Afarud and Restored Maraketh uniques, by drop weight; null when none can be
+    /// made.</summary>
+    internal static Item? MirageFoulbornUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(MirageFoulbornNames, player, level, rng, mirage: true);
+
+    /// <summary>The chance a completed Breach in a Mirage drops a Foulborn Afarud or Restored Maraketh unique (poewiki:
+    /// they "can drop after completing Breach encounters"; the chance is not published: our estimate).</summary>
+    static readonly LootConstant MirageFoulbornChance = new("breach.mirage_foulborn_chance", 0.25);
+
+    /// <summary>A Mirage's Breach completion reward: by <see cref="MirageFoulbornChance"/>, one Foulborn Afarud or
+    /// Restored Maraketh unique on the ground at <paramref name="at"/> for <paramref name="member"/>.</summary>
+    internal static async Task DropMirageFoulborn(Player member, BreachAtlas atlas, (int X, int Y) at, int level, Random rng, string log)
+    {
+        if (!atlas.FaridunSpecialModifiers || rng.NextDouble() >= MirageFoulbornChance.Value) return;
+        if (MirageFoulbornUnique(member, level, rng) is { } unique)
+            await BreachTables.DropGroundItem(member, at, unique, log);
+    }
+
+    static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
-        var pool = BreachSpecialUniqueNames
+        var pool = names
             .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
         if (pool.Count == 0) return null;
@@ -166,7 +198,7 @@ public static partial class BreachGenesisTree
             pick -= Math.Max(0, weight);
         }
         return uniques.Create(chosen, rng) is { } item
-            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng)
+            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng, mirage)
             : null;
     }
 
@@ -907,6 +939,26 @@ public static partial class BreachGenesisTree
         return item;
     }
 
+    internal static void VendorWombgifts(VendorRecipeContext context)
+    {
+        var fruits = FruitByHash;
+        var offered = context.Offered.Where(entry => context.Remaining(entry.Id) > 0 && fruits.ContainsKey(entry.Item.TypeHash)).ToArray();
+        if (offered.Length < 5) return;
+
+        var results = fruits.Values.Where(fruit => context.Catalog.ByHash(fruit.TypeHash) is { Supported: true })
+            .OrderBy(fruit => fruit.Row).ToArray();
+        if (results.Length == 0) return;
+        foreach (var group in offered.Chunk(5))
+        {
+            if (group.Length < 5) break;
+            var result = results[context.Random.Next(results.Length)];
+            int level = group.Min(entry => entry.Item.ItemLevel);
+            if (CreateWombgift(context.Player, result.BaseItemId, level, context.Random) is not { } reward
+                || !context.TryConsumeAll(group.Select(entry => (entry.Id, 1)))) break;
+            context.AddReward(reward, "five Wombgifts for a random Wombgift");
+        }
+    }
+
     static async Task DeliverRewardsAsync(Player player, IReadOnlyList<Item> rewards, bool dropAtTree = false)
     {
         if (rewards.Count == 0) return;
@@ -1004,8 +1056,10 @@ public static partial class BreachGenesisTree
 
             if (PickEquipmentBase(catalog, ilvl, stats, jewelEnabled, rng) is not { } baseType) continue;
 
-            // Lucky socket & link rolls on weapons and armour.
-            var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
+            // Lucky socket & link rolls on weapons and armour. The bonus rolls intentionally ignore the item-level socket
+            // cap (Genesis Tree "X lucky socket number and links rolls"); the initial roll still uses the capped table.
+            var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng,
+                ignoreLevelSocketLimit: true);
             byte quality = randomQuality && baseType.Components.Contains("Quality")
                 ? (byte)rng.Next(1, 31)
                 : (byte)0;
@@ -1393,6 +1447,8 @@ public static partial class BreachGenesisTree
             {
                 if (luckySocketRolls > 0)
                 {
+                    // Unique Wombgift lucky wall socket/link rolls stay within the item-level cap (the equipment Wombgift
+                    // path above alone opts into the bonus uncapped rolls).
                     var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
                     if (sockets.Count > 0) item = item with { Sockets = sockets, Links = links };
                 }
@@ -1540,8 +1596,28 @@ public static partial class BreachGenesisTree
             double wGem = 20 * commonMult;
             double wRareReward = 15 * rarerMult;
             double wFruit = otherFruits ? 12 * ((eqFruitMult + curFruitMult + uniqFruitMult) / 3.0) : 0;
-            double total = wScarab + wCard + wGem + wRareReward + wFruit;
+            // ESTIMATED: high-level gifts have a small special-map chance; use 83 and a rare weight of 2 until measured.
+            double wSpecialMap = ilvl >= 83 ? 2 * rarerMult : 0;
+            double total = wScarab + wCard + wGem + wRareReward + wFruit + wSpecialMap;
             double roll = rng.NextDouble() * total;
+
+            if (roll < wSpecialMap)
+            {
+                if (AtlasKeystoneMechanics.RollSpecialMap(player, ilvl, rng) is { } special)
+                {
+                    results.Add(special);
+                    continue;
+                }
+                // A failed special-map roll falls through to the remaining pools: redraw over their full weight instead
+                // of subtracting wSpecialMap from the same roll, which would bias toward the lower-index pools.
+                double rest = total - wSpecialMap;
+                if (rest <= 0) continue;
+                roll = rng.NextDouble() * rest;
+            }
+            else
+            {
+                roll -= wSpecialMap;
+            }
 
             if (roll < wFruit && otherFruits)
             {
@@ -1561,30 +1637,45 @@ public static partial class BreachGenesisTree
             }
             roll -= wScarab;
 
-            if (roll < wCard && drops.Card(rng, ilvl, null) is { } card)
+            if (roll < wCard)
             {
-                results.Add(card.Item);
-                continue;
+                // ESTIMATED: estimated share of decks within card rewards until retail weights are measured.
+                if (rng.Next(4) == 0 && catalog.ById("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } deck)
+                {
+                    results.Add(ItemCatalog.Create(deck));
+                    continue;
+                }
+                if (drops.Card(rng, ilvl, null) is { } card)
+                {
+                    results.Add(card.Item with { StackSize = (ushort)Math.Min(rng.Next(1, 3), (int)card.Type.MaxStack) });
+                    continue;
+                }
             }
             roll -= wCard;
 
             if (roll < wGem && drops.GemDrop(ilvl, rng) is { } gem)
             {
-                byte q = (byte)Math.Clamp(rng.Next(10, 21), 0, 20);
-                results.Add(gem.Item with { Quality = q });
+                var item = gem.Item with { Quality = (byte)rng.Next(10, 21) };
+                if (catalog.Gem(gem.Type) is { Thresholds.Count: > 1 } definition)
+                {
+                    int maxLevel = definition.MaxLevel;
+                    int effect = definition.Variant(item.GemVariant).Effect;
+                    while (effect >= 0 && maxLevel > 1 && SkillsFor(player).PlayerLevelReq(effect, maxLevel) > ilvl)
+                        maxLevel--;
+
+                    // ESTIMATED: the retail gem-level distribution is unpublished; use the upper levels until sampled.
+                    int gemLevel = rng.Next(Math.Min(15, maxLevel), maxLevel + 1);
+                    item = item with { GemExperience = definition.ExperienceFor(gemLevel) };
+                }
+                results.Add(item);
                 continue;
             }
 
-            // Rarer rewards: Hivebrain Gland, Breach Blessings / Flesh of Xesht, or high-tier currency fallback.
+            // Rarer rewards: Hivebrain Gland, Flesh of Xesht, or high-tier currency fallback.
             string[] rareIds =
             [
                 "Metadata/Items/MapFragments/CurrencyBrequelBossKey",
                 "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueChaos",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueFire",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueCold",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueLightning",
-                "Metadata/Items/Currency/CurrencyBreachUpgradeUniquePhysical",
             ];
             var rareBases = rareIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
             if (rareBases.Length > 0)
@@ -1604,7 +1695,7 @@ public static partial class BreachGenesisTree
     // ---- Shared item rolling utilities ----
 
     static (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) RollLuckySockets(
-        ItemCatalog catalog, ItemCatalog.BaseType baseType, int ilvl, int extraRolls, Random rng)
+        ItemCatalog catalog, ItemCatalog.BaseType baseType, int ilvl, int extraRolls, Random rng, bool ignoreLevelSocketLimit = false)
     {
         var best = catalog.DropSockets(baseType, ilvl, rng);
         if (extraRolls <= 0 || best.Sockets.Count == 0) return best;
@@ -1616,7 +1707,7 @@ public static partial class BreachGenesisTree
         int tries = Math.Clamp(extraRolls, 1, 80);
         for (int i = 0; i < tries; i++)
         {
-            var next = catalog.DropSockets(baseType, ilvl, rng);
+            var next = catalog.DropSockets(baseType, ilvl, rng, quality: 0, noWhite: false, ignoreLevelSocketLimit: ignoreLevelSocketLimit);
             int score = SocketScore(next.Sockets, next.Links);
             if (score > bestScore) { bestScore = score; best = next; }
         }

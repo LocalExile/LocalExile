@@ -32,6 +32,7 @@ public static class BlightChests
     public const int ChestsPerLane = 2, BlightedChestsPerLane = 3;
 
     const int MaxReopensPerChest = 5;
+    const string CordBeltId = "Metadata/Items/Belts/BeltFaridun";
 
     static readonly string[] BlightUniqueNames =
     [
@@ -129,6 +130,12 @@ public static class BlightChests
     public static string PickChestType(string rewardId, bool uberBlighted, Random rng)
     {
         string key = rewardId.Replace("HardMode", "", StringComparison.Ordinal);
+        if (key is "Faridun" or "FaridunBossWave")
+        {
+            string faridunChest = key == "Faridun" ? "Metadata/Chests/BlightFaridunChest" : "Metadata/Chests/BlightFaridunBossChest";
+            if (BlightTables.Chests.Any(c => c.Id == faridunChest)) return faridunChest;
+            key = "Blight";
+        }
         if (key == "Blight")
         {
             var blightChests = BlightTables.Chests.Where(c =>
@@ -553,6 +560,8 @@ public static class BlightChests
         switch (kind)
         {
             case "Blight":
+            case "Faridun":
+            case "FaridunBossWave":
             {
                 // Oils from BlightCraftingItems weighted by tier, area level, Blight-ravaged bonus, and Atlas Oil tier-up chance.
                 int oilBonusPct = areaStats.GetValueOrDefault(Stat.MapBlightChestOilChancePlusPct);
@@ -576,6 +585,16 @@ public static class BlightChests
                 // Blight Uniques (and Stranglegasp exclusively in Blight-ravaged maps!).
                 if (level >= 68 && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
                     items.Add(unique);
+
+                // Mirage's Afarud lane (BlightRewardTypes Faridun/FaridunBossWave): the Blight oils above plus a Cord Belt (poewiki, Mirage).
+                if (kind != "Blight" && rng.Next(100) < LootConstants.Get("blight.chest.faridun_cord_belt_chance_pct", 25)
+                    && catalog.Find(CordBeltId) is { Supported: true } belt)
+                {
+                    var cord = ItemCatalog.Create(belt) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
+                    if (!league.HardMode && cord.Rarity == ItemRarity.Normal && belt.Components.Contains("Mods"))
+                        cord = rolls.Roll(cord, ItemRarity.Rare, rng) with { Identified = false };
+                    items.Add(cord);
+                }
                 break;
             }
             case "Currency":

@@ -77,7 +77,8 @@ public static class ExpeditionVendor
         Item Item,
         byte DiscountPct = 0,
         bool IsGamble = false,
-        ExpeditionTujen.HaggleState? Haggle = null);
+        ExpeditionTujen.HaggleState? Haggle = null,
+        bool IsBaseExchange = false);
 
     internal sealed class ActiveVendorShop(VendorKind kind, uint npcObject, SpawnedNpc npc, uint tabId,
         Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)> offers)
@@ -180,6 +181,31 @@ public static class ExpeditionVendor
         return art is null ? item : item with { Price = [(art.Hash, (uint)Math.Max(1, amount))] };
     }
 
+    /// <summary>Maximum stack of an artifact offer at its client <c>CurrencyItems.StackSize</c> (Lesser/Greater 50000,
+    /// Grand 25000, Exceptional 5000), also bounded by <see cref="MaxArtifactBalanceCap"/>.</summary>
+    internal static int ArtifactOfferStackCap(ItemCatalog.BaseType type) =>
+        Math.Clamp(Math.Min(MaxArtifactBalanceCap, Math.Max(1, (int)type.MaxStack)), 1, ushort.MaxValue);
+
+    /// <summary>Guards every presented vendor offer against an item stack larger than its base type allows (old saved
+    /// stock or a mod-created offer): clamps the stack and scales its price to keep the unit cost.</summary>
+    static List<VendorOffer> NormalizeOfferStacks(ItemCatalog catalog, List<VendorOffer> offers)
+    {
+        List<VendorOffer>? normalized = null;
+        for (int i = 0; i < offers.Count; i++)
+        {
+            var offer = offers[i];
+            if (catalog.ByHash(offer.Item.TypeHash) is not { MaxStack: > 0 } type || offer.Item.StackSize <= type.MaxStack) continue;
+            int cap = Math.Max(1, (int)type.MaxStack);
+            IReadOnlyList<(uint TypeHash, uint Amount)> price = offer.Item.Price is { Count: > 0 } full
+                ? [.. full.Select(p => (p.TypeHash, (uint)Math.Max(1L, (long)p.Amount * cap / offer.Item.StackSize)))]
+                : offer.Item.Price;
+            var item = offer.Item with { StackSize = (ushort)cap, Price = price };
+            normalized ??= [.. offers];
+            normalized[i] = offer with { Item = item };
+        }
+        return normalized ?? offers;
+    }
+
     /// <summary>Computes Dannig's exact client-verified discounted artifact cost (<c>FUN_14075b340</c>:
     /// <c>qty - (qty * discountPct) / 100</c>).</summary>
     public static uint ComputeDannigExchangeCost(uint quantity, byte discountPct)
@@ -220,6 +246,10 @@ public static class ExpeditionVendor
         player.ModuleWindowAnchor = null;
 
         var items = ItemsOf(player);
+
+        if (kind == VendorKind.Dannig)
+            offers = AddDannigBaseExchanges(player, offers);
+        offers = NormalizeOfferStacks(ItemsFor(player), offers);
 
         var arranged = new List<InventoryItem>(offers.Count);
         var byId = new Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)>(offers.Count);
@@ -575,7 +605,7 @@ public static class ExpeditionVendor
 
         Saves.Atomically(() =>
         {
-            if (!PersistHasOffer(player, VendorKind.Dannig, offer.Token))
+            if (!offer.IsBaseExchange && !PersistHasOffer(player, VendorKind.Dannig, offer.Token))
             {
                 alreadySold = true;
                 return;
@@ -593,6 +623,9 @@ public static class ExpeditionVendor
                 return;
             ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [bought.TypeHash] = (int)qty });
             receipt.AccountChanged = true;
+            paid = true;
+
+            if (offer.IsBaseExchange) return;
 
             bool stockSaved;
             if (qty < bought.StackSize)
@@ -614,7 +647,6 @@ public static class ExpeditionVendor
             }
             if (!stockSaved)
                 throw new InvalidOperationException($"Dannig exchange could not update persisted offer {offer.Token}.");
-            paid = true;
         });
 
         if (alreadySold)
@@ -644,13 +676,14 @@ public static class ExpeditionVendor
             return;
         }
 
-        active.Offers.Remove(offerId);
+        if (!offer.IsBaseExchange) active.Offers.Remove(offerId);
         if (updatedInv is not null)
             active.Offers[updatedInv.Id] = (updatedInv, updatedOffer!);
 
         try
         {
             await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+            if (offer.IsBaseExchange) return;
             if (updatedInv is not null)
                 await Send(player,
                     InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
@@ -724,6 +757,9 @@ public static class ExpeditionVendor
             if (loaded is not null)
                 return loaded;
         }
+
+        // Dannig's extra offers are created by the paid refresh transaction alone.
+        if (kind == VendorKind.Dannig) return [];
 
         var rolled = RollVendorOffers(player, kind, rng);
         string serialized = SerializeStock(rolled, catalog.Mods);
@@ -958,6 +994,25 @@ public static class ExpeditionVendor
         return result;
     }
 
+    static List<VendorOffer> AddDannigBaseExchanges(Player player, List<VendorOffer> paidOffers)
+    {
+        var artifacts = ExpeditionTables.RewardsFor(ItemsFor(player)).Artifacts;
+        var sun = artifacts[(int)VendorKind.Dannig];
+        var raw = new List<(Item Item, byte DiscountPct, bool IsGamble)>();
+        for (int faction = 0; faction < (int)VendorKind.Dannig; faction++)
+        {
+            for (int tier = 0; tier < sun.Length; tier++)
+            {
+                if (sun[tier] is null || artifacts[faction][tier] is not { } type) continue;
+                // Each tier's exchange stack cannot exceed its CurrencyItems StackSize (Exceptional is 5,000, Grand 25,000).
+                int cap = ArtifactOfferStackCap(type);
+                var item = ItemCatalog.Create(type) with { StackSize = (ushort)cap };
+                raw.Add((Priced(sun, item, tier, cap), 0, false));
+            }
+        }
+        return ArrangeOffers(raw, VendorKind.Dannig, Random.Shared, paidOffers);
+    }
+
     static List<(Item Item, byte DiscountPct, bool IsGamble)> RollDannigStock(Player player, int level, bool hardMode, Random rng)
     {
         var catalog = ItemsFor(player);
@@ -1049,12 +1104,24 @@ public static class ExpeditionVendor
     }
 
     static List<VendorOffer> ArrangeOffers(IReadOnlyList<(Item Item, byte DiscountPct, bool IsGamble)> raw,
-        VendorKind kind, Random rng)
+        VendorKind kind, Random rng, IReadOnlyList<VendorOffer>? paidDannigOffers = null)
     {
         int w = NpcShops.Tab.Width, h = NpcShops.Tab.Height;
         bool[,] used = new bool[w, h];
-        var placed = new List<VendorOffer>(raw.Count);
+        var placed = new List<VendorOffer>(raw.Count + (paidDannigOffers?.Count ?? 0));
         int slotIndex = 0;
+        if (paidDannigOffers is not null)
+        {
+            foreach (var offer in paidDannigOffers)
+            {
+                var shape = ShapeOf(offer.Item) ?? new(1, 1, "");
+                for (int x = offer.X; x < offer.X + shape.Width; x++)
+                    for (int y = offer.Y; y < offer.Y + shape.Height; y++)
+                        used[x, y] = true;
+                placed.Add(offer);
+                slotIndex = Math.Max(slotIndex, offer.SlotIndex + 1);
+            }
+        }
 
         foreach (var (item, discountPct, isGamble) in raw)
         {
@@ -1089,7 +1156,8 @@ public static class ExpeditionVendor
                         Item: item,
                         DiscountPct: discountPct,
                         IsGamble: isGamble,
-                        Haggle: haggle));
+                        Haggle: haggle,
+                        IsBaseExchange: paidDannigOffers is not null));
                     fit = true;
                 }
             }

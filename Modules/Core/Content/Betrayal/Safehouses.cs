@@ -70,6 +70,8 @@ internal static partial class Safehouses
         if (!ReachedHighgate(player)) return Access.Locked;
         if (MapDevices.IsMapArea(player.Layout.Hash))
         {
+            // No mission in a Mirage (BetrayalEncounter), so no Jun to open the safehouses.
+            if (IsRecreatedArea(player)) return Access.NoJun;
             var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
             if (!string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
                 return Access.NotOwner;

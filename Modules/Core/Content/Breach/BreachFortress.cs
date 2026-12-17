@@ -147,7 +147,10 @@ public sealed class BreachFortress
         /// <summary>Kills and spawns of the current wave (see <see cref="BreachHive.HiveState.WaveKills"/>).</summary>
         public int WaveKills { get; set; }
         public int WaveSpawned { get; set; }
-        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).</summary>
+        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).
+        /// The Fortress keeps banking per-kill Hiveblood on top of its completion reward (unlike the Hive's fixed
+        /// <see cref="BreachAtlas.DefenceHiveblood"/> payout, whose <see cref="BreachHive.HiveState.PendingHiveblood"/>
+        /// is now legacy-only).</summary>
         public int PendingHiveblood { get; set; }
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -214,6 +217,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal Dictionary<uint, uint> AilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> StalkAilithNpcByPlayer { get; } = [];
         [JsonIgnore] internal HashSet<uint> EscapingInside { get; } = [];
+        /// <summary>Where each defender was last seen inside a started Fortress (<see cref="TeleportedOut"/>).</summary>
+        [JsonIgnore] internal Dictionary<uint, (int X, int Y)> LastInside { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
@@ -623,6 +628,7 @@ public sealed class BreachFortress
         state.FinalKillsMetAt = 0;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         state.WaveStartedAt = now;
         state.NextSpawnAt = now;
         state.NextHitAt = now + 2.0;
@@ -731,10 +737,17 @@ public sealed class BreachFortress
 
             if (state.Phase == PhaseDefense)
             {
-                // Death inside the Fortress fails the defence (party members outside on the map do not fail it).
+                // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
+                // does teleporting out of a Mirage's Fortress.
                 if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
+                    Save(instance, state);
+                    return;
+                }
+                if (TeleportedOut(runner, members, state, now))
+                {
+                    await Fail(runner, members, state, "A defender left the Hive Fortress. The Hive Fortress is lost.");
                     Save(instance, state);
                     return;
                 }
@@ -882,6 +895,15 @@ public sealed class BreachFortress
                     state.NextSpawnAt = now + EscapeSpawnInterval;
                     await SpawnFortressWave(runner, state, atlas, escape: true);
                 }
+                // Teleporting out is no escape: it fails the Fortress.
+                if (TeleportedOut(runner, members, state, now))
+                {
+                    await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
+                        "0x0163 Hive Fortress escape timer cleared");
+                    await Fail(runner, members, state, "You did not escape the collapsing Hive Fortress.");
+                    Save(instance, state);
+                    return;
+                }
                 // Track defenders inside the Fortress and verify at least one genuinely reaches the exit gate or takes the exit transition.
                 bool anyoneInsideFar = false;
                 foreach (var m in members)
@@ -954,13 +976,38 @@ public sealed class BreachFortress
         await BreachHive.FinishKills(runner, pendingKills);
     }
 
+    /// <summary>How near the exit gate a defender was last seen inside when they leave by it. The tick samples a defender
+    /// walking out a few cells short of the gate; one who stands farther away left another way.</summary>
+    const double ExitGateReach = 40;
+
+    /// <summary>
+    /// True when, in a Mirage, a living defender seen inside the started Fortress is now outside it, last seen far from
+    /// the exit gate: they teleported out with the Mirage's Return to Entrance hotkey, which counts as a failure (poewiki
+    /// "Mirage", Breach). Only a Mirage has that hotkey, so a Fortress elsewhere never fails this way, nor does one whose
+    /// exit gate did not spawn.
+    /// </summary>
+    bool TeleportedOut(Player runner, List<Player> members, FortressState state, double now)
+    {
+        if (!IsRecreatedArea(runner) || state.WholeArea || !InSubArea(state, (state.ExitX, state.ExitY))) return false;
+        bool teleported = false;
+        foreach (var m in members)
+        {
+            var pos = m.Walk.Position(now);
+            if (InSubArea(state, pos)) state.LastInside[m.Id] = pos;
+            else if (state.LastInside.Remove(m.Id, out var last) && m.PlayerLife > 0
+                && double.Hypot(last.X - state.ExitX, last.Y - state.ExitY) > ExitGateReach)
+                teleported = true;
+        }
+        return teleported;
+    }
+
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
-    /// completion Hiveblood, two Wombgifts, the Hivebrain Gland and a body-part roll, dropped where each player stands.</summary>
+    /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
-        int baseBlood = 280 + state.Wave * 30;
+        int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
         int banked = state.PendingHiveblood;
         state.PendingHiveblood = 0;
         foreach (var m in members)
@@ -974,14 +1021,16 @@ public sealed class BreachFortress
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }
-            if (MakeHivebrainGland(m, level) is { } gland)
+            // ESTIMATED: estimated Gland chance until observed drop rates are available.
+            if (rng.NextDouble() < 0.30 && MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, at, gland, "Hive Fortress Hivebrain Gland");
-            if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Fortress) is { } bodyPart)
             {
                 await DropGroundItem(m, at, bodyPart, "Hive Fortress quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
             await DropLegacyBreachstone(m, at, rng, "Hive Fortress legacy breachstone");
+            await BreachGenesisTree.DropMirageFoulborn(m, atlas, at, level, rng, "Mirage Hive Fortress Foulborn unique");
         }
         Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
@@ -1067,6 +1116,7 @@ public sealed class BreachFortress
         state.EscapeEndsAt = now + EscapeSeconds;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         foreach (var m in members)
             if (m.PlayerLife > 0 && InSubArea(state, m.Walk.Position(now))) state.EscapingInside.Add(m.Id);
         await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
@@ -1358,6 +1408,7 @@ public sealed class BreachFortress
         }
         if (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending) return;
         if (!owned) return;
+        AtlasOf(drop.Player, state).ApplyAstrolabeReward(drop);
         drop.AddPlacing(drops =>
         {
             lock (state.HeldLoot)

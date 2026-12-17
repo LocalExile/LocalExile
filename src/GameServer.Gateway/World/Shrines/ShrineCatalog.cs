@@ -21,10 +21,16 @@ public static class ShrineCatalog
         Data = Load();
     }
 
-    /// <summary>A pack row that guards a shrine (Shrines.MonsterPacks → MonsterPacks): its row, Id, spawn count and the
-    /// MonsterVarieties rows it rolls (MonsterPackEntries: MonsterPacksKey → MonsterVarietiesKey, with a weight).</summary>
+    /// <summary>A pack row that guards a shrine (Shrines.MonsterPacks → MonsterPacks): its row, Id, spawn count, the
+    /// MonsterVarieties rows it rolls (MonsterPackEntries: MonsterPacksKey → MonsterVarietiesKey, with a weight), and
+    /// its pack boss (BossMonsterSpawnChance, BossMonsterCount, BossMonster_MonsterVarietiesKeys).</summary>
     public sealed record GuardPack(int Row, string Id, int MinCount, int MaxCount,
-        IReadOnlyList<(ushort Variety, int Weight)> Monsters);
+        IReadOnlyList<(ushort Variety, int Weight)> Monsters)
+    {
+        public int BossMonsterSpawnChance { get; init; }
+        public int BossMonsterCount { get; init; }
+        public IReadOnlyList<int> BossMonsterVarieties { get; init; } = [];
+    }
 
     /// <summary>The buff a shrine puts on monsters: its BuffTemplates row and Id, the BuffDefinitions row, and values.</summary>
     public sealed record MonsterBuff(ushort TemplateRow, string Template, ushort BuffRow, string BuffId,
@@ -162,7 +168,12 @@ public static class ShrineCatalog
                     var p = packs[gr];
                     guards.Add(new GuardPack(gr, p.TextOrNull("Id") ?? "",
                         p.IntOrNull("MinCount") ?? 0, p.IntOrNull("MaxCount") ?? 0,
-                        packMonsters.GetValueOrDefault(gr) ?? []));
+                        packMonsters.GetValueOrDefault(gr) ?? [])
+                    {
+                        BossMonsterSpawnChance = p.IntOrNull("BossMonsterSpawnChance") ?? 0,
+                        BossMonsterCount = p.IntOrNull("BossMonsterCount") ?? 0,
+                        BossMonsterVarieties = [.. p.Ints("BossMonster_MonsterVarietiesKeys")],
+                    });
                 }
 
             rows.Add(new ShrineDefinition(r.Index, id, Name(id, r, strings), r.IntOrNull("Duration") ?? 0,

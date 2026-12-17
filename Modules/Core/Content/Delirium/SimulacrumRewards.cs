@@ -10,8 +10,10 @@ public sealed partial class DeliriumModule
     static void LoadRewardData() => BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
         .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
 
+    // The Interrogation drops from Kosis's world.db boss pool; The Front Line and Natural Affinity have no other
+    // source (encounter_only with no boss/drop pool), so they stay in the Simulacrum encounter pool.
     static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
-        "The Front Line", "The Interrogation", "Natural Affinity"];
+        "The Front Line", "Natural Affinity"];
 
     /// <summary>The pools a reward roll draws from, built once for a batch of payouts (the item catalog is large).</summary>
     sealed class RewardRolls(Player player, byte level)
@@ -226,6 +228,10 @@ public sealed partial class DeliriumModule
                     ItemLevel = rolls.Level,
                     Identified = reward.Identified && rolls.Catalog.ByHash(reward.TypeHash)?.Class != "Jewel",
                 });
+        // ESTIMATED: estimated gem chance until the Kosis wave drop rate is measured.
+        if (run.KosisSpawnedThisWave && random.NextDouble() < 0.02
+            && rolls.Catalog.Find("Metadata/Items/Gems/SupportGemBloodsoakedBanner") is { Supported: true } banner)
+            result.Add(ItemCatalog.Create(banner) with { ItemLevel = 1 });
         // A cluster jewel is part of each wave's Delirium rewards, with its own native enchantments and rolled affixes.
         if (rolls.PickClusterJewel() is { } cluster)
             result.Add(rolls.Rolls.Roll(ItemCatalog.Create(cluster) with { ItemLevel = rolls.Level }, ItemRarity.Rare, random) with { Identified = false });

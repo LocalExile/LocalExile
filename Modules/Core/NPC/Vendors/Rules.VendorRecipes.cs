@@ -544,7 +544,7 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(5).ToArray();
                 var output = Fresh(used.OrderBy(i => i.Item.ItemLevel).First()) with { Identified = false };
-                if (used[0].Type.Name is "Breach Ring" or "Thief's Trinket" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
+                if (used[0].Type.Name is "Breach Ring" or "Thief's Trinket") output = output with { Corrupted = true };
                 rewards.Add(output); Use("five matching bases", used); list.RemoveRange(0, 5);
             }
         }
@@ -614,6 +614,15 @@ sealed partial class VendorRecipes
                 rewards.Add(entry.Item with { StackSize = (ushort)entry.Left });
                 entry.Left = 0;
             }
+        }
+
+        foreach (var entry in pool.Where(i => i.Left > 0
+            && (i.Type.Id.StartsWith("Metadata/Items/MapFragments/CurrencyBreachFragment", StringComparison.Ordinal)
+                || i.Type.Id.StartsWith("Metadata/Items/MapFragments/BreachFragment", StringComparison.Ordinal))))
+        {
+            Money("Metadata/Items/MapFragments/CurrencyBrequelBossKey", entry.Left);
+            entry.Left = 0;
+            recipes.Add("legacy breachstone for a hivebrain gland");
         }
 
         // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random

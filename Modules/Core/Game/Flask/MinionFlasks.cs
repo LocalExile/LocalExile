@@ -25,8 +25,9 @@ public static partial class Game
         minion.Monster.Life < minion.Monster.MaxLife
         || MinionFlaskStat(minion, character, Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
 
-    static void ApplyMinionRecoveryFlasksLocked(Player player, Item flask, byte slot, Flasks.Flask type,
-        FlaskRecovery.Use recovery, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
+    static bool ApplyMinionRecoveryFlasksLocked(Player player, Item flask, byte slot, Flasks.Flask type,
+        FlaskRecovery.Use recovery, IReadOnlyDictionary<uint, int> local, bool copyLife, double toAllies,
+        int manaFlaskLifePct, Func<uint, int> character, double now)
     {
         if (character(Stat.FlasksApplyToYourZombiesAndSpectres) != 0)
         {
@@ -36,14 +37,32 @@ public static partial class Game
                 if (type.LifePerUse > 0)
                     ApplyMinionRecoveryFlaskLocked(player, minion, flask, slot, type, local, character, now);
             }
-            return;
+            return false;
         }
-        if (type.LifePerUse <= 0) return;
-        double share = (local.GetValueOrDefault(Stat.LocalFlaskMinionHealPct)
-            + (long)character(Stat.FlaskMinionHealPct)) / 100d;
-        if (share <= 0) return;
+        bool hasDirect = type.LifePerUse > 0;
+        double suffixShare = hasDirect ? (local.GetValueOrDefault(Stat.LocalFlaskMinionHealPct)
+            + (long)character(Stat.FlaskMinionHealPct)) / 100d : 0;
+        if (!hasDirect && !copyLife && manaFlaskLifePct <= 0) return false;
+        if (toAllies <= 0 && suffixShare <= 0) return false;
+        double manaFlaskInstant = manaFlaskLifePct > 0 && player.PlayerMaxLife > 0
+            ? Math.Floor(player.PlayerMaxLife * (manaFlaskLifePct / 100d) * toAllies) : 0;
+        double copySeconds = recovery.ManaSeconds ?? recovery.Seconds;
+        var origin = player.Walk.Position(now);
         foreach (var minion in FlaskMinions(player, raisedOnly: false))
-            StartMinionRecoveryFlaskLocked(player, minion, slot, recovery, now, share);
+        {
+            bool inRadius = toAllies > 0
+                && Dist(minion.Monster.Walk.Position(now), origin) <= AllyFlaskRadius
+                && minion.Monster.Effects[Stat.CannotBeAffectedByFlasks] == 0;
+            double directShare = suffixShare;
+            if (inRadius && hasDirect) directShare = Math.Max(directShare, toAllies);
+            double copiedShare = inRadius && copyLife ? toAllies : 0;
+            double extraInstant = inRadius ? manaFlaskInstant : 0;
+            if (directShare <= 0 && copiedShare <= 0 && extraInstant <= 0) continue;
+            // One recovery batch per own minion: the suffix and The Druggery share do not stack on the same minion.
+            StartMinionRecoveryFlaskLocked(player, minion, slot, recovery, now, directShare,
+                extraInstantLife: extraInstant, copiedLife: recovery.Mana * copiedShare, copiedLifeSeconds: copySeconds);
+        }
+        return true;
     }
 
     static void ApplyMinionRecoveryFlaskLocked(Player player, GolemState.Golem minion, Item flask, byte slot,
@@ -114,9 +133,11 @@ public static partial class Game
     }
 
     static void StartMinionRecoveryFlaskLocked(Player player, GolemState.Golem minion, byte slot,
-        FlaskRecovery.Use recovery, double now, double share = 1, int recoveryAtEndPct = 0)
+        FlaskRecovery.Use recovery, double now, double share = 1, int recoveryAtEndPct = 0,
+        double extraInstantLife = 0, double copiedLife = 0, double copiedLifeSeconds = 0)
     {
-        RecoverMinionLifeLocked(player, minion, (long)Math.Min(long.MaxValue, Math.Floor(recovery.InstantLife * share)));
+        RecoverMinionLifeLocked(player, minion, (long)Math.Min(long.MaxValue,
+            Math.Floor(recovery.InstantLife * share + extraInstantLife)));
         if (minion.Monster.Life == minion.Monster.MaxLife && !recovery.LifeStaysAtFull) return;
         var life = recovery with
         {
@@ -130,13 +151,16 @@ public static partial class Game
         foreach (var effect in effects)
         {
             (minion.RecoveryFlasks ??= new()).Start(effect);
-            if (FlaskBuffs)
+            if (FlaskBuffs && effect.Buff != 0 && effect.BuffRow != 0)
                 player.Area.Buffs.Set(minion.Id, Flasks.Buff(player.Id, effect.Buff, effect.BuffRow, slot,
                     effect.Ends - now, [(uint)Math.Clamp(Math.Round(effect.LifePerSecond * 60), 0, uint.MaxValue)]));
         }
         if (recovery.ExtraLife > 0)
             (minion.RecoveryFlasks ??= new()).Start(new(slot, 0, 0, recovery.ExtraLife * share / FlaskRecovery.ExtraLifeSeconds,
                 0, now, now + FlaskRecovery.ExtraLifeSeconds));
+        if (copiedLife > 0 && copiedLifeSeconds > 0)
+            foreach (var effect in CopiedManaLifeEffects(recovery, copiedLife, copiedLifeSeconds, slot, now))
+                (minion.RecoveryFlasks ??= new()).Start(effect);
     }
 
     static double AdvanceMinionRecoveryFlasksLocked(Player player, GolemState.Golem minion, double from, double to)

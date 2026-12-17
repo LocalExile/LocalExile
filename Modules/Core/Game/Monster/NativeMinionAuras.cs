@@ -167,7 +167,7 @@ public static partial class Game
             EmptySocketPools.ApplyItemSocketScaling([helmet], mods, damage);
             resistances = ItemModStats.ModifierStatValue(helmet, mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct);
             if (damage.Count > 0)
-                auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueHelmetAuraRadius,
+                auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueNearbyAuraRadius,
                     [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true });
         }
         auras.AddRange(ItemDamageAuras(local));
@@ -189,7 +189,7 @@ public static partial class Game
 
     public static void SyncCompanionResistanceAuras(Player player, uint entity, int tyrant, int eye)
     {
-        Sync(ZoneKind.CompanionTyrantCrown, 1202, UniqueHelmetAuraRadius, TyrantCrownResistance, tyrant);
+        Sync(ZoneKind.CompanionTyrantCrown, 1202, UniqueNearbyAuraRadius, TyrantCrownResistance, tyrant);
         Sync(ZoneKind.CompanionEyeOfMalice, 1459, 30, EyeOfMaliceResistance, eye);
 
         void Sync(ZoneKind kind, ushort buff, int radius, string stat, int value)
@@ -230,7 +230,7 @@ public static partial class Game
         if (resistance < 0)
             SyncZones(player, guardian.Id, kind, [], new(ReachesHostileMonsters(player, body: false), new(guardian.Id), Refresh));
         SyncZones(player, guardian.Id, kind,
-            resistance < 0 ? [(buff, UniqueHelmetAuraRadius, guardian.Monster.Walk.Position(now))] : [],
+            resistance < 0 ? [(buff, UniqueNearbyAuraRadius, guardian.Monster.Walk.Position(now))] : [],
             new(ReachesHostileMonsters(player, body: false), new(guardian.Id), Refresh));
     }
 
