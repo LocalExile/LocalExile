@@ -696,7 +696,13 @@ public static partial class Game
                 if (level <= 0) continue;
                 var effects = Supports.NonActiveSupportEffects(ItemModStats.LocalValue(worn.Item, mods, indexKey));
                 if (effects.Count == 0) continue;
-                int socket = PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1;
+                int ringOffset = row switch
+                {
+                    PlayerInventories.Ring2 => 2,
+                    PlayerInventories.Ring3 => 4,
+                    _ => 0,
+                };
+                int socket = PearlSocketBase + ringOffset + n + 1;
                 result ??= [];
                 for (int i = 0; i < effects.Count; i++)
                     result.Add(new(effects[i], level, 0, socket));
