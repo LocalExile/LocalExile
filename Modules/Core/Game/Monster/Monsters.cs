@@ -230,11 +230,12 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
-        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null)
+        bool groundWave = effect is MercenarySunderEffect or MercenarySnakingFissureEffect;
+        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null && !groundWave)
             // The client plays the spell again for each repeat, as the server lands it (AreaSpellRepeats).
             return LandsOncePerCast(attack) && BossMoves.AreaRepeats(catalog, effect, key => raw.FirstOrDefault(s => s.Item1 == key).Item2)
                 is > 0 and var casts ? [.. own, (Stat.SkillRepeatCount, casts)] : own;
-        if (attack.Trap is null)
+        if (attack.Trap is null && !groundWave)
         {
             int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
             int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
