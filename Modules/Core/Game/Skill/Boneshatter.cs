@@ -5,6 +5,58 @@ static partial class Game
 {
     public const ushort TraumaBuffRow = 1873;
     static readonly RuleTable<Player, TraumaState> TraumaStates = new();
+    internal const int MercenaryBoneshatter = 12035;
+    static readonly RuleTable<SpawnedMonster, EnemyTrauma> EnemyTraumas = new();
+
+    sealed class EnemyTrauma
+    {
+        public readonly PriorityQueue<double, double> Expiries = new();
+        public int LastSwing = -1;
+        public int BeforeSwing;
+    }
+
+    static DamagePacket ApplyEnemyTraumaDamage(DamagePacket hit, SpawnedMonster monster, MonsterAttack attack, double now)
+    {
+        if (attack.TraumaDamagePerStackPct == 0 || !EnemyTraumas.TryGetValue(monster, out var trauma)) return hit;
+        ExpireTrauma(trauma.Expiries, now);
+        int count = trauma.LastSwing == monster.ActionGeneration ? trauma.BeforeSwing : trauma.Expiries.Count;
+        return count > 0 ? hit.Scale(Math.Max(0, 1 + attack.TraumaDamagePerStackPct * (double)count / 100)) : hit;
+    }
+
+    static void GainEnemyTraumaLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, double now)
+    {
+        if (attack.TraumaDurationMs <= 0 || attack.TraumaSelfDamagePerStack <= 0 || monster.Dead || monster.Life == 0) return;
+        var trauma = EnemyTraumas.GetOrCreateValue(monster);
+        if (trauma.LastSwing == monster.ActionGeneration) return;
+        ExpireTrauma(trauma.Expiries, now);
+        trauma.LastSwing = monster.ActionGeneration;
+        trauma.BeforeSwing = trauma.Expiries.Count;
+        double expires = now + attack.TraumaDurationMs / 1000d;
+        trauma.Expiries.Enqueue(expires, expires);
+
+        var area = player.Area;
+        int selfDamage = ActorScale.Saturate((long)attack.TraumaSelfDamagePerStack * trauma.Expiries.Count);
+        if (monster.Invulnerable || monster.Effects[Stat.BaseCannotBeDamaged] > 0) return;
+        var raw = DamagePacket.Of(DamageType.Physical, selfDamage, selfDamage);
+        int damage = ResolveMonsterHit(monster, raw, critical: false, attack: false, now, default, spell: false).Damage;
+        damage = AbsorbMonsterAegisLocked(area, monster, damage, 0, 0, null, DamageType.Physical, now);
+        int chaos = 0;
+        damage = AbsorbMonsterWardLocked(area, monster, damage, ref chaos, now);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, 0, now);
+        if (lifeDamage <= 0) return;
+        uint before = monster.Life;
+        var (life, stageStarts) = TakeAreaDamageLocked(area, monster, lifeDamage, now);
+        monster.Life = life;
+        if (life == 0)
+        {
+            monster.Aggro = false;
+            monster.Dead = true;
+            CleanupDeadMonsterLocked(area, id, monster);
+        }
+        CommitAcceptedHitLocked(player, id, monster, new(life, stageStarts), (int)(before - life), now,
+            "Boneshatter Trauma", playerKill: false, stun: new(0));
+        if (stageStarts) CommitBossStage(player, id, monster, now);
+    }
 
     sealed class TraumaState(GameArea area, int epoch)
     {
@@ -91,7 +143,7 @@ static partial class Game
             if (session.Active && player.IncomingHitEpoch == trauma.Epoch
                 && TraumaStates.TryGetValue(player, out var current) && ReferenceEquals(current, trauma))
             {
-                ExpireTrauma(trauma, expiry);
+                ExpireTrauma(trauma.Expiries, expiry);
                 ShowTrauma(player, trauma, expiry);
             }
         });
@@ -213,14 +265,14 @@ static partial class Game
     {
         if (!TraumaStates.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area)
             || state.Epoch != player.IncomingHitEpoch) return null;
-        ExpireTrauma(state, now);
+        ExpireTrauma(state.Expiries, now);
         return state;
     }
 
-    static void ExpireTrauma(TraumaState state, double now)
+    static void ExpireTrauma(PriorityQueue<double, double> expiries, double now)
     {
-        while (state.Expiries.TryPeek(out _, out double expires) && expires <= now)
-            _ = state.Expiries.Dequeue();
+        while (expiries.TryPeek(out _, out double expires) && expires <= now)
+            _ = expiries.Dequeue();
     }
 
     static void ShowTrauma(Player player, TraumaState state, double now)
