@@ -1622,7 +1622,7 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = missile, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, missile) };
         }
-        if (effect == AurelioVortex)
+        if (effect == AurelioVortex || effect == MercenaryVortexTrapEffect && setOff)
         {
             int Radius(uint stat) => SkillArea.Radius(Get(stat),
                 key => Get(key) + (key == SkillArea.BaseIncreased ? Get(Stat.FrostBoltNovaRadiusPlusPct) : 0), spell: true);
@@ -1633,7 +1633,8 @@ public static class BossKits
             {
                 [Stat.BaseColdDamageTakenPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute),
                 [Stat.ActionSpeedMinusPctFromChill] = 10,
-            }, Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration);
+            }, Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration, ClientDrawn: setOff);
+            System.Diagnostics.Debug.Assert(effect != MercenaryVortexTrapEffect || ground.Radius > 0 && ground.Seconds > 0);
             return attack with { AreaRadius = radius, AreaAtSelf = true, Ground = ground };
         }
         if (effect == ExilePerforate)

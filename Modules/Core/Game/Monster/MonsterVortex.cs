@@ -2,6 +2,7 @@ public static partial class Game
 {
     internal const int AurelioFrostbolt = 5808;
     internal const int AurelioVortex = 5843;
+    internal const int MercenaryVortexTrapEffect = 5819;
 
     public sealed partial class ProjectileSession
     {
