@@ -5071,6 +5071,9 @@ public static partial class Game
             ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
     }
 
+    internal const int MercenaryMoltenWell = 6874;
+    internal const int MercenaryScourstorm = 4343;
+    const int MercenaryVaalGlacialHammerEffect = 1005;
     const ushort ChargedBlastAction = 0x20af, VaalGroundSlamAction = 0x2aa3, VaalGlacialHammerAction = 0xc665;
 
     static Task MonsterSlamOrHammerContact(Player player, uint id, SpawnedMonster m, MonsterAttack a, int action,
@@ -5404,6 +5407,8 @@ public static partial class Game
             outcome = arcMinion is null
                 ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
                 : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
+            if (hammerAim is not null && a.Effect == MercenaryVaalGlacialHammerEffect && outcome is not null)
+                SpawnVaalGlacialHammerRing(player, id, m, MercenaryVaalGlacialHammerEffect, contact);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
         if (outcome is null) return;
