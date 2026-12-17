@@ -43,10 +43,12 @@ public static partial class Game
             {
                 player.LockstepSkill.Clear(finishChannel: true);
                 player.LockstepHold.Press(aim, click.SkillId, click.Flags, (click.Dx, click.Dy));
+                LockstepMoveInputOf(player).FreshPress = true;
             }
             else
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x018e skill 0x{click.SkillId:x4} at ({aim.X}, {aim.Y}), flags 0x{click.Flags:x4}, u8 {click.Extra}");
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 if (player.ChannelSkill == click.SkillId && HeldLockstepAimedChannel(player))
                 {
@@ -70,6 +72,7 @@ public static partial class Game
         }
         else if (id == InstanceProtocol.LockstepMoveStopId)
         {
+            ClearFreshLockstepMovePress(player);
             player.LockstepHold.Release();
             player.LockstepSkill.Release();
         }
@@ -85,6 +88,7 @@ public static partial class Game
                 && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
             WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
+            ClearFreshLockstepMovePress(player);
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);
             if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
@@ -477,6 +481,18 @@ public static partial class Game
     // GGG's player tick starts a held Move every two frames (~66 ms) while walking, whether or not a new 0x192 came.
     static readonly double LockstepHeldMoveTickSeconds = 2 * FrameMs / 1000.0;
 
+    sealed class LockstepMoveInput
+    {
+        // The pending Move request is a fresh 0x18e click (echoes at the next frame start), not a 0x192 update.
+        public bool FreshPress;
+    }
+    static readonly Store<Player, LockstepMoveInput> LockstepMoveInputs = new();
+    static LockstepMoveInput LockstepMoveInputOf(Player player) => LockstepMoveInputs.GetValue(player, static _ => new());
+    static void ClearFreshLockstepMovePress(Player player)
+    {
+        if (LockstepMoveInputs.TryGetValue(player, out var input)) input.FreshPress = false;
+    }
+
     static bool LockstepHeldDirection((int Dx, int Dy) off) => (long)off.Dx * off.Dx + (long)off.Dy * off.Dy >= 4;
 
     static double CloseHeldMoveMinDist(Player player) => Math.Clamp(player.Walk.Speed * 0.11, 4.0, 8.0);
@@ -499,19 +515,24 @@ public static partial class Game
     /// across the 2-frame player tick without 33 ms integer-cell snaps or stutters, and projects forward when lagged
     /// <see cref="LockstepClientCell"/> lands shorter than <c>|offset|</c> or behind <c>here</c>. A held walk starts
     /// its next Move on the 2-frame tick (~66 ms) whether or not a fresh <c>0x0192</c> arrived: updates only move the
-    /// target (and a held walk blocked from stepping is retried every frame).
+    /// target (and a held walk blocked from stepping is retried every frame). A fresh <c>0x18e</c> click bypasses the
+    /// tick wait and starts at the next frame start.
     /// </summary>
     public static (int X, int Y)? LockstepMoveDue(Player player, double frameStart)
     {
         var here = player.Walk.Position(frameStart);
         bool walking = player.Walk.Moving(frameStart);
         bool held = player.LockstepHold.Held;
+        var input = LockstepMoveInputs.TryGetValue(player, out var state) ? state : null;
+        bool freshPress = input?.FreshPress == true;
         double nextHeldTick = player.LockstepActionStartedAt + LockstepHeldMoveTickSeconds;
-        // A fresh 0x192 on a walking held Move waits for the next 2-frame tick instead of echoing a frame after the
-        // last start (retail held Move echo intervals are all ~2 frames, p5 58 ms).
-        if (walking && held && frameStart < nextHeldTick - 1e-6) return null;
+        // A fresh 0x18e click answers at the next frame start (07 §6), even while a held walk is active. A 0x192
+        // update on a walking held Move waits for the next 2-frame tick instead of echoing a frame after the last
+        // start (retail held Move echo intervals are all ~2 frames, p5 58 ms).
+        if (walking && held && !freshPress && frameStart < nextHeldTick - 1e-6) return null;
         if (player.LockstepHold.Due(walking, here) is { } due)
         {
+            if (freshPress && input is not null) input.FreshPress = false;
             if (held && player.LockstepHold.Offset is { } off)
             {
                 if (!LockstepHeldDirection(off)) return null;
