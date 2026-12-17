@@ -1422,7 +1422,8 @@ public sealed class DeliriumMirrorEncounter
     {
         if (!Current(player) || player.PlayerLife == 0 || !IsEligibleMap(player)) return false;
         if (Existing(player) is not { } state || !IsActive(state)) return false;
-        if (state.IsDeliriousMap || state.SuppressRewardTypes) return true;
+        if (state.IsDeliriousMap || state.SuppressRewardTypes
+            || player.Instance.AreaStats(() => AreaLeagueStats(player)).GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0) return true;
         await EndEncounter(player, state, byPlayer: true);
         return true;
     }
