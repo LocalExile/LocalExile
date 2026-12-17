@@ -1235,7 +1235,8 @@ public static partial class Game
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
         bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
-        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
+        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null, bool cursesAlreadyApplied = false,
+        (DamagePacket Damage, bool Critical)? elementalHitOverride = null, bool skipElementalAilments = false)
     {
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
@@ -1484,9 +1485,10 @@ public static partial class Game
         int frozenShock = context?.FrozenShockPossible != false && spell && m.Ailments.Magnitude(Kind.Freeze, now) > 0
             ? ActorScale.Saturate((long)Player(Stat.SpellChanceToShockFrozenEnemiesPct) +
                 Skill(Stat.SpellChanceToShockFrozenEnemiesPct)) : 0;
+        bool elementalCritical = elementalHitOverride?.Critical ?? critical;
         long criticalEffect = context is not null
-            ? critical && !context.ElementalOverload ? context.CriticalAilmentEffectValue : 0
-            : critical && Player(Stat.KeystoneElementalOverload) == 0
+            ? elementalCritical && !context.ElementalOverload ? context.CriticalAilmentEffectValue : 0
+            : elementalCritical && Player(Stat.KeystoneElementalOverload) == 0
                 ? (long)Player(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes)
                     + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         bool prismatic = false;
@@ -1533,26 +1535,27 @@ public static partial class Game
                 || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         double freezeDamageMultiplier = Math.Max(0, 1 + glacialFreezeMore / 100.0);
         uint ailmentThreshold = AilmentThresholdOf(m);
-        if (context is { PlainElementalAilments: true } && maceChillDamage is null)
-            m.Ailments.InflictPlain(added, taken, critical, ailmentThreshold, now, random,
+        var elementalTaken = elementalHitOverride?.Damage ?? taken;
+        if (!skipElementalAilments && context is { PlainElementalAilments: true } && maceChillDamage is null)
+            m.Ailments.InflictPlain(added, elementalTaken, elementalCritical, ailmentThreshold, now, random,
                 freezeDamageMultiplier, context.HitRules, m.Effects, coldTakenFromChill,
                 context.ChillSpread, context.FreezeSpread, context.ShockSpread,
                 context.PlainFreezeChance, context.PlainShockChance, playerAilmentOwned ? player.Id : 0);
-        else
-            m.Ailments.InflictInto(added, taken, critical, ailmentThreshold, now, attacker, targetGet, random,
+        else if (!skipElementalAilments)
+            m.Ailments.InflictInto(added, elementalTaken, elementalCritical, ailmentThreshold, now, attacker, targetGet, random,
                 ailmentArea, coldTakenFromChill: coldTakenFromChill,
                 freezeDamageMultiplier: freezeDamageMultiplier, rules: context?.HitRules ?? MonsterHitAilmentRules(attacker), maceChillDamage: maceChillDamage,
                 chillSpread: context?.ChillSpread, freezeSpread: context?.FreezeSpread, shockSpread: context?.ShockSpread);
-        if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
+        if (!skipElementalAilments && !spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", attacker)
             && m.Ailments.WithoutDamage(Kind.Chill, chillMs / 1000d, now, attacker, targetGet,
                 ailmentArea) is { } weaponChill)
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
-        var alternate = context?.AlternateAilmentsPossible == false && !m.Effects.AlternateWhenHitPossible
+        var alternate = skipElementalAilments || context?.AlternateAilmentsPossible == false && !m.Effects.AlternateWhenHitPossible
             ? NoAlternateAilments
-            : AlternateAilmentsOnHitLocked(m, taken, critical, now, attacker, random, attack: !spell,
+            : AlternateAilmentsOnHitLocked(m, elementalTaken, elementalCritical, now, attacker, random, attack: !spell,
                 source: playerAilmentOwned ? player.Id : 0, targetLookup: targetGet);
         if (owned && sharedSuffering)
         {
