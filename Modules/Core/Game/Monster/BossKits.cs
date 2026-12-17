@@ -1417,6 +1417,13 @@ public static class BossKits
                     Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)),
                 },
             };
+        if (effect == MercenaryStationaryShield
+            && catalog.Projectile("Metadata/Projectiles/TrarthanShieldThrow") is { } shield)
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(45, attack.Range), AreaRadius = 0,
+                Projectile = new(shield.Id, shield.Speed, Lobbed: false, catalog.ProjectileContactCells(shield.Id) ?? 2),
+            };
         if (effect == MercenaryScourgeMenace && catalog.Projectile(ScourgeMenaceProjectile) is { } virulentArrow)
         {
             var virulentShot = new SkillCatalog.MonsterProjectileInfo(virulentArrow.Id, virulentArrow.Speed, false,

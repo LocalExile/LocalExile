@@ -2,6 +2,8 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    internal const int MercenaryStationaryShield = 6273;
+
     static readonly IReadOnlySet<ProjectileEndReason> ShieldImpact = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain };
     static readonly IReadOnlySet<ProjectileEndReason> ShieldAtTarget = new HashSet<ProjectileEndReason>
@@ -47,6 +49,51 @@ public static partial class Game
     {
         var profile = use.Profile;
         if (profile.EndEmission is not { } burst) return use;
+        var (flight, lifetime) = StationaryShieldWaves(use, burst, own);
+        var presentation = new ProjectilePresentation
+            { StayAtEndOfRange = true, ImpactLifetime = lifetime };
+        var payload = use.Payload switch
+        {
+            ProjectileOffense shot => shot with { Presentation = presentation },
+            ObjectProjectileOffense shot => shot with { Presentation = presentation },
+            _ => use.Payload,
+        };
+        return use with
+        {
+            Profile = flight,
+            Payload = payload,
+        };
+    }
+
+    static ProjectileUse MercenaryStationaryShieldRelease(ProjectileUse use, int count, Func<uint, int> own)
+    {
+        var primary = use.Profile;
+        var shard = new ProjectileProfile("Metadata/Projectiles/TrarthanShieldThrowSecondary")
+        {
+            Speed = primary.Speed, Range = primary.Range, Radius = 2,
+            Count = (int)Math.Clamp((long)count + own(Stat.NumberOfAdditionalProjectiles), 1, 256),
+        };
+        var shot = (HostileProjectileOffense)use.Payload!;
+        var secondary = shot with
+        {
+            Attack = shot.Attack with { Damage = shot.Attack.Damage.Scale(DamageFactor(own(Stat.ThrownShieldSecondaryProjectileDamagePlusPctFinal))) },
+            Presentation = null,
+        };
+        var burst = new ProjectileEmissionRecipe(shard, Radial: true)
+        {
+            ChildPayload = _ => secondary, ExcludeImpactTarget = true, EndReasons = ShieldAtTarget,
+        };
+        var (flight, lifetime) = StationaryShieldWaves(use, burst, own);
+        return use with
+        {
+            Profile = flight with { Count = 1, Pierce = -1, CannotReturn = true },
+            Payload = shot with { Presentation = (shot.Presentation ?? new()) with { StayAtEndOfRange = true, ImpactLifetime = lifetime } },
+        };
+    }
+
+    static (ProjectileProfile Profile, long Lifetime) StationaryShieldWaves(ProjectileUse use, ProjectileEmissionRecipe burst,
+        Func<uint, int> own)
+    {
         int size = Math.Max(1, own(Stat.StationaryShieldThrowProjectilesPerInterval));
         double interval = Math.Max(1, own(Stat.StationaryShieldThrowFiringIntervalMs)) / 1000d;
         double acceleration = Math.Max(0, own(Stat.StationaryShieldThrowIntervalAccelerationPctPerInterval)) / 100d;
@@ -57,22 +104,10 @@ public static partial class Game
             delay += interval / (1 + acceleration * waves.Count);
             waves.Add((ProjectileRuntime.Time(delay), Math.Min(left, size)));
         }
-        var presentation = new ProjectilePresentation
-            { StayAtEndOfRange = true, ImpactLifetime = ProjectileRuntime.Time(delay + .1) };
-        var payload = use.Payload switch
+        return (use.Profile with
         {
-            ProjectileOffense shot => shot with { Presentation = presentation },
-            ObjectProjectileOffense shot => shot with { Presentation = presentation },
-            _ => use.Payload,
-        };
-        return use with
-        {
-            Profile = profile with
-            {
-                Range = Math.Max(.001, Math.Min(profile.Range, (use.Aim - use.Origin).Length)),
-                EndEmission = burst with { Waves = waves },
-            },
-            Payload = payload,
-        };
+            Range = Math.Max(.001, Math.Min(use.Profile.Range, (use.Aim - use.Origin).Length)),
+            EndEmission = burst with { Waves = waves },
+        }, ProjectileRuntime.Time(delay + .1));
     }
 }

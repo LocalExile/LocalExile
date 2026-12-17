@@ -69,6 +69,17 @@ public static partial class Game
         int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
         var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
         int Get(uint key) => NativeMonsterStat(stats, key);
+        if (effect == MercenaryStationaryShield)
+            return MercenaryStationaryShieldRelease(use, use.Profile.Count, Get);
+        return use.Payload is HostileProjectileOffense { LancingSteelHits: { } hits }
+            ? AimLancingSteelCluster(session, use, Get(Stat.LancingSteelTargetingRangePlusPct), hits.Targets.Contains) : use;
+    }
+
+    static ProjectileUse BuildMonsterProjectile(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor,
+        (int X, int Y)? orderedAim, ushort sequence, (int X, int Y)? releasedFrom,
+        bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll)
+    {
         var player = session.Player;
         if (a.Effect == 4548)
         {
