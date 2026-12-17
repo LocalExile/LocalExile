@@ -1025,9 +1025,22 @@ public static partial class Game
     {
         if (player.Auras.Count == 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || InTown(player) || InGracePeriod(player)) return false;
+        if (HasSkitterOwnerHex(player)) return true;
         foreach (var aura in player.Auras.Values)
             if (CurseCatalog.Hex(aura.EffectId) && !ExternalTemporalChains(player, aura.EffectId)
                 && SupportedSkill(player, aura.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) != 0)
+                return true;
+        return false;
+    }
+
+    // Whether one of the player's Skitterbots currently puts a Profane Proxy hex on them (optionally a specific skill).
+    static bool HasSkitterOwnerHex(Player player, ushort? skill = null)
+    {
+        var fighters = player.Reservations.Fighters;
+        if (fighters.Count == 0) return false;
+        foreach (var fighter in fighters.Values)
+            if (SkitterAuras.TryGetValue(fighter, out var state) && state.OwnerHex is { } hex
+                && (skill is null || hex.Skill == skill))
                 return true;
         return false;
     }
@@ -1061,6 +1074,7 @@ public static partial class Game
         for (int i = set.Active.Count - 1; i >= 0; i--)
         {
             if (set.Active[i].Holder is not SelfCurseAura source) continue;
+            if (HasSkitterOwnerHex(player, source.Skill)) continue;
             if (!player.Auras.TryGetValue(source.Skill, out var live)
                 || !CurseCatalog.Hex(live.EffectId) || ExternalTemporalChains(player, live.EffectId)
                 || SupportedSkill(player, live.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0)
@@ -1073,32 +1087,41 @@ public static partial class Game
         {
             if (!CurseCatalog.Hex(aura.EffectId) || ExternalTemporalChains(player, aura.EffectId)) continue;
             var curse = SupportedSkill(player, aura.SkillId).Stats;
-            if (curse.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0
-                || !CurseCatalog.All.TryGetValue(aura.EffectId, out var definition)) continue;
-            string effect = definition.Family ?? aura.EffectId;
-            int increased = CasterCurseEffect(effect, false, stats, curse) + aura.PerAuraEffectPct;
+            if (curse.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0) continue;
+            Hold(aura.SkillId, aura.EffectId, curse, aura.PerAuraEffectPct);
+        }
+        var fighters = player.Reservations.Fighters;
+        foreach (var fighter in fighters.Values)
+            if (SkitterAuras.TryGetValue(fighter, out var state) && state.OwnerHex is { } hex)
+                Hold(hex.Skill, hex.Effect, hex.Gem.Stats, 0);
+        return changed;
+
+        void Hold(ushort skill, string effectId, IReadOnlyDictionary<uint, int> curse, int perAura)
+        {
+            if (!CurseCatalog.All.TryGetValue(effectId, out var definition)) return;
+            string effect = definition.Family ?? effectId;
+            int increased = CasterCurseEffect(effect, false, stats, curse) + perAura;
             double more = CurseSupportEffect(curse)
                 * (stats.GetValueOrDefault(Stat.KeystoneHexMaster) + curse.GetValueOrDefault(Stat.KeystoneHexMaster) != 0 ? .8 : 1);
             double factor = PlayerHexMultiplier(effect, curse, stats, increased, more);
             int oldIndex = -1;
             SelfCurseAura? held = null;
             for (int i = 0; i < set.Active.Count; i++)
-                if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == aura.SkillId)
+                if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
                 { oldIndex = i; held = existing; break; }
-            if (held is not null && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) continue;
+            if (held is not null && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) return;
             var values = PlayerHexStats(effect, curse, factor);
             if (oldIndex >= 0 && SameStats(set.Active[oldIndex].Stats, values))
             {
                 held!.Source = curse;
                 held.Multiplier = factor;
-                continue;
+                return;
             }
             if (oldIndex >= 0) set.Active.RemoveAt(oldIndex);
             set.Active.Add(new(player.NextBuff++, definition.Buff, player.Id, values, double.PositiveInfinity,
-                new SelfCurseAura(aura.SkillId, curse, factor)) { EndsOnDeath = true });
+                new SelfCurseAura(skill, curse, factor)) { EndsOnDeath = true });
             changed = true;
         }
-        return changed;
     }
 
     const ushort MaledictionBuffRow = 1091;

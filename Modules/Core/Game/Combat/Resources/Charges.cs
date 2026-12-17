@@ -310,6 +310,11 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(sources);
         foreach (var (stat, value) in ChargeEffects.Inherent)
             if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
+        if (player.PartyMaximumEnduranceCharges is >= 0 and var ofParty)
+        {
+            stats[Stat.AmbusChargeMaxEnduranceChargeOverride] = ofParty;
+            stats[ChargeMaxima.EnduranceOfPartyPresent] = 1;
+        }
         int Get(uint k) => stats.GetValueOrDefault(k);
         var session = ChargesOf(player);
         var limits = new Dictionary<ChargeType, Charges.Limits>();

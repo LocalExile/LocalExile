@@ -5,17 +5,20 @@ public static partial class Game
     static bool ApplyUtilityResourceEffectsLocked(Player player, IReadOnlyDictionary<uint, int> local,
         int spent, double now, double effectPower, Func<uint, int> character)
     {
-        double lifeRecovery = 0;
-        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal
-            && !LifeRecovery.NonLeechBlocked(character))
-            lifeRecovery = Math.Floor(player.PlayerMaxLife * (double)heal * effectPower / 100);
+        double rawLifeRecovery = 0;
+        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+            rawLifeRecovery = Math.Floor(player.PlayerMaxLife * (double)heal * effectPower / 100);
         if (local.GetValueOrDefault(Stat.LocalFlaskLoseAllEnduranceChargesAndRecoverPctLifeForEachOnUse) is > 0 and var healPerCharge)
         {
             int consumed = SpendCharacterChargesOnFlaskUse(player, ChargeType.Endurance, int.MaxValue, now);
-            if (consumed > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(character))
-                lifeRecovery += Math.Floor(player.PlayerMaxLife * (double)consumed * healPerCharge / 100);
+            if (consumed > 0 && player.PlayerLife > 0)
+                rawLifeRecovery += Math.Floor(player.PlayerMaxLife * (double)consumed * healPerCharge / 100);
         }
-        if (lifeRecovery > 0)
+        double toAllies = rawLifeRecovery > 0 ? AllyFlaskShare(character) : 0;
+        if (toAllies > 0) ShareInstantLifeToAlliesLocked(player, rawLifeRecovery, toAllies, character, now);
+        double lifeRecovery = LifeRecovery.NonLeechBlocked(character)
+            ? 0 : Math.Floor(rawLifeRecovery * (1 - toAllies));
+        if (lifeRecovery > 0 && player.PlayerLife > 0)
         {
             uint life = (uint)Math.Min(LifeCap(player), player.PlayerLife + lifeRecovery);
             if (life > player.PlayerLife)

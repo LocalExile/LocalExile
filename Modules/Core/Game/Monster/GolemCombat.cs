@@ -883,8 +883,6 @@ public static partial class Game
                 GolemMoveLocked(player, g, goal, now);
             return;
         }
-        var ailment = g.Definition.Kind == "SkitterCold"
-            ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
         int auraRadius = SkitterAuraRadius(player, g, now);
         bool bestUncovered = false;
         double bestDist = double.MaxValue;
@@ -895,7 +893,7 @@ public static partial class Game
             if (!MinionMayTarget(monster)) continue;
             var at = monster.Walk.Position(now);
             if (Dist(at, owner) > 100) continue;
-            bool uncovered = !SkitterAuraCovers(g, monster, ailment, now);
+            bool uncovered = !SkitterAuraCovers(g, monster, now);
             double dist = Dist(at, here);
             if (best is null || (uncovered && !bestUncovered) || (uncovered == bestUncovered && dist < bestDist))
             {

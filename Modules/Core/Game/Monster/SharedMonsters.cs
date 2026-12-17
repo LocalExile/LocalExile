@@ -144,7 +144,7 @@ public static partial class Game
             {
                 ClearItemHarbingerLocked(left, fighter);
                 ClearEffigyHexesLocked(fighter, AreaTime(left));
-                ClearSkitterAuraLocked(fighter, AreaTime(left));
+                ClearSkitterAuraLocked(left, fighter, AreaTime(left));
                 ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }

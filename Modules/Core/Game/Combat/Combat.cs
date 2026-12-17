@@ -1033,12 +1033,16 @@ public static partial class Game
                     stageStarts = false;
                 }
                 life = m.Life;
+                var weaponDebuffStats = WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources,
+                    offHand: hand == AttackHand.Off,
+                    otherWeapon: hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null,
+                    weaponClass: weapon.ItemClass);
                 if (weapon.Melee)
                 {
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
-                    HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
+                    HallowOnMeleeHit(player, m, weaponDebuffStats, contactAt, playerStats);
                     ExcommunicateOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
@@ -1075,8 +1079,7 @@ public static partial class Game
                 int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
-                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off,
-                        weaponClass: weapon.ItemClass),
+                    weaponDebuffStats,
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
@@ -1084,7 +1087,8 @@ public static partial class Game
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                     meleeStrike: weapon.Melee, defaultWeaponAttack: true,
-                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon));
+                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon),
+                    hallowHandledByMelee: weapon.Melee);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);

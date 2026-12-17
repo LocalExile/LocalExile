@@ -1360,12 +1360,16 @@ public static partial class Game
             bool lifeStaysAtFull = read(Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
             bool manaStaysAtFull = local.GetValueOrDefault(Stat.LocalFlaskEffectNotRemovedAtFullMana) > 0
                 || read(Stat.ManaFlaskEffectsAreNotRemovedAtFullMana) > 0;
+            bool sharesLife = use.LifePerUse > 0 || copyLife
+                || use.ManaPerUse > 0 && read(Stat.RecoverPctMaximumLifeOnManaFlaskUse) > 0;
+            bool manaAvailable = use.ManaPerUse <= 0 || player.PlayerMana < (uint)UnreservedMana(player);
             return read(Stat.CannotBeAffectedByFlasks) == 0
                 && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
                         lifeStaysAtFull, manaStaysAtFull)
                     || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
                     || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
-                || CanRecoverRaisedMinionsWithFlask(player, use, local, read);
+                || CanRecoverRaisedMinionsWithFlask(player, use, local, read)
+                || sharesLife && AllyFlaskShare(read) > 0 && (use.LifePerUse > 0 || manaAvailable);
         }
         canRecover = blockedReason is null && RecoveryTargetAvailable(Get);
         bool CurrentRecovery()

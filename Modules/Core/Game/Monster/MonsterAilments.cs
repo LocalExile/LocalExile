@@ -993,7 +993,7 @@ public static partial class Game
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
-        bool secondaryHit = false, TotemState.Totem? sourceTotem = null)
+        bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
@@ -1011,6 +1011,7 @@ public static partial class Game
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
             GainPhasing(player, 4);
+        if (owned && !spell && !hallowHandledByMelee) HallowOnWeaponHitLocked(player, m, skill, now, playerStats);
         if (owned && m.Hostile && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var retaliatoryChill)
         {
             double magnitude = 10 * DamageFactor(m.Effects[Stat.ChillEffectPlusPct]);

@@ -1763,7 +1763,7 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
             hash.Add(GolemStat(playerStats, Stat.HolyRelicBuffEffectPlusPct));
         }
-        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning")
+        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning" or "SkitterFire")
             hash.Add(GolemStat(playerStats, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
