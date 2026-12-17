@@ -286,6 +286,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool CannotBeKnockedBackDuringAction { get; init; }
     public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    public bool CannotBeEvaded { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
     public DamageType? WildStrikeElement { get; init; }

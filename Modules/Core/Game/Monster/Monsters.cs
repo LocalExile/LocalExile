@@ -3032,6 +3032,14 @@ public static partial class Game
                     ReleaseExilePerforate(player, id, m, a, action, aim, begunSeq);
                 return false;
             }
+            if (a.Effect == MercenaryHolySweep)
+            {
+                var aim = player.Walk.Position(begun);
+                double contact = StanceContact(player, m, a, begunSeq) ?? 0.5;
+                if (await WaitMonsterActionTime(player, id, m, action, begun + begunSeconds * contact))
+                    await ReleaseMercenaryHolySweep(player, id, m, a, action, begunSeq, aim);
+                return false;
+            }
             nativeClock = BeginMonsterMeleeClockLocked(player, m, action, begunSeq, begun, begun);
             if (ServerTrace.Ai) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) swings at the player from its walk-up, begun {AreaTime(player) - begun:0.000} s ago, attack time {begunSeconds:0.00} s");
             var strikeAim = a.Effect == ExileLightningStrikeEffect ? player.Walk.Position(begun) : ((int X, int Y)?)null;
@@ -3917,6 +3925,11 @@ public static partial class Game
             using (ProjectileMutation(player))
                 if (MonsterActionCurrent(player, id, m, action))
                     ReleaseMercenaryConflagration(player, id, m, a, areaAim, seq, startedAt);
+            return false;
+        }
+        if (a.Effect == MercenaryHolySweep)
+        {
+            await ReleaseMercenaryHolySweep(player, id, m, a, action, seq, beamAim);
             return false;
         }
         if (hillockSlam && !await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, a, beamAim, seq))
@@ -5007,7 +5020,8 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, Func<bool>? current = null, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1,
+        Action<uint, (int X, int Y)>? onTargetHit = null)
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
             && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster) && (current?.Invoke() ?? true);
@@ -5160,7 +5174,8 @@ public static partial class Game
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
         (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1,
+        Action<uint, (int X, int Y)>? onTargetHit = null)
     {
         if (a.Damage.IsZero)
         {
@@ -5207,7 +5222,8 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null, bool includePeerAllies = false,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1,
+        Action<uint, (int X, int Y)>? onTargetHit = null)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
@@ -5276,6 +5292,12 @@ public static partial class Game
         bool TryContact(uint entity) => targets?.Contains(entity) != false
             && admitContact?.Invoke(entity) != false
             && (hitOnce is null || hitOnce.Count < contactLimit && hitOnce.Add(entity));
+        bool RegisterHit(uint target, (int X, int Y) at, bool landed)
+        {
+            if (landed) onTargetHit?.Invoke(target, at);
+            return landed;
+        }
+
         // A party-wide attack resolves once per player, a single-target splash only on
         // the attacker's chosen connection. In either case test each NPC once.
         if (m.Hostile)
@@ -5307,7 +5329,8 @@ public static partial class Game
             && TryContact(player.Id))
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
-        if (reave is not null && (allyHit || outcome is { Blocked: false }))
+        RegisterHit(player.Id, here, outcome is { Blocked: false });
+        if (reaveCap > 0 && (allyHit || outcome is { Blocked: false }))
             GainMonsterReaveStage(m, now, reaveStages, reaveCap);
         return outcome;
     }

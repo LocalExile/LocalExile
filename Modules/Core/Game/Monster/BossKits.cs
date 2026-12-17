@@ -1362,6 +1362,14 @@ public static class BossKits
                 AreaRadius = SkillArea.BaseRadius(null, Get),
                 AreaAtSelf = effect == Game.MercenaryReturningConvictionWave,
             };
+        if (effect == MercenaryHolySweep)
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {
