@@ -706,7 +706,8 @@ public static partial class Game
             if (centres is not null)
                 state.FrostboltMore = Math.Max(0, 1 + state.SkillStat(global::Stat.IceNovaDamageWhenCastOnFrostboltPlusPctFinal) / 100.0);
 
-            bool shapeUsesNearby = overlay.Boneshatter is not null || state.Lacerate is not null
+            bool shapeUsesNearby = SkillArea.IsCyclone(state.EffectId)
+                || overlay.Boneshatter is not null || state.Lacerate is not null
                 || state.Cleave is not null || state.ReaveArc is not null || state.CrushingFist || overlay.NearbyOnly || state.ShockConduit;
             bool flameDashSegment = state.Spell && IsFlameDashEffect(state.EffectId) && state.From != state.Centre && overlay.ContactTargets is null;
             static double PointToSegmentDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)

@@ -261,7 +261,9 @@ public static partial class Game
             StepWalkers(player, frameStart);
             RecordLockstepTrail(player, frameStart);
             var channelAimAtRelease = player.LockstepSkill.Aim;
-            if (player.LockstepSkill.ChannelReleased() is { } channel)
+            // A delayed release must not end a replacement channel or move its owner.
+            if (player.LockstepSkill.ChannelReleased() is { } channel
+                && (player.ChannelSkill == 0 || player.ChannelSkillSequence == channel))
             {
                 if (player.LockstepChannelAimPending)
                 {

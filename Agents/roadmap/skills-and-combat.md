@@ -103,7 +103,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Verify Ambusher traps in co-op during duels, late joins, companion death, area changes and module reloads.
 - Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
-- **Cyclone's area:** check the `/set_aoe` radius live.
+- **Cyclone's area:** check the `/set_aoe` radius live. Verify rapid Cyclone releases beside blockers under lockstep.
 
 ### The player's real stats
 

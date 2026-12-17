@@ -3953,8 +3953,15 @@ public static partial class Game
             _ = ReleaseBladeFlurry(player, at);
             if (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill)
             {
-                var (x, y) = player.Walk.Position(at);
-                player.Walk.Order(x, y, at);
+                // The lockstep client steers Cyclone locally. Finish and place it in one record,
+                // before the next action starts. Cancel keeps the pending steps of the last frame.
+                if (player.Connection.LockstepClient)
+                    landing = player.Walk.Cancel(at);
+                else
+                {
+                    var (x, y) = player.Walk.Position(at);
+                    player.Walk.Order(x, y, at);
+                }
             }
             SetChannelSkill(player, 0, at);
             StartPaidChannelRecovery(player, player.PaidChannel, at);
