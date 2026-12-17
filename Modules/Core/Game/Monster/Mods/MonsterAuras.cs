@@ -101,6 +101,8 @@ public static partial class Game
         public GameArea? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
+        public int AppliedConsecratedRegen;
+        public bool AppliedConsecrationCurseImmunity;
         public bool HasTemporalShield;
         public bool HasEncounterShield;
         public double NextRecoveryChargeAt;
@@ -414,7 +416,7 @@ public static partial class Game
             for (int i = grounds.Count - 1; i >= 0; i--)
             {
                 var ground = grounds[i];
-                if (now < ground.Ends) continue;
+                if (ground.Active(area, now)) continue;
                 if (ground.Visual != 0)
                 {
                     area.Delta.Add(ground.Visual, InstanceEntities.GroundEffectUpdate(ground.Visual, 0, 0f));
@@ -446,6 +448,8 @@ public static partial class Game
                 continue;
             }
             var received = MonsterAuraFlags.None;
+            int consecratedRegen = 0;
+            bool consecrationCurseImmunity = false;
             if (carriers is not null || grounds is { Count: > 0 })
             {
                 var at = m.Walk.Position(now);
@@ -454,7 +458,8 @@ public static partial class Game
                     {
                         if (!ground.Covers(at)) continue;
                         received |= MonsterAuraFlags.Consecrated;
-                        break;
+                        consecratedRegen = Math.Max(consecratedRegen, ground.RegenPerMinute);
+                        if (ground.GrantsCurseImmunity) consecrationCurseImmunity = true;
                     }
                 for (int c = 0; carriers is not null && c < carriers.Count; c++)
                 {
@@ -483,10 +488,15 @@ public static partial class Game
 
             bool hasState = MonsterAuraStates.TryGetValue(m, out var state);
             MonsterAuraFlags prev = hasState ? state!.AppliedAlliedFlags : MonsterAuraFlags.None;
-            if (received == prev) continue;
+            bool changedRegen = consecratedRegen != (state?.AppliedConsecratedRegen ?? 0);
+            bool changedCurseImmunity = consecrationCurseImmunity != (state?.AppliedConsecrationCurseImmunity ?? false);
+            if (received == prev && !changedRegen && !changedCurseImmunity) continue;
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
-            ApplyAlliedAuraStatsLocked(area, id, m, received);
+            state.AppliedConsecratedRegen = consecratedRegen;
+            state.AppliedConsecrationCurseImmunity = consecrationCurseImmunity;
+            ApplyAlliedAuraStatsLocked(area, id, m, received, consecratedRegen);
+            if (changedCurseImmunity) m.PresentationChanged?.Invoke();
             if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
             {
                 state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;
@@ -496,10 +506,11 @@ public static partial class Game
                     area.Buffs.Clear(id, EmpireBannerBuff);
                 m.PresentationChanged?.Invoke();
             }
-            if (((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
+            if (changedRegen || ((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
             {
                 if ((received & MonsterAuraFlags.Consecrated) != 0)
-                    area.Buffs.Keep(id, BuffRows.Spec(FlaskGrounds.ConsecratedBuffRow, 0, MonsterConsecratedGroundStats));
+                    area.Buffs.Keep(id, BuffRows.Spec(FlaskGrounds.ConsecratedBuffRow, 0, consecratedRegen == ConsecratedGroundRegen
+                        ? MonsterConsecratedGroundStats : new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = consecratedRegen }));
                 else
                     area.Buffs.Clear(id, FlaskGrounds.ConsecratedBuffRow);
             }
@@ -776,9 +787,40 @@ public static partial class Game
     readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius)
 
     {
+        public SpawnedMonster? Source { get; init; }
+        public bool GrantsCurseImmunity { get; init; }
+        public int RegenPerMinute { get; init; } = ConsecratedGroundRegen;
+        public bool Active(GameArea area, double now) => now < Ends && (Source is not { } source
+            || source is { Hostile: true, Dead: false, Life: > 0 } && now < source.ExpiresAt
+                && (ReferenceEquals(area.Monsters.GetValueOrDefault(source.ObjectId), source)
+                    || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(source.ObjectId), source)));
         public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
     }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
+
+    static void PlaceMonsterHolyFlameGroundLocked(Player player, SpawnedMonster source)
+    {
+        double now = AreaTime(player);
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryHolyFlameTotem, source.Level).Stats;
+        var effects = source.Effects;
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + effects[key]);
+        int radius = HolyFlameTotemGroundRadius(Get);
+        if (radius <= 0 || source.ExpiresAt <= now) return;
+        var area = player.Area;
+        var ground = CreateMonsterConsecrationLocked(area, [player], source.Walk.Position(now), now,
+            radius, source.ExpiresAt - now);
+        MonsterConsecratedGrounds.GetOrCreateValue(area).Add(ground with
+        {
+            Source = source, GrantsCurseImmunity = Get(Stat.ConsecratedGroundImmuneToCurses) != 0,
+        });
+    }
+
+    static bool MonsterConsecrationBlocksCurses(GameArea area, SpawnedMonster target, double now)
+    {
+        if (!target.Hostile || !MonsterConsecratedGrounds.TryGetValue(area, out var grounds)) return false;
+        var at = target.Walk.Position(now);
+        return grounds.Any(ground => ground.GrantsCurseImmunity && ground.Active(area, now) && ground.Covers(at));
+    }
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
     {
@@ -889,11 +931,11 @@ public static partial class Game
         state.BannerArea = null;
         state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
         area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
-        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags, state.AppliedConsecratedRegen);
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
+    static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags, int consecratedRegen)
     {
         if (flags == MonsterAuraFlags.None)
         {
@@ -934,8 +976,7 @@ public static partial class Game
                 : (flags & MonsterAuraFlags.EnergyShield35) != 0 ? 35 : 0;
             if (esPct > 0)
                 stats[Stat.MaximumLifePctToAddAsMaximumEnergyShield] = esPct;
-            int regenPerMin = 0;
-            if ((flags & MonsterAuraFlags.Consecrated) != 0) regenPerMin += ConsecratedGroundRegen;
+            int regenPerMin = consecratedRegen;
             if ((flags & MonsterAuraFlags.TotemRegen) != 0) regenPerMin += 150;
             if (regenPerMin > 0)
                 stats[Stat.LifeRegenerationRatePerMinutePct] = regenPerMin;

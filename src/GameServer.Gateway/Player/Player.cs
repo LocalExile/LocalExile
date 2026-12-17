@@ -175,6 +175,7 @@ public sealed class MonsterPlacedObjects
         public IReadOnlySet<string>? CombatParticipants { get; init; }
         public double LingerSeconds { get; init; }
         public GroundMotion? Motion { get; init; }
+        public SpawnedMonster? AttachedTo { get; init; }
     }
 
     public sealed record GroundMotion(ProjectileVector Centre, double LastStep, double CellsPerSecond);
@@ -677,6 +678,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double CooldownReadyAt;
     public double RampageBlindFrom = double.NegativeInfinity;
     public double RampageBlindUntil;
+    public double LastBlockedAt = double.NegativeInfinity;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
     public bool CannotBeStunned { get; init; }

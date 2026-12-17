@@ -97,7 +97,8 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.YouAreBlind) != 0 || IsPlayerInHostileSmoke(player));
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
-        return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
+        if (selfBlinded && value.Less <= 20) return (20, double.PositiveInfinity);
+        return value;
     }
     static int SecondSightCriticalMore(Player player, IReadOnlyDictionary<uint, int> stats, bool melee)
     {

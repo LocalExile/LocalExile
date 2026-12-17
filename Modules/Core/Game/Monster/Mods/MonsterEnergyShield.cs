@@ -356,6 +356,10 @@ public static partial class Game
         ClearExtinguishedLocked(area, id, m);
         ClearNearbyLifeReservationOnDeathLocked(area, id, m);
         ClearMaledictionOnDeathLocked(area, id, m);
+        MonsterSkills.ClearMercenaryAllyGuard(area, m);
+        CleanupMercenaryOfferingsOnDeath(area, id, m);
+        ClearHostileVenomGyre(area, id, m);
+        KillHostileFlameLinkCasterLocked(area, m);
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;

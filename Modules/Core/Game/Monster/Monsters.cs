@@ -236,6 +236,10 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client receives final stats without running the Nova targeting calculator.
+        if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
+            && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))
+            own = [.. own, (Stat.VirtualSelfTargetedSkillsTargetLocationInstead, 1)];
         bool groundWave = effect is MercenarySunderEffect or MercenarySnakingFissureEffect;
         if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null && !groundWave)
             // The client plays the spell again for each repeat, as the server lands it (AreaSpellRepeats).
@@ -2194,6 +2198,8 @@ public static partial class Game
     {
         MonsterAiPlan plan;
         await ExpireSummonedMonsters(player);
+        if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
+        MonsterSkills.TickHostileFlameLinks(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
         await HostileGroundsTick(player);
@@ -2959,6 +2965,7 @@ public static partial class Game
         {
             MercenaryFlameblastEffect => MercenaryFlameblastStages(player, m),
             MercenaryBlightEffect => MercenaryBlightPulses,
+            MercenaryChargedDash => MercenaryChargedDashTicks + 1,
             MercenaryShockNovaEffect => 1 + MercenaryShockNovaRepeats(player, m.Level),
             _ => uses,
         };
@@ -3104,7 +3111,8 @@ public static partial class Game
         bool meleeClock = false;
         const int KosisBeamEffect = 11012;
         bool kosisBeam = a.Effect == KosisBeamEffect && !a.NoContact;
-        bool rayTotem = a.Effect == MercenaryScorchingRayTotemEffect && a.Proxy && !a.NoContact;
+        bool totemChannel = a.Proxy && !a.NoContact
+            && a.Effect is (MercenaryScorchingRayTotemEffect or MercenaryWitherTotemEffect);
         double kosisBeamEnd = 0;
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
@@ -3157,7 +3165,7 @@ public static partial class Game
             }
             if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
                 a = a with { KnockbackDirection = GroundSlamWave.Direction(from, playerAt) };
-            if (rayTotem && double.IsFinite(m.ExpiresAt)) m.BusyUntil = m.ExpiresAt + player.LockstepActionTail;
+            if (totemChannel && double.IsFinite(m.ExpiresAt)) m.BusyUntil = m.ExpiresAt + player.LockstepActionTail;
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1). Prefer the skill's
@@ -3290,7 +3298,7 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (rayTotem || a.Effect is MercenaryFlameblastEffect or MercenaryBlightEffect)
+        if (totemChannel || a.Effect is MercenaryFlameblastEffect or MercenaryBlightEffect)
         {
             // These channels send their own finish packet at the actual release time.
         }
@@ -3305,7 +3313,7 @@ public static partial class Game
                     return [.. InstanceProtocol.ChannelFinished(id, seq), .. InstanceProtocol.ActionEnded(id)];
                 }));
         }
-        else if (a.Effect != MercenaryDivineIreEffect && a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
+        else if (!totemChannel && a.Effect is not (MercenaryDivineIreEffect or MercenaryChargedDash) && a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
             || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));
@@ -3333,6 +3341,11 @@ public static partial class Game
         if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
         {
             await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == MercenaryChargedDash)
+        {
+            await RunMercenaryChargedDash(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
         if (ScoutQuicksand.Handles(m, a.Effect) && a.Projectile is { } snipe)
@@ -3382,9 +3395,11 @@ public static partial class Game
             await RunMercenaryShockNova(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
-        if (rayTotem)
+        if (totemChannel)
         {
-            await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
+            if (a.Effect == MercenaryWitherTotemEffect)
+                await RunMercenaryWitherTotem(player, id, m, a, action, seq, startedAt, seconds, beamAim);
+            else await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
             return false;
         }
         if (IsMercenaryArrowClone(a.Effect) && a.Projectile is { } cloneArrow)
@@ -3955,6 +3970,11 @@ public static partial class Game
             return false;
         }
         }
+        if (a.Effect == MercenaryPhysicalBeaconEffect)
+        {
+            await PlaceMercenaryPhysicalBeacons(player, id, m, a, action, areaAim);
+            return false;
+        }
         if (a.Effect == MercenaryConflagrationEffect)
         {
             using (ProjectileMutation(player))
@@ -4018,6 +4038,41 @@ public static partial class Game
         if (a.Trap is { } payload)
         {
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
+            return false;
+        }
+        if (a.Effect == MercenaryScourstorm && a.Ground is { } scourstorm)
+        {
+            var releaseArea = player.Area;
+            if (MonsterActionCurrent(player, id, m, action) && GroundKindOf(scourstorm.Type, scourstorm.ArtVariation) is { } kind)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MercenaryScourstorm, m.Level).Stats;
+                double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    key => m.Effects[key], own.GetValueOrDefault);
+                int damage = scourstorm.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute);
+                var stats = new Dictionary<uint, int>(scourstorm.Stats)
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(damage, DamageType.Chaos)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, kind, stats, m.Walk.Position(AreaTime(player)),
+                    scourstorm.Radius * m.Effects.AreaScaleFactor, duration, expectedArea: releaseArea, attachedTo: m);
+            }
+            return false;
+        }
+        if (a.Effect == MercenaryMoltenWell && a.Ground is { } well)
+        {
+            var releaseArea = player.Area;
+            if (MonsterActionCurrent(player, id, m, action) && GroundKindOf(well.Type, well.ArtVariation) is { } fire)
+            {
+                int damage = well.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute);
+                var stats = new Dictionary<uint, int>(well.Stats)
+                {
+                    [Stat.BaseFireDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(damage, DamageType.Fire)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, fire, stats, areaAim, well.Radius * m.Effects.AreaScaleFactor,
+                    well.Seconds, combatParticipants: m.CombatParticipants, expectedArea: releaseArea);
+            }
             return false;
         }
         if (a.Effect is MercenaryConvictionWave or MercenaryReturningConvictionWave)
@@ -4107,6 +4162,41 @@ public static partial class Game
         if (a.Effect == MercenaryBaneEffect)
         {
             await ApplyMercenaryBane(player, id, m, a, areaAim);
+            return false;
+        }
+        if (a.Effect == MercenaryDesecrate)
+        {
+            bool Current() => MonsterActionCurrent(player, id, m, action);
+            if (!Current()) return false;
+            if (a.Ground is { } desecrate && GroundKindOf(desecrate.Type, desecrate.ArtVariation) is { } kind)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MercenaryDesecrate, m.Level).Stats;
+                int rawMs = own.GetValueOrDefault(Stat.BaseSkillEffectDuration,
+                    (int)Math.Round(desecrate.Seconds * 1000));
+                double groundSeconds = SkillDurationModifiers.Seconds(rawMs, key => m.Effects[key], own.GetValueOrDefault);
+                int rawDamage = own.GetValueOrDefault(Stat.BaseChaosDamageToDealPerMinute);
+                var stats = new Dictionary<uint, int>(desecrate.Stats)
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(rawDamage, DamageType.Chaos)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, kind, stats, areaAim,
+                    desecrate.Radius * m.Effects.AreaScaleFactor, groundSeconds,
+                    combatParticipants: m.CombatParticipants, expectedArea: player.Area);
+            }
+            await DesecrateMonsterCorpses(player, m, MercenaryDesecrate, areaAim, Current);
+            return false;
+        }
+        if (a.Effect == MercenarySmokeMine)
+        {
+            await ThrowMercenarySmokeMine(player, id, m, a, areaAim, action);
+            return false;
+        }
+        if (a.Effect == MercenaryFrostWall)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    PlaceMercenaryFrostWall(player, id, m, a, beamOrigin, areaAim, seq);
             return false;
         }
         if (a.Effect == MercenaryFlameWallEffect)
@@ -4798,6 +4888,17 @@ public static partial class Game
             modifiers ??= MonsterModSet.None;
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
+        bool skitterbots = summon.Variety == MercenaryChillingSkitterbot && summon.Groups is not null;
+        if (skitterbots)
+        {
+            var catalog = SkillsFor(player);
+            int movement = ActorScale.Saturate((long)GolemData.Skill(catalog, MercenarySummonSkitterbots, m.Level)
+                .Stats.GetValueOrDefault(Stat.MinionMovementSpeedPlusPct) + m.Effects[Stat.MinionMovementSpeedPlusPct]);
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.BaseMovementVelocityPlusPct, movement) };
+            if (catalog.FindByRow(0x4000, MercenarySkitterbotDetonate, 1, []) is not { } detonate) return;
+            skills = [detonate];
+        }
         int created = 0;
         bool ringBallista = summon.Effect == MercenaryRingBallista;
         double formationRadius = ringBallista ? (summon.Count + 1d) * GolemData.Skill(SkillsFor(player), summon.Effect, m.Level)
@@ -4835,6 +4936,21 @@ public static partial class Game
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
             }
+            if (skitterbots)
+            {
+                uint botId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y,
+                    alone: true, scripted: true, nonBlocking: true, extraMods: modifiers, ownedSkills: skills,
+                    extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)],
+                    ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
+                    owned: (key, bot) =>
+                    {
+                        RegisterMonsterSummonLocked(bot, id, m, summon);
+                        bot.ExpiresAt = expires;
+                        RegisterMercenarySkitterbot(player, id, m, key, bot);
+                    });
+                if (botId != 0) created++;
+                continue;
+            }
             var spawnedAt = spot;
             bool hurricane = IsIncursionHurricane(member.Row);
             bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
@@ -4854,6 +4970,8 @@ public static partial class Game
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
                     summoned.ExpiresAt = expires;
                     RegisterProtectorTotemLocked(player, m, id, summoned, spawnedId, summon);
+                    if (summon.Effect == MercenaryHolyFlameTotem && summoned.Hostile)
+                        PlaceMonsterHolyFlameGroundLocked(player, summoned);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
                     if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
@@ -5087,6 +5205,9 @@ public static partial class Game
             ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
     }
 
+    internal const int MercenaryMoltenWell = 6874;
+    internal const int MercenaryScourstorm = 4343;
+    const int MercenaryVaalGlacialHammerEffect = 1005;
     const ushort ChargedBlastAction = 0x20af, VaalGroundSlamAction = 0x2aa3, VaalGlacialHammerAction = 0xc665;
 
     static Task MonsterSlamOrHammerContact(Player player, uint id, SpawnedMonster m, MonsterAttack a, int action,
@@ -5435,7 +5556,7 @@ public static partial class Game
                 return null;
             }
             // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast aim as well.
-            if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
+            if (hammerAim is { } centre && a.Effect is int hammer && hammer != MercenaryVaalGlacialHammerEffect && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
@@ -5451,6 +5572,8 @@ public static partial class Game
             outcome = arcMinion is null
                 ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
                 : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
+            if (hammerAim is not null && a.Effect == MercenaryVaalGlacialHammerEffect && outcome is not null)
+                SpawnVaalGlacialHammerRing(player, id, m, MercenaryVaalGlacialHammerEffect, contact);
             if (outcome is { Blocked: false } && a.Effect == MercenaryDoubleStrike && a.Summon is not null
                 && !MonsterDamageSuppressed(m, now))
                 doubleAt = m.Walk.Position(now);

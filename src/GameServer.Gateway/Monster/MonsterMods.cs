@@ -639,6 +639,14 @@ public sealed class MonsterModEffects : IHasComponents
     }
 
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
+    public bool PreventsPenetration(DamageType type) => type switch
+    {
+        DamageType.Fire => this[Stat.FireResistanceCannotBePenetrated] != 0,
+        DamageType.Cold => this[Stat.ColdResistanceCannotBePenetrated] != 0,
+        DamageType.Lightning => this[Stat.LightningResistanceCannotBePenetrated] != 0,
+        _ => false,
+    };
+
     public int Resistance(DamageType type) => type switch
     {
         DamageType.Fire => _resistFire,
@@ -934,15 +942,19 @@ public sealed class MonsterModCatalog
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
         Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.FireResistanceCannotBePenetrated, Stat.ColdResistanceCannotBePenetrated, Stat.LightningResistanceCannotBePenetrated,
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
+        Stat.RemovePctOfCurrentManaOnHit, Stat.RemovePctOfCurrentEnergyShieldOnHit,
         Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
         Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
+        Stat.BaseSpellSuppressionChancePct,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
         Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct,

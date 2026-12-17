@@ -547,14 +547,14 @@ public static partial class Game
     static DamageModel.ResistanceValue MonsterResistance(SpawnedMonster m, DamageType type,
         Penetration.PerType pen, double now, bool overTime)
     {
+        int penetration = m.Effects.PreventsPenetration(type) ? 0 : pen.Of(type)
+            + (type == DamageType.Cold && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0);
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
         var e = m.Effects;
         var derived = Derived(e);
         int maximum = MonsterMaximumResistance(m, type, derived, e);
         if (type == DamageType.Lightning && derived.LightningResIgnored)
-        { return new(0, maximum, 0); }
-        int coldVsChilled = type == DamageType.Cold && pen.ColdVsChilled != 0
-            && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0;
+            return new(0, maximum, 0);
         if ((type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
             || (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
                 && zeroResistance[(int)type] > now)
@@ -564,7 +564,7 @@ public static partial class Game
             {
                 Value = 0,
                 Maximum = maximum,
-                Penetration = pen.Of(type) + coldVsChilled,
+                Penetration = penetration,
             };
         }
         // Multiple sources (including Doryani's Prototype) use the lowest active resistance.
@@ -586,7 +586,7 @@ public static partial class Game
                 {
                     Value = ownResist,
                     Maximum = maximum,
-                    Penetration = pen.Of(type) + coldVsChilled,
+                    Penetration = penetration,
                 };
         }
         int fixedValue = type switch
@@ -596,7 +596,7 @@ public static partial class Game
             DamageType.Lightning => derived.FixedResLightning,
             _ => 0,
         };
-        if (fixedValue != 0) return new(fixedValue, maximum, pen.Of(type) + coldVsChilled);
+        if (fixedValue != 0) return new(fixedValue, maximum, penetration);
 
         // Add conditional points to uncapped resistance before scaling it. Penetration is hit-only.
         long conditional = 0;
@@ -635,7 +635,7 @@ public static partial class Game
         total = ScaleMonsterResistance(derived, type, total, eye);
         if (type == DamageType.Chaos && derived.ChaosResDoubled)
             total = ActorScale.Saturate(2L * total);
-        return new(total, maximum, pen.Of(type) + coldVsChilled);
+        return new(total, maximum, penetration);
     }
 
     readonly record struct ElementalHitResistanceSample(DamageModel.ResistanceValue Fire, DamageModel.ResistanceValue Cold,
@@ -1070,6 +1070,7 @@ public static partial class Game
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         chance *= Math.Max(0, 100 - swordReduce) / 100d;
         if (chance <= 0 || (swordReduce == 0 ? random.Next(100) : random.NextDouble() * 100) >= chance) return false;
+        m.LastBlockedAt = now;
         if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
             && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
@@ -1569,6 +1570,7 @@ public static partial class Game
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
+            if (now - m.LastBlockedAt is >= 0 and <= 4) perMinute += effects[Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently];
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
