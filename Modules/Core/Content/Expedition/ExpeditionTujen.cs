@@ -375,7 +375,7 @@ public static class ExpeditionTujen
     }
 
     /// <summary>Generates Tujen's Black Scythe stock (13–16 slots normal, 4–6 Ruthless, matching <c>ExpeditionNPCs</c>
-    /// row 1): currencies, Stacked Decks, Essences, Fossils, Blight Oils, Catalysts, Scarabs, Vaal Fragments,
+    /// row 1): currencies, Stacked Decks, Essences, Blight Oils, Catalysts, Scarabs, Vaal Fragments,
     /// Delirium/Breach/Ritual Splinters, Gems, Maps, and standard Jewels (NO retired Incubators, Timeless Splinters,
     /// or Abyss Jewels per PR #1949 3.29 parity). Fossils from the historical table are now Delve-only.</summary>
     internal static List<Item> RollStock(Player player, int level, bool hardMode, Random rng)
