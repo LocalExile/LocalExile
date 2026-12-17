@@ -44,7 +44,33 @@ public static partial class BossMoves
         ["MerveilIceSpear"] = (4, .18),
     };
 
-    /// <summary>The barrage a skill fires, or null for a single shot.</summary>
+    /// <summary>The extra casts of a projectile spell: the client's spell action plays again and releases at the same contact
+    /// (11-skills.md, Spell repeats). A channelled skill has none.</summary>
+    public static int ShotRepeats(SkillCatalog catalog, int effect, int level)
+    {
+        if (!catalog.IsSpell(effect) || catalog.IsAttack(effect) || catalog.IsChannelled(effect) || !catalog.IsProjectile(effect)) return 0;
+        var stats = Game.GolemData.Skill(catalog, effect, level).Stats;
+        return stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0 ? 0
+            : Math.Clamp(stats.GetValueOrDefault(Stat.BaseSpellRepeatCount) + stats.GetValueOrDefault(Stat.SkillRepeatCount), 0, 255);
+    }
+
+    /// <summary>The extra casts of a spell that lands as an area, a contact or a marker. Flameblast uses its count as stages;
+    /// channelled spells and totems' summons have none.</summary>
+    public static int AreaRepeats(SkillCatalog catalog, int effect, Func<uint, int> get) =>
+        !catalog.IsSpell(effect) || catalog.IsAttack(effect) || catalog.IsChannelled(effect) || catalog.IsProjectile(effect)
+            || SkillCatalog.ActionTypeId(effect) is not { } type || type is "ChargedBlast" || type != "Arc" && !catalog.IsArea(effect)
+            || get(Stat.DisableSkillRepeats) != 0 ? 0
+            : Math.Clamp(get(Stat.BaseSpellRepeatCount) + get(Stat.SkillRepeatCount), 0, 255);
+
+    /// <summary>The barrage a skill fires, or null for a single shot. A repeated spell's shots are one cast
+    /// (<paramref name="seconds"/>) apart.</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds)
+    {
+        if (ShotRepeats(catalog, effect, level) is > 0 and var repeats) return (1 + repeats, Math.Max(.033, seconds));
+        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
+    }
+
+    /// <summary>The barrage a skill fires, or null for a single shot (kept for compiled callers).</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
     {
         if (effect == 2361
@@ -59,6 +85,10 @@ public static partial class BossMoves
         effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, static (row, skills) =>
             skills.EffectStats(row, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0), catalog));
 
+    public static bool IsBarrage(SkillCatalog catalog, int effect, int level) =>
+        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect, level, 1) is not null;
+
+    /// <summary>Kept for compiled callers.</summary>
     public static bool IsBarrage(SkillCatalog catalog, int effect) =>
         IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
 

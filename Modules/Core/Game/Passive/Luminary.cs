@@ -771,8 +771,15 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
-        if (source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
-            rolled = rolled.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion));
+        int fireConversion = source.Ignites.ActivePhysicalConversion(now);
+        int coldConversion = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+        int lightningConversion = source.Ailments.ShockPhysicalConversion(now);
+        if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
+        {
+            var conversions = new Dictionary<uint, int>();
+            AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
+            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+        }
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
@@ -986,6 +993,7 @@ public static partial class Game
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         if (!blocked && !attack.Secondary) ApplyPunishmentOnHitLocked(player, source, now);
+        if (!blocked && actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
         if (!actorSource) return true;

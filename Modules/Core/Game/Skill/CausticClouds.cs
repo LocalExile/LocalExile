@@ -7,7 +7,7 @@ public static partial class Game
 {
     public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
     {
-        if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
@@ -44,7 +44,7 @@ public static partial class Game
         bool mine = false, bool trap = false, bool totem = false, bool playerCaster = true)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
+        if (basePerMin <= 0 || DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
@@ -682,6 +682,7 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
+                StoreBrineRotLocked(monster, damage);
                 uint lifeBefore = monster.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);

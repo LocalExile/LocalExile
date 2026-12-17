@@ -159,7 +159,7 @@ public static partial class Game
         bool lifetapActive = false)
     {
         int Own(uint key) => own.GetValueOrDefault(key);
-        if (DamageStats.Prohibited(DamageType.Chaos, Own)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Own)) return 0;
         double Get(uint key) => (double)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         double basis = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d;
         double auraEffect = stats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct)

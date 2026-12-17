@@ -45,7 +45,8 @@ public static partial class Game
         if (damageOverTime) increased += (long)effects[Stat.DamageOverTimePlusPct] + effects[Stat.BurnDamagePlusPct];
         int Own(uint stat) => skill?.GetValueOrDefault(stat) ?? 0;
         var support = skill?.Select(p => (p.Key, p.Value)) ?? [];
-        if (DamageStats.Prohibited(type, id => Own(id) != 0 || effects[id] != 0 ? 1 : 0)
+        int Get(uint id) => Own(id) != 0 || effects[id] != 0 ? 1 : 0;
+        if ((damageOverTime ? DamageStats.ProhibitedOverTime(type, Get) : DamageStats.Prohibited(type, Get))
             || GemSupportDamage.Prohibited(type, support)) return 0;
         var history = DamageTypes.HistoryOf(type);
         var (general, typed) = GemSupportDamage.Multipliers(history, support, MinionAreaDamageTags);

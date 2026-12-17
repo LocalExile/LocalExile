@@ -42,6 +42,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
+  Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.
   See [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, legacy save
   migration, unallocated-node transforms for Unnatural Instinct and the scaling/conversion jewels, and jewel-allocated

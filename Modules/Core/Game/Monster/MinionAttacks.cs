@@ -473,7 +473,11 @@ public static partial class Game
         var ailmentHit = supported is not null && beast is not null
             ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, targetWasFullLife, chaosDamage,
                 key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
-            : default;
+            : m.TemporarilyAllied
+                ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell && !a.Secondary,
+                    critical, targetWasFullLife, chaosDamage, key => ActorScale.Saturate((long)effects[key]
+                        + (a.Ailments.SourceStats?.Invoke(key) ?? 0)))
+                : default;
         var curseStats = beast is not null && !a.Spell && !a.Secondary && damage > 0 && t.HasCurses
             ? t.Curses.StatsAt(now) : null;
         bool canRecover = beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife;
@@ -576,15 +580,22 @@ public static partial class Game
                         origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => ailmentHit.Adjust(stat, PanelStats.Of(stat, Raw));
-                if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                if (damage > 0)
+                {
+                    MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
+                    ExposureOnHitLocked(t, Get, mitigated, now, random, null, recordPlayerEvent: false);
+                }
                 double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
                     ? SkillArea.Modifier(Raw, a.Spell) : 1;
                 int blindChilled = Get(Stat.BlindChilledEnemiesOnHitPct);
                 if (blindChilled != 0 && t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0) blindChilled = 0;
                 t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
+                if (damage > 0 && mitigated.MinTotal > 0)
+                    AlternateAilmentsOnHitLocked(t, mitigated.Scale(damage / mitigated.MinTotal), critical, now,
+                        Get, random, attack: !a.Spell && !a.Secondary, source: id);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
-                WitherOnHitLocked(t, Get, now, random);
+                WitherOnHitLocked(t, Get, now, random, id);
                 var blind = BlindHitInput.Capture(Get);
                 if (blindChilled != 0) blind = blind with { GlobalChance = ActorScale.Saturate((long)blind.GlobalChance + blindChilled) };
                 InflictMonsterBlind(player, targetId, t, now, blind, a.Spell, critical, random, ownerStats: null);
@@ -603,7 +614,41 @@ public static partial class Game
             }
         }
         else if (m.TemporarilyAllied && !t.Dead && damage > 0)
-            t.Ailments.Inflict(mitigated, false, AilmentThresholdOf(t), now, stat => MonsterHitAilmentStat(effects, stat), stat => t.Effects[stat], random);
+        {
+            // Conversion changes allegiance, but the ally still uses its own skill and monster modifiers.
+            var settings = MergeMonsterModAilments(a.Ailments, m);
+            Func<uint, int> sourceStat = settings.SourceStat;
+            int Get(uint key) => ailmentHit.Adjust(key, key switch
+            {
+                Stat.ChanceToFreezePct => settings.FreezeChance,
+                Stat.ChanceToShockPct => settings.ShockChance,
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.NeverChill when settings.NeverChill => 1,
+                Stat.NeverShock when settings.NeverShock => 1,
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
+                _ => PanelStats.Of(key, sourceStat),
+            });
+            int ContactStat(uint key)
+            {
+                int native = key switch
+                {
+                    Stat.MaimOnHitPct => a.MaimChance,
+                    Stat.GlobalChanceToBlindOnHitPct => a.BlindChance,
+                    Stat.BaseInflictFireExposureOnHitPctChance => a.FireExposureChance,
+                    _ => 0,
+                };
+                // Some monster kits store the same skill chance on both the action and its stat reader.
+                return ailmentHit.Adjust(key, native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
+                    ? ActorScale.Saturate((long)sourceStat(key) + native) : sourceStat(key));
+            }
+            ExposureOnHitLocked(t, ContactStat, mitigated, now, random, null, recordPlayerEvent: false);
+            AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, ContactStat, random, id);
+            t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
+            AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);
+        }
         return new(hit, damage, HitCode(mitigated), critical, knockedBack, stun);
     }
 

@@ -19,7 +19,7 @@ public static partial class Game
         ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, int recovery,
         CooldownUseTicket? ticket, SkillCriticalRoll critical, ushort sequence, double? swingAt, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
-        TraumaUse? traumaUse = null)
+        TraumaUse? traumaUse = null, double useDamageMore = 1)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -45,7 +45,7 @@ public static partial class Game
                 var hit = index > 0 && repeatTargets is not null
                     ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(target, aim);
                 ReleaseSmite(player, session, id, gem, from, hit.At, hit.Target,
-                    critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
+                    critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse, useDamageMore);
             });
         }
         return Task.CompletedTask;
@@ -55,7 +55,7 @@ public static partial class Game
         ProjectileSession session, ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, SkillCriticalRoll critical, ushort sequence,
         int repeat, RuthlessUse ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
-        TraumaUse? traumaUse = null)
+        TraumaUse? traumaUse = null, double useDamageMore = 1)
     {
         var skill = SupportedSkill(player, id);
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
@@ -87,7 +87,8 @@ public static partial class Game
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
-                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
+                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse,
+                hitAndAilmentMore: useDamageMore);
             if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Smite contact must not yield.");
             task.GetAwaiter().GetResult();
         }

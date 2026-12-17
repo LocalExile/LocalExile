@@ -525,6 +525,15 @@ public static partial class Game
             out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
         double incoming = multiplier * CompanionTauntedHitAgainstOtherFactor(player, attacker, now) * SappedDamageFactor(attacker, now) * attacker.Ailments.ChillDamageDealtFactor(now);
         if (incoming != 1) rolled = rolled.Scale(incoming);
+        int fireConversion = attacker.Ignites.ActivePhysicalConversion(now);
+        int coldConversion = attacker.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+        int lightningConversion = attacker.Ailments.ShockPhysicalConversion(now);
+        if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
+        {
+            var conversions = new Dictionary<uint, int>();
+            AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
+            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+        }
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes; defensive player/ally auras (Determination, Grace, Discipline, Vitality, Purities) apply.
         var variety = Monsters.Find(totem.VarietyId);

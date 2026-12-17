@@ -700,10 +700,11 @@ public static partial class Game
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);
             int lightning = source.Ailments.ShockPhysicalConversion(now);
-            if (fire > 0 || lightning > 0)
+            int cold = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+            if (fire > 0 || cold > 0 || lightning > 0)
             {
                 var conversions = new Dictionary<uint, int>();
-                AddAilmentConversions(conversions, fire, lightning);
+                AddAilmentConversions(conversions, fire, cold, lightning);
                 rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }
@@ -968,6 +969,7 @@ public static partial class Game
         if (!blocked)
         {
             EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+            if (actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
             if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
                 ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
             if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))

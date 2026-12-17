@@ -46,7 +46,9 @@ public static partial class Game
     {
         if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
-            || attacker(Stat.NeverDamagingAilments) != 0) return null;
+            || attacker(Stat.NeverAnyAilment) != 0 || attacker(Stat.NeverDamagingAilments) != 0
+            || attacker(Stat.DealNoIgniteDamageOverTime) != 0
+            || DamageStats.ProhibitedOverTime(DamageType.Fire, attacker)) return null;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)

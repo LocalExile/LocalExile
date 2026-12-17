@@ -576,6 +576,7 @@ public static partial class Game
             TickNearbyBootScorchLocked(player, now);
             SpiderAspectTickLocked(player, now);
             ManiaReconcileLocked(player, now, player.Madness.Active);
+            BarnaclesTickLocked(player, now);
             MadnessExplosionsLocked(player, now);
         }
         if (thunderDeathEpoch is int epoch)

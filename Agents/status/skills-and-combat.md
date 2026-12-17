@@ -79,6 +79,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
   Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
+- Velka's Salt and Scale gives each nearby enemy a Barnacle a second (at most 10, 30 s each): per stack 5% of its
+  physical damage is converted to cold, and chills and freezes on it last 5% longer.
+- Velka's Brine Rot triggers Drowning Domain, 5 m around the player: enemies store 30% of the damage over time
+  they take inside and lose that much life when they leave. The client's grey bar is missing: it counts the
+  store from the monster's total damage over time stats, which the server does not send.
 - The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - The Hungry Loop consumes up to four distinct uncorrupted supports when they reach their natural maximum through
   either gem level-up action. The learned supports persist and apply to the ring's socketed skill at native level and zero quality.
@@ -111,7 +116,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Detonate Dead, Frost Blades of Katabasis chilled ground, Chain Hook of Angling pulls, Stone Golem Safeguarding
   ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
   Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
-  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms, Hardcore Petrified Blood cleanup,
+  per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms (including the attached
+  Berserking effect), Hardcore Petrified Blood cleanup,
   overlapping banner selection, Animate Weapon Lingering Blades, tattoo source-lifetime reconciliation, banner/Divine
   Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
   Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.
@@ -192,7 +198,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spell Suppression. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Movement speed and action speed. Docs: [07](../docs/protocol/07-latency-visibility-movement.md) Â§3.
 - Block and Spell Block. Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- Endurance, Frenzy, Power, converted, Brine and Blood Charges, including Reap's life cost and mixed-target hits.
+- Endurance, Frenzy, Power, converted, Brine and Blood Charges, including named grant durations, Reap's life cost and
+  mixed-target hits.
   Docs: [11](../docs/protocol/11-skills.md) §15.
 - Exsanguinate and its Transmission variant apply up to three physical damage-over-time stacks. Reap and
   Butchery use the strongest active application and settle Blood Charges when a marked enemy dies.
@@ -230,6 +237,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   events ([11](../docs/protocol/11-skills.md)).
 
 ## Partly working
+
+- Server checks cover ally ailment and debuff conditions, mercenary poison and final-type damage over time limits.
+  Exposure from allies does not count as the player's recent exposure.
+  Party play and client displays remain unverified.
 
 - Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
   Monster hits use the same defences for damage, shield bypass and ailment thresholds.
@@ -452,6 +463,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
+  Leaving the area ends the fire and removes its ring and monster marks from the kept instance.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Vaal Righteous Fire spends souls and sacrifices Energy Shield before Life, with an independent timed burn and
   spell buff.

@@ -28,12 +28,10 @@ static class IzaroSkills
     // player may be for him to use it, from at least Near. Size: the radius, or the line's or cone's length; Width: the line's
     // half width, the cone's half angle in degrees. Ticks: further hits while the cast lasts. StartArt is shown when the
     // action starts, Art at the contact. Delay: the hit lands that long after the contact, where it was aimed (a cell).
-    // Buff: a Self skill's BuffDefinitions row on the user for BuffSeconds. MonsterDamage: a spell's damage as its
-    // FloatStatsValues of the monster damage at the user's level (StatInterpolations 3), where the row of its level is a
-    // lower level's.
+    // Buff: a Self skill's BuffDefinitions row on the user for BuffSeconds.
     sealed record Move(int Effect, string Name, double Contact, double Near, double Reach, Shape Shape, double Size, double Width,
         double Cooldown, double TickSeconds = 0, double TicksFor = 0, Fx? Art = null, double HoldSeconds = 0, Fx? StartArt = null,
-        double DelaySeconds = 0, string? Buff = null, double BuffSeconds = 0, (DamageType Type, double Low, double High)? MonsterDamage = null);
+        double DelaySeconds = 0, string? Buff = null, double BuffSeconds = 0);
 
     // An effect the server shows for a skill, for its clip's length: riding on him, or standing where he is.
     sealed record Fx(string Ao, double Seconds, bool OnHim);
@@ -78,9 +76,6 @@ static class IzaroSkills
         new(4768, "Thorns", 799.0 / 1333, 0, 40, Shape.Self, 0, 0, 15, Buff: "bull_thorns", BuffSeconds: 5),
         // Lieutenant of the Mace: GlacialHammer is its Melee (attack1_sword_shield).
         new(1013, "Burning Hammer", 732.0 / 1066, 0, 12, Shape.Ahead, 12, 0, 25),
-        // Lieutenant of the Mace: Storm Call (monster_cast_spell_%_on_attack_hit; cast here as a skill of its own), its mark
-        // bursting base_skill_effect_duration 2.95 s later at the cell; its radius is ours.
-        new(3078, "Storm Call", 799.0 / 1333, 0, 60, Shape.Circle, 20, 0, 15, DelaySeconds: 2.95, MonsterDamage: (DamageType.Fire, 0.8, 1.2)),
         // Lieutenant of the Bow: rain_of_arrow_bow contact 533 of 1166 ms (its act plays lightningarrows.ao); the arrows land
         // a moment later (ours).
         new(1537, "Rain of Arrows", 533.0 / 1166, 0, 60, Shape.Circle, 18, 0, 15, DelaySeconds: 0.5),
@@ -118,9 +113,7 @@ static class IzaroSkills
         double speed = 1 + Value(stats, Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0;
         double seconds = spell ? catalog.CastTimeMs(move.Effect) / 1000.0
             : (Value(stats, Stat.CastTimeOverridesAttackDuration) != 0 ? catalog.CastTimeMs(move.Effect) / 1000.0 : plain.Seconds) / speed;
-        var damage = move.MonsterDamage is { } scaled && Monsters.BaseDamage(level) is int baseDamage
-            ? DamagePacket.Of(scaled.Type, baseDamage * scaled.Low, baseDamage * scaled.High).Scale(more)
-            : spell ? catalog.HitDamage(move.Effect, effectLevel).Scale(more) : plain.Damage.Scale(more);
+        var damage = spell ? catalog.HitDamage(move.Effect, effectLevel).Scale(more) : plain.Damage.Scale(more);
         var attack = plain with { SkillId = SkillId(move), Seconds = seconds, Range = move.Reach, Damage = damage,
             Spell = spell, Scripted = true, Projectile = null, Release = null };
         if (move.Shape != Shape.Volley) return attack;

@@ -832,6 +832,7 @@ public static class InstanceProtocol
         public const ushort EnteredArea = 138;
         public const ushort FailedToApplyCurrency = 150;
         public const ushort PlayerSlain = 198;
+        public const ushort ReceivedRespecPoint1 = 216;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
