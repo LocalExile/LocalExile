@@ -806,6 +806,12 @@ public static partial class Game
         }
         double until = now + seconds;
         m.MaimedUntil = Math.Max(m.MaimedUntil, until);
+        if (get?.Invoke(Stat.MaimEffectPlusPct) is > 0 and var increase)
+        {
+            var maims = StrongMaims.GetOrCreateValue(m);
+            maims.ForgetEnded(now);
+            maims.Add(now, until, ActorScale.Saturate(30L * (100L + increase) / 100));
+        }
         if (get is not null)
         {
             bool gaze = get(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
