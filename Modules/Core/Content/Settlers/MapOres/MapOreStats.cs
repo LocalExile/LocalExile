@@ -39,6 +39,10 @@ public sealed record MapOreStats
     public int LostShipmentChancePct { get; init; }
     public int HourglassChancePct { get; init; }
 
+    // ---- Mirage (Faridun) ----
+    public bool Mirage { get; init; }                    // map_is_djinn_recreated_area: ores reroll, no Starfall Crater
+    public int FaridunHourglassChancePct { get; init; }  // map_faridun_village_encounter_chance_%
+
     // ---- Kalguuran Scarabs (ScarabSettlers1..4) ----
     public int GuardedRichesRareChancePct { get; init; } // ScarabSettlers2: packs at least Magic + rare chance
     public bool OreFoundAsBarsInstead { get; init; }     // ScarabSettlers3: Refinement
@@ -88,6 +92,8 @@ public sealed record MapOreStats
             VerisiumMaximumChannelPlusPct = Math.Max(0, S(Stat.MapSettlersVerisiumMaximumChannelPlusPct)),
             LostShipmentChancePct = Math.Clamp(S(Stat.MapSettlersPctChanceForLostShipmentInsteadOfOre), 0, 100),
             HourglassChancePct = Math.Clamp(S(Stat.MapSettlersPctChanceForOreToBeHourglassEncounter), 0, 100),
+            Mirage = S(Stat.MapIsDjinnRecreatedArea) != 0,
+            FaridunHourglassChancePct = Math.Clamp(S(Stat.MapFaridunVillageEncounterChancePct), 0, 100),
 
             GuardedRichesRareChancePct = Math.Max(0, S(Stat.MapAllVillagePacksMagicAndAllowRareChancePct)),
             OreFoundAsBarsInstead = S(Stat.MapVillageOreFoundAsBarsInstead) != 0,
@@ -116,11 +122,14 @@ public sealed record MapOreStats
 
         // 3.29 Thaumaturgic Dust Hourglass: explicit stat 22427 or 8% base map chance when maps run Settlers.
         int hourglassChance = HourglassChancePct > 0 ? HourglassChancePct : (isMap ? 8 : 0);
+        // A Mirage's deposits can turn into a Thaumaturgic Hourglass of Afarud monsters (the wiki's Ore Deposit row).
+        if (Mirage) hourglassChance = Math.Max(hourglassChance, FaridunHourglassChancePct);
         if (hourglassChance > 0 && rng.Next(100) < hourglassChance)
             return MapOreSlotKind.DustHourglass;
 
         var ore = PickOreType(rng, areaLevel);
-        if (ore == MapOreSlotKind.Verisium && allowStarfallCrater && isMap && areaLevel >= 83)
+        // A Mirage does not duplicate a Starfall Crater: it keeps the Verisium deposit.
+        if (ore == MapOreSlotKind.Verisium && allowStarfallCrater && isMap && !Mirage && areaLevel >= 83)
         {
             // Rare Starfall Crater replacement (~5% of T16+ Verisium nodes; boosted by Fortune's Favour).
             int craterChance = RarerOresFound > 0 ? 10 : 5;

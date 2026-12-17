@@ -382,7 +382,10 @@ public static class SacredGrove
             if (area.Grove is not null) return area;
             area.Stats = HarvestStats.From(MapModsOf(player));
             var grove = player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ? JsonSerializer.Deserialize<Grove>(saved) : null;
-            area.Random = new Random(unchecked((int)(player.Seed ^ 0x48525654u) ^ (grove?.Activations ?? 0) * 7919));
+            // A recreated area (a Mirage, map_is_djinn_recreated_area) has its source's seed and layout but rerolls the
+            // grove: its own crops, seeds and monsters (poewiki Mirage: "The Sacred Flora's modifiers and monsters are rerolled").
+            uint reroll = MapModsOf(player)?.Get(Stat.MapIsDjinnRecreatedArea) > 0 ? 0x4D495241u : 0u;
+            area.Random = new Random(unchecked((int)(player.Seed ^ 0x48525654u ^ reroll) ^ (grove?.Activations ?? 0) * 7919));
             if (grove is null)
             {
                 grove = Build(player, HarvestTables.Current, area.Stats, run.Area.Level, area.Random);

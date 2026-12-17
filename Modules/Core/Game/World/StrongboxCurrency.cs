@@ -168,8 +168,10 @@ public static partial class MapStrongboxes
             }
             case CurrencyEffects.OrbOfAnnulment:
             {
-                if (mods.Count == 0) return Fail("the box has no mod to remove");
-                int removed = rng.Next(mods.Count);
+                // The Afarud prefix stays (StrongboxMods.WithAfarud).
+                var removable = Enumerable.Range(0, mods.Count).Where(i => !StrongboxMods.IsAfarud(catalog, mods[i])).ToList();
+                if (removable.Count == 0) return Fail("the box has no mod to remove");
+                int removed = removable[rng.Next(removable.Count)];
                 return With(box.Rarity, [.. mods.Where((_, i) => i != removed)]);
             }
             case CurrencyEffects.DivineOrb:
@@ -203,7 +205,7 @@ public static partial class MapStrongboxes
                 }
                 if (rng.Next(100) < 30) return With(2, StrongboxMods.Roll(catalog, type, 2, level, stat, rng));
                 var magic = StrongboxMods.Add(catalog, type, [], 1, rng.Next(2, 5), level, stat, rng);
-                return magic.Count > 0 ? With(1, magic) : Fail("no mod can roll on the box");
+                return magic.Count > 0 ? With(1, StrongboxMods.WithAfarud(catalog, magic, 1, stat)) : Fail("no mod can roll on the box");
             }
             // CurrencyItems: "This item is no longer usable." / "Formerly improved the quality of a Strongbox".
             case EngineersOrb: return Fail("Engineer's Orb is no longer usable (CurrencyItems Directions)");

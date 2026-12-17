@@ -800,8 +800,14 @@ public static partial class Game
 
     static bool IsMapBossVariety(Player player, MonsterCatalog.Variety variety)
     {
-        if (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
-            return true;
+        return variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety)
+            || IsAuthoredMapBoss(player, variety);
+    }
+
+    /// <summary>The area's own boss (its packs' bosses) or the map's boss fight witnesses: not a scarab's, Beyond's or
+    /// another unique with a boss health bar.</summary>
+    static bool IsAuthoredMapBoss(Player player, MonsterCatalog.Variety variety)
+    {
         if (Packs.For(player.Layout.Id)?.Bosses is { Count: > 0 } areaBosses)
         {
             for (int i = 0; i < areaBosses.Count; i++)
@@ -1372,6 +1378,7 @@ public static partial class Game
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
         if (mods.ShrineBuffRows is { } shrineRows)
             foreach (ushort row in shrineRows) player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
+        ShowAstralTouched(player, id, mods);
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));
@@ -1587,6 +1594,7 @@ public static partial class Game
                 || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
                     && MapDevices.IsMapArea(parent.Area))
             && IsMapBossVariety(player, variety);
+        if (mapBoss) mods = MapAstralTouched(player, variety, mods);
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
             var bossEffects = mods.Effects;
@@ -1684,6 +1692,7 @@ public static partial class Game
         if (newShrineRows is { Count: > 0 })
             foreach (ushort row in newShrineRows)
                 player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
+        ShowAstralTouched(player, id, mods);
         if (auras.Rows is { Count: > 0 })
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 
@@ -6027,8 +6036,10 @@ public static partial class Game
             randomCurses = 1;
         int petrifySeconds = playerStats.GetValueOrDefault(Stat.ImmuneToPetrification) != 0
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
+        // A Deserter's Touch or Grip (5% / 25%): Debilitate for one second.
+        bool debilitate = GameServer.Core.World.RandomRolls.Chance(e[Stat.DebilitateEnemiesFor1SecondOnHitPctChance], 100, random);
         if (!crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
-            && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
+            && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0 && !debilitate)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
@@ -6069,6 +6080,7 @@ public static partial class Game
         }
         if (petrifySeconds > 0)
             list.Add(new(PetrifiedPlayerBuffRow, MonsterHitPetrifiedStats, petrifySeconds));
+        if (debilitate) list.Add(new(DebilitateBuffRow, DebilitateStats, 1));
         if (fireExp < 0) list.Add(new(ExposureBuffRows[0], new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = fireExp }, ExposureSeconds));
         if (coldExp < 0) list.Add(new(ExposureBuffRows[1], new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = coldExp }, ExposureSeconds));
         if (lightExp < 0) list.Add(new(ExposureBuffRows[2], new Dictionary<uint, int> { [Stat.BaseLightningDamageResistancePct] = lightExp }, ExposureSeconds));

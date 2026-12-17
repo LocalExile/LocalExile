@@ -727,9 +727,10 @@ public static class BreachTables
             double angle = idx * 2.399963229728653, radius = 5 + Math.Sqrt(idx) * 2;
             var near = ((int)Math.Round(cell.X + Math.Cos(angle) * radius), (int)Math.Round(cell.Y + Math.Sin(angle) * radius));
             var at = player.Layout.Near(near);
-            // A Grasping Coffer can give a Foulborn unique directly (poewiki "Foulborn unique item").
+            // A Grasping Coffer can give a Foulborn unique directly (poewiki "Foulborn unique item"), in a Mirage also the
+            // Afarud and Restored Maraketh ones.
             var item = drop.Item.Rarity == ItemRarity.Unique && rng.NextDouble() < BreachGenesisTree.FoulbornBaseChance
-                && BreachGenesisTree.FoulbornCopy(player, drop.Item, 1, rng) is { } foulborn ? foulborn : drop.Item;
+                && BreachGenesisTree.FoulbornCopy(player, drop.Item, 1, rng, atlas.FaridunSpecialModifiers) is { } foulborn ? foulborn : drop.Item;
             var ground = new WorldItemObject(at.X, at.Y, item);
             placed.Add((player.Instance.Ground.Add(ground, player), ground, "Breach chest drop"));
             idx++;

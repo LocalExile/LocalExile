@@ -51,6 +51,9 @@ public sealed record BreachAtlas
     public int MonsterUniqueItemDropChancePct { get; init; }
     public int BrequelMonsterRarityPct { get; init; }
     public bool FaridunEmpoweredMonsters { get; init; }
+    /// <summary>A Mirage's Breaches (map_breach_faridun_special_modifiers_enabled): their completion can drop the Foulborn
+    /// Afarud and Restored Maraketh uniques.</summary>
+    public bool FaridunSpecialModifiers { get; init; }
 
     // Chests
     public int AdditionalChests { get; init; }
@@ -145,6 +148,7 @@ public sealed record BreachAtlas
             MonsterUniqueItemDropChancePct = S(Stat.MapBreachMonsterUniqueItemDropChancePlusPct),
             BrequelMonsterRarityPct = S(Stat.ItemFoundRarityPlusPctFromBrequelMonsters),
             FaridunEmpoweredMonsters = S(Stat.MapBreachFaridunEmpoweredMonsters) != 0,
+            FaridunSpecialModifiers = S(Stat.MapBreachFaridunSpecialModifiersEnabled) != 0,
 
             AdditionalChests = Math.Max(0, S(Stat.MapBreachesNumAdditionalChestsToSpawn)),
             AdditionalLargeChests = Math.Max(0, S(Stat.MapBreachesNumAdditionalLargeChestsToSpawn)),

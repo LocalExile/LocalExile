@@ -169,6 +169,7 @@ public sealed class RitualEncounter
         public int MaxAlivePct;              // map_ritual_maximum_monsters_alive_at_once_+%
         public int VesselDropChancePct;      // map_ritual_%_chance_to_drop_vessel_from_final_encounter
         public bool SpawnWisp;               // ritual_altars_spawn_wisp (ScarabRitual2)
+        public int FaridunRewardPct;         // map_ritual_faridun_%_chance_faridun_reward (Mirage)
         public bool OpenedWithBloodVessel;
         public int VesselCount;
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
@@ -207,7 +208,7 @@ public sealed class RitualEncounter
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
 
-    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete";
+    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete", AltarsKey = "Ritual/altars";
     public bool AllAltarsCompleted(Player player) =>
         player.Instance?.ContentState.ContainsKey(AllAltarsCompleteKey) == true
         || Of(player) is { Done: true, Altars.Count: > 0 };
@@ -454,6 +455,7 @@ public sealed class RitualEncounter
             MaxAlivePct = S(Stat.MapRitualMaximumMonstersAliveAtOncePlusPct),
             VesselDropChancePct = S(Stat.MapRitualPctChanceToDropVesselFromFinalEncounter),
             SpawnWisp = S(Stat.RitualAltarsSpawnWisp) > 0,
+            FaridunRewardPct = Math.Clamp(S(Stat.MapRitualFaridunPctChanceFaridunReward), 0, 100),
             OpenedWithBloodVessel = vessels.Count > 0,
             VesselCount = vessels.Count,
             Area = player.Area,
@@ -476,6 +478,10 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
+        // Where the altars stand, kept with the instance's other encounters ("Ambush/boxes", "Essence/monoliths"): a JSON
+        // array of { X, Y } cells, absent in instances made before it was written. A Mirage's region takes them in, so all
+        // of them stand inside it, as in 3.30 (3.28's Favour multiplier for the altars a Mirage left out is not needed).
+        instance.ContentState[AltarsKey] = JsonSerializer.Serialize(cells.Select(c => new { c.X, c.Y }));
         int extraCorpses = S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered);
         if (extraCorpses > 0)
         {

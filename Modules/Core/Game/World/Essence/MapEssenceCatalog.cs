@@ -8,6 +8,7 @@ public static class MapEssenceCatalog
     public static void LoadGameData()
     {
         Data = LoadData();
+        Desolation = Data.FirstOrDefault(e => e.Item == DesolationItem);
         PendingBehaviours = LoadPendingBehaviours();
         Groups = LoadGroups();
     }
@@ -47,6 +48,9 @@ public static class MapEssenceCatalog
 
     /// <summary>Legacy item id retained for mods. The 3.29 encounter no longer rolls it.</summary>
     public const string RemnantItem = "Metadata/Items/Currency/CurrencyCorruptMonolith";
+
+    public const string DesolationItem = "Metadata/Items/Currency/CurrencyEssenceFaridun1";
+    static Essence? Desolation;
 
     static IReadOnlyList<Essence> Load()
     {
@@ -144,6 +148,11 @@ public static class MapEssenceCatalog
             && !chosen.Any(e => e.Row == remnant.Row)
             && (corruptChance >= 100 || random.Next(100) < corruptChance))
             chosen.Add(remnant);
+        // Mirage (3.30): essence monsters can carry an Essence of Desolation. It is a tier-0 row, so the pool never holds it.
+        int desolationChance = mods.Get(Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence);
+        if (desolationChance > 0 && Desolation is { } desolation && !chosen.Any(e => e.Row == desolation.Row)
+            && (desolationChance >= 100 || random.Next(100) < desolationChance))
+            chosen.Add(desolation);
         return [.. chosen.Select(e => e.Row)];
     }
 

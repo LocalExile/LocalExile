@@ -20,7 +20,7 @@ public static partial class MapTorment
                 area.Spirits = [];
                 var random = new Random(unchecked((int)(player.Seed ^ Salt)));
                 foreach (var (x, y) in MapStrongboxes.Positions(player.Layout, player.Seed ^ Salt, Count(player, areaLevel)))
-                    if (TormentCatalog.Pick(pool, random, false) is { } pick)
+                    if (PickSpirit(player, areaLevel, pool, random, false) is { } pick)
                         area.Spirits.Add(new() { Index = area.Spirits.Count, Row = pick.Row, X = x, Y = y });
             }
             if (player.Instance.ContentState.TryAdd("Torment/room-spirits", "1"))

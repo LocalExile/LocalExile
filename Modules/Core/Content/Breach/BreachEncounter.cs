@@ -1298,6 +1298,8 @@ public sealed class BreachEncounter
                         await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
                         await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
                     }
+                    await BreachGenesisTree.DropMirageFoulborn(member, atlas, member.Walk.Position(AreaTime(member)), level, rng,
+                        "Mirage Breach Foulborn unique");
                 }
             }
             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: {member.Character} payout failed: {e.Message}"); }
