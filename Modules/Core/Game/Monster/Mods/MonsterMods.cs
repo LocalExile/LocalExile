@@ -488,9 +488,27 @@ public static partial class Game
     /// Base and mod resistance compose before the cap; penetration subtracts once after that cap.
     /// </summary>
     public static int MonsterTakes(SpawnedMonster m, DamagePacket hit, Random random, bool spell,
-        Penetration.PerType pen = default, double now = double.NaN) =>
-        MonsterTakesRolled(m, default(HitRollModifiers).Against(m, now).ApplyDamageMultiplier(hit.Roll(random), random),
-            spell, pen, now, random);
+        Penetration.PerType pen = default, double now = double.NaN)
+    {
+        var roll = default(HitRollModifiers).Against(m, now);
+        bool? suppressed = CaptureMonsterSuppressionRoll(m, spell, false, random, ref roll);
+        var rolled = roll.ApplyDamageMultiplier(hit.Roll(random, roll.DamageExtraRolls), random);
+        return MonsterTakesMitigatedCoreWithTaken(m, MitigateMonsterHit(m, rolled, now, pen), spell, now, 0, false, random,
+            wantTaken: false, suppressed: suppressed).Damage;
+    }
+
+    static bool? CaptureMonsterSuppressionRoll(SpawnedMonster target, bool spell, bool cannotSuppress, Random random,
+        ref HitRollModifiers roll)
+    {
+        if (!spell || cannotSuppress || target.Effects[Stat.DamageTakenFromSuppressedHitsIsUnlucky] == 0)
+            return null;
+
+        int chance = target.Effects.BaseSpellSuppressionPct;
+        bool suppressed = chance > 0 && GameServer.Core.World.RandomRolls.Chance(chance, 100, random);
+        if (suppressed && roll.DamageExtraRolls >= 0)
+            roll = roll with { DamageExtraRolls = roll.DamageExtraRolls - 1 };
+        return suppressed;
+    }
 
     static bool MonsterResistanceIsZero(MonsterModEffects effects, DamageType type) => MonsterResistanceIsZero(Derived(effects), type);
 
@@ -774,7 +792,7 @@ public static partial class Game
     static (int Damage, DamagePacket Taken) MonsterTakesMitigatedCoreWithTaken(SpawnedMonster m, DamagePacket mitigated,
         bool spell, double now, int additionalTakenPct, bool ignorePhysicalReduction, Random? random,
         int additionalElementalTakenPct = 0, int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null,
-        bool cannotSuppress = false, bool wantTaken = true)
+        bool cannotSuppress = false, bool wantTaken = true, bool? suppressed = null)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
@@ -783,8 +801,8 @@ public static partial class Game
         if (derived.BaseCannotBeDamaged) return (0, DamagePacket.Empty);
         var rules = new HitTakenRules(additionalTakenPct, additionalElementalTakenPct, ignorePhysicalReduction, overwhelmPhysicalReduction);
         var (damage, _, taken) = MonsterHitAmountsWithTaken(m, mitigated, spell, now, rules, physicalAfterReduction, derived, e, wantTaken);
-        if (!cannotSuppress && spell && e.BaseSpellSuppressionPct is int chance and > 0
-            && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
+        if (!cannotSuppress && spell && (suppressed ?? (e.BaseSpellSuppressionPct is int chance and > 0
+            && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))))
         {
             int prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + e[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             damage *= (100 - prevented) / 100d;

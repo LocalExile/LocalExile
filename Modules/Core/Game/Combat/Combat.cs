@@ -4448,23 +4448,23 @@ public static partial class Game
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen = default,
         bool invertElemental = false, Random? random = null, bool trapOrMine = false, int additionalTakenPct = 0,
         int additionalElementalTakenPct = 0, bool? spell = null, int overwhelmPhysicalReduction = 0, bool cannotSuppress = false,
-        SplitWeaponResistance? weaponResistance = null) =>
+        SplitWeaponResistance? weaponResistance = null, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out _, suppressed);
 
     internal static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitWithTaken(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken) =>
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null) =>
         ResolveMonsterHitCore(m, rolled, critical, attack, now, mods, pen, invertElemental, random, trapOrMine, additionalTakenPct,
-            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken);
+            additionalElementalTakenPct, spell, overwhelmPhysicalReduction, cannotSuppress, weaponResistance, out taken, suppressed);
 
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMonsterHitCore(
         SpawnedMonster m, DamagePacket rolled, bool critical, bool attack, double now, HitResistances.Mods mods, Penetration.PerType pen,
         bool invertElemental, Random? random, bool trapOrMine, int additionalTakenPct,
         int additionalElementalTakenPct, bool? spell, int overwhelmPhysicalReduction, bool cannotSuppress,
-        SplitWeaponResistance? weaponResistance, out DamagePacket taken)
+        SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null)
     {
         List<string>? described = null;
         mods = ImpurityHitMods(m, now, mods);
@@ -4531,7 +4531,7 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
         var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress);
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,

@@ -900,6 +900,9 @@ public static partial class Game
             if (snap.HeavyStrikeDoubleDamage != 0)
                 damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + snap.HeavyStrikeDoubleDamage) };
             damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
+            bool cannotSuppress = snap.CannotSuppressSpell
+                || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, hitAt, player.Id, playerStats, skillStats));
+            bool? suppressed = CaptureMonsterSuppressionRoll(m, state.Spell, cannotSuppress, AreaRng(player), ref damageRoll);
             if (!monsterBlocked && !state.Spell && state.OwnerContact && snap.IsMeleeSkill)
             {
                 double bleedMore = 1;
@@ -1011,8 +1014,6 @@ public static partial class Game
             }
             int witheredElemental = snap.WitheredElementalTakenPct == 0 ? 0
                 : WitheredElementalHitTaken(m, player.Id, at, snap.WitheredElementalTakenPct);
-            bool cannotSuppress = snap.CannotSuppressSpell
-                || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats));
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHitWithTaken(m, rolled, critical,
                 attack: !state.Spell, at, resonanceMods, PenetrationAgainst(player, id, at, resonancePen),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
@@ -1021,7 +1022,7 @@ public static partial class Game
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental, spell: null,
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress, weaponResistance: weaponResistance,
-                taken: out var takenPacket);
+                taken: out var takenPacket, suppressed: suppressed);
             byte hitCode = HitCode(mitigated);
             var taken = takenPacket;
             bool takenRulesDefault = takenRules is { General: 0, Elemental: 0, IgnorePhysicalReduction: false, OverwhelmPhysicalReduction: 0 };

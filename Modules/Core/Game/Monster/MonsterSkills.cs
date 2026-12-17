@@ -19,7 +19,7 @@ using static Program;
 /// </summary>
 public static partial class MonsterSkills
 {
-    const int HailrakeArcticArmour = 2337, DrenchedArcticArmour = 2339;
+    const int MercenaryArcticArmour = 2335, HailrakeArcticArmour = 2337, DrenchedArcticArmour = 2339;
     public const int MercenaryLeapSlam = 110, MercenaryFireSlam = 8910;
     internal const int MercenaryCyclone = 2529;
     internal const int Brambleback = 8557, BramblebackEnrage = 8153, BramblebackEnragedLeap = 871;
@@ -92,7 +92,9 @@ public static partial class MonsterSkills
             _ => null,
         };
 
-    internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
+    const int MercenaryVaalVitality = 1976, MercenaryVaalGrace = 1993;
+    internal static bool TemporaryExileAura(int effect) =>
+        effect is 1964 or 1965 or 1966 or MercenaryVaalVitality or MercenaryVaalGrace or 1995 or 1996;
     internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831;
     internal const int MonsterSmokeMineEffect = 2806;
     const int AxisLeapSlamFireEffect = 817, AxisLeapSlamFireDamageEffect = 818, AxisLeapSlamBurningGroundEffect = 5724;
@@ -105,11 +107,11 @@ public static partial class MonsterSkills
         if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
+        if (IsFleshrendRaise(effect) || effect == MercenaryRaiseSpectre) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
-        if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
+        if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (IsMercenaryArrowClone(effect)) return null;
         if (effect == MercenaryCallOfSteel) return MonsterSkillShape.Self;
         if (effect is MercenarySpiderAspect or MercenaryFrostShield) return MonsterSkillShape.Self;
@@ -194,10 +196,21 @@ public static partial class MonsterSkills
                 ? own : BuffRowOf(skills.EffectId(effect) ?? "", shape);
         if (TemporaryExileAura(effect))
         {
-            row = BuffRows.GetValueOrDefault(effect is 1995 or 1996 ? "vaal_aura_dodge" : "vaal_aura_speed");
+            row = BuffRows.GetValueOrDefault(effect switch
+            {
+                MercenaryVaalVitality => "vaal_aura_life_regen",
+                MercenaryVaalGrace or 1995 or 1996 => "vaal_aura_dodge",
+                _ => "vaal_aura_speed",
+            });
             stats.Remove(Stat.BaseDealNoDamage);
             if (stats.Remove(Stat.CastSpeedPlusPct, out int cast))
                 stats[Stat.BaseCastSpeedPlusPct] = cast;
+            if (effect is MercenaryVaalVitality or MercenaryVaalGrace)
+            {
+                var native = GolemData.Skill(skills, effect, level).Stats;
+                return new(shape, row, seconds ?? SelfSeconds, stats,
+                    Radius: SkillArea.Radius(45, native.GetValueOrDefault, spell: true));
+            }
         }
         if (IsCastProximityShield(effect))
             row = BuffRows.GetValueOrDefault("proximity_shield_aura");
@@ -214,7 +227,7 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
-        if (effect is HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
+        if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
@@ -336,13 +349,13 @@ public static partial class MonsterSkills
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (raises || eats ? !UsableHostileCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
-            double priority = eats ? fromMonster : fromPlayer;
+                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || spectre || fromPlayer <= use.Reach);
+            double priority = eats || spectre ? fromMonster : fromPlayer;
             if (!fits || priority >= bestDistance) continue;
             (best, bestDistance) = ((id, corpse, at), priority);
         }
@@ -587,7 +600,7 @@ public static partial class MonsterSkills
         if (auraEffect >= 0 && !effects.Contains(auraEffect)) effects = effects.Append(auraEffect);
         foreach (int effect in effects)
         {
-            if (effect < 0 || effect == MercenarySpiderAspect || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
+            if (effect < 0 || effect == MercenarySpiderAspect || MercenaryHeraldRow(effect) != 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
             auraStats.Remove(Stat.BaseDealNoDamage);
             foreach (var (name, value) in auraStats) stats[name] = stats.GetValueOrDefault(name) + value;
@@ -1030,7 +1043,17 @@ public static partial class MonsterSkills
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     ApplyBuff(player, id, m, id, use, a.Effect);
                     if (a.Effect is int auraEffect && TemporaryExileAura(auraEffect))
-                        BuffNearbyAllies(player, id, m, use, auraEffect, radius: 45);
+                    {
+                        var allyUse = use;
+                        if (auraEffect == MercenaryVaalGrace)
+                        {
+                            var allyStats = new Dictionary<uint, int>(use.Stats);
+                            allyStats.Remove(Stat.DamageTakenFromSuppressedHitsIsUnlucky);
+                            allyUse = use with { Stats = allyStats };
+                        }
+                        double radius = auraEffect is MercenaryVaalVitality or MercenaryVaalGrace ? use.Radius : 45;
+                        BuffNearbyAllies(player, id, m, allyUse, auraEffect, radius);
+                    }
                 }
                 break;
             case MonsterSkillShape.TargetDebuff when SyntheteMark.Handles(m.Variety, a.Effect):
