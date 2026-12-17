@@ -458,6 +458,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
+  Leaving the area ends the fire and removes its ring and monster marks from the kept instance.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Vaal Righteous Fire spends souls and sacrifices Energy Shield before Life, with an independent timed burn and
   spell buff.

@@ -1160,6 +1160,20 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(record.Packet, log, WorldId: record.Id, RemovesObject: record.RemovesObject));
     }
 
+    // Leaving the area ends the fire. The ring is an area object whose create the area keeps for later joiners, and a
+    // kept instance (a hideout, a map portalled back into) would replay it, unowned, to the returning player: forget it
+    // there, with the burning marks on the area's monsters.
+    internal static void EndRighteousFireOnLeave(Player player)
+    {
+        if (player.Area is not { } area) return;
+        RighteousFireDetachPlan? plan;
+        using (LevelUpdatesFor(player).Gate.EnterScope())
+            plan = PlanRighteousFireDetachLocked(player, expected: null);
+        if (plan is null) return;
+        foreach (var record in plan.Packets)
+            if (record.RemovesObject) PurgeAuraRing(player, area, record.Id, "righteous_fire");
+    }
+
     // The skill_art_variation of the skill effects worn in a gem type's Cosmetics tab slots (0: none), which picks the
     // skill's art (SkillArt).
     public static int SkillArtVariation(Player player, uint gem)
