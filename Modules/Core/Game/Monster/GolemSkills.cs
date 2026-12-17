@@ -674,7 +674,11 @@ public static partial class Game
         {
             var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
             if (golem.AnimatedLingeringBlade && golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon")
+            {
                 GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
+                GolemAdd(values, Stat.AttackMinimumAddedPhysicalDamage, GolemStat(golem.Own, Stat.AttackMinimumAddedPhysicalDamageForEtherealBlades));
+                GolemAdd(values, Stat.AttackMaximumAddedPhysicalDamage, GolemStat(golem.Own, Stat.AttackMaximumAddedPhysicalDamageForEtherealBlades));
+            }
             AddStat(Stat.DamagePlusPct, summon.Damage);
             AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
             AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);

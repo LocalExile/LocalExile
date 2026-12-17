@@ -997,6 +997,9 @@ public static partial class Game
 
     static bool IsRighteousFireEffect(string? effect) => effect is "RighteousFire" or "RighteousFireAltX";
 
+    static bool RighteousFireRequiresMana(Player player, int effect) =>
+        SkillsFor(player).EffectId(effect) == "RighteousFireAltX" && player.Pools.Mana == 0;
+
     sealed record RighteousFireDetachRecord(uint Id, byte[] Packet, bool RemovesObject = false);
     sealed record RighteousFireDetachPlan(RighteousFireState State, IReadOnlyList<RighteousFireDetachRecord> Packets);
 
@@ -1040,6 +1043,7 @@ public static partial class Game
         var source = CurrentPlayerSkillSourceLocked(player, rf.Skill);
         return supported.Effect >= 0 && supported.RequirementsMet
             && IsRighteousFireEffect(SkillsFor(player).EffectId(supported.Effect))
+            && !RighteousFireRequiresMana(player, supported.Effect)
             && source is { Active: true } && source.Effect == supported.Effect
             && source.Identity == lifetime.Key ? supported : null;
     }
@@ -1241,6 +1245,7 @@ public static partial class Game
                 var source = CurrentPlayerSkillSourceLocked(player, skillId);
                 if (!supported.RequirementsMet || supported.Effect < 0
                     || !IsRighteousFireEffect(SkillsFor(player).EffectId(supported.Effect))
+                    || RighteousFireRequiresMana(player, supported.Effect)
                     || source is not { Active: true } || source.Effect != supported.Effect)
                     return;
                 var lifetime = CaptureGemSourceLifetimeLocked(player, source);

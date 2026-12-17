@@ -297,7 +297,8 @@ public static partial class Game
 
     static Action? PrepareRighteousFireRoute(TriggerPayloadContext ctx)
     {
-        if (ctx.AllowDead || ctx.Player.RighteousFire is not null) return null;
+        if (ctx.AllowDead || ctx.Player.RighteousFire is not null
+            || RighteousFireRequiresMana(ctx.Player, ctx.Gem.Effect)) return null;
         return () => ctx.Session.Enqueue(async () =>
         {
             if (ctx.Current())

@@ -232,6 +232,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {ailmentBearerRefused}");
             return false;
         }
+        if (gem.Name is not null && RighteousFireRequiresMana(player, gem.Effect))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: requires maximum mana");
+            return false;
+        }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
             using var mutation = ProjectileMutation(player, advance: false);

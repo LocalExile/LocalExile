@@ -104,26 +104,45 @@ static partial class Game
     internal static bool IsWinterOrb(int effect) =>
         IsWinterOrb(Skills.EffectId(effect));
 
-    static bool IsWinterOrb(string? effect) => effect is "WinterOrb" or "WinterOrbAltX" or "WinterOrbAltY";
+    internal static bool IsWinterOrb(string? effect) => effect is "WinterOrb" or "WinterOrbAltX" or "WinterOrbAltY";
 
     /// <summary>
-    /// Seconds between the orb's volleys: the base fire interval divided by the frequency increases. Cast speed is
-    /// additive with them and the first stage adds none, then the 80% more while channelling multiplies the result
-    /// (PoE Wiki: 1/1.2 × (1 + 0.2 × stages past the first + cast speed) × 1.8). That multiplier belongs to the channel,
-    /// so the caller passes the stages alone and the interval is slower once the button is up.
+    /// Seconds between the orb's volleys: the base fire interval divided by the frequency increases. Only additive
+    /// (increased/reduced) cast speed applies (display_frost_fury_additive_cast_speed_modifiers_apply_to_fire_speed),
+    /// not more/less cast speed or action speed. The first stage adds none, then the 80% more while channelling
+    /// multiplies the result (PoE Wiki: 1/1.2 × (1 + 0.2 × stages past the first + increased cast speed) × 1.8). That
+    /// multiplier belongs to the channel, so the caller passes the stages alone and the interval is slower once the
+    /// button is up.
     /// </summary>
     internal static double WinterOrbFireSeconds(Player player, ushort skillId, int effect, int stages,
         bool channelling = true)
-        => WinterOrbFireSeconds(SupportedSkill(player, skillId).Stats,
-            CastMs(player, effect, skillId) is int supported and > 0 ? supported / 1000d : .25, stages, channelling);
+    {
+        var own = SupportedSkill(player, skillId).Stats;
+        var playerStats = CharacterPlayerStats(player);
+        int castSpeed = AdditiveCastSpeedPct(player, effect, playerStats, own);
+        return WinterOrbFireSeconds(own, castSpeed, stages, channelling);
+    }
 
-    static double WinterOrbFireSeconds(IReadOnlyDictionary<uint, int> own, double castSeconds, int stages,
+    static int AdditiveCastSpeedPct(Player player, int effect, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        var skills = SkillsFor(player);
+        if (own.GetValueOrDefault(Stat.SpellCastTimeCannotBeModified) != 0
+            || SpellCastTiming.IsCastTimeUnmodified(skills, effect))
+            return 0;
+        return playerStats.GetValueOrDefault(Stat.CastSpeedPlusPct)
+            + own.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+            + BrandCastSpeedBonusPct(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault)
+            + TaggedCastSpeedBonusPct(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault);
+    }
+
+    internal static double WinterOrbFireSeconds(IReadOnlyDictionary<uint, int> own, int additiveCastSpeedPct, int stages,
         bool channelling)
     {
         int Stat(uint name) => own.GetValueOrDefault(name);
         double baseSeconds = Math.Max(.05,
             (Stat(global::Stat.FrostFuryBaseFireIntervalMs) is > 0 and var milliseconds ? milliseconds : 1200) / 1000.0);
-        double increased = .25 / castSeconds - 1
+        double increased = additiveCastSpeedPct / 100.0
             + Stat(global::Stat.FrostFuryFireSpeedPlusPctPerStage) * Math.Max(0, stages - 1) / 100.0;
         double more = channelling
             ? Math.Max(.01, 1 + Stat(global::Stat.FrostFuryFireSpeedPlusPctFinalWhileChannelling) / 100.0) : 1;

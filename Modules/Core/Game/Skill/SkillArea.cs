@@ -54,6 +54,7 @@ public static class SkillArea
             : effect == "TectonicSlamAltX" ? 15
             : effect == Game.WitheringStepEffect ? Game.WitheringStepBaseRadius
             : effect == Game.PlagueBearerEffect ? Game.PlagueBearerBaseRadius
+            : Game.IsWinterOrb(effect) ? 16
             : GatewayProjectileSkillProfiles.IsMoltenStrike(effect) ? 9 : 12;
 
     static readonly uint[] MoreArea =

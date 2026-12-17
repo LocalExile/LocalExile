@@ -1859,6 +1859,12 @@ public static partial class Game
         var offHand = ActiveOffHand(player);
         bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
         bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.HasType(effect, "DualWieldOnly") && !(mainIsWeapon && offIsWeapon))
+            return "this skill requires dual wielding";
+        if (skills.HasType(effect, "DualWieldRequiresDifferentTypes")
+            && (!(mainIsWeapon && offIsWeapon)
+                || !WeaponIdentity.WieldingDifferentTypes(main, offHand, ItemsFor(player).Mods)))
+            return "this skill requires dual wielding two different weapon types";
         if (skills.IsAttack(effect))
         {
             // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.

@@ -48,6 +48,18 @@ public static class WeaponIdentity
         return OneHand(main) && OneHand(off) && (main == 1 ? 0 : main) != (off == 1 ? 0 : off);
     }
 
+    public static bool WieldingDifferentTypes((Item Item, ItemCatalog.BaseType? Type)? main,
+        (Item Item, ItemCatalog.BaseType? Type)? off, ModCatalog mods)
+    {
+        if (main is not { Item: var mainItem, Type.Class: string mainClass }
+            || off is not { Item: var offItem, Type.Class: string offClass })
+            return false;
+        if (AllOneHandMelee(mainItem, mods) || AllOneHandMelee(offItem, mods))
+            return true;
+        static string Normalize(string itemClass) => itemClass == "Thrusting One Hand Sword" ? "One Hand Sword" : itemClass;
+        return Normalize(mainClass) != Normalize(offClass);
+    }
+
     public static bool Allows(IReadOnlyCollection<int> allowed, int? actualClass, bool allOneHandMelee = false) =>
         allowed.Count == 0 || actualClass is int row && allowed.Contains(row)
         || allOneHandMelee && allowed.Any(OneHandMeleeRows.Contains);

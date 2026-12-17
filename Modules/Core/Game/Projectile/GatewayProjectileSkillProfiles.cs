@@ -82,7 +82,7 @@ public static class GatewayProjectileSkillProfiles
         p = effect switch
         {
             "FreezingPulse" => p with { Lifetime = ProjectileRuntime.Time(.375) },
-            "EtherealKnives" => p with { Lifetime = ProjectileRuntime.Time(.175) },
+            "EtherealKnives" or "EtherealKnivesAltX" or "EtherealKnivesAltY" => p with { Lifetime = ProjectileRuntime.Time(.175) },
             "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
             _ => p,
         };
