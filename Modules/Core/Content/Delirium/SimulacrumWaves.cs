@@ -106,6 +106,16 @@ public sealed partial class DeliriumModule
         var descriptions = new List<string>();
         var affixes = new List<ItemMod>();
         var mods = ItemsFor(player).Mods;
+        if (SimulacrumRules.Delirious(wave) == 100 && mods.ById("MapSimulacrumUberPerWave") is { } fullDepth)
+        {
+            for (int i = 0; i < fullDepth.Stats.Count; i++)
+            {
+                if (fullDepth.Stats[i].Id != Stat.MapMonstersAccuracyRatingPlusPctHidden) continue;
+                var (min, max) = fullDepth.RangeAt(i);
+                effects[Stats.Name(Stat.AccuracyRatingPlusPct)] = random.Next(min, max + 1);
+                break;
+            }
+        }
         // Only effects the combat model executes are admitted; do not advertise an affix with no gameplay effect.
         var supported = new Dictionary<uint, uint>
         {
