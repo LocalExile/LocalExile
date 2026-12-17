@@ -804,6 +804,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var secondary = Spawn(secondaryUse, p.UseId, p.EmissionId, p.Id, p.Position, secondaryDir, continuing: p);
             secondary.Split = p.Split;
         }
+        if (turn.ResetDirectHits)
+        {
+            p.LegHitWindow++;
+            p.Contacts.Clear();
+        }
         StartLeg(p, turn.Leg);
     }
 
@@ -837,13 +842,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
         bool isArea = false, int? admissionPhase = null, bool isDirectContact = false,
-        bool pierces = false, bool forks = false)
+        bool pierces = false, bool forks = false, double? distanceToTarget = null)
     {
-        rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
-        long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
+        bool direct = (admissionStage ?? stage) == "direct";
+        rule ??= direct ? DirectHitRule(p) : p.Profile.HitRule;
+        long g = group ?? HitGroup(p, rule.Scope);
         contactEpoch++;
         var result = ProjectileHitResult.Blocked;
-        ledger.TryHit(g, admissionPhase ?? p.Phase, admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
+        ledger.TryHit(g, admissionPhase ?? (direct ? p.DirectHitPhase : p.Phase), admissionStage ?? stage, target.Key, Now, p.CreatedAt, rule, () =>
         {
             if (p.Profile.LifetimeDamageGainPercent != 0)
             {

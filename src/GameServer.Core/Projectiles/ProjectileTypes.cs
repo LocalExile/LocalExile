@@ -224,7 +224,10 @@ public interface IProjectileLegs
 }
 public readonly record struct ProjectileLeg(ProjectileVector Target, double Speed);
 public readonly record struct ProjectileLegTurn(ProjectileLeg Leg, ProjectileProfile? SecondaryProfile = null,
-    ProjectileVector SecondaryDirection = default);
+    ProjectileVector SecondaryDirection = default)
+{
+    public bool ResetDirectHits { get; init; }
+}
 
 /// <summary>Terrain clearance and launch height for flights that move in discrete grid steps at a fixed height.</summary>
 public readonly record struct ProjectileTerrainSteps(int Clearance, int LaunchHeight);
@@ -464,6 +467,8 @@ public sealed class ProjectileEntity
     public int VolleyIndex { get; internal set; }
     public long ExpiresAt { get; internal set; }
     public int Phase { get; internal set; }
+    internal int LegHitWindow;
+    internal int DirectHitPhase => LegHitWindow * 2 + Phase;
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
     internal double DistanceAtSpawn;
