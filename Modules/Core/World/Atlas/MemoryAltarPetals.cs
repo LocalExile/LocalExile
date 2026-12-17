@@ -30,12 +30,16 @@ internal static class MemoryAltarPetals
         if (!Counts(player, m.Rarity) || !m.Hostile || m.TemporarilyAllied || global::Game.MonsterGivesNoRewards(m)
             || global::Game.MapModsOf(player) is not { } mods) return;
         if (mods.Get(Stat.MapConsumeXPetalsOnRareMonsterDeathReviveOnce) is > 0 and var revival)
-            global::Game.ReviveOnce(kill, () => OriginatorPetals.TrySpend(player, revival));
+            Revive(kill, revival);
+        int steal = mods.Get(Stat.MapConsumeXPetalsOnRareMonsterDeathStealMods);
+        if (steal <= 0) return;
         var catalog = ItemsFor(player).Mods;
-        if (mods.Get(Stat.MapConsumeXPetalsOnRareMonsterDeathStealMods) is > 0 and var steal
-            && StolenMods.EligibleAffixes(m.Mods, catalog).Any() && OriginatorPetals.TrySpend(player, steal))
+        if (StolenMods.EligibleAffixes(m.Mods, catalog).Any() && OriginatorPetals.TrySpend(player, steal))
             player.StolenMods.Steal(m.Mods, catalog, global::Game.AreaTime(player), StolenModSeconds);
     }
+
+    static void Revive(KillContext kill, int cost) =>
+        global::Game.ReviveOnce(kill, () => OriginatorPetals.TrySpend(kill.Player, cost));
 
     /// <summary>A Rare monster's drops (GameEvents.Drops). A preview of them spends nothing: the petals go with the award.</summary>
     internal static void Drops(DropRoll roll)
@@ -46,6 +50,13 @@ internal static class MemoryAltarPetals
         int sameType = mods.Get(Stat.MapConsumeXPetalsOnRareMonsterDeathAllNaturalDropsSameClass);
         int toGold = mods.Get(Stat.MapConsumeXPetalsOnRareMonsterDeathConvertNonUniquesToGold);
         if (noRarity <= 0 && sameType <= 0 && toGold <= 0) return;
+        RegisterTransforms(roll, noRarity, sameType, toGold);
+    }
+
+    // Keep captured state off the ordinary kill path.
+    static void RegisterTransforms(DropRoll roll, int noRarity, int sameType, int toGold)
+    {
+        var player = roll.Player;
         int cost = 0;
         roll.AddTransform(drops =>
         {
