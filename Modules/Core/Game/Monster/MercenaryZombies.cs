@@ -23,7 +23,8 @@ public static partial class Game
             DiesWhenParentDeleted = true,
             ActorScalePct = stats.GetValueOrDefault(Stat.MinionActorScalePlusPct),
             FallsOnSpawn = falls,
-            Lifetime = falls ? 2 * catalog.CastTimeMs(FallingMercenaryZombieImpact) / 1000d : double.PositiveInfinity,
+            // The fall retires itself at its impact; a longer expiry is only the safety net for a lost callback.
+            Lifetime = falls ? Math.Max(4, 2 * catalog.CastTimeMs(FallingMercenaryZombieImpact) / 1000d) : double.PositiveInfinity,
         };
     }
 
@@ -35,32 +36,57 @@ public static partial class Game
         return attack with { Effect = FallingMercenaryZombieImpact, AreaRadius = radius };
     }
 
-    static void StartFallingMercenaryZombie(Player player, uint id, SpawnedMonster zombie, MonsterAttack attack)
+    static MonsterAttack ScaleFallingMercenaryZombieAttack(SpawnedMonster zombie, MonsterAttack attack)
     {
-        var area = player.Area;
-        _ = AreaFrames.Start(async () =>
+        var effects = zombie.Mods.Effects;
+        return attack with
         {
-            bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, zombie);
-            var at = zombie.Walk.Position(AreaTime(player));
-            ushort sequence = player.NextActionSequence();
-            if (!await SendWorldRecord(player, id, () => Current()
-                ? InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, attack.SkillId, sequence, player.MonsterOrderFlags)
+            // The spotting radius and the fall's hit both use the zombie's own area and permanent hit modifiers once.
+            AreaRadius = attack.AreaRadius * zombie.Effects.AreaScaleFactor,
+            Damage = effects.Hit(attack.Damage, zombie.Level, attack.SkillPhysicalToFire,
+                attack.SkillPhysicalToCold, attack.SkillPhysicalToLightning),
+            SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+            Seconds = effects.AttackSeconds(attack.Seconds, attack.Spell),
+        };
+    }
+
+    static void StartFallingMercenaryZombie(Player player, uint id, SpawnedMonster zombie, MonsterAttack rawAttack)
+    {
+        if (player.Instance is not { } instance) return;
+        var area = player.Area;
+        var attack = ScaleFallingMercenaryZombieAttack(zombie, rawAttack);
+        // The fall's impact happens half-way through the summon's cast; keep the body until after it so expiry
+        // cannot race the contact.
+        double now = AreaTime(player);
+        double delay = Math.Max(.05, attack.Seconds * .5);
+        zombie.ExpiresAt = Math.Max(zombie.ExpiresAt, now + delay + 1);
+        MonsterAreaAfter(player, area, 0, async () =>
+        {
+            if (!area.Monsters.ContainsKey(id)) return;
+            if (!MonsterAreaAlive(area, id, zombie))
+            {
+                await RetireSummonedMonsters(player, area, instance, [id], "falls");
+                return;
+            }
+            var view = AreaViewer(player, instance, area);
+            if (view is null) return;
+            var at = zombie.Walk.Position(AreaTime(view));
+            ushort sequence = view.NextActionSequence();
+            if (!await SendWorldRecord(view, id, () => MonsterAreaAlive(area, id, zombie)
+                ? InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, attack.SkillId, sequence, view.MonsterOrderFlags)
                 : null)) return;
 
             // shortcut: use mid-cast contact until the falling body's impact frame is measured.
-            await AreaDelay(player, attack.Seconds * .5);
-            if (!Current()) return;
-            var struck = new HashSet<uint>();
-            foreach (var peer in AreaPlayers(player).ToArray())
-                await MonsterPeerAreaHit(peer, area, id, zombie, attack, at,
-                    attack.AreaRadius, sequence, hitOnce: struck, current: Current);
-            if (!Current()) return;
-            await SendWorldRecord(player, id, () =>
+            await AreaClockDelay(area, delay);
+            if (MonsterAreaAlive(area, id, zombie))
             {
-                if (!Current()) return null;
-                EndMonsterSummonLocked(null, id, zombie, AreaTime(player));
-                return InstanceProtocol.LifeUpdate(id, 0);
-            });
+                var struck = new HashSet<uint>();
+                foreach (var peer in AreaPlayersIn(instance, area))
+                    await MonsterPeerAreaHit(peer, area, id, zombie, attack, at,
+                        attack.AreaRadius, sequence, hitOnce: struck,
+                        current: () => MonsterAreaAlive(area, id, zombie));
+            }
+            await RetireSummonedMonsters(player, area, instance, [id], "falls");
         });
     }
 }

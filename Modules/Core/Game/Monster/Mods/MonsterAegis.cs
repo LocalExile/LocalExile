@@ -36,15 +36,37 @@ public static partial class Game
 
     sealed record MonsterAegisState(MonsterAegisSlot? Fire, MonsterAegisSlot? Physical);
 
+    static readonly ushort[] MonsterAegisBuffRows =
+    [
+        FireAegisBuffRow, FireAegisDepletedBuffRow, FireAegisPersistBuffRow,
+        PhysicalAegisBuffRow, PhysicalAegisDepletedBuffRow, PhysicalAegisPersistBuffRow,
+    ];
+
+    static void ClearMonsterAegisRows(GameArea area, uint id)
+    {
+        if (id == 0) return;
+        foreach (ushort row in MonsterAegisBuffRows) area.Buffs.Clear(id, row, id);
+    }
+
+    static void ClearMonsterAegisLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        MonsterAegises.Remove(monster);
+        ClearMonsterAegisRows(area, id);
+    }
+
     static void InitMonsterAegisLocked(Player player, uint id, SpawnedMonster monster)
     {
+        var area = player.Area;
         var fire = Slot(MonsterFireAegis);
         var physical = Slot(MonsterPhysicalAegis);
+        // Reconcile with the current kit: remove previous state and every presentation row first, so removed slots
+        // and stale depleted/recharging state never survive a re-kit or re-activation.
+        ClearMonsterAegisLocked(area, id, monster);
         if (fire is null && physical is null) return;
 
-        MonsterAegises.GetValue(monster, _ => new(fire, physical));
-        if (fire is not null) ShowMonsterAegis(player.Area, id, fire, DamageType.Fire, 0);
-        if (physical is not null) ShowMonsterAegis(player.Area, id, physical, DamageType.Physical, 0);
+        MonsterAegises.AddOrUpdate(monster, new(fire, physical));
+        if (fire is not null) ShowMonsterAegis(area, id, fire, DamageType.Fire, 0);
+        if (physical is not null) ShowMonsterAegis(area, id, physical, DamageType.Physical, 0);
 
         MonsterAegisSlot? Slot(int effect)
         {
@@ -54,6 +76,18 @@ public static partial class Game
             int delayMs = NativeMonsterStat(stats, Stat.AegisRechargeDelayMs);
             return maximum > 0 && delayMs > 0 ? new(maximum, delayMs / 1000.0) : null;
         }
+    }
+
+    internal static void RemoveMonsterAegisOnUnload()
+    {
+        foreach (var (monster, _) in MonsterAegises)
+            if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
+            {
+                void Remove(GameArea world) => ClearMonsterAegisRows(world, id);
+                if (area.Driven && !area.Owned) area.Defer(Remove);
+                else Remove(area);
+            }
+        MonsterAegises.Clear();
     }
 
     internal static void StepMonsterAegisLocked(GameArea area, uint id, SpawnedMonster monster, double now)

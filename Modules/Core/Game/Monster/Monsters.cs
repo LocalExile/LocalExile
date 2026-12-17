@@ -483,7 +483,8 @@ public static partial class Game
                     StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
-                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? OwnedKit(player, variety, saved.Level, effects) : null);
+                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
+                    ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null);
     }
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
@@ -491,11 +492,14 @@ public static partial class Game
     // The kit comes from the module that built it (MonsterKitHooks.OwnedKit), so its own shaping survives; any entry,
     // continuations included, matches by effect. Without one it is rebuilt from the bare effects, and an entry the
     // rebuilt kit lacks, and every continuation, is the effect's plain attack.
-    static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
+    static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<int> effects, MonsterModEffects? modifiers = null)
     {
         var owned = MonsterKitHooks.HasOwnedKitProviders ? MonsterKitHooks.OwnedKit(player, variety, level, effects) : null;
         List<MonsterKitSkill> rebuilt = owned is not null ? [.. owned]
-            : [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
+            : [.. modifiers is { Ids.Count: > 0 }
+                ? BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)], modifiers)
+                : BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
         var all = new MonsterKitSkill[effects.Count];
         for (int i = 0; i < effects.Count; i++)
         {
@@ -506,8 +510,14 @@ public static partial class Game
                 : continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
             MonsterKitSkill skill;
             if (at >= 0) { skill = rebuilt[at]; rebuilt.RemoveAt(at); }
-            else skill = new(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(player, variety, level, effect, id))
-                with { Effect = effect }, 0);
+            else
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                var attack = modifiers is { Ids.Count: > 0 }
+                    ? BossKits.ScaleOwnedKit([new MonsterKitSkill(effect, raw, 0)], modifiers, level)[0].Attack
+                    : BossKits.ApplyNativeConversion(raw, level);
+                skill = new(effect, attack, 0);
+            }
             all[i] = skill with { Attack = skill.Attack with { SkillId = id }, ContinuationOnly = continuation };
         }
         return all;
@@ -1734,10 +1744,10 @@ public static partial class Game
             body.Walk.SetSpeed(walkSpeed, now);
             IReadOnlyList<int>? ownedEffects = kit is { Count: > 0 } ? [.. kit.Select(k => k.Effect)] : null;
             // A mercenary's own kit (supplied or already on the friendly body) was built from raw skill data with only
-            // the native skill conversion; apply the hostile map/aura modifiers once without converting again.
+            // the native skill conversion; scale it once by the final hostile modifier set.
             var nextKit = kit ?? (body.Kit.Count > 0 ? body.Kit : null);
             if (nextKit is { Count: > 0 } && mods.Effects.Ids.Count > 0)
-                nextKit = MonsterKits.ApplyMods(nextKit, mods.Effects, body.Level, 1, nativeConverted: true);
+                nextKit = BossKits.ScaleOwnedKit(nextKit, mods.Effects, body.Level);
             body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
             GameHooks.RunMonsterSpawned(player, id, body);
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
@@ -3347,41 +3357,53 @@ public static partial class Game
         if (a.Effect == MercenaryPurifyingFlameEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
-            if (await WaitMonsterActionTime(player, id, m, action, contact))
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, contact)))
                 await ReleaseMercenaryPurifyingFlame(player, id, m, a, action, seq, beamOrigin, areaAim);
             return false;
         }
         if (a.Effect == MercenaryArcEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
-            if (await WaitMonsterActionTime(player, id, m, action, contact))
-                await ReleaseMercenaryArc(player, id, m, a, action, seq);
+            uint targetId = player.Id;
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, contact)))
+                await ReleaseMercenaryArc(player, id, m, a, action, seq, targetId);
             return false;
         }
         if (a.Effect == MercenarySnakingFissureEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
-            if (await WaitMonsterActionTime(player, id, m, action, contact))
-                SendAfter(player, 0, () => MonsterActionCurrent(player, id, m, action)
-                    ? ReleaseMercenarySnakingFissure(player, id, m, a, seq, beamOrigin, beamAim) : Task.CompletedTask);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, contact)))
+            {
+                var origin = beamOrigin;
+                var aim = beamAim;
+                var fissureArea = player.Area;
+                MonsterAreaAfter(player, fissureArea, 0, () => MonsterActionRunning(fissureArea, id, m, action)
+                    ? ReleaseMercenarySnakingFissure(player, id, m, a, seq, origin, aim) : Task.CompletedTask);
+            }
             return false;
         }
         if (a.Effect == MercenarySunderEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
-            if (await WaitMonsterActionTime(player, id, m, action, contact))
-                SendAfter(player, 0, () => MonsterActionCurrent(player, id, m, action)
-                    ? ReleaseMercenarySunder(player, id, m, a, seq, beamOrigin, beamAim) : Task.CompletedTask);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, contact)))
+            {
+                var origin = beamOrigin;
+                var aim = beamAim;
+                var sunderArea = player.Area;
+                MonsterAreaAfter(player, sunderArea, 0, () => MonsterActionRunning(sunderArea, id, m, action)
+                    ? ReleaseMercenarySunder(player, id, m, a, seq, origin, aim) : Task.CompletedTask);
+            }
             return false;
         }
         if (a.Effect == MercenarySoulrendEffect && a.Projectile is { } soulrend)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
-            if (await WaitMonsterActionTime(player, id, m, action, contact))
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, contact))
+                && player.Instance is { } soulInstance)
             {
                 var from = m.Walk.Position(AreaTime(player));
                 var direction = (ProjectileSession.Vector(beamAim) - ProjectileSession.Vector(from)).Unit;
-                ReleaseMercenaryProjectiles(player, AreaPlayers(player).ToArray(), id, m, a, soulrend,
+                ReleaseMercenaryProjectiles(player, AreaPlayersIn(soulInstance, player.Area), id, m, a, soulrend,
                     null, from, direction, seq);
             }
             return false;
@@ -3896,7 +3918,7 @@ public static partial class Game
         if (a.Effect == MercenaryStaticBallEffect)
         {
             using (ProjectileMutation(player))
-                if (MonsterActionCurrent(player, id, m, action))
+                if (MonsterActionRunning(player.Area, id, m, action))
                     ProjectilesFor(player).ReleaseMercenaryStaticBall(id, m, a, areaAim);
             return false;
         }
@@ -3911,16 +3933,14 @@ public static partial class Game
         }
         if (a.Effect == MercenaryTrarthusBlastRain)
         {
-            using (ProjectileMutation(player))
-                if (MonsterActionCurrent(player, id, m, action))
-                    ReleaseMercenaryTrarthusBlastRain(player, id, m, a, beamOrigin, areaAim, seq, startedAt);
+            if (MonsterActionRunning(player.Area, id, m, action))
+                ReleaseMercenaryTrarthusBlastRain(player, id, m, a, beamOrigin, areaAim, seq, startedAt);
             return false;
         }
         if (a.Effect == MercenaryBladeVortexEffect)
         {
-            using (ProjectileMutation(player))
-                if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseMercenaryBladeVortex(id, m, a);
+            if (MonsterActionRunning(player.Area, id, m, action))
+                ReleaseMercenaryBladeVortex(player, id, m, a);
             return false;
         }
         if (a.Effect == MercenaryBaneEffect)
