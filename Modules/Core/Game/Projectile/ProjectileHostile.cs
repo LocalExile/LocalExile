@@ -33,6 +33,7 @@ public static partial class Game
 
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
+    const int MercenarySpectralThrowTrap = 2859;
 
     internal const int PoporoLightningOrbs = 6248;
 
@@ -105,6 +106,7 @@ public static partial class Game
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
+        bool spectralTrap = nativeEffect == MercenarySpectralThrowTrap && releasedFrom is not null;
         bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
@@ -541,9 +543,13 @@ public static partial class Game
             if (profile.Pulse is { } pulse)
                 profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
         }
-        if (toruulThrow)
+        if (toruulThrow || spectralTrap)
         {
-            double deceleration = ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride));
+            double deceleration = toruulThrow
+                ? ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride))
+                : Math.Max(.01, 1 + SkillStat(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            int repeatMs = SkillStat(Stat.SpectralThrowForgetHitListTimeOverride);
+            System.Diagnostics.Debug.Assert(!spectralTrap || repeatMs > 0);
             profile = profile with
             {
                 Legs = _ => new SpectralThrowLegs(speed, deceleration, returnAtWall: true),
@@ -551,7 +557,10 @@ public static partial class Game
                 Pierce = -1,
                 Returns = true,
                 ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
-                HitRule = new(ProjectileHitScope.Projectile),
+                ReturnOvershoot = spectralTrap ? 0 : profile.ReturnOvershoot,
+                HitRule = spectralTrap && repeatMs > 0
+                    ? new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
+                    : new(ProjectileHitScope.Projectile),
             };
         }
         MonsterAttack? walkerImpact = null;
@@ -628,6 +637,7 @@ public static partial class Game
         var releaseArea = player.Area;
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
+                ReturnPoint = spectralTrap ? origin : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,

@@ -318,8 +318,21 @@ public static partial class Game
                         MonsterFirestormStorm(target, trap.Owner, trap.Monster, payload, 0, storm, AreaTime(target), trap.At, sequence);
             }
             else if (payload.Projectile is { } projectile)
-                LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,
-                    trap.At, Owner, sequence, 0, payload.Effect == MercenaryCreepingFrostTrap ? aim : null);
+            {
+                if (payload.Effect is MercenarySpectralThrowTrap or MercenarySpectralHelixTrap or MercenaryOrbitingBallTrap)
+                {
+                    var trapArea = player.Area;
+                    foreach (var peer in AreaPlayers(player))
+                        if (ReferenceEquals(peer.Area, trapArea) && !peer.Closed && !peer.LeavingArea
+                            && peer.PendingTransfer is null && peer.Connection.PlayerSent && trap.Monster.CanFight(peer))
+                            LaunchDetachedMonsterProjectile(peer, trap.Owner, trap.Monster, payload, projectile,
+                                trap.At, () => ReferenceEquals(peer.Area, trapArea)
+                                    && ReferenceEquals(trapArea.Monsters.GetValueOrDefault(trap.Owner), trap.Monster), sequence, 0, aim);
+                }
+                else
+                    LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,
+                        trap.At, Owner, sequence, 0, payload.Effect == MercenaryCreepingFrostTrap ? aim : null);
+            }
             else
                 await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, payload, trap.At,
                     payload.AreaRadius > 0 ? payload.AreaRadius : trap.TriggerRadius, sequence, Owner);
