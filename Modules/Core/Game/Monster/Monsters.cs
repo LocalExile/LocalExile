@@ -216,7 +216,7 @@ public static partial class Game
         }
         if (effect == BoarBanditReaveEffect && BoarReaveRepeats(catalog, level) is > 0 and var repeats)
             return [.. own, (Stat.AttackRepeatCount, repeats)];
-        if (effect == ExilePerforate)
+        if (IsHostilePerforate(effect))
         {
             int spears = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, (byte)level), Stat.BloodSpearsBaseNumberOfSpears);
             return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
@@ -3019,7 +3019,7 @@ public static partial class Game
                 await DoubleSlash(player, id, m, a, action, begun, begunSeconds, player.Walk.Position(begun), begunSeq);
                 return false;
             }
-            if (a.Effect == ExilePerforate)
+            if (IsHostilePerforate(a.Effect))
             {
                 var aim = player.Walk.Position(begun);
                 double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, begunSeq))
@@ -3979,9 +3979,9 @@ public static partial class Game
                     ProjectilesFor(player).ReleaseAurelioVortex(id, m, a, beamAim, seq);
             return false;
         }
-        if (a.Effect == ExilePerforate)
+        if (IsHostilePerforate(a.Effect))
         {
-            ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
+            ReleaseHostilePerforate(player, id, m, a, action, beamAim, seq);
             return false;
         }
         if (m.Variety is { Row: 8697 } iceSapling && a.Effect == 10193)

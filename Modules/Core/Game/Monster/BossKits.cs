@@ -1704,8 +1704,8 @@ public static class BossKits
             System.Diagnostics.Debug.Assert(effect != MercenaryVortexTrapEffect || ground.Radius > 0 && ground.Seconds > 0);
             return attack with { AreaRadius = radius, AreaAtSelf = true, Ground = ground };
         }
-        if (effect == ExilePerforate)
-            return attack with { AreaRadius = PerforateBloodBaseRadius };
+        if (IsHostilePerforate(effect))
+            return attack with { AreaRadius = PerforateBloodBaseRadius, AreaHitsAllPlayers = effect == MercenaryPerforate };
         if (effect == TempleScholarIncinerate && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
         {
             var flame = new SkillCatalog.MonsterProjectileInfo(firstFlame.Id, firstFlame.Speed, false, 1);
