@@ -223,4 +223,44 @@ public static partial class Game
                     sharedCritical: roll, ailmentDamageMore: aftershock.AilmentMore);
         });
     }
+
+    static void ReleaseEarthbreakerFissure(Player player, ProjectileSession session, TotemState.Totem totem,
+        SupportedGem skill, (int X, int Y) aim, int radius, double now, ushort sequence, Func<bool> current)
+    {
+        var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
+        var from = totem.At;
+        var end = VolcanicFissureSweep.End(player.Layout, from, aim, radius);
+        var origin = ProjectileSession.Vector(from);
+        var path = ProjectileSession.Vector(end) - origin;
+        var direction = path.Unit;
+        double step = GroundSlamWave.CellsPerSecond * FrameMs / 1000d;
+        var struck = new HashSet<uint>();
+        var roll = CaptureSkillCriticalRoll(player, totem.SkillId);
+
+        Sweep(0);
+        ScheduleFissureEruption(player, session, totem.SkillId, gem, from, end, now, player.ProjectileEpoch, roll,
+            sequence, repeat: 0, more: 1, cryExerted: false, seismicExerted: false, radiusMore: 1,
+            rallyingDamage: null, totem: totem, current: current);
+
+        void Sweep(double start)
+        {
+            double next = Math.Min(path.Length, start + step);
+            session.ScheduleContact(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(next)), current, () =>
+            {
+                double contactAt = ProjectileWorldTime(player);
+                var middle = origin + direction * ((start + next) / 2);
+                foreach (var entry in player.Area.MonstersNear((middle.X, middle.Y), radius + (next - start) / 2))
+                {
+                    var target = entry.Value;
+                    if (!TotemTargetable(target) || target.WorldHidden || struck.Contains(entry.Key)) continue;
+                    var at = target.Walk.Position(contactAt);
+                    if (!double.IsFinite(VolcanicFissureSweep.ContactDistance(origin, direction, start, next, at, radius))) continue;
+                    struck.Add(entry.Key);
+                    TotemNovaLocked(player, session, totem, end, radius, sequence, sharedCritical: roll,
+                        capturedGem: skill, selected: [entry]);
+                }
+                if (next < path.Length) Sweep(next);
+            });
+        }
+    }
 }
