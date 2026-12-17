@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal const int LightningReprisal = 2370;
-    internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574;
+    internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574, MercenaryTempestShield = 1572;
     internal const ushort ColdThornsBuffRow = 379;
 
     static bool MonsterBlocksPlayerHit(Player player, SpawnedMonster monster, Random random, bool spell, double now,
@@ -18,14 +18,21 @@ public static partial class Game
 
     static void QueueMonsterTempestShieldLocked(Player player, SpawnedMonster monster, double now)
     {
-        if (MonsterSkills.ActiveSkillBuff(monster, GrennTempestShield, now) is not { } buff) return;
+        int effect = MercenaryTempestShield;
+        var buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
+        if (buff is null)
+        {
+            effect = GrennTempestShield;
+            buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
+        }
+        if (buff is null) return;
         int maximum = buff.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
         int minimum = Math.Clamp(buff.GetValueOrDefault(Stat.SpellMinimumBaseLightningDamage), 0, maximum);
         var payload = new MonsterAttack(0, 0, 0,
             DamagePacket.Of(DamageType.Lightning, minimum, maximum))
         {
-            Effect = GrennTempestShield,
+            Effect = effect,
             Ranged = true,
             Spell = true,
         };
@@ -35,21 +42,22 @@ public static partial class Game
     static void EnqueueMonsterTempestShield(Player player, SpawnedMonster monster, MonsterAttack payload,
         IReadOnlyDictionary<uint, int> buff)
     {
-        var instance = player.Instance;
+        var area = player.Area;
         uint source = monster.ObjectId;
         ushort sequence = monster.NextSequence();
         var session = ProjectilesFor(player);
         session.Enqueue(async () =>
         {
             bool Current(Player target) => session.Active && !target.Closed && !target.LeavingArea
-                && ReferenceEquals(target.Instance, instance) && MonsterPresent(player, source, monster);
+                && ReferenceEquals(target.Area, area) && MonsterPresent(player, source, monster)
+                && monster.Hostile && monster.CanFight(target);
             var centre = player.Walk.Position(AreaTime(player));
             var origin = monster.Walk.Position(AreaTime(player));
             if (!await Lash(player, origin)) return;
             if (buff.GetValueOrDefault(Stat.NumberOfChains) <= 0) return;
             const double reach = 60;
-            var next = player.Frames.Players()
-                .Where(peer => peer != player && Current(peer) && peer.PlayerLife > 0 && !InGracePeriod(peer))
+            var next = AreaPlayers(player)
+                .Where(peer => peer != player && Current(peer) && !peer.Paused && peer.PlayerLife > 0 && !InGracePeriod(peer))
                 .Select(peer => (Player: peer, Distance: Dist(centre, peer.Walk.Position(AreaTime(peer)))))
                 .Where(target => target.Distance <= reach)
                 .OrderBy(target => target.Distance).ThenBy(target => target.Player.Id).FirstOrDefault().Player;

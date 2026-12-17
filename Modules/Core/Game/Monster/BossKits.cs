@@ -1022,7 +1022,8 @@ public static class BossKits
                     : MonsterSkills.IsCyclone(effect) ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
-                    : use.Shape == MonsterSkillShape.Corpse ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
+                    : use.Shape == MonsterSkillShape.Corpse || !double.IsFinite(use.Seconds)
+                        ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
                 var (useMin, useGroup) = KitSkillConstraints(catalog, effect, level, reach);
                 kit.Add(new(effect, Scaled(attack), cooldown)
                 {

@@ -101,7 +101,7 @@ public static partial class MonsterSkills
     {
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
@@ -154,6 +154,14 @@ public static partial class MonsterSkills
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
         var (stats, seconds) = StatsOf(skills, effect, level);
+        if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
+        if (effect == MercenaryTempestShield)
+        {
+            System.Diagnostics.Debug.Assert(stats.GetValueOrDefault(Stat.NumberOfChains) == 1);
+            stats[Stat.BaseSpellBlockPct] = stats.GetValueOrDefault(Stat.ShieldSpellBlockPct);
+            stats[Stat.BaseCannotBeShocked] = 1;
+            return new(shape, AuraCatalog.BuffRow("TempestShield"), double.PositiveInfinity, stats);
+        }
         if (effect == 6193 && stats.Remove(Stat.RestoreSkillLifeRegenerationRatePerMinutePct, out int regen))
             stats[Stat.LifeRegenerationRatePerMinutePct] = regen;
         if (RallyChargeOf(skills, effect) is ChargeType rally)
@@ -347,6 +355,7 @@ public static partial class MonsterSkills
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
+        && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
@@ -1565,7 +1574,8 @@ public static partial class MonsterSkills
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
-        _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
+        if (double.IsFinite(use.Seconds))
+            _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
     }
 
     static void BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, int? effect, double radius)
