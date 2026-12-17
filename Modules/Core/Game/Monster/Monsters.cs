@@ -1601,6 +1601,14 @@ public static partial class Game
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
             var bossEffects = mods.Effects;
+            if (MapModsOf(player) is { } shaped && shaped.Get(Stat.MapAstrolabeBossRewardAndDifficulty) > 0
+                && shaped.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion) is > 0 and var completed
+                && CompletionBosses(player.Layout.Id).Contains(variety.Row))
+                bossEffects = bossEffects
+                    .Plus(MonsterModCatalog.EncounterLifeStat, completed * 30)
+                    .Plus(Stat.DamagePlusPct, completed * 20)
+                    .Plus(Stat.BaseItemFoundQuantityPlusPct, completed * 25)
+                    .Plus(Stat.BaseItemFoundRarityPlusPct, completed * 25);
             if (MapModsOf(player) is { } bossMap)
                 bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
             var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
