@@ -484,7 +484,8 @@ public sealed partial class BetrayalEncounter
         return all.Length > 0 && (all[0].Banners.NeedsTick(player.Area) || all.Any(l => l.Run.Current != BetrayalRun.Stage.Done));
     }
 
-    public bool IsActivePause(Player player) => AllOf(player).Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
+    public bool IsActivePause(Player player) => AllOf(player).Any(l =>
+        l.Run.Plan.Job == Job.Research && l.Run.Current == BetrayalRun.Stage.Fight);
 
     /// <summary>One tick of the mission, by the connection that steps the area's monsters: what is due, the start when a
     /// character comes close, and the kneel when the member is brought down.</summary>
