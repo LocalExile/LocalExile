@@ -52,10 +52,14 @@ public static partial class Game
             long waveSpacing = ProjectileRuntime.Time(RainOfArrowsWaveSpacing);
             long started = Runtime.Now;
             for (int wave = 0; wave < waves; wave++)
-                ScheduleContact(started + wave * waveSpacing, ActiveInArea, StartWave);
-
-            void StartWave()
             {
+                var waveRoll = wave == 0 ? roll : roll.Independent();
+                ScheduleContact(started + wave * waveSpacing, ActiveInArea, () => StartWave(waveRoll));
+            }
+
+            void StartWave(SkillCriticalRoll waveRoll)
+            {
+                var waveUse = use with { Payload = ((ProjectileOffense)use.Payload!) with { CriticalRoll = waveRoll } };
                 long now = Runtime.Now;
                 double time = ProjectileWorldTime(Player);
                 var enemies = area.MonstersNear(aim, spread)
@@ -72,7 +76,7 @@ public static partial class Game
                         () => RainArt(at, down, 1, rotation: facing, clip: 0));
                     ScheduleContact(lands, ActiveInArea, () =>
                     {
-                        RainImpact(use, at, new(VaalRainOfArrowsEffect, radius));
+                        RainImpact(waveUse, at, new(VaalRainOfArrowsEffect, radius));
                         RainArt(at, impact, 1, radius);
                     });
                 }
