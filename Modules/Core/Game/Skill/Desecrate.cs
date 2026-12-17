@@ -52,13 +52,27 @@ public static partial class Game
     {
         EnsureSpectreBankLoaded(player);
         var area = player.Area.Monsters.Values.Where(m => m.Variety is { Supported: true } && m.Variety.LifeData.IsUsableAsCorpse(0)
-            && m.Rarity != MonsterRarity.Unique && (m.Hostile || player.Summons.Fighters.Values.Any(g => g.Monster == m && g.Definition.Kind == "Spectre")))
-            .Select(m => m.Variety!);
-        var bank = player.Summons.SpectreBank.Select(id => Monsters.Find(id))
-            .OfType<MonsterCatalog.Variety>()
-            .Where(v => v.Supported && v.LifeData.IsUsableAsCorpse(0));
-        MonsterCatalog.Variety[] pool = [.. area.Concat(bank).Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
-            .DistinctBy(v => v.Row)];
+            && m.Rarity != MonsterRarity.Unique && m.Hostile)
+            .Select(m => m.Variety!)
+            .Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
+            .DistinctBy(v => v.Row)
+            .ToArray();
+        var areaRows = area.Select(v => v.Row).ToHashSet();
+        bool hasRaiseSpectre = player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "Spectre")
+            || GemSkillEffects(player).Any(g => SkillsFor(player).EffectId(g.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" or "RaiseSpectreAltY");
+        var bank = hasRaiseSpectre
+            ? player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre" && g.Monster.Variety is { Supported: true } v
+                    && v.LifeData.IsUsableAsCorpse(0))
+                .Select(g => g.Monster.Variety!)
+                .Concat(player.Summons.SpectreBank.Select(id => Monsters.Find(id))
+                    .OfType<MonsterCatalog.Variety>()
+                    .Where(v => v.Supported && v.LifeData.IsUsableAsCorpse(0)))
+                .Where(v => !ItemisedCorpses.Bodies.Contains(v.Row))
+                .DistinctBy(v => v.Row)
+                .ToArray()
+            : [];
+        var bankOnlyRows = bank.Where(v => !areaRows.Contains(v.Row)).Select(v => v.Row).ToHashSet();
+        MonsterCatalog.Variety[] pool = [.. area.Concat(bank).DistinctBy(v => v.Row)];
         if (pool.Length == 0 && Monsters.Find("Metadata/Monsters/Zombies/Zombie") is { Supported: true } fallback) pool = [fallback];
         if (pool.Length == 0) return false;
         int total = count * areas.Count;
@@ -68,8 +82,9 @@ public static partial class Game
             double angle = Math.Tau * (i % count) / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses,
-                maximum, current, lifePlusPct: lifePlusPct, summoner: summoner);
+            var chosen = pool[AreaRng(player).Next(pool.Length)];
+            await SpawnSkillCorpse(player, chosen, level, at, corpses,
+                maximum, current, spectral: bankOnlyRows.Contains(chosen.Row), lifePlusPct: lifePlusPct, summoner: summoner);
         }
         return true;
     }

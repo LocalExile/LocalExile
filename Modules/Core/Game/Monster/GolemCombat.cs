@@ -402,6 +402,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreIceShield(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectrePrideLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && TryReserveSpectreOverchargeLocked(player, g, here, now)) return;
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectreUtilityBuffLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
             && g.Abilities.FirstOrDefault(a => SpectreAuraFamily(a.Effect) is not null && GolemReady(g, a, now)) is { } aura)
         {
@@ -494,7 +495,8 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(player, g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
                     && CanHitFromHere(a, clearShot)))
-            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire
+                or PaleSeraphimStabWeb or PaleSeraphimSkyStab).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect is 324 or 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
                 || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0)
             .ThenBy(a => spectre && IsSpectreBasicMelee(a.Effect)).FirstOrDefault();
@@ -867,8 +869,11 @@ public static partial class Game
             ToxicWalkFactor(m), BearTrapWalkFactor(m, now), EnsnaredWalkFactor(m, now), extraMovementPct: shieldMove + bleedMove);
         m.Ailments.WalkFactor = factor;
         double skillSpeed = Math.Max(0, 1 + GolemStat(minion.Own, Stat.ActiveSkillMinionMovementVelocityPlusPctFinal) / 100d);
-        return m.Effects.MovementSpeed(m.Variety!.MovementSpeed) * MonsterSpeedRoll.Factor(m.SpeedRoll)
+        double speed = m.Effects.UncappedMovementSpeed(m.Variety!.MovementSpeed) * MonsterSpeedRoll.Factor(m.SpeedRoll)
             * Math.Max(.01, factor) * skillSpeed;
+        // Client monster.ot gives monsters base movement_velocity_cap = 128; Raise Spectre adds -53 (cap 75).
+        // GolemModifiers already folds golem.Own[Stat.MovementVelocityCap] into m.Effects.
+        return m.Effects.MovementVelocityCap is > 0 and var cap ? Math.Min(speed, cap) : speed;
     }
 
     // Skitterbots actively seek nearby enemies so their Chilling and Shocking auras reach monsters instead of orbiting
@@ -1174,6 +1179,7 @@ public static partial class Game
         if (a.Effect is 9927 or 9928) HolyRelicRegenerationLocked(player, g, a, now);
         if (ActivateSpectrePrideLocked(player, g, a, now)) return;
         if (ActivateSpectreOverchargeLocked(player, g, a, now)) return;
+        if (ActivateSpectreUtilityBuffLocked(player, g, a, now)) return;
         if (ActivateNativeMinionAuraLocked(player, g, a, now)) return;
         if (a.Effect == 10801)
         {
