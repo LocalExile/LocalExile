@@ -60,6 +60,7 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     public bool RequireOpenAreaEndpoint { get; init; }
     /// <summary>The terminal impact supplies the direct victim's damage profile.</summary>
     public bool ReplacesDirectContact { get; init; } = true;
+    public bool MeasureDistanceToTarget { get; init; }
     /// <summary>Lower placement radius; offset is the upper radius.</summary>
     public double MinimumOffset { get; init; }
     /// <summary>Place one independently sampled centre in each angular sector.</summary>
@@ -545,6 +546,7 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     /// <summary>Continuation selected for a successful direct hit, before spending its flight budget.</summary>
     public bool PiercesTarget { get; init; }
     public bool ForksAtTarget { get; init; }
+    public double? DistanceToTarget { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

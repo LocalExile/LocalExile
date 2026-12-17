@@ -409,7 +409,7 @@ public static partial class Game
             });
             session.Runtime.Schedule(land, () =>
             {
-                session.Land(use, at, new(id, radius), queued);
+                session.Land(use, at, new(id, radius) { MeasureDistanceToTarget = id == "RainOfArrows" }, queued);
                 if (!session.Active || player.PlayerLife == 0) return;
                 if (!toxic) session.RainArt(at, impact, 1, radius);
                 else if (duration > 0)

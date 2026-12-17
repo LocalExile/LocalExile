@@ -863,7 +863,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
             result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
-                { IsArea = isArea, IsDirectContact = isDirectContact, PiercesTarget = pierces, ForksAtTarget = forks });
+                { IsArea = isArea, DistanceToTarget = distanceToTarget, IsDirectContact = isDirectContact, PiercesTarget = pierces, ForksAtTarget = forks });
             return result != ProjectileHitResult.Miss || p.Profile.RememberMissedContacts;
         });
         if (result == ProjectileHitResult.Hit)
