@@ -640,7 +640,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vortex and Royale Vortex leave a timed damage and chill area after the hit on direct or placed casts.
 - Tectonic Slam uses a forward fissure with seeded branches.
   Contacts advance along each branch and one use can contact each target once.
-- Sunder and its variants time their wave segments and victim shockwaves.
+- Sunder and its variants step their wave on the client's 250 ms clock and time victim shockwaves.
   Earthbreaking keeps overlapping uses, and Trarthus can redirect at enemies and terrain.
 - Ice Crash lands in three timed circles with one contact per enemy.
   Cadence uses the swinging hand's radius and requires two compatible weapons.
