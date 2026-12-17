@@ -12,7 +12,7 @@ namespace GameServer.Modules.Betrayal;
 /// <c>JunMasterVeiled…</c>) by their spawn weights for the item's tags and the Syndicate member's tag the veiled affix
 /// names (<c>LeoVeiledPrefix</c> opens <c>leo_veiled_prefix</c>), in S→C 0x0244. The picks and their values come from the
 /// veiled affix's own <c>veiled_mod_seed</c>, so an item always offers the same three. The chosen index (C→S 0x0245)
-/// replaces the veiled affix in its place.
+/// replaces the veiled affix in its place and teaches the matching Jun bench crafts.
 /// </summary>
 static class Unveiling
 {
@@ -196,7 +196,26 @@ static class Unveiling
         await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(Slot), [], [changed]),
             $"unveil: item {changed.Id} with {ItemsFor(player).Mods.ByHash(chosen.Hash)?.Id}");
         await Send(player, InstanceUnveiling.Options([]), "0x0244 unveil options cleared");
+        if (ItemsFor(player).Mods.ByHash(chosen.Hash) is { } unveiled) await UnlockBenchRecipes(player, unveiled);
         return true;
+    }
+
+    /// <summary>Unveiling teaches Jun's bench crafts of that modifier: the CraftingBenchOptions rows whose JunMaster2… mod
+    /// has the unveiled mod's ModType or its name (<c>JunMasterVeiledX</c> → <c>JunMaster2X1..3</c>), by their RecipeIds,
+    /// which are league quest flags (RecipeUnlockDisplay). 68 of the 258 unveiled mods have no bench craft in 3.29.</summary>
+    static async Task UnlockBenchRecipes(Player player, ModCatalog.Mod unveiled)
+    {
+        if (HardcoreProgressBlocked(player) || Program.Bench is not { } bench) return;
+        string name = CraftName(unveiled.Id);
+        var recipes = bench.All.Where(r => r.Mod is { } m && m.Id.StartsWith("JunMaster", StringComparison.Ordinal)
+            && (m.ModType.Length > 0 && m.ModType == unveiled.ModType || CraftName(m.Id) == name)).ToList();
+        var known = PersonalStashOf(player).LeagueQuestFlags.ToHashSet();
+        var fresh = recipes.SelectMany(r => r.Unlocks).Where(id => id > 0 && !known.Contains(id)).Distinct().ToList();
+        if (fresh.Count == 0) return;
+        await global::Game.SetLeagueQuestFlags(player, fresh);
+        // Not the bench's Craft Received toast (0x01d6): it shows CraftingBenchOptions.Name, empty on Jun's rows ("{0}").
+        var names = fresh.Select(id => bench.UnlockByRecipeId(id)?.Description).OfType<string>().Where(d => d.Length > 0).Distinct();
+        await PlayerOf(player).Tell($"Crafting recipe unlocked: {string.Join(", ", names.DefaultIfEmpty(unveiled.Id))}");
     }
 
     /// <summary><c>JunMasterVeiledFlaskEffect</c> and <c>JunMaster2FlaskEffect3</c> → <c>FlaskEffect</c>.</summary>

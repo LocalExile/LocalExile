@@ -168,12 +168,20 @@ public sealed partial class DeepwaterModule
                 {
                     var items = ItemsOf(player);
                     var removed = new List<uint>();
-                    Saves.Atomically(() =>
+                    QuestFlagCommit? storedFlag = null;
+                    await player.Character.QuestGate.WaitAsync();
+                    try
                     {
-                        foreach (var item in items.Items(DeepwaterExtraction.CollectionRow).ToArray())
-                            if (items.Remove(DeepwaterExtraction.CollectionRow, item.Id) is not null) removed.Add(item.Id);
-                    });
-                    await SetQuestFlags(player, [DeepwaterConstants.StoredItems], on: false);
+                        // The collection removal and the cleared StoredItems flag commit in the same save.
+                        Saves.Atomically(() =>
+                        {
+                            foreach (var item in items.Items(DeepwaterExtraction.CollectionRow).ToArray())
+                                if (items.Remove(DeepwaterExtraction.CollectionRow, item.Id) is not null) removed.Add(item.Id);
+                            storedFlag = CommitQuestFlags(player, [DeepwaterConstants.StoredItems], on: false);
+                        });
+                    }
+                    finally { player.Character.QuestGate.Release(); }
+                    if (storedFlag is not null) await PublishQuestFlags(player, storedFlag, on: false);
                     if (removed.Count > 0)
                         await SendRow(player, DeepwaterExtraction.CollectionRow, removed, [], "unclaimed collection discarded on Voyage start");
                 }

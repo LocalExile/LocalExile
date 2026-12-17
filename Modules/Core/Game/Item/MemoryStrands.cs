@@ -84,70 +84,12 @@ public static class MemoryStrands
         return (int)(2 * cost * Math.Sqrt(Math.Max(1, explicits)));
     }
 
-    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
-    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
-    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
-    /// low tiers get rarer. The pool unchanged without strands.</summary>
-    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
-    {
-        double share = 100.0 / (2.5 * strands + 147.5);
-        var kept = new HashSet<ushort>();
-        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
-            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
-        foreach (var family in families)
-        {
-            var levels = family.Select(m => m.Level).Distinct().OrderDescending().ToArray();
-            int minimum = levels[(int)Math.Floor(share * (levels.Length - 1))];
-            foreach (var mod in family)
-                if (mod.Level >= minimum) kept.Add(mod.Hash);
-        }
-        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
-    }
+    /// <summary>The shared Memory Strands tier filter (<see cref="ItemRolls.RateMemoryStrandTiers"/>).</summary>
+    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands) =>
+        ItemRolls.RateMemoryStrandTiers(pool, strands);
 
-    /// <summary>Orb of Unravelling: consumes all of the item's Memory Strands to try to upgrade each explicit mod.
-    /// ESTIMATED, the community model of 3.29 (unravel.port8080.sh; exact at 100%, within about 6 points of the one
-    /// measured sample): with s strands a mod upgrades with chance min(1, s × weight of its family's higher tiers / (2 ×
-    /// weight of its side's pool)), to a higher tier drawn by its own weight plus every better tier's, so mostly by one.
-    /// Fractured mods and mods outside the item's pool (crafted, essence-only) stay, influence mods never become
-    /// Elevated ones, and Prefixes/Suffixes Cannot Be Changed does not protect (poewiki Orb of Unravelling). Null when
-    /// the item has no strands, is unidentified or is not modifiable.</summary>
-    public static Item? Unravel(ItemCatalog catalog, ItemRolls rolls, Item item, Random rng)
-    {
-        int strands = item.MemoryStrands;
-        if (strands == 0 || !item.Identified || !rolls.Modifiable(item)
-            || catalog.ByHash(item.TypeHash) is not { } type) return null;
-        var pool = rolls.Pool(type, item);
-        var weights = new Dictionary<ushort, int>(pool.Count);
-        long prefixWeight = 0, suffixWeight = 0;
-        foreach (var (mod, weight) in pool)
-        {
-            weights.TryAdd(mod.Hash, weight);
-            if (mod.GenerationType == ItemRolls.Prefix) prefixWeight += weight;
-            else if (mod.GenerationType == ItemRolls.Suffix) suffixWeight += weight;
-        }
-        var fractured = item.FracturedIndexes();
-        var mods = item.Mods.ToArray();
-        for (int i = 0; i < mods.Length; i++)
-        {
-            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
-                || catalog.Mods.ByHash(mods[i].Hash) is not { } current || !weights.ContainsKey(current.Hash)) continue;
-            // Equal-level variants are alternatives, never upgrades (MaximumZombiesUber1 and MaximumSkeletonsUber1).
-            var higher = pool.Select(p => p.Mod).Where(m => m.Level > current.Level
-                && m.GenerationType == current.GenerationType && m.ModType == current.ModType
-                && m.Families.SequenceEqual(current.Families)).OrderBy(m => m.Level).ToArray();
-            if (higher.Length == 0) continue;
-            long higherWeight = higher.Sum(m => (long)weights[m.Hash]);
-            long sideWeight = current.GenerationType == ItemRolls.Prefix ? prefixWeight : suffixWeight;
-            if (rng.NextDouble() >= Math.Min(1, strands * (double)higherWeight / (2.0 * sideWeight))) continue;
-            // Tier j weighs its own weight plus every better tier's.
-            var draw = new long[higher.Length];
-            long better = 0;
-            for (int j = higher.Length - 1; j >= 0; j--) draw[j] = better += weights[higher[j].Hash];
-            long pick = rng.NextInt64(draw.Sum());
-            int to = 0;
-            while (pick >= draw[to]) pick -= draw[to++];
-            mods[i] = higher[to].Roll(ModSection.Explicit, rng);
-        }
-        return item with { Mods = mods, MemoryStrands = 0 };
-    }
+    /// <summary>Orb of Unravelling: the shared <see cref="ItemRolls.Unravel(ItemCatalog, Item, Random)"/> implementation.
+    /// Null when the item has no strands, is unidentified or is not modifiable.</summary>
+    public static Item? Unravel(ItemCatalog catalog, ItemRolls rolls, Item item, Random rng) =>
+        rolls.Unravel(catalog, item, rng);
 }

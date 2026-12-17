@@ -305,7 +305,7 @@ public static class CurrencyEffects
     /// <summary>Exalted Orb: a modifiable rare item keeps its affixes and name and gets one more within its rare
     /// limits (three per side, two for jewels). Flasks are magic-only; non-rare items, unknown/unmodifiable bases and
     /// full items are refused before the inventory handler spends an orb.</summary>
-    public static Item? Exalted(Item item, ItemRolls rolls, Random random) => rolls.Exalted(item, random, useMemoryStrands: true);
+    public static Item? Exalted(Item item, ItemRolls rolls, Random random) => rolls.Exalted(item, random);
 
     /// <summary>Regal Orb: a modifiable magic item becomes rare with its affixes kept, one more affix from the rare
     /// pool (at most three of each kind) and a rare name. Flasks are magic-only; anything else, or no affix that
@@ -516,7 +516,7 @@ public static class CurrencyEffects
             "reroll_variable_defences" => targetType is not null
                 ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
-            UnravelAction => targetType is not null && MemoryStrandEquipment(targetType) ? rolls.Unravel(target, random) : null,
+            UnravelAction => rolls.Unravel(target, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
@@ -740,9 +740,9 @@ public static class CurrencyEffects
     /// items and empty pools are refused before the inventory handler spends an orb.</summary>
     public static Item? Alchemy(Item item, ItemRolls rolls, Random random) => rolls.Alchemy(item, random);
 
-    // Kept with its earlier signature for compiled mods.
-    public static Item? Chaos(Item item, ItemRolls rolls, Random random) =>
-        rolls.Chaos(item, random, ignoreUnmodifiable: false, useMemoryStrands: true);
+    // Kept with its earlier signature for compiled mods. Memory Strands are the caller's wrapper's concern:
+    // the crafting entry points wrap the effect in MemoryStrands.Craft.
+    public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random, false);
 
     /// <summary>Chaos Orb: a modifiable rare item gets all unprotected explicit affixes rerolled (4-6 new ones, new
     /// tiers and values) and a new rare name; implicits stay. Flasks are magic-only; non-rare items, unknown/

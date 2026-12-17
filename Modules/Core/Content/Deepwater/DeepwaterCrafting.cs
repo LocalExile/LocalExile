@@ -402,8 +402,8 @@ public static class DeepwaterCrafting
         }
 
         var random = AreaRng(player);
-        bool spendsMemoryStrands = catalog.CurrencyAction(currencyType) == CurrencyEffects.UnravelAction
-            || currencyType.Id is CurrencyEffects.ChaosOrb or CurrencyEffects.ExaltedOrb;
+        string? action = catalog.CurrencyAction(currencyType);
+        bool spendsMemoryStrands = action == CurrencyEffects.UnravelAction || MemoryStrands.SpendsMemoryStrands(action);
         int copyCount = Math.Clamp(row.MaxCopies, 1, 4);
         bool intangTriggered = targetInvItem is { Item.Intangibility: > 0 } && copyCount > 1
             && random.Next(100) < targetInvItem.Item.Intangibility;
@@ -592,7 +592,7 @@ public static class DeepwaterCrafting
         var catalog = ItemsFor(player);
         var veiled = catalog.CurrencyAction(currencyType) is "reroll_rare_veiled" or "replace_rare_mod_veiled"
             ? GameEvents.ResolveItemCurrencyEffect(player, currencyType) : null;
-        var result = ApplyCraftCurrency(catalog, RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
+        var result = ApplyCraftCurrencyWithStrands(catalog, RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
             currencyType, target, targetType, random, currency, veiled);
         return result is not null && target is not null
             ? GameEvents.ResolveCurrencyCrafted(player, target, result, currency?.TypeHash ?? currencyType.Hash, random, currency)
@@ -607,9 +607,20 @@ public static class DeepwaterCrafting
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random, Item? currency) =>
-        ApplyCraftCurrency(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency, null);
+        ApplyCraftCurrencyWithStrands(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency, null);
 
-    static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+    static Item? ApplyCraftCurrencyWithStrands(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+        UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, Item? currency, Func<Item, Random, Item?>? veiled)
+    {
+        if (target is null)
+            return ApplyCraftCurrencyCore(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency, veiled);
+        string? action = catalog.CurrencyAction(currencyType);
+        return MemoryStrands.Craft(target, action, random, () =>
+            ApplyCraftCurrencyCore(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency, veiled));
+    }
+
+    static Item? ApplyCraftCurrencyCore(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random, Item? currency, Func<Item, Random, Item?>? veiled)
     {

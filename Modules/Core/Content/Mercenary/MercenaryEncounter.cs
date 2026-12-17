@@ -893,13 +893,21 @@ public sealed partial class MercenaryModule
             var attack = k.Attack;
             if (onslaught) attack = attack with { Seconds = attack.Seconds / 1.2 };
             int extra = encounterEffects.FirstOrDefault(e => e.Effect == k.Effect).AdditionalProjectiles;
-            if (extra > 0 && attack.Projectile is { } projectile)
+            if (extra > 0)
             {
-                attack = attack with { Projectile = projectile with
+                if (attack.Projectile is { } projectile)
                 {
-                    Count = Math.Max(1, projectile.Count) + extra,
-                    SpreadRadians = projectile.SpreadRadians == 0 ? 0.45 : projectile.SpreadRadians,
-                } };
+                    attack = attack with { Projectile = projectile with
+                    {
+                        Count = Math.Max(1, projectile.Count) + extra,
+                        SpreadRadians = projectile.SpreadRadians == 0 ? 0.45 : projectile.SpreadRadians,
+                    } };
+                }
+                else if (SkillsFor(player).EffectId(k.Effect) == "ConflagrationMercenaryEncounter")
+                {
+                    // Conflagration is a shaped rain skill with no MonsterProjectileInfo; carry its supported extra arrows.
+                    attack = attack with { AdditionalProjectiles = attack.AdditionalProjectiles + extra };
+                }
             }
             return k with
             {

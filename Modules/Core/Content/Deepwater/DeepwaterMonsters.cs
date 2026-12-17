@@ -404,7 +404,7 @@ internal static class DeepwaterMonsters
         return id;
     }
 
-    static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell)
+    internal static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell, Random? random = null)
     {
         if ((uint)cell < (uint)run.Board.Cells.Count && BrineKingRooms.Contains(run.Board.Cells[cell].Room))
             return MonsterModRolls.Mods.ById("MonsterModBrineKingTouched");
@@ -413,7 +413,7 @@ internal static class DeepwaterMonsters
             : MapModsOf(player)?.Get(Stat.ChartRareMonstersPantheonMods) ?? 0;
         if (pantheon <= 0) return null;
         var pool = PantheonTouchPool();
-        return pool.Length == 0 ? null : pool[AreaRng(player).Next(pool.Length)];
+        return pool.Length == 0 ? null : pool[(random ?? AreaRng(player)).Next(pool.Length)];
     }
 
     // G: the swarm's ring around the player.
