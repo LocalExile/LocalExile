@@ -940,6 +940,9 @@ public static partial class MonsterSkills
                     await LayMonsterFlameDashGround(player, id, m, flameDash, from, target);
                 await LayMonsterBoilingBlood(player, id, m, a, from, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
+                if (use.Stats.GetValueOrDefault(Stat.LeapSlamAlwaysKnockbackWithinRange) != 0)
+                    await DisplaceAtMonsterLeapSlam(player, id, m, action, from, target,
+                        (a.AreaRadius > 0 ? a.AreaRadius : LandingRadius) * m.Effects.AreaScaleFactor);
                 if (landingHit is { } landing)
                 {
                     if (await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, landing, target, seq))

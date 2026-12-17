@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 /// <summary>"X% chance to Knock Enemies Back on Hit" (the Tukohama Brawler tattoo, Knockback Support and other
@@ -104,6 +105,46 @@ static partial class Game
             KnockbackCommitLocked(m, to, now, player.Area);
             player.Area.Grid.Set(new(id), to, m.StopRange);
         }
+    }
+
+    static (int X, int Y)? LeapSlamDisplacement((int X, int Y) at, (int X, int Y) landing,
+        (int X, int Y)? from, double radius, double separation)
+    {
+        double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > radius || distance >= separation) return null;
+        if (distance == 0)
+        {
+            if (from is not { } origin) return null;
+            dx = (double)landing.X - origin.X;
+            dy = (double)landing.Y - origin.Y;
+            distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance == 0) return null;
+        }
+        var to = (X: (int)Math.Round(landing.X + dx / distance * separation),
+            Y: (int)Math.Round(landing.Y + dy / distance * separation));
+        return to == at ? null : to;
+    }
+
+    internal static Task<bool> DisplaceAtMonsterLeapSlam(Player player, uint id, SpawnedMonster source, int action,
+        (int X, int Y) from, (int X, int Y) landing, double radius)
+    {
+        return SendWorldRecord(player, player.Id, () =>
+        {
+            if (!MonsterActionCurrent(player, id, source, action) || !source.CanFight(player)
+                || InGracePeriod(player)) return null;
+            double now = AreaTime(player);
+            if (PlayerStat(player, Stat.CannotBeKnockedBack) > 0 || ActiveSkillCannotBeKnockedBack(player, now)) return null;
+            var at = player.Walk.Position(now);
+            int playerSize = LivingCollision.PlayerSize;
+            double separation = Math.Max(0, LivingCollision.Size(source)) + playerSize + 2;
+            if (LeapSlamDisplacement(at, landing, from, radius, separation) is not { } to
+                || !player.Layout.WalkableFor(to.X, to.Y, playerSize)
+                || ClientPathfinder.Line(at, to).Skip(1).Any(cell => player.Barrier.Contains(cell)
+                    || !player.Layout.WalkableFor(cell.X, cell.Y, playerSize))) return null;
+            player.Walk.Teleport(to.X, to.Y, now);
+            return InstanceProtocol.Teleport(player.Id, to.X, to.Y);
+        }, "Leap Slam landing displacement");
     }
 
     /// <summary>Commits a validated knockback destination and invalidates the interrupted action. Call under the
