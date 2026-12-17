@@ -191,7 +191,13 @@ public static partial class MonsterSkills
                 stats[Stat.BaseCastSpeedPlusPct] = cast;
         }
         if (IsCastProximityShield(effect))
-            row = BuffRows.GetValueOrDefault("proximity_shield_aura");
+        {
+            var native = GolemData.Skill(skills, effect, level).Stats;
+            int radius = effect == MercenaryProximityShield
+                ? SkillArea.Radius(MonsterCastShieldRadius, native.GetValueOrDefault, spell: true)
+                : MonsterCastShieldRadius;
+            return new(shape, BuffRows.GetValueOrDefault("proximity_shield_aura"), seconds ?? SelfSeconds, stats, Radius: radius);
+        }
         if (effect == 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
         if (shape == MonsterSkillShape.Self && row != 0 && BuffRows.GetValueOrDefault("immortal_call") == row)
         {
@@ -969,7 +975,7 @@ public static partial class MonsterSkills
                 else if (IsCastProximityShield(a.Effect))
                     await SendMonsterAction(player, id, m, action, () =>
                     {
-                        StartMonsterCastProximityShieldLocked(player.Area, id, m, AreaTime(player), use.Seconds);
+                        StartMonsterCastProximityShieldLocked(player.Area, id, m, AreaTime(player), use.Seconds, radius: (int)use.Radius);
                         return null;
                     }, null);
                 else if (use.RallyCharge is ChargeType rallyType)

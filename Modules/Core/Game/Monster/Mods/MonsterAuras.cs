@@ -815,7 +815,7 @@ public static partial class Game
         state.BannerArea = null;
         state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
         area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
-        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags, state.AppliedConsecratedRegen);
         monster.PresentationChanged?.Invoke();
     }
 
