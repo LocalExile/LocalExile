@@ -5208,6 +5208,7 @@ public static partial class Game
         /// <summary>The caster and the debuffs its unblocked hit puts on the player (MonsterAttack.Debuffs).</summary>
         public (uint Caster, IReadOnlyList<MonsterDebuffSpec> Specs)? Debuffs { get; init; }
         /// <summary>The spells this attack hit casts (monster_cast_spell_%_on_attack_hit) and the cell it struck.</summary>
+        internal MonsterSiphon? Siphon { get; init; }
         internal (SpawnedMonster Caster, IReadOnlyList<int> Effects, (int X, int Y) At)? AttackHitSpells { get; init; }
     }
 
@@ -5956,6 +5957,9 @@ public static partial class Game
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
+            Siphon = !damageSuppressed && hitDebuffs is { Count: > 0 } && a.Effect == MercenaryEssenceDrainEffect
+                ? new(m, now, NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), MercenaryEssenceDrainEffect, m.Level),
+                    Stat.SiphonLifeLeechFromDamagePermyriad)) : null,
             AttackHitSpells = !blocked && attackHit && RollAttackHitSpellsLocked(player, m, now) is { } spells ? (m, spells, here) : null,
         };
     }
@@ -6290,7 +6294,9 @@ public static partial class Game
             await GainFlaskChargesWhenHit(player, hit.Critical);
             if (hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs)
-                    await ApplyMonsterDebuff(player, debuffs.Caster, spec);
+                    if (spec.Row == EssenceDrainBuffRow && hit.Siphon is not null && BuffRows.Of(spec.Row) is not null)
+                        await ApplyPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds, holder: null, siphon: hit.Siphon);
+                    else await ApplyMonsterDebuff(player, debuffs.Caster, spec);
         }
 
         if (hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)

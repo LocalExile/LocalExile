@@ -50,6 +50,8 @@ public static partial class Game
         public bool EndsOnDeath { get; init; }
         internal double ExpiryRate { get; init; } = 1;
         internal int Count { get; init; } = 1;
+        internal MonsterSiphon? Siphon { get; init; }
+        internal ushort RayStages { get; init; }
         internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
         internal IReadOnlyDictionary<uint, int>? RawHinderStats { get; init; }
         internal int CurseCasterIncreased { get; init; }
@@ -1035,7 +1037,7 @@ public static partial class Game
             var (type, stat) = DebuffDegenStats[s];
             double perMinute = 0;
             for (int i = 0; i < set.Active.Count; i++)
-                if (set.Active[i].Until > now)
+                if (set.Active[i].Until > now && set.Active[i].Siphon is null)
                 {
                     var values = set.Active[i].Stats;
                     perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
