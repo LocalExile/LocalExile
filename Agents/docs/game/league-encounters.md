@@ -429,10 +429,14 @@ and Magic monsters. `AfflictionSkillDaemonPackTeleport` is invisible beside the 
 cell of the use, or to its own cell when the target is nearer. 14 frames later
 `AfflictionSkillDaemonMonsterPackTeleport__` ("Manifested Demon") is created there and, a frame later, casts
 `AfflictionPackTeleport` at the target's cell of that moment. At 75% of the cast the area hits and each living member of
-the carrier's pack gets a 0x1b7 in the same frame: the carrier to the aimed cell, the others as far from it as they were.
-Other packs nearby stay, and so do the dead of the pack; a dead carrier's corpse does go. They attack in the same frame.
-At the cast's end the apparition's life goes to 0, 30 frames later it is removed. The action class's radius is 30 cells,
-with the skill's 25% less 22.5: totems at 7 to 22 cells were hit, from 29 up none.
+the carrier's pack gets a 0x1b7 in the same frame: the carrier to the aimed cell, the others as far from it as they
+were. Other packs nearby stay, and so do the dead of the pack; a dead carrier's corpse does go. They attack in the same
+frame. At the cast's end the apparition's life goes to 0, 30 frames later it is removed. The action class's radius is 30
+cells, with the skill's 25% less 22.5: totems at 7 to 22 cells were hit, from 29 up none.
+The server's own choices: the daemon is made for each use and targets the nearest eligible player within 120 cells (the
+official daemon also takes minions and totems); a carrier's corpse that died after the beam landed stays where it is and
+cannot be destroyed or consumed (the official one goes with the pack); and a player who has left or died as the
+apparition begins to cast is replaced by the nearest other eligible player.
 
 ## Buried Sentinels
 

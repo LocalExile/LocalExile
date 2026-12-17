@@ -124,7 +124,11 @@ static class DeliriumTouches
             }
             bool inFog = InFog(state, monster, now);
             if (carried == stalker) DeliriumDeathStalker.Watch(player, state, id, monster, inFog, now);
-            else if (carried == distortion) DeliriumPackTeleport.Watch(player, state, id, monster, inFog, now);
+            else if (carried == distortion)
+            {
+                DeliriumPackTeleport.EnsureMod(monster);
+                DeliriumPackTeleport.Watch(player, state, id, monster, inFog, now);
+            }
             if (inFog) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
             else if (area.Buffs.Has(id, light, id, tag: LightTag)) area.Buffs.Clear(id, light, id, tag: LightTag);
         }
@@ -160,6 +164,7 @@ static class DeliriumTouches
     {
         var kind = Of(kill.Monster)?.Kind;
         if (ReferenceEquals(kind, stalker)) DeliriumDeathStalker.Release(kill.Monster);
+        else if (ReferenceEquals(kind, distortion)) DeliriumPackTeleport.Release(kill.Monster);
         if (kind is not null && light != 0)
         {
             var area = kill.Player.Area;
@@ -181,6 +186,7 @@ static class DeliriumTouches
             if (Of(monster) is null) continue;
             player.Area.Buffs.Clear(id, light, id, tag: LightTag);
             DeliriumDeathStalker.Release(monster);
+            DeliriumPackTeleport.Release(monster);
         }
     }
 
