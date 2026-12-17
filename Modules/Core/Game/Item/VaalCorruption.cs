@@ -43,10 +43,10 @@ public static class VaalCorruption
     /// "volatile" flag (registered as a GameEvents hook by the game module).</summary>
     internal static bool CanVolatileCorrupt(ItemCatalog catalog, Item item)
     {
-        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
-        // currency (poewiki "Corrupted", "Modifying corrupted items").
+        // A corrupted item that can be modified while corrupted (Hands of the High Templar, or a Vestigial item with
+        // Can be modified while Corrupted) takes it, as it takes other currency (poewiki "Corrupted").
         if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
-            || item.Vestigial || !item.Identified
+            || !item.Identified
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
@@ -111,7 +111,7 @@ public static class VaalCorruption
     public static Item? Apply(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
         MapDevice? maps, Func<string, double>? uniqueWeight, Item item, Random random, bool ignoreUnmodifiable)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial) return null;
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored) return null;
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type) return null;
 
         if (item.Components.Contains("SkillGem"))
@@ -242,7 +242,7 @@ public static class VaalCorruption
     /// at most) and a corrupted one when it had none. Null when refused.</summary>
     public static Item? DjinnCorrupt(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Unique || item.Mirrored || item.Vestigial || !item.Identified
+        if (item.Rarity != ItemRarity.Unique || item.Mirrored || !item.Identified
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.CanBeCorrupted || CurrencyEffects.IsMap(item, type)
@@ -261,8 +261,11 @@ public static class VaalCorruption
             return item with { Sockets = sockets, Corrupted = true };
         }
         if ((roll -= DjinnImplicitWeight) < 0) return DjinnImplicit(catalog, rolls, type, item, random, keepBase: random.Next(100) < DjinnKeepBaseImplicitPct);
-        // The brick: the unique's hidden mods go, its art stays; its implicits but two at most. A rare is no Foulborn unique.
-        var implicits = item.Mods.Where(m => m.Section == ModSection.Implicit).Take(2).ToList();
+        // The brick: the unique's hidden mods go, its art stays; its implicits but two at most (keeping {vestigial} first).
+        // A rare is no Foulborn unique.
+        var allImplicits = item.Mods.Where(m => m.Section == ModSection.Implicit).ToList();
+        var implicits = allImplicits.OrderByDescending(m => ItemModStats.IsVestigialImplicit(catalog.Mods.ByHash(m.Hash)))
+            .Take(2).ToList();
         var baseItem = item with
         {
             Mods = [.. implicits, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Hidden))],
@@ -289,33 +292,25 @@ public static class VaalCorruption
     {
         var implicits = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Implicit).ToList();
         bool corruptedOnly = implicits.Count == 1 && catalog.Mods.ByHash(item.Mods[implicits[0]].Hash)?.GenerationType == 5;
-        int? replace = implicits.Count >= 2 ? implicits[random.Next(implicits.Count)]
+        int? replace = implicits.Count >= 2 ? PickReplaceableImplicit(catalog.Mods, item.Mods, implicits, random)
             : implicits.Count == 1 && !corruptedOnly && !keepBase ? implicits[0] : null;
         var staying = implicits.Where(i => i != replace).Select(i => catalog.Mods.ByHash(item.Mods[i].Hash)).OfType<ModCatalog.Mod>().ToList();
         int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
-        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain)
-            .Where(p => !staying.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
-        if (pool.Count == 0) return item with { Corrupted = true };
-        long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
-        var chosen = pool[^1].Mod;
-        foreach (var (candidate, weight) in pool)
-        {
-            if (pick < weight) { chosen = candidate; break; }
-            pick -= weight;
-        }
+        if (RollDistinctCorruptedImplicit(rolls, type, item, domain, staying, random) is not { } rolled)
+            return item with { Corrupted = true };
         var mods = item.Mods.ToList();
-        var rolled = chosen.Roll(ModSection.Implicit, random);
         if (replace is int at)
         {
             mods[at] = rolled;
-            // Two implicits at most ("Items Corrupted this way can have up to 2 Implicit Modifiers"): more go at random.
+            // Two implicits at most ("Items Corrupted this way can have up to 2 Implicit Modifiers"): more go at random,
+            // preferring non-vestigial implicits so {vestigial} implicits stay protected.
             var others = implicits.Where(i => i != at).ToList();
             var dropped = new HashSet<int>();
             while (others.Count > 1)
             {
-                int gone = random.Next(others.Count);
-                dropped.Add(others[gone]);
-                others.RemoveAt(gone);
+                int goneIdx = PickReplaceableImplicit(catalog.Mods, item.Mods, others, random);
+                dropped.Add(goneIdx);
+                others.Remove(goneIdx);
             }
             mods = [.. mods.Where((_, i) => !dropped.Contains(i))];
         }
@@ -331,7 +326,7 @@ public static class VaalCorruption
     /// none (not fractured, no Eldritch implicit, a class with influence), or <see cref="Destroyed"/>. Null when refused.</summary>
     public static Item? DoubleCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, Item item, Random random)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Sockets.Any(s => s.Gem is not null)
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Sockets.Any(s => s.Gem is not null)
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.Components.Contains("Mods")
@@ -363,37 +358,51 @@ public static class VaalCorruption
     }
 
     // Two corrupted implicits of different families in place of the item's implicits (Craft of Exile's
-    // corrupted_add_modifier with 2); a jewel's from its own corrupted domain.
+    // corrupted_add_modifier with 2); a jewel's from its own corrupted domain. Items with LocalItemImplicitModifierLimit
+    // (Hands of the High Templar) append up to the limit before replacing, and {vestigial} implicits are protected from
+    // random replacement when more implicits than incoming remain.
     public static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
-        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain).ToList();
-        var chosen = new List<ItemMod>();
-        while (chosen.Count < 2 && pool.Count > 0)
+        int limit = ItemModStats.ImplicitModifierLimit(item, catalog.Mods);
+        if (limit > 1)
         {
-            long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
-            var mod = pool[^1].Mod;
-            foreach (var (candidate, weight) in pool)
+            var (afterFirst, firstIndex) = CorruptEquipmentImplicitCore(catalog, rolls, type, item with { Corrupted = true },
+                random, domain, excludeReplaceIndex: null);
+            var (afterSecond, _) = CorruptEquipmentImplicitCore(catalog, rolls, type, afterFirst,
+                random, domain, excludeReplaceIndex: firstIndex);
+            return afterSecond;
+        }
+        var implicits = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Implicit).ToList();
+        var replaced = new List<int>();
+        if (implicits.Count > 2)
+        {
+            var remaining = new List<int>(implicits);
+            for (int n = 0; n < 2 && remaining.Count > 0; n++)
             {
-                if (pick < weight) { mod = candidate; break; }
-                pick -= weight;
+                int pick = PickReplaceableImplicit(catalog.Mods, item.Mods, remaining, random);
+                replaced.Add(pick);
+                remaining.Remove(pick);
             }
-            chosen.Add(mod.Roll(ModSection.Implicit, random));
-            pool.RemoveAll(p => p.Mod.Hash == mod.Hash || p.Mod.Families.Intersect(mod.Families).Any());
+        }
+        var staying = implicits.Count > 2
+            ? implicits.Where(i => !replaced.Contains(i)).Select(i => catalog.Mods.ByHash(item.Mods[i].Hash)).OfType<ModCatalog.Mod>().ToList()
+            : [];
+        var chosen = new List<ItemMod>();
+        while (chosen.Count < 2)
+        {
+            if (RollDistinctCorruptedImplicit(rolls, type, item, domain, staying, random) is not { } rolled) break;
+            chosen.Add(rolled);
+            if (catalog.Mods.ByHash(rolled.Hash) is { } rolledMod) staying.Add(rolledMod);
         }
         if (chosen.Count == 0) return item with { Corrupted = true };
-        var implicits = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Implicit).ToList();
         if (implicits.Count > chosen.Count)
         {
-            // More implicits than come (synthesised, Eldritch): as many random ones are replaced in place
-            // (Craft of Exile's disableImplicits(2)), as the Vaal Orb replaces one.
+            // More implicits than come (synthesised, Eldritch, multi-implicit vestigial): as many random non-vestigial
+            // ones as possible are replaced in place, as the Vaal Orb replaces one.
             var mods = item.Mods.ToList();
-            foreach (var mod in chosen)
-            {
-                int at = random.Next(implicits.Count);
-                mods[implicits[at]] = mod;
-                implicits.RemoveAt(at);
-            }
+            for (int i = 0; i < chosen.Count && i < replaced.Count; i++)
+                mods[replaced[i]] = chosen[i];
             return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
         }
         var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
@@ -407,6 +416,7 @@ public static class VaalCorruption
     // socket numbers, colours … and links" (the same announcement). A unique cluster jewel gets its base's enchants back.
     static Item InfluencedRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
+        int limitBefore = ItemModStats.ImplicitModifierLimit(item, catalog.Mods);
         var baseItem = PrepareForRareBrick(item);
         if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
             baseItem = baseItem with { Mods = [.. cluster.Roll(random), .. baseItem.Mods] };
@@ -417,6 +427,7 @@ public static class VaalCorruption
         }
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
         var rare = rolls.Roll(baseItem, ItemRarity.Rare, random, respectMetamods: true);
+        rare = TrimExcessImplicitsAfterBrick(catalog, rare, limitBefore, random);
         return RerollSockets(catalog, type, rare, random, maxLinkChance: false) with { Identified = true, Corrupted = true };
     }
 
@@ -493,27 +504,102 @@ public static class VaalCorruption
         return item with { Sockets = sockets, Corrupted = true };
     }
 
-    internal static Item CorruptEquipmentImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
-    {
-        if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } chosen)
-            return item with { Corrupted = true };
-        if (rolls.HasEldritchImplicit(item) || item.Mods.Count(m => m.Section == ModSection.Implicit) > 1)
-        {
-            // Retail: an item with several implicits (Eldritch, synthesised, Gilded Fossil) has one random implicit
-            // replaced (poewiki "Corrupted").
-            var implicitIndices = new List<int>();
-            for (int i = 0; i < item.Mods.Count; i++)
-                if (item.Mods[i].Section == ModSection.Implicit)
-                    implicitIndices.Add(i);
+    internal static Item CorruptEquipmentImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random,
+        int? domainOverride = null) =>
+        CorruptEquipmentImplicitCore(catalog, rolls, type, item, random, domainOverride, excludeReplaceIndex: null).Item;
 
-            var mods = item.Mods.ToList();
-            if (implicitIndices.Count > 0)
-                mods[implicitIndices[random.Next(implicitIndices.Count)]] = chosen;
-            else
-                mods.Insert(0, chosen);
-            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
+    static (Item Item, int? ModifiedIndex) CorruptEquipmentImplicitCore(ItemCatalog catalog, ItemRolls rolls,
+        ItemCatalog.BaseType type, Item item, Random random, int? domainOverride, int? excludeReplaceIndex)
+    {
+        var implicitIndices = new List<int>();
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Implicit)
+                implicitIndices.Add(i);
+
+        int limit = ItemModStats.ImplicitModifierLimit(item, catalog.Mods);
+        bool append = limit > 1 && implicitIndices.Count < limit;
+        bool replaceOne = !append && (rolls.HasEldritchImplicit(item) || implicitIndices.Count > 1);
+        int? replacedIndex = null;
+        if (replaceOne && implicitIndices.Count > 0)
+        {
+            var eligible = excludeReplaceIndex is int skip && implicitIndices.Count > 1
+                ? implicitIndices.Where(i => i != skip).ToList()
+                : implicitIndices;
+            replacedIndex = PickReplaceableImplicit(catalog.Mods, item.Mods, eligible, random);
         }
-        return WithoutLostImplicitSockets(catalog, type, ReplaceImplicits(item, chosen) with { Corrupted = true });
+
+        var staying = new List<ModCatalog.Mod>();
+        if (append || replaceOne)
+            foreach (int i in implicitIndices)
+                if (i != replacedIndex && catalog.Mods.ByHash(item.Mods[i].Hash) is { } existing)
+                    staying.Add(existing);
+
+        if (RollDistinctCorruptedImplicit(rolls, type, item, domainOverride, staying, random) is not { } chosen)
+            return (item with { Corrupted = true }, null);
+
+        if (append)
+        {
+            var mods = item.Mods.ToList();
+            int insertAt = implicitIndices.Count > 0
+                ? implicitIndices[^1] + 1
+                : mods.FindLastIndex(m => m.Section == ModSection.Enchant) + 1;
+            mods.Insert(insertAt, chosen);
+            return (WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true }), insertAt);
+        }
+        if (replaceOne)
+        {
+            // Retail: an item with several implicits (Eldritch, synthesised, Gilded Fossil, multi-implicit vestigial)
+            // has one random implicit replaced while protecting {vestigial} implicits whenever another exists.
+            var mods = item.Mods.ToList();
+            if (replacedIndex is int at)
+            {
+                mods[at] = chosen;
+                return (WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true }), at);
+            }
+            mods.Insert(0, chosen);
+            return (WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true }), 0);
+        }
+        var replaced = ReplaceImplicits(item, chosen) with { Corrupted = true };
+        int replacedAt = replaced.Mods.ToList().FindIndex(m => m.Section == ModSection.Implicit);
+        return (WithoutLostImplicitSockets(catalog, type, replaced), replacedAt >= 0 ? replacedAt : null);
+    }
+
+    static int PickReplaceableImplicit(ModCatalog mods, IReadOnlyList<ItemMod> itemMods, List<int> indices, Random random)
+    {
+        var nonVestigial = indices.Where(i => !ItemModStats.IsVestigialImplicit(mods.ByHash(itemMods[i].Hash))).ToList();
+        var pool = nonVestigial.Count > 0 ? nonVestigial : indices;
+        return pool[random.Next(pool.Count)];
+    }
+
+    static ItemMod? RollDistinctCorruptedImplicit(ItemRolls rolls, ItemCatalog.BaseType type, Item item, int? domain,
+        IReadOnlyList<ModCatalog.Mod> staying, Random random)
+    {
+        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain, item);
+        if (staying.Count > 0)
+            pool = [.. pool.Where(p => !staying.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))];
+        if (pool.Count == 0) return null;
+        long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
+        foreach (var (candidate, weight) in pool)
+        {
+            if (pick < weight) return candidate.Roll(ModSection.Implicit, random);
+            pick -= weight;
+        }
+        return pool[^1].Mod.Roll(ModSection.Implicit, random);
+    }
+
+    // Hands of the High Templar loses CorruptUntilFiveImplicits when bricked into a Rare item and keeps only one of
+    // its implicits (poewiki); a Vestigial item retaining {vestigial} Can be modified while Corrupted keeps all of them.
+    static Item TrimExcessImplicitsAfterBrick(ItemCatalog catalog, Item bricked, int limitBefore, Random random)
+    {
+        if (limitBefore <= 1 || ItemModStats.ImplicitModifierLimit(bricked, catalog.Mods) > 1
+            || ItemModStats.AllowsModificationWhileCorrupted(bricked, catalog.Mods))
+            return bricked;
+        var implicits = Enumerable.Range(0, bricked.Mods.Count)
+            .Where(i => bricked.Mods[i].Section == ModSection.Implicit).ToList();
+        if (implicits.Count <= 1) return bricked;
+        var vestigial = implicits.Where(i => ItemModStats.IsVestigialImplicit(catalog.Mods.ByHash(bricked.Mods[i].Hash))).ToList();
+        int keep = vestigial.Count > 0 ? vestigial[random.Next(vestigial.Count)] : implicits[random.Next(implicits.Count)];
+        return bricked with { Mods = [.. bricked.Mods.Where((m, i) => m.Section != ModSection.Implicit || i == keep)] };
     }
 
     // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
@@ -531,6 +617,7 @@ public static class VaalCorruption
 
     static Item BrickEquipmentToRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
+        int limitBefore = ItemModStats.ImplicitModifierLimit(item, catalog.Mods);
         var baseItem = PrepareForRareBrick(item);
         if (rolls.Pool(type, baseItem).Count == 0) return item with { Corrupted = true };
 
@@ -544,6 +631,7 @@ public static class VaalCorruption
         {
             bricked = added;
         }
+        bricked = TrimExcessImplicitsAfterBrick(catalog, bricked, limitBefore, random);
 
         return RerollSockets(catalog, type, bricked, random, maxLinkChance: true) with { Corrupted = true, Identified = true };
     }
@@ -881,24 +969,22 @@ public static class VaalCorruption
     /// are left out as local policy: their implicits come from another mod domain.</summary>
     public static Item? CorruptTwice(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial || catalog.ByHash(item.TypeHash) is not { Supported: true } type
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || catalog.ByHash(item.TypeHash) is not { Supported: true } type
             || type.Unmodifiable || !type.CanBeCorrupted || !type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || !item.Components.Contains("Mods"))
             return null;
-        var result = CorruptEquipmentImplicit(catalog, rolls, type, item, random);
+        var (result, firstIndex) = CorruptEquipmentImplicitCore(catalog, rolls, type, item, random, domainOverride: null, excludeReplaceIndex: null);
         var taken = result.Mods.Where(m => m.Section == ModSection.Implicit).ToList();
         if (taken.Count == 0) return null;
-        var families = taken.SelectMany(m => catalog.Mods.ByHash(m.Hash)?.Families ?? []).ToHashSet();
-        for (int attempt = 0; attempt < 8; attempt++)
-        {
-            if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } second
-                || taken.Any(m => m.Hash == second.Hash)
-                || (catalog.Mods.ByHash(second.Hash)?.Families ?? []).Any(families.Contains)) continue;
-            var mods = result.Mods.ToList();
-            mods.Insert(mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1, second);
-            return result with { Mods = mods };
-        }
-        return result;
+        int limit = ItemModStats.ImplicitModifierLimit(result, catalog.Mods);
+        if (limit > 1 || (ItemModStats.AllowsModificationWhileCorrupted(result, catalog.Mods) && taken.Count >= 5))
+            return CorruptEquipmentImplicitCore(catalog, rolls, type, result, random, domainOverride: null, excludeReplaceIndex: firstIndex).Item;
+        var staying = taken.Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        if (RollDistinctCorruptedImplicit(rolls, type, result, null, staying, random) is not { } second)
+            return result;
+        var mods = result.Mods.ToList();
+        mods.Insert(mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1, second);
+        return result with { Mods = mods };
     }
 
     static Item ReplaceImplicits(Item item, ItemMod implicitMod)
