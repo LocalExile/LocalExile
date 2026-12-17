@@ -24,7 +24,7 @@ sealed class DeliriumDeathDaemon
     }
 
     public InstanceState Instance { get; }
-    public (int X, int Y) At { get; }
+    public (int X, int Y) At { get; private set; }
     public uint Id { get; private set; }
     public SpawnedMonster Monster { get; private set; } = null!;
 
@@ -34,18 +34,19 @@ sealed class DeliriumDeathDaemon
     public Player? Viewer(Player player) => Burning && ReferenceEquals(area.Monsters.GetValueOrDefault(Id), Monster)
         ? StagedAttack.Viewer(player, Instance, area) : null;
 
-    /// <summary>Puts the daemon there and starts its work after a time. The daemon goes when the work ends.</summary>
-    public static async Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at,
+    /// <summary>Puts the daemon there and starts its work after a time. The daemon goes when the work ends. False: it could
+    /// not be put there.</summary>
+    public static async Task<bool> Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at,
         string varietyId, string[] effects, double after, Func<DeliriumDeathDaemon, Task> work)
     {
         var skills = SkillsFor(player);
-        if (player.Instance is not { } instance || Monsters.Find(varietyId) is not { Supported: true } variety) return;
+        if (player.Instance is not { } instance || Monsters.Find(varietyId) is not { Supported: true } variety) return false;
         var owned = new List<GrantedSkill>();
         foreach (var name in effects)
         {
             int effect = skills.EffectRow(name);
             if (effect < 0 || skills.FindByRow((ushort)(FirstSkill + owned.Count), effect, level,
-                [(Stat.SkillBehaviourVariation, skills.BehaviourVariation(effect))]) is not { } skill) return;
+                [(Stat.SkillBehaviourVariation, skills.BehaviourVariation(effect))]) is not { } skill) return false;
             owned.Add(skill);
         }
 
@@ -71,13 +72,23 @@ sealed class DeliriumDeathDaemon
         if (id == 0 || body is null)
         {
             body?.Dispose();
-            return;
+            return false;
         }
         StagedAttack.After(player, after, async () =>
         {
             using var lifetime = body;
             await work(daemon);
         });
+        return true;
+    }
+
+    /// <summary>Takes the daemon to a cell.</summary>
+    public async Task Move(Player viewer, (int X, int Y) at)
+    {
+        if (at == At) return;
+        At = at;
+        Monster.Walk.Teleport(at.X, at.Y, AreaTime(viewer));
+        await SendWorldRecord(viewer, Id, InstanceProtocol.Teleport(Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
     }
 
     /// <summary>Waits for a time of the area. False: the daemon is gone or the encounter is over.</summary>

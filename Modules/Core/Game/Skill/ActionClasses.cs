@@ -196,6 +196,7 @@ public static class ActionClasses
         new("CorpseErruption") { BaseRadius = 15 },
         new("StormCall") { BaseRadius = 20 },
         new("LightningWarp") { BaseRadius = 16 },
+        new("TeleportExplodeKill") { BaseRadius = 20 },
         new("RainOfArrows") { BaseRadius = 24 },
         new("BlastRain") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },
