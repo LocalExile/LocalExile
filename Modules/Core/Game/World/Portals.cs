@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using GameServer.Core.World;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
 
 public static partial class Game
 {
@@ -193,7 +194,8 @@ public static partial class Game
     public static async Task CloseMapEntrances(Player player)
     {
         if (MapDevice.ForInstance(player) is not { } run) return;
-        MapDevice.Close(run.Owner, run.Run);
+        if (MapDevice.TakeOpenMap(run.Owner, run.Run) is { } closed)
+            await GameEvents.NotifyMapClosed(player, closed);
         foreach (var visitor in InGame.Keys.Where(c => !c.Closed && !c.LeavingArea && c.MapPortalRun?.Run == run.Run))
         {
             try { await RemoveMapPortals(visitor, run); }

@@ -79,14 +79,33 @@ public static class AstrolabesAndVaults
     const string HarvestSettledKey = "atlas.harvestSettled";
     const string VaultCursorKey = "atlas.vaultCursor";
     const string PendingVaultsKey = "atlas.pendingVaults";
-    static readonly ConditionalWeakTable<AccountStash, SemaphoreSlim> VaultGates = new();
+    const string VaultInstanceStateKey = "atlas.vaultInstance";
+    static readonly JsonSerializerOptions VaultJson = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+    };
 
-    // Opening a vault synchronously notifies MapClosed for the replaced device run.
-    // Only that nested notification already holds this account's gate.
-    static readonly AsyncLocal<SemaphoreSlim?> OpeningVault = new();
+    // Kept in AppContext keyed by the Gateway AccountStash object, so a module hot reload shares the same gates with an
+    // in-flight older generation instead of racing the stash's module data. Item1 guards stash data; Item2 serializes
+    // opening a Memory Vault (kept separate because the device opener notifies MapClosed, whose AbandonShapedMap
+    // re-enters the data gate, so the data gate is not held across the opener).
+    static ConditionalWeakTable<AccountStash, Tuple<SemaphoreSlim, SemaphoreSlim>> VaultGateTable()
+    {
+        const string key = "LocalExile.Atlas.VaultGates";
+        if (AppContext.GetData(key) is ConditionalWeakTable<AccountStash, Tuple<SemaphoreSlim, SemaphoreSlim>> existing)
+            return existing;
+        var table = new ConditionalWeakTable<AccountStash, Tuple<SemaphoreSlim, SemaphoreSlim>>();
+        AppContext.SetData(key, table);
+        return table;
+    }
 
-    static SemaphoreSlim VaultGate(Player player) =>
-        VaultGates.GetValue(PersonalStashOf(player), _ => new SemaphoreSlim(1));
+    static Tuple<SemaphoreSlim, SemaphoreSlim> VaultGatesFor(AccountStash stash) =>
+        VaultGateTable().GetValue(stash, _ => Tuple.Create(new SemaphoreSlim(1), new SemaphoreSlim(1)));
+
+    static SemaphoreSlim VaultDataGate(AccountStash stash) => VaultGatesFor(stash).Item1;
+    static SemaphoreSlim VaultOpenGate(AccountStash stash) => VaultGatesFor(stash).Item2;
+
+    static SemaphoreSlim VaultGate(Player player) => VaultDataGate(PersonalStashOf(player));
 
     static Dictionary<string, MissionTypeInfo> _byAstrolabeId = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<byte, MissionTypeInfo> _byMissionRow = [];
@@ -96,12 +115,33 @@ public static class AstrolabesAndVaults
     static Dictionary<ushort, ShapedModifier> _shapedModifiers = [];
     static Dictionary<byte, ShapedModifier[]> _shapedModifierPools = [];
 
+    sealed record VaultDisplay(int X, int Y, Item Reward, bool Opened);
+
     sealed class VaultInstanceState
     {
         public bool Spawned;
+        public int Choices = 3;
         public uint EagonId;
-        public readonly Dictionary<uint, (int X, int Y, Item Reward, bool Opened)> Displays = [];
+        public readonly Dictionary<uint, VaultDisplay> Displays = [];
         public bool RewardClaimed;
+    }
+
+    sealed class SavedVaultInstance
+    {
+        public bool Spawned { get; set; }
+        public int Choices { get; set; } = 3;
+        public uint EagonId { get; set; }
+        public bool RewardClaimed { get; set; }
+        public List<SavedVaultDisplay> Displays { get; set; } = [];
+    }
+
+    sealed class SavedVaultDisplay
+    {
+        public uint Id { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public bool Opened { get; set; }
+        public CharacterSaves.SavedItem? Reward { get; set; }
     }
 
     static readonly Store<InstanceState, VaultInstanceState> VaultInstances = new();
@@ -381,22 +421,58 @@ public static class AstrolabesAndVaults
 
     // ---- Running & Completing Maps inside a Shaped Region --------------------------------------------------------------
 
+    static ItemCatalog ItemsForLeague(string? league)
+    {
+        if (!ServerLeagues.Resolve(null, league, GameServer.Core.Accounts.LeagueCatalog.Startup).HardMode) return Items;
+        LoadHardModeData();
+        return HardModeItems;
+    }
+
+    static AccountStash? OfflineStash(string character) =>
+        CharacterSaves.LookupCharacter(character) is { } c && CharacterSaves.AccountOf(character) is { } account
+            ? AccountStash.For(AccountStash.Key(account, c.League), ItemsForLeague(c.League)) : null;
+
+    static AccountStash? OnlineOrOfflineStash(string character)
+    {
+        var online = InGame.Keys.FirstOrDefault(p => !p.Closed &&
+            string.Equals(CharacterName(p), character, StringComparison.OrdinalIgnoreCase));
+        return online is not null ? PersonalStashOf(online) : OfflineStash(character);
+    }
+
+    static ISavedData? OwnerAccountData(Player player)
+    {
+        string? owner = global::Game.MapRunOf(player)?.Owner ?? MapDevice.ForInstance(player)?.Owner;
+        if (owner is null || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return null;
+        var stash = OnlineOrOfflineStash(owner);
+        return stash is null ? null : new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
+    }
+
+    static int AbandonVaultChoices(int requested) => requested > 0 ? Math.Clamp(requested, 1, 4) : 2;
+
+    /// <summary>Reward displays for a completed Shaped Region vault. ESTIMATED: 4 for the first two quadrants, 3
+    /// after them, and 2 after a failed objective; no client data or patch note gives these counts. The override stat
+    /// <c>MapAstrolabeVaultNumberOfRewardsOverride</c> is a server/mod hook (no client mod supplies it) and wins when
+    /// positive, clamped to 1–4.</summary>
+    static int CompletionVaultChoices(byte quadrant, bool failedObjective, int requested) =>
+        requested > 0 ? Math.Clamp(requested, 1, 4)
+            : failedObjective ? 2
+            : quadrant < 2 ? 4 : 3;
+
     static async Task AbandonShapedMap(Player observer, MapDevice.OpenMap map)
     {
         if (map.ContentData?.GetValueOrDefault(ShapedNodeKey) is not { } node) return;
         var player = InGame.Keys.FirstOrDefault(p => !p.Closed &&
             string.Equals(CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
-        var stash = player != null ? PersonalStashOf(player)
-            : CharacterSaves.LookupCharacter(map.Owner) is { } c && CharacterSaves.AccountOf(map.Owner) is { } account
-                ? AccountStash.For(AccountStash.Key(account, c.League), Items) : null;
+        var stash = player is not null ? PersonalStashOf(player) : OfflineStash(map.Owner);
         if (stash is null) return;
         var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
-        var gate = VaultGates.GetValue(stash, _ => new SemaphoreSlim(1));
-        bool alreadyHeld = OpeningVault.Value == gate;
-        if (!alreadyHeld) await gate.WaitAsync();
+        var gate = VaultDataGate(stash);
+        bool changed = false;
+        bool completedRegion = false;
+        await gate.WaitAsync();
         try
         {
-            bool changed = Saves.Atomically(() =>
+            changed = Saves.Atomically(() =>
             {
                 var regions = LoadShapedRegions(data);
                 int index = regions.FindIndex(r => r.ActiveRun == map.Run && r.RemainingNodeIds.Contains(node));
@@ -410,17 +486,30 @@ public static class AstrolabesAndVaults
                     var pending = PendingVaults(data);
                     pending.Add(region.QuadrantId);
                     SavePendingVaults(data, pending);
+                    // Abandoning the last node counts as a failed Shaped Region objective and offers two displays
+                    // (ESTIMATED), unless the server/mod override stat supplies another count.
                     int count = map.Mods.Get(Stat.MapAstrolabeVaultNumberOfRewardsOverride);
-                    data.Change(ChoiceKey(region.QuadrantId), _ => (count > 0 ? Math.Clamp(count, 1, 4) : 2).ToString());
-                    stash.ChangeLeagueQuestFlags([LqfVaultAvailable, LqfFirstShapedRegionCompleted], true);
+                    data.Change(ChoiceKey(region.QuadrantId), _ => AbandonVaultChoices(count).ToString());
+                    completedRegion = true;
+                    // Only an offline owner is updated directly in the shared stash; online owners go through
+                    // SetLeagueQuestFlags so character flags, the 0x02bc packet and quest NPCs all follow.
+                    if (player is null) stash.ChangeLeagueQuestFlags([LqfVaultAvailable, LqfFirstShapedRegionCompleted], true);
                 }
                 else regions[index] = region with { ActiveRun = null, FailedObjective = true };
                 SaveShapedRegions(data, regions);
                 return true;
             });
-            if (changed && player != null) await SendShapedRegions(player);
+            if (changed && completedRegion && player is not null)
+            {
+                var flags = new List<int> { LqfVaultAvailable };
+                if (!player.Character.LeagueQuestFlags.Contains(LqfFirstShapedRegionCompleted))
+                    flags.Add(LqfFirstShapedRegionCompleted);
+                var missing = flags.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+                if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+            }
         }
-        finally { if (!alreadyHeld) gate.Release(); }
+        finally { gate.Release(); }
+        if (changed && player is not null) await SendShapedRegions(player);
     }
 
     static void OnMapOpening(MapOpening request)
@@ -431,14 +520,14 @@ public static class AstrolabesAndVaults
         var regions = LoadShapedRegions(data);
         var region = regions.FirstOrDefault(r => r.RemainingNodeIds.Contains(node.Id));
         if (region is null || !_byMissionRow.TryGetValue(region.MissionTypeRow, out var mission)) return;
-        if (MapDevice.OpenOf(CharacterName(request.Player)) is { } previous
-            && previous.Run == region.ActiveRun && previous.ContentData?.GetValueOrDefault(ShapedNodeKey) == node.Id) return;
         if (opening.Area.Tier < 16)
         {
             request.Opening = null;
             request.Reason = "An Astrolabe map must be Tier 16 or higher.";
             return;
         }
+        if (MapDevice.OpenOf(CharacterName(request.Player)) is { } previous
+            && previous.Run == region.ActiveRun && previous.ContentData?.GetValueOrDefault(ShapedNodeKey) == node.Id) return;
 
         var extra = new Dictionary<uint, int>();
         foreach (var (statKey, val) in mission.Stats)
@@ -641,9 +730,7 @@ public static class AstrolabesAndVaults
                     var pending = PendingVaults(data);
                     pending.Add(completedQuadrant);
                     int requested = global::Game.MapModsOf(player)?.Get(Stat.MapAstrolabeVaultNumberOfRewardsOverride) ?? 0;
-                    // Two after a failed objective is an estimate. The explicit override takes priority.
-                    int choices = requested > 0 ? Math.Clamp(requested, 1, 4)
-                        : region.FailedObjective ? 2 : completedQuadrant < 2 ? 4 : 3;
+                    int choices = CompletionVaultChoices(completedQuadrant, region.FailedObjective, requested);
                     data.Change(ChoiceKey(completedQuadrant), _ => choices.ToString());
                     SavePendingVaults(data, pending);
                 }
@@ -739,53 +826,60 @@ public static class AstrolabesAndVaults
 
     public static async Task<VaultDef?> OpenNextMemoryVault(Player player)
     {
-        var gate = VaultGate(player);
-        await gate.WaitAsync();
+        var openGate = VaultOpenGate(PersonalStashOf(player));
+        await openGate.WaitAsync();
         try { return await OpenPendingVault(player); }
-        finally { gate.Release(); }
+        finally { openGate.Release(); }
     }
 
     static async Task<VaultDef?> OpenPendingVault(Player player)
     {
-        var data = WorldOf(PlayerOf(player)).AccountData;
-        var pending = PendingVaults(data);
-        bool fromRegion = pending.Count > 0;
-        if (!fromRegion && !PersonalStashOf(player).LeagueQuestFlags.Contains(LqfVaultAvailable))
+        var stash = PersonalStashOf(player);
+        var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
+        var gate = VaultDataGate(stash);
+        bool fromRegion;
+        VaultDef vault;
+        MapDevice.MapArea mapArea;
+        await gate.WaitAsync();
+        try
         {
-            await PlayerOf(player).Tell("Complete a Shaped Region to unlock a Memory Vault first.");
-            return null;
+            var pending = PendingVaults(data);
+            fromRegion = pending.Count > 0;
+            if (!fromRegion && !stash.LeagueQuestFlags.Contains(LqfVaultAvailable))
+            {
+                await PlayerOf(player).Tell("Complete a Shaped Region to unlock a Memory Vault first.");
+                return null;
+            }
+            vault = fromRegion ? Vaults[pending[0]] : SelectLegacyVault(player, data);
+            if (fromRegion && (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } map && map.Area.Id == vault.AreaId
+                || StandaloneVaultPortals.TryGetValue(player, out var standalone) && standalone.AreaId == vault.AreaId
+                    && global::Game.HasCustomPortal(player, standalone.Id)))
+                return vault;
+            if (!_vaultAreas.TryGetValue(vault.AreaId, out var areaInfo))
+            {
+                await PlayerOf(player).Tell($"Memory Vault area {vault.AreaId} is unavailable.");
+                return null;
+            }
+            mapArea = new MapDevice.MapArea(areaInfo.Hash16, vault.AreaId, areaInfo.Name, 16)
+            {
+                Level = areaInfo.Level,
+                UsesAtlas = false,
+            };
         }
-        var vault = fromRegion ? Vaults[pending[0]] : SelectLegacyVault(player, data);
-        if (fromRegion && (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } map && map.Area.Id == vault.AreaId
-            || StandaloneVaultPortals.TryGetValue(player, out var standalone) && standalone.AreaId == vault.AreaId
-                && global::Game.HasCustomPortal(player, standalone.Id)))
-            return vault;
-        if (!_vaultAreas.TryGetValue(vault.AreaId, out var areaInfo))
-        {
-            await PlayerOf(player).Tell($"Memory Vault area {vault.AreaId} is unavailable.");
-            return null;
-        }
-        var mapArea = new MapDevice.MapArea(areaInfo.Hash16, vault.AreaId, areaInfo.Name, 16)
-        {
-            Level = areaInfo.Level,
-            UsesAtlas = false,
-        };
+        finally { gate.Release(); }
+
         bool opened = false;
         if (MapDevice.OpenPortalsFromDevice is { } opener)
         {
-            var previous = OpeningVault.Value;
-            OpeningVault.Value = VaultGate(player);
-            try
-            {
-                opened = await opener(player, mapArea, MapMods.None,
-                    new Dictionary<string, string> { ["atlas.memoryVault"] = vault.AreaId }, MapDevice.PortalCount) is not null;
-            }
-            finally { OpeningVault.Value = previous; }
+            // The data gate is released across this call: activating the device notifies MapClosed, whose
+            // AbandonShapedMap needs the data gate to settle a replaced shaped run.
+            opened = await opener(player, mapArea, MapMods.None,
+                new Dictionary<string, string> { ["atlas.memoryVault"] = vault.AreaId }, MapDevice.PortalCount) is not null;
         }
         if (!opened)
         {
             var (px, py) = player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
-            if (await global::Game.SpawnCustomPortal(player, px, py, areaInfo.Hash16,
+            if (await global::Game.SpawnCustomPortal(player, px, py, mapArea.Hash16,
                 new PortalOptions(UsesLeft: MapDevice.PortalCount, SpawnReturnPortal: true, Owner: CharacterName(player))) is { } portal)
             {
                 StandaloneVaultPortals.AddOrUpdate(player, new(vault.AreaId, portal));
@@ -794,16 +888,83 @@ public static class AstrolabesAndVaults
         }
         if (!opened) return null;
 
-        // A shaped quadrant remains pending until the player actually enters its vault.
-        if (!fromRegion) await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
-        var toSet = new[] { LqfVaultActive, LqfVaultPortalsSeen }
-            .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
-        if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet, on: true);
+        await gate.WaitAsync();
+        try
+        {
+            // A shaped quadrant remains pending until the player actually enters its vault. Recompute pending after
+            // the opener: its nested MapClosed may have abandoned a shaped region and granted LqfVaultAvailable with a
+            // pending vault, which this legacy path must not clear.
+            bool pendingAfter = PendingVaults(data).Count > 0;
+            if (!fromRegion && !pendingAfter) await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
+            var toSet = new[] { LqfVaultActive, LqfVaultPortalsSeen }
+                .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+            if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet, on: true);
+        }
+        finally { gate.Release(); }
         await PlayerOf(player).Tell($"Eagon opens portals to the {vault.Name}.");
         return vault;
     }
 
     // ---- Inside Memory Vaults (MapWorldsMemoryVault1..4) ---------------------------------------------------------------
+
+    static VaultInstanceState LoadVaultStateLocked(InstanceState instance, Player player)
+    {
+        if (VaultInstances.TryGetValue(instance, out var cached)) return cached;
+        var state = new VaultInstanceState();
+        if (instance.ContentState.TryGetValue(VaultInstanceStateKey, out string? json))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<SavedVaultInstance>(json, VaultJson) is { } saved)
+                {
+                    state.Spawned = saved.Spawned;
+                    state.Choices = Math.Clamp(saved.Choices, 1, 4);
+                    state.EagonId = saved.EagonId;
+                    state.RewardClaimed = saved.RewardClaimed;
+                    var catalog = ItemsFor(player);
+                    foreach (var entry in saved.Displays)
+                    {
+                        if (entry.Reward is null) continue;
+                        try
+                        {
+                            state.Displays[entry.Id] = new(entry.X, entry.Y,
+                                CharacterSaves.FromSaved(entry.Reward, catalog), entry.Opened);
+                        }
+                        catch (Exception ex) when (ex is UnknownSavedItemException or InvalidOperationException or JsonException or InvalidDataException)
+                        {
+                            Console.WriteLine($"[atlas] Memory Vault display 0x{entry.Id:x}: saved reward could not be restored: {ex.Message}");
+                        }
+                    }
+                }
+            }
+            catch (JsonException ex)
+            {
+                Console.WriteLine($"[atlas] Memory Vault instance state could not be read: {ex.Message}");
+            }
+        }
+        VaultInstances.AddOrUpdate(instance, state);
+        return state;
+    }
+
+    static void SaveVaultStateLocked(InstanceState instance, VaultInstanceState state, Player player)
+    {
+        var saved = new SavedVaultInstance
+        {
+            Spawned = state.Spawned,
+            Choices = state.Choices,
+            EagonId = state.EagonId,
+            RewardClaimed = state.RewardClaimed,
+            Displays = [.. state.Displays.Select(pair => new SavedVaultDisplay
+            {
+                Id = pair.Key,
+                X = pair.Value.X,
+                Y = pair.Value.Y,
+                Opened = pair.Value.Opened,
+                Reward = CharacterSaves.ToSaved(pair.Value.Reward, ItemsFor(player).Mods),
+            })],
+        };
+        instance.ContentState[VaultInstanceStateKey] = JsonSerializer.Serialize(saved, VaultJson);
+    }
 
     static async Task OnPlayerEntered(Player player)
     {
@@ -811,20 +972,26 @@ public static class AstrolabesAndVaults
         if (vault is null) return;
 
         int choices = 3;
-        var gate = VaultGate(player);
+        var stash = PersonalStashOf(player);
+        var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
+        var gate = VaultDataGate(stash);
         await gate.WaitAsync();
         try
         {
-            var data = WorldOf(PlayerOf(player)).AccountData;
             bool lastVisit = Saves.Atomically(() =>
             {
                 var pending = PendingVaults(data);
                 if (!pending.Remove((byte)vault.Index)) return false;
-                if (int.TryParse(data.Get(ChoiceKey(vault.Index)), out int count)) choices = Math.Clamp(count, 1, 4);
                 SavePendingVaults(data, pending);
                 return pending.Count == 0;
             });
             if (lastVisit) await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
+            // Read the persisted count unconditionally: a guest entering first has no pending entry in their own
+            // account, so the count comes from the run owner's account (and must not collapse to the default 3 and
+            // consume the owner's count when the owner later enters).
+            var choiceData = OwnerAccountData(player) ?? data;
+            if (int.TryParse(choiceData.Get(ChoiceKey(vault.Index)), out int count))
+                choices = Math.Clamp(count, 1, 4);
         }
         finally { gate.Release(); }
 
@@ -839,9 +1006,18 @@ public static class AstrolabesAndVaults
         await UpdateVaultWitnessMilestones(player);
 
         if (player.Instance is not { } instance) return;
-        var state = VaultInstances.GetOrCreateValue(instance);
-        if (state.Spawned) return;
-        state.Spawned = true;
+        VaultInstanceState state;
+        lock (instance.ContentState)
+        {
+            state = LoadVaultStateLocked(instance, player);
+            if (state.Spawned) return;
+            // Claim the one-time spawn before any await, persisted in the instance so a module reload or re-entry does
+            // not spawn a second Eagon/displays set or lose the earned count.
+            state.Spawned = true;
+            state.Choices = choices;
+            SaveVaultStateLocked(instance, state, player);
+        }
+        choices = state.Choices;
 
         // 1. Spawn EagonTemplarVault (NPC 714) with StateMachine activated=1, targetable=1
         var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 14, player.Layout.SpawnY));
@@ -850,7 +1026,12 @@ public static class AstrolabesAndVaults
             var sm = (eagonNpc.StateMachine ?? new StateMachineData([0, 0], 0, ["activated", "targetable"]))
                 .Set("activated", 1)
                 .Set("targetable", 1);
-            state.EagonId = await global::Game.SpawnNpc(player, eagonNpc with { StateMachine = sm }, ex, ey, 0f);
+            uint eagonId = await global::Game.SpawnNpc(player, eagonNpc with { StateMachine = sm }, ex, ey, 0f);
+            lock (instance.ContentState)
+            {
+                state.EagonId = eagonId;
+                SaveVaultStateLocked(instance, state, player);
+            }
         }
 
         // 2. Spawn the earned TemplarVaultRewardDisplay cases with rolled rewards
@@ -870,10 +1051,14 @@ public static class AstrolabesAndVaults
                     StateMachine = new StateMachineData([0, 0], 0, ["opened", "deactivated"]),
                     RewardDisplay = new RewardDisplayData(reward, null, OpenAttempts: 0),
                 };
+                lock (instance.ContentState)
+                {
+                    state.Displays[id] = new(cx, cy, reward, false);
+                    SaveVaultStateLocked(instance, state, player);
+                }
                 await global::Game.SendWorldCreate(player, id,
                     () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(TemplarVaultDisplayPath), obj.Blob()),
                     $"0x02bb create TemplarVaultRewardDisplay 0x{id:x} at ({cx}, {cy})", wake: true);
-                state.Displays[id] = (cx, cy, reward, false);
             }
         }
     }
@@ -947,23 +1132,39 @@ public static class AstrolabesAndVaults
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Instance is not { } instance || !VaultInstances.TryGetValue(instance, out var state)) return false;
-        if (!state.Displays.TryGetValue(use.TargetId, out var display) || state.RewardClaimed || display.Opened)
-            return false;
+        if (player.Instance is not { } instance) return false;
+        VaultInstanceState state;
+        VaultDisplay? display;
+        lock (instance.ContentState)
+        {
+            state = LoadVaultStateLocked(instance, player);
+            if (!state.Displays.TryGetValue(use.TargetId, out var found) || state.RewardClaimed || found.Opened)
+                return false;
+            display = found;
+        }
 
         if (!TryBeginObjectWalk(player, requestedAt, display.X, display.Y, 4, out var walk)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action) || state.RewardClaimed) return true;
-        state.RewardClaimed = true;
-        state.Displays[use.TargetId] = display with { Opened = true };
+        lock (instance.ContentState)
+        {
+            if (!PlayerActionCurrent(player, action) || state.RewardClaimed) return true;
+            if (!state.Displays.TryGetValue(use.TargetId, out var current) || current.Opened) return true;
+            display = current;
+            state.RewardClaimed = true;
+            state.Displays[use.TargetId] = current with { Opened = true };
+            SaveVaultStateLocked(instance, state, player);
+        }
+        var chosen = display;
 
         var info = QuestObjectTypes.Find(TemplarVaultDisplayPath);
         int smIdx = info?.Components.ToList().IndexOf("StateMachine") ?? -1;
         int displayIdx = info?.Components.ToList().IndexOf("HeistRewardDisplay") ?? -1;
+        KeyValuePair<uint, VaultDisplay>[] displays;
+        lock (instance.ContentState) displays = [.. state.Displays];
         if (smIdx >= 0 || displayIdx >= 0)
         {
-            foreach (var (id, entry) in state.Displays)
+            foreach (var (id, entry) in displays)
             {
                 bool isChosen = id == use.TargetId;
                 if (smIdx >= 0)
@@ -982,9 +1183,9 @@ public static class AstrolabesAndVaults
             }
         }
 
-        var at = player.Layout.Near((display.X, display.Y));
-        var ground = new WorldItemObject(at.X, at.Y, display.Reward);
-        uint dropId = player.Instance.Ground.Add(ground, player);
+        var at = player.Layout.Near((chosen.X, chosen.Y));
+        var ground = new WorldItemObject(at.X, at.Y, chosen.Reward);
+        uint dropId = instance.Ground.Add(ground, player);
         await global::Game.SendGroundItem(player, dropId, ground, "Templar Vault display reward", justDropped: true);
         return true;
     }

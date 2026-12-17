@@ -1244,8 +1244,10 @@ public static partial class Game
         }
         bool sirusHomeArena = player.Layout.Id == Sirus.Area;
         if (DoedreSewers.IsBoss(variety) || sirusHomeArena && Sirus.IsActor(variety)) (stats ??= []).Add((Stat.HideMiniLifeBar, 1));
-        // Kosis uses an ownership callback for encounter tracking, but his shield comes from the variety's mods.
-        bool nativeShield = owned is null || (!friendly && ownedMaximumEnergyShield == 0 && variety.Row is 8445 or 8446);
+        // Kosis and Omniphobia are spawned with ownership callbacks for encounter tracking, but when the spawner does
+        // not supply an explicit owned maximum Energy Shield (0), their shield still comes from MonsterTypes/base ES
+        // and variety mods (Kosis: ES 50% type + 15% life as ES; Omniphobia rows 8442/8444: ES 500% type).
+        bool nativeShield = owned is null || (!friendly && ownedMaximumEnergyShield == 0);
         uint maximumEnergyShieldValue = nativeShield
             ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects)
             : NativeEnergyShield(ownedMaximumEnergyShield);
@@ -3051,7 +3053,7 @@ public static partial class Game
                 var stats = GolemData.Skill(SkillsFor(player), KosisBeamEffect, m.Level).Stats;
                 kosisBeamEnd = startedAt + Math.Max(seconds, stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
                 m.BusyUntil = kosisBeamEnd + player.LockstepActionTail;
-                m.KosisBeam = (action, seq);
+                SetKosisBeam(m, action, seq);
                 RefillMonsterEnergyShieldLocked(player.Area, id, m);
             }
             if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
@@ -3191,12 +3193,12 @@ public static partial class Game
         if (kosisBeam)
         {
             SendAfter(player, Math.Max(0, kosisBeamEnd - AreaTime(player)),
-                () => SendWorldRecord(player, id, [], $"0x01ae Kosis 0x{id:x} beam 0x{seq:x4} ended", atGate: () =>
+                () => SendWorldRecord(player, id, [], $"0x01ae+0x01ac Kosis 0x{id:x} beam 0x{seq:x4} ended", atGate: () =>
                 {
                     using var mutation = ProjectileMutation(player);
-                    if (!MonsterPresent(player, id, m) || m.KosisBeam != (action, seq)) return null;
-                    m.KosisBeam = null;
-                    return InstanceProtocol.ChannelFinished(id, seq);
+                    if (!MonsterPresent(player, id, m) || KosisBeamOf(m) != (action, seq)) return null;
+                    ClearKosisBeam(m);
+                    return [.. InstanceProtocol.ChannelFinished(id, seq), .. InstanceProtocol.ActionEnded(id)];
                 }));
         }
         else if (a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null

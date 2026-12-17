@@ -63,11 +63,14 @@ public static partial class Game
     /// actor with no runtime pays nothing.</summary>
     internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
     {
-        if (m.KosisBeam is { } beam)
+        if (ClearKosisBeam(m) is { } beam)
         {
-            m.KosisBeam = null;
             if (!m.StageRunning) m.BusyUntil = area.Time;
+            // King in the Mists ends a non-flinching channel with both 0x01ae and 0x01ac: a flinch packet (0x01d1,
+            // sent separately when a stun lands) owns the actor and ends it without these. The beam's skill cannot be
+            // stunned/knocked back while active, so an Energy Shield depletion interrupt is this non-flinch path.
             area.Delta.Add(m.ObjectId, InstanceProtocol.ChannelFinished(m.ObjectId, beam.Sequence), null);
+            area.Delta.Add(m.ObjectId, InstanceProtocol.ActionEnded(m.ObjectId), null);
         }
         if (AreaExecutors.TryGetValue(area, out var executor)) executor.CancelOwned(m);
         if (cadence is null && AreaRuntimes.TryGetValue(area, out var runtime)) cadence = runtime.Cadence;
@@ -80,7 +83,7 @@ public static partial class Game
     /// <summary>Releases a body that died or left the area. Uses the live executor only.</summary>
     internal static void ForgetMonsterAction(GameArea area, SpawnedMonster m)
     {
-        m.KosisBeam = null;
+        ClearKosisBeam(m);
         if (AreaExecutors.TryGetValue(area, out var executor)) executor.Forget(m);
     }
 
