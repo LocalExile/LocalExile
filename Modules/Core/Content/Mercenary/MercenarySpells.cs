@@ -18,7 +18,7 @@ public sealed partial class MercenaryModule
         ref List<(uint Id, byte[] Create, byte[] Wake)>? spawns)
     {
         int effect = pending.Skill.Effect;
-        var stats = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
+        var stats = GolemData.Skill(SkillsFor(player), effect, comp.SkillLevel).Stats;
         comp.SupportStatsByEffect.TryGetValue(effect, out var support);
         int Own(uint key) => stats.GetValueOrDefault(key) + (support?.GetValueOrDefault(key) ?? 0);
         int Source(uint key) => comp.Computed.StatValues.GetValueOrDefault(key);
