@@ -1107,11 +1107,12 @@ public static class EldritchAltars
             }
         }
 
-        // 3. Map Boss upsides: guaranteed count per Map Boss kill.
-        bool isMapBoss = bossDropStats is { Count: > 0 }
+        // Final Map Boss upsides resolve on the kill that completes the map's boss encounter.
+        bool completesBossEncounter = bossDropStats is { Count: > 0 }
             && roll.Monster.Rarity == MonsterRarity.Unique
-            && (AtlasProgress.OfArea(roll.Player.Layout.Id)?.Bosses.Contains(roll.Monster.VarietyId) ?? false);
-        if (isMapBoss)
+            && AtlasProgress.OfArea(roll.Player.Layout.Id) is { } node
+            && AtlasProgress.CompletesMap(node, roll.Monster, roll.Player.Area);
+        if (completesBossEncounter)
         {
             foreach (var (statId, count) in bossDropStats!)
             {
