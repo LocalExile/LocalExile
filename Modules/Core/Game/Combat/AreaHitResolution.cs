@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using DamageModel = GameServer.Core.World.DamageModel;
 using DamagePacket = GameServer.Core.World.DamagePacket;
@@ -1120,6 +1121,20 @@ public static partial class Game
                     CursesOnHitLocked(player, m, skillId, false, at, ailmentStats, playerStats,
                         playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
                     ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                    if (m.Impale.Stacks > 0)
+                    {
+                        var reflected = ApplyPlayerImpaleContact(player, m, 0, 0, at, at, impaleRules, AreaRng(player));
+                        if (reflected.Damage > 0 && ApplyMonsterIndirectDamageLocked(player, m, reflected.Damage,
+                            playerStats: playerStats, reflected: true, singleType: DamageType.Physical) is { } hit)
+                        {
+                            var session = ProjectilesFor(player);
+                            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life), "Vaal Flicker Strike wound impale");
+                            long quanta = ProjectileRuntime.Time(at);
+                            if (hit.StageStarts) CommitProjectileBossStage(session, id, m, quanta);
+                            if (hit.Life == 0)
+                                CommitProjectileKill(session, id, m, quanta, AreaRng(player), playerKill: true, skillStats: skillStats);
+                        }
+                    }
                 }
                 return default;
             }

@@ -183,7 +183,8 @@ public static partial class Game
                 var hit = ApplyMonsterHitCoreLocked(player, target, impale.Damage,
                     RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
-                    ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true);
+                    ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
+                    impaleBonus: (int)impale.Reflected, breakdown: wound.AilmentHit);
                 if (hit is not { } applied) continue;
                 if (applied.StageStarts)
                 {
@@ -211,6 +212,7 @@ public static partial class Game
                     var loot = KillLootSupport.Read(source.Stats);
                     loot.Record(target);
                 }
+                wound.Damage = impale.Damage;
                 hits.Add((wound.Id, target, applied, wound));
             }
         }
