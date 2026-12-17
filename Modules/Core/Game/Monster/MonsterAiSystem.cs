@@ -389,6 +389,7 @@ public static partial class Game
     static async Task MonsterAiUpkeep(Player player)
     {
         await ExpireSummonedMonsters(player);
+        await TickMercenaryWitheringStep(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
         await HostileGroundsTick(player);

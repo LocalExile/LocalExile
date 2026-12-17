@@ -2935,6 +2935,7 @@ public static partial class Game
             if (!a.Spell && a.Summon is null)
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
+        EndMercenaryWitheringStep(player.Area, m, now);
         m.MeleeClock = null;
         int uses = a.Effect == MercenaryDivineIreEffect ? DivineIreMaxStages
             : a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)

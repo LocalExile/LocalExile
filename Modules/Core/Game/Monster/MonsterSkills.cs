@@ -100,12 +100,13 @@ public static partial class MonsterSkills
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
         if (effect == Game.MercenaryVaalArcticArmour) return MonsterSkillShape.Self;
-        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
+        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect or MercenaryLightningWarpTrap or MercenaryElementalTornado) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
-        if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
+        if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
+        if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
@@ -156,6 +157,8 @@ public static partial class MonsterSkills
             return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
+        if (effect is MercenaryWitheringStep or MercenaryMoltenShell)
+            return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats);
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
         if (effect == MercenaryTempestShield)
@@ -361,6 +364,7 @@ public static partial class MonsterSkills
         && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
         && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
+        && (a.Effect != MercenaryWitheringStep || m.Effects[Stat.AffectedByElusive] == 0)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
@@ -958,7 +962,20 @@ public static partial class MonsterSkills
                         await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
                     return;
                 }
-                if (recipient is { } selected)
+                if (a.Effect == 11461)
+                {
+                    await PlaceEnemySigil(player, m, use);
+                    break;
+                }
+                if (a.Effect == MercenaryWitheringStep)
+                {
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryWitheringStep(player, id, m, a, use.Stats);
+                        return null;
+                    }, null);
+                }
+                else if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);

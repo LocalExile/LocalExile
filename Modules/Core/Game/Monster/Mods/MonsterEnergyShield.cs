@@ -308,7 +308,7 @@ public static partial class Game
         long gain = max * Math.Min(current, parts) / parts - max * previous / parts;
         uint ceiling = reset ? state.Max : MonsterRecoveryCeiling(m, before, state.Max);
         state.Current = (uint)Math.Min(ceiling, state.Current + gain);
-        if (state.Current >= ceiling) state.RechargeCarry = state.RegenerationCarry = 0;
+        if (state.Current >= ceiling) { state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0; state.Leech = null; }
         if (state.Current != before) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 
@@ -346,6 +346,8 @@ public static partial class Game
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        EndMercenaryWitheringStep(area, m);
+        ClearMercenaryMoltenShell(area, m);
         ClearExtinguishedLocked(area, id, m);
         ClearNearbyLifeReservationOnDeathLocked(area, id, m);
         ClearMaledictionOnDeathLocked(area, id, m);
