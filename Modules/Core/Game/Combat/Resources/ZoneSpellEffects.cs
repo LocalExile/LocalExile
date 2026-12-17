@@ -538,4 +538,10 @@ public static partial class Game
         }
         return damage - absorb;
     }
+
+    static int FrostShieldAbsorption(long damage, int percent, int remaining)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        return (int)Math.Min(remaining, damage / 100 * percent + damage % 100 * percent / 100);
+    }
 }

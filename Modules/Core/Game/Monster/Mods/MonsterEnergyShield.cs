@@ -343,6 +343,7 @@ public static partial class Game
         ClearMonsterWardLocked(area, id, m);
         ClearMonsterAegisLocked(area, id, m);
         MonsterSkills.ClearMonsterBuffsLocked(area, id, m);
+        RemoveMercenaryFrostShieldLocked(area, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);

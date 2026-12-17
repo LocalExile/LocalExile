@@ -2,6 +2,8 @@
 
 Part of the [Roadmap](../Roadmap.md); what already works in this area is in
 [status/monsters.md](../status/monsters.md).
+
+Calibrate hostile mercenary landing radii, hit timing and secondary projectile visuals against additional client traces.
 Items keep the Roadmap's priority groups, and are in rough priority order within each group.
 
 ## 2. The world

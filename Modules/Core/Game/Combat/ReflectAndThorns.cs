@@ -83,7 +83,8 @@ public static partial class Game
         int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
         int initialChaosDamage = chaosDamage;
         uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
-        int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
+        int afterFrostShield = AbsorbMercenaryFrostShieldLocked(player, m, totalDamage, ref chaosDamage, null, now);
+        int afterShell = AbsorbSomaticShell(m, afterFrostShield, ref chaosDamage, now, bypassesShell: false);
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, now);
         uint before = m.Life;
