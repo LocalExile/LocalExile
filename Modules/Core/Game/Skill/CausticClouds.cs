@@ -658,7 +658,8 @@ public static partial class Game
                             ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
-                            coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
+                            coldTakenFromChill: linked is null ? ChillingAreaIncreasesColdTaken(chill)
+                                : chill.GetValueOrDefault(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0, owner: owner);
                         if (applied is not null)
                             ground.Chilled.Add(monster);
                         else
