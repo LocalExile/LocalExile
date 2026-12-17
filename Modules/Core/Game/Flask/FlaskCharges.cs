@@ -381,10 +381,11 @@ public static partial class Game
         || monster.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
         || monster.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0;
 
-    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster)
+    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster, bool ownKill = true)
     {
         bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
-        bool elementalAilment = MonsterHasElementalAilmentAtDeath(monster, ProjectileWorldTime(player));
+        bool elementalAilment = ownKill && (monster.HadElementalAilmentAtDeath
+            ?? MonsterHasElementalAilment(monster, ProjectileWorldTime(player)));
         bool phantasm = monster.Variety?.Id == PenancePhantasmVariety;
         if (!marked && !elementalAilment && !phantasm) return 0;
         var stats = PlayerStatValues(player);

@@ -90,7 +90,8 @@ public static partial class Game
                     // Retail party parity: every living party member within kill range receives kill flask charges.
                     if (MonsterGrantsKillFlaskCharges(m))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                            BleedingKillFlaskChargesPct(other, inflictedBleed),
+                            MarkedKillFlaskGain(other, m, ownKill: ReferenceEquals(other, gravebindRecipient)));
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)
