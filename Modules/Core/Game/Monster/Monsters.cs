@@ -5258,7 +5258,8 @@ public static partial class Game
         var hitRolls = HitRollsFor(stats);
         // The King's Mystic Fetishes leave Portent Vapors: 10% increased damage taken per stack from his hits only.
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
-        var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom);
+        var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
+            EldritchAltarAuraStats(player, m, stats, now));
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
             baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround

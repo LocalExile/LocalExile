@@ -2,11 +2,39 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random)
+    static IReadOnlyDictionary<uint, int>? EldritchAltarAuraStats(Player victim, SpawnedMonster source,
+        IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        int fire = playerStats.GetValueOrDefault(Stat.DisplayAltarFireAura);
+        int cold = playerStats.GetValueOrDefault(Stat.DisplayAltarColdAura);
+        int lightning = playerStats.GetValueOrDefault(Stat.DisplayAltarLightningAura);
+        int chaos = playerStats.GetValueOrDefault(Stat.DisplayAltarChaosAura);
+        if ((fire | cold | lightning | chaos) == 0 || !source.Hostile || source.TemporaryAllyUntil > now) return null;
+
+        // Each live player carries the same map altar penalties. Overlapping players do not repeat a choice.
+        const double radius = 4 * CellsPerMetre;
+        var position = source.Walk.Position(now);
+        if (!Nearby(victim) && !victim.Frames.Players().Any(Nearby)) return null;
+        return new Dictionary<uint, int>
+        {
+            [Stat.PhysicalDamagePctToAddAsFire] = fire,
+            [Stat.PhysicalDamagePctToAddAsCold] = cold,
+            [Stat.PhysicalDamagePctToAddAsLightning] = lightning,
+            [Stat.PhysicalDamagePctToAddAsChaos] = chaos,
+        };
+
+        bool Nearby(Player player) => ReferenceEquals(player.Instance, victim.Instance) && !player.Closed
+            && !player.LeavingArea && player.PlayerLife > 0 && Dist(player.Walk.Position(now), position) <= radius;
+    }
+
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random) =>
+        MonsterTemporaryHit(monster, attack, random, null);
+
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random, IReadOnlyDictionary<uint, int>? nearbyStats)
     {
         bool isAttack = !attack.Spell && !attack.Secondary;
         var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: isAttack,
-            spell: attack.Spell && !attack.Secondary);
+            spell: attack.Spell && !attack.Secondary, nearbyStats: nearbyStats);
         // The active skill's final modifiers apply after conversion, including temporary gains as elements.
         var effects = monster.Mods.Effects;
         if (isAttack && effects[Stat.ActiveSkillAttackDamagePlusPctFinal] is int more and not 0)
@@ -40,7 +68,7 @@ public static partial class Game
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false) =>
         MonsterTemporaryHit(monster, hit, random, attack, spell: false);
 
-    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell)
+    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell, IReadOnlyDictionary<uint, int>? nearbyStats = null)
     {
         var buffs = monster.BuffStats;
         bool buffDamage = false;
@@ -48,7 +76,8 @@ public static partial class Game
             for (int i = 0; i < TemporaryDamageStats.Length && !buffDamage; i++)
                 buffDamage = buffs.GetValueOrDefault(TemporaryDamageStats[i]) != 0;
         int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
-        if (randomGain <= 0 && monster.EncounterStats is null && !buffDamage)
+        int wrath = spell ? monster.Mods.Effects[Stat.WrathAuraSpellLightningDamagePlusPctFinal] : 0;
+        if (wrath == 0 && randomGain <= 0 && monster.EncounterStats is null && !buffDamage && nearbyStats is null)
         {
             if (monster.TemporaryStats.Count == 0) return hit;
             if (monster.TemporaryStats.Count == 1)
@@ -56,6 +85,7 @@ public static partial class Game
                     return TemporaryMonsterDamage(hit, only, random, attack, spell);
         }
         var extra = new Dictionary<uint, int>();
+        if (wrath != 0) extra[Stat.WrathAuraSpellLightningDamagePlusPctFinal] = wrath;
         if (randomGain > 0) extra[Stat.PhysicalDamagePctToAddAsRandomElement] = randomGain;
         void Add(IReadOnlyDictionary<uint, int> source)
         {
@@ -65,6 +95,7 @@ public static partial class Game
         if (monster.EncounterStats is { } encounter) Add(encounter);
         foreach (var source in monster.TemporaryStats.Values) Add(source);
         if (buffs is not null) Add(buffs);
+        if (nearbyStats is not null) Add(nearbyStats);
         return TemporaryMonsterDamage(hit, extra, random, attack, spell);
     }
 
