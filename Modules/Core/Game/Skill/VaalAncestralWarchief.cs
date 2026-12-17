@@ -143,7 +143,7 @@ public static partial class Game
     static readonly RuleTable<TotemState.Totem, EarthbreakerFissure> EarthbreakerFissures = new();
 
     static void ReleaseEarthbreakerSlam(Player player, ProjectileSession session, TotemState.Totem totem,
-        (int X, int Y) aim, ushort sequence)
+        (int X, int Y) aim, uint targetId, ushort sequence)
     {
         double now = ProjectileWorldTime(player);
         if (!EarthbreakerInRange(player, totem, now)) return;

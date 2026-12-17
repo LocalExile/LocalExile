@@ -806,7 +806,7 @@ public static partial class Game
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
                     if (Pending())
-                        ReleaseEarthbreakerSlam(player, session, totem, aim, sequence);
+                        ReleaseEarthbreakerSlam(player, session, totem, aim, target.Id, sequence);
                 });
                 continue;
             }
