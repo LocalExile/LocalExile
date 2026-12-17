@@ -1742,7 +1742,7 @@ public sealed class BreachHive
         byte level = AreaLevel(runner);
         await ReleaseHeldLoot(runner, members, hive);
         await PayBankedRewards(runner, members, hive, (hive.CentreX, hive.CentreY), rng, level);
-        int baseBlood = 140 + hive.Wave * 25 + hive.BrokenSpawners * 20;
+        int baseBlood = BreachAtlas.DefenceHiveblood(140 + hive.Wave * 25 + hive.BrokenSpawners * 20, level);
         foreach (var m in members)
         {
             await BreachHub.UnlockMonasteryForAsync(m);

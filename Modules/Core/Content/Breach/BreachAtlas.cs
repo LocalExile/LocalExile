@@ -235,6 +235,13 @@ public sealed record BreachAtlas
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
     public double EffectiveCollapseSeconds => BaseCollapseSeconds + AdditionalSecondsBeforeCollapse;
 
+    internal static int DefenceHiveblood(int baseAmount, int areaLevel, bool fortress = false)
+    {
+        // ESTIMATED: interpolate between T1 and the published level-83 maximum until intermediate values are known.
+        double progress = Math.Clamp((areaLevel - 68) / 15.0, 0, 1);
+        return (int)Math.Round(baseAmount * (1 + progress * (fortress ? 0.25 : 0.50)));
+    }
+
     /// <summary>Scales a base Hiveblood reward by map/Atlas Hiveblood quantity, broken spawners (Adaptive Reaction),
     /// and player <c>brequel_resource_gained_+%</c>.</summary>
     public int ScaleHiveblood(Player player, int baseAmount, int brokenSpawners = 0, bool enragedBonus = false)

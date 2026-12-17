@@ -1004,7 +1004,7 @@ public sealed class BreachFortress
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
-        int baseBlood = 280 + state.Wave * 30;
+        int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
         int banked = state.PendingHiveblood;
         state.PendingHiveblood = 0;
         foreach (var m in members)
