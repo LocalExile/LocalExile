@@ -34,18 +34,21 @@ public static partial class Game
         var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         bool area = get(Stat.IsAreaDamage) != 0, projectile = get(Stat.BaseIsProjectile) != 0;
         long herald = 0;
-        double heraldMore = 1;
+        double heraldHitMore = 1, heraldDotMore = 1;
         if (SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId))
         {
             herald = get(Stat.DamagePlusPctWithHeraldSkills);
             var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
                 : player.Auras.Values.FirstOrDefault(a => a.IsHerald
                     && (a.Effect == supported.Effect || AuraCatalog.Family(a.EffectId) == AuraCatalog.Family(effectId)));
-            heraldMore = HeraldLifeReservationDamageMore(player, heraldAura, playerStats);
+            double farewellMore = HeraldLifeReservationDamageMore(player, heraldAura, playerStats);
+            heraldHitMore = farewellMore * LoneMessengerHeraldHitMore(get);
+            heraldDotMore = farewellMore * LoneMessengerHeraldDotMore(get);
         }
         var raw = SecondaryRawHit(player, supported, secondaryBase, rawGet);
-        if (heraldMore != 1) raw = raw.Scale(heraldMore);
-        var hit = PlayerHitDamage.Resolve(raw, get, conversion, spell: false, area: area, projectile: projectile,
+        var hitRaw = heraldHitMore == 1 ? raw : raw.Scale(heraldHitMore);
+        var ailmentRaw = heraldDotMore == 1 ? raw : raw.Scale(heraldDotMore);
+        var hit = PlayerHitDamage.Resolve(hitRaw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
         int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,
             playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
@@ -65,7 +68,7 @@ public static partial class Game
         rows.Add((Stat.DisplayHundredTimesDamagePerSkillUse, SpellDamage.Display((hit.MinTotal, hit.MaxTotal), 0, factor).PerUse));
         rows.Add((Stat.HundredTimesDamagePerSecond, 0));
         rows.AddRange(AilmentPanelStats.Compute(new("secondary", Spell: false),
-            raw, conversion, get, herald));
+            ailmentRaw, conversion, get, herald));
         return rows;
     }
 

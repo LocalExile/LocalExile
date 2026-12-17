@@ -62,7 +62,7 @@ public static partial class Game
             bool requested = stanceSource ? wantedStanceFamilies.Contains(family)
                 : wanted.Contains(family) && AuraCatalog.Supported(effect);
             if (!requested) continue;
-            if (AuraCatalog.IsAspect(effect) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))) continue;
+            if (AuraCatalog.IsAspect(effect) && AnyAspectActive(player)) continue;
             bool owned = stanceSource
                 ? player.Auras.Values.Any(a => StanceCatalog.SourceFamily(a.EffectId) == family)
                 : player.Auras.Values.Any(a => AuraCatalog.Family(a.EffectId) == family);
@@ -107,6 +107,7 @@ public static partial class Game
         {
             if (EternalBlessingDisables(player, aura.SkillId)
                 || IsBlessingAura(aura) && player.Auras.Values.Any(IsBlessingAura)
+                || AuraCatalog.IsAspect(aura.EffectId) && AnyAspectActive(player)
                 || heraldOfDoom && aura.IsHerald && player.Auras.Values.Any(a => a.IsHerald)) continue;
             player.Auras[aura.SkillId] = aura;
             if (!ReservationBudgetFits(player))

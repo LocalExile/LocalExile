@@ -35,8 +35,10 @@ public static partial class Game
         public int PrimaryValue;
         public int SecondaryValue;
         public double ElementalRebuffStarted, ElementalRebuffUntil;
+        public double ElementalRebuffSentAt = double.NegativeInfinity;
         public int ElementalRebuffStacks;
         public double PhysicalRebuffStarted, PhysicalRebuffUntil;
+        public double PhysicalRebuffSentAt = double.NegativeInfinity;
         public int PhysicalRebuffStacks;
     }
 
@@ -67,6 +69,7 @@ public static partial class Game
         RememberedAspects = new(StringComparer.OrdinalIgnoreCase);
     static readonly RuleTable<SpawnedMonster, SolarisExposureState> SolarisExposures = new();
     static volatile bool AnySolarisExposureActive;
+    static volatile bool AnyLunarisAspectActive;
 
     static int BrineKingChillRadius(Player player)
     {
@@ -81,6 +84,37 @@ public static partial class Game
         if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
         lock (bundle)
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
+    }
+
+    static bool AnyCraftedAspectActive(Player player, string? excludingEffectId = null)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        lock (bundle)
+            return AnyCraftedAspectActiveLocked(bundle, excludingEffectId);
+    }
+
+    static bool AnyCraftedAspectActiveLocked(CraftedAspectBundle bundle, string? excludingEffectId = null)
+    {
+        foreach (var (id, slot) in bundle.Active)
+            if (slot.Active && (excludingEffectId is null || !string.Equals(id, excludingEffectId, StringComparison.Ordinal)))
+                return true;
+        return false;
+    }
+
+    static bool AnyAspectActive(Player player, string? excludingCraftedEffectId = null) =>
+        player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))
+        || AnyCraftedAspectActive(player, excludingCraftedEffectId);
+
+    static void SuspendManaCraftedAspectsLocked(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return;
+        lock (bundle)
+        {
+            foreach (var (effectId, slot) in bundle.Active)
+                if (slot.Active && !slot.ReservesLife)
+                    DeactivateCraftedAspectLocked(player, effectId, slot);
+            SyncSolarisRadiusLocked(bundle);
+        }
     }
 
     static void SyncSolarisRadiusLocked(CraftedAspectBundle bundle) =>
@@ -268,7 +302,8 @@ public static partial class Game
 
     // One slot's state: gone for good when its worn grant left the equipment, suspended while the character cannot run it
     // (dead, in a town, between areas) and running again when it can. False when the slot must be dropped.
-    static bool ReconcileCraftedAspectLocked(Player player, string effectId, CraftedAspectSlot slot, bool refreshReservation = true)
+    static bool ReconcileCraftedAspectLocked(Player player, CraftedAspectBundle bundle, string effectId,
+        CraftedAspectSlot slot, bool refreshReservation = true)
     {
         if (!CraftedAspectSourcePresent(player, effectId, slot, refreshReservation, out bool reservationChanged))
         {
@@ -294,12 +329,19 @@ public static partial class Game
             }
             return true;
         }
-        if (!ReservationBudgetFits(player, slot.ReservationPercent, slot.ReservesLife, slot.EfficiencyPct)) return true;
+        if (EternalBlessingDisables(player, slot.SkillId)
+            || player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))
+            || AnyCraftedAspectActiveLocked(bundle, effectId)
+            || !ReservationBudgetFits(player, slot.ReservationPercent, slot.ReservesLife, slot.EfficiencyPct))
+            return true;
         slot.Active = true;
+        if (effectId == AspectOfLunarisEffect) AnyLunarisAspectActive = true;
         slot.NextPulseAt = AreaTime(player);
         slot.ElementalRebuffUntil = 0;
+        slot.ElementalRebuffSentAt = double.NegativeInfinity;
         slot.ElementalRebuffStacks = 0;
         slot.PhysicalRebuffUntil = 0;
+        slot.PhysicalRebuffSentAt = double.NegativeInfinity;
         slot.PhysicalRebuffStacks = 0;
         ClampReservedResources(player);
         player.AuraStatsDirty = true;
@@ -337,7 +379,7 @@ public static partial class Game
                 RestoreRememberedCraftedAspectsLocked(player, bundle);
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
                 SyncSolarisRadiusLocked(bundle);
             }
             finally { bundle.Reconciling = false; }
@@ -435,6 +477,7 @@ public static partial class Game
             SolarisExposures.Remove(monster);
         }
         AnySolarisExposureActive = false;
+        AnyLunarisAspectActive = false;
     }
 
     static CraftedAspectSlot? BuildCraftedAspectSlot(Player player, ushort skillId, int effect, string effectId,
@@ -481,6 +524,8 @@ public static partial class Game
         {
             foreach (var grant in carried)
             {
+                if (player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId)) || AnyCraftedAspectActiveLocked(bundle))
+                    break;
                 if (bundle.Active.TryGetValue(grant.EffectId, out var existing) && existing.Active)
                     continue;
                 var source = sources.FirstOrDefault(skill => skill.Active && skill.WornGrant == grant);
@@ -490,6 +535,7 @@ public static partial class Game
                     || BuildCraftedAspectSlot(player, source.Id, grant.Effect, grant.EffectId, reservation) is not { } slot)
                     continue;
                 bundle.Active[grant.EffectId] = slot;
+                if (grant.EffectId == AspectOfLunarisEffect) AnyLunarisAspectActive = true;
                 player.AuraStatsDirty = true;
                 MarkPlayerStats(player, PlayerStatStep.Auras);
             }
@@ -521,10 +567,14 @@ public static partial class Game
             }
             else
             {
+                if (player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId))
+                    || AnyCraftedAspectActiveLocked(bundle, effectId))
+                    return false;
                 var slot = BuildCraftedAspectSlot(player, skillId, effect, effectId, reservation);
                 if (slot is null) return false;
                 reservesLife = slot.ReservesLife;
                 bundle.Active[effectId] = slot;
+                if (effectId == AspectOfLunarisEffect) AnyLunarisAspectActive = true;
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, true);
                 ClampReservedResources(player);
                 started = true;
@@ -565,7 +615,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: false)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: false)) bundle.Active.Remove(effectId);
                     if (!slot.Active) continue;
                     if (effectId == AspectOfTheBrineKingEffect)
                     {
@@ -605,6 +655,55 @@ public static partial class Game
         }
     }
 
+    static void GrantLunarisRebuffLocked(Player player, CraftedAspectSlot slot, bool physical, bool elemental, double now,
+        bool fromDot)
+    {
+        double dur = slot.DurationSeconds;
+        if (dur <= 0) return;
+        if (physical)
+        {
+            if (now >= slot.PhysicalRebuffUntil) slot.PhysicalRebuffStacks = 0;
+            int prev = slot.PhysicalRebuffStacks;
+            if (prev == 0) slot.PhysicalRebuffStarted = now;
+            slot.PhysicalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, prev + 1);
+            slot.PhysicalRebuffUntil = now + dur;
+            if (!fromDot || slot.PhysicalRebuffStacks != prev || now - slot.PhysicalRebuffSentAt >= 0.25)
+            {
+                slot.PhysicalRebuffSentAt = now;
+                player.Area?.Buffs.Set(player.Id, new(LunarisPhysicalRebuffRow, player.Id, slot.SkillId,
+                    Stacks: (ushort)slot.PhysicalRebuffStacks, U68: Buff.Seconds(dur)));
+            }
+        }
+        if (elemental)
+        {
+            if (now >= slot.ElementalRebuffUntil) slot.ElementalRebuffStacks = 0;
+            int prev = slot.ElementalRebuffStacks;
+            if (prev == 0) slot.ElementalRebuffStarted = now;
+            slot.ElementalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, prev + 1);
+            slot.ElementalRebuffUntil = now + dur;
+            if (!fromDot || slot.ElementalRebuffStacks != prev || now - slot.ElementalRebuffSentAt >= 0.25)
+            {
+                slot.ElementalRebuffSentAt = now;
+                player.Area?.Buffs.Set(player.Id, new(LunarisElementalRebuffRow, player.Id, slot.SkillId,
+                    Stacks: (ushort)slot.ElementalRebuffStacks, U68: Buff.Seconds(dur)));
+            }
+        }
+    }
+
+    static void RecordLunarisAspectDamageOverTime(Player player, DamageType type, double now)
+    {
+        if (!AnyLunarisAspectActive || type == DamageType.Chaos
+            || !CraftedAspectBundles.TryGetValue(player, out var bundle))
+            return;
+        lock (bundle)
+        {
+            if (!bundle.Active.TryGetValue(AspectOfLunarisEffect, out var slot) || !slot.Active)
+                return;
+            GrantLunarisRebuffLocked(player, slot, physical: type == DamageType.Physical,
+                elemental: DamageTypes.IsElemental(type), now, fromDot: true);
+        }
+    }
+
     // Aspect of Lunaris (3.29 client.db): taking Physical or Elemental damage grants Lunar Protection
     // (row 2788) or Lunar Resistance (row 2787), respectively, stacking up to 8 times (-2% less taken per stack, 3 s).
     static (int Physical, int Elemental) ApplyLunarisAspectMitigation(Player player, int physical, int elemental, double now)
@@ -629,24 +728,7 @@ public static partial class Game
             int mitigatedElem = elemental > 0 && slot.ElementalRebuffStacks > 0
                 ? (int)Math.Round(elemental * elemFactor) : elemental;
 
-            double dur = slot.DurationSeconds;
-            if (dur <= 0) return (mitigatedPhys, mitigatedElem);
-            if (physical > 0)
-            {
-                if (slot.PhysicalRebuffStacks == 0) slot.PhysicalRebuffStarted = now;
-                slot.PhysicalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, slot.PhysicalRebuffStacks + 1);
-                slot.PhysicalRebuffUntil = now + dur;
-                player.Area?.Buffs.Set(player.Id, new(LunarisPhysicalRebuffRow, player.Id, slot.SkillId,
-                    Stacks: (ushort)slot.PhysicalRebuffStacks, U68: Buff.Seconds(dur)));
-            }
-            if (elemental > 0)
-            {
-                if (slot.ElementalRebuffStacks == 0) slot.ElementalRebuffStarted = now;
-                slot.ElementalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, slot.ElementalRebuffStacks + 1);
-                slot.ElementalRebuffUntil = now + dur;
-                player.Area?.Buffs.Set(player.Id, new(LunarisElementalRebuffRow, player.Id, slot.SkillId,
-                    Stacks: (ushort)slot.ElementalRebuffStacks, U68: Buff.Seconds(dur)));
-            }
+            GrantLunarisRebuffLocked(player, slot, physical: physical > 0, elemental: elemental > 0, now, fromDot: false);
             return (mitigatedPhys, mitigatedElem);
         }
     }
@@ -669,7 +751,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return null;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                 {
-                    if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
+                    if (!ReconcileCraftedAspectLocked(player, bundle, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
                     if (!slot.Active || !CurrentGameWork) continue;
                     player.Area.Buffs.Keep(player.Id, new(CraftedAspectBuffRow(effectId), player.Id, slot.SkillId));
                     if (effectId == AspectOfSolarisEffect && !InGracePeriod(player) && now >= slot.NextPulseAt)

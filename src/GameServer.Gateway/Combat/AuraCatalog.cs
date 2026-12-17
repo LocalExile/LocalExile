@@ -132,7 +132,8 @@ public static class AuraCatalog
 
     public static bool IsStance(string effectId) => Family(effectId) is "BloodAndSand" or "FleshAndStone";
     public static bool IsAspect(string id) => Family(id) is "CatAspect" or "AspectOfTheAvian"
-        or "AspectOfTheSpider" or "AspectOfTheCrab";
+        or "AspectOfTheSpider" or "AspectOfTheCrab"
+        or "AspectOfTheBrineKing" or "AspectOfLunaris" or "AspectOfSolaris" or "AspectOfArakaali";
     public static bool Shared(string id) => Family(id) is "PurityOfElements" or "PurityOfFire" or "PurityOfIce"
         or "PurityOfLightning" or "Clarity" or "Vitality" or "Precision" or "Haste" or "Determination" or "Grace"
         or "Discipline" or "Anger" or "Hatred" or "Wrath" or "Zealotry" or "Malevolence" or "Envy";

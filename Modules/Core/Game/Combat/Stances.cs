@@ -84,6 +84,7 @@ public static partial class Game
                 : StanceCatalog.IsStance(a.EffectId) ? StanceSelection(a, selected) : a).ToArray();
         aura = proposedAuras.Single(a => a.SkillId == skillId);
         long otherMana = (long)PetrifiedBlood.RequiredMana(player.Pools, player.PetrifiedBlood)
+            + CraftedAspectsReservedMana(player, player.Pools)
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         long currentMana = AuraCatalog.RequiredMana(player.Pools, player.Auras.Values) + otherMana;

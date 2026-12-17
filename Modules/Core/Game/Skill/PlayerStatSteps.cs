@@ -441,13 +441,13 @@ public static partial class Game
             KeepOnlyAdditionalTyrantAuraStats(player, auras);
             KeepOnlyAdditionalTyrantMinionAuraStats(player, minionAuras);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            int loneMessengerBuff = LoneMessengerHeraldBuffMorePct(stats);
             bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
-            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
+            if (loneMessengerBuff != 0 || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
                 personalAuras = personalAuras.Select(a =>
                 {
                     if (!a.IsHerald) return a;
-                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int more = loneMessengerBuff != 0 && a.MoreEffectPct == 0 ? loneMessengerBuff : a.MoreEffectPct;
                     int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
                     return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
                         : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };

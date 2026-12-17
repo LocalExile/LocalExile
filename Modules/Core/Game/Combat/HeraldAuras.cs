@@ -48,6 +48,35 @@ static partial class Game
         return ActorScale.Saturate(ComputeFarewellHeraldMorePct(HeraldManaReservationPct(player, aura), perPct));
     }
 
+    internal static double LoneMessengerHeraldHitMore(Func<uint, int> get)
+    {
+        int direct = get(Stat.KeystoneHeraldHitDamagePlusPctFinal);
+        int pct = direct != 0 ? direct : get(Stat.KeystoneHeraldOfDoom) != 0 ? 100 : 0;
+        return Math.Max(0, 1 + pct / 100d);
+    }
+
+    internal static double LoneMessengerHeraldDotMore(Func<uint, int> get)
+    {
+        int direct = get(Stat.KeystoneHeraldDamageOverTimePlusPctFinal);
+        int pct = direct != 0 ? direct : get(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+        return Math.Max(0, 1 + pct / 100d);
+    }
+
+    internal static double LoneMessengerHeraldMinionMore(IReadOnlyDictionary<uint, int> stats)
+    {
+        int direct = GolemStat(stats, Stat.KeystoneHeraldMinionDamagePlusPctFinal);
+        int pct = direct != 0 ? direct : GolemStat(stats, Stat.KeystoneHeraldOfDoom) != 0 ? 25 : 0;
+        return Math.Max(0, 1 + pct / 100d);
+    }
+
+    internal static int LoneMessengerHeraldBuffMorePct(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.KeystoneHeraldBuffEffectPlusPctFinalOnYou) is int direct and not 0
+            ? direct : stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+
+    internal static int LoneMessengerHeraldBuffMorePct(StatMap stats) =>
+        stats.GetValueOrDefault(Stat.KeystoneHeraldBuffEffectPlusPctFinalOnYou) is int direct and not 0
+            ? direct : stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+
     internal static double HeraldLifeReservationDamageMore(Player player, AuraCatalog.Aura? aura, IReadOnlyDictionary<uint, int> stats)
     {
         if (aura is null || !aura.IsHerald) return 1;
