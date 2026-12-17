@@ -817,6 +817,7 @@ public sealed class MonsterModCatalog
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
         Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
         Stat.BaseSpellSuppressionChancePct,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
