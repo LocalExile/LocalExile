@@ -302,7 +302,8 @@ public static partial class Game
         string? key = null)
     {
         if (m.Variety is not { } variety || !SkillAnimations.IsStanced(variety.Id)) return null;
-        key ??= a.Effect is int effect ? SkillAnimations.Key(SkillsFor(player), effect, DualWields(variety)) : null;
+        key ??= !string.IsNullOrEmpty(a.AnimationKey) ? a.AnimationKey
+            : a.Effect is int effect ? SkillAnimations.Key(SkillsFor(player), effect, DualWields(variety)) : null;
         return key is null ? null : SkillAnimations.StanceClip(variety.Id, SkillAnimations.StanceName(variety.Weapons), key, sequence);
     }
 
@@ -2911,7 +2912,8 @@ public static partial class Game
             if (a.Effect == ExilePerforate)
             {
                 var aim = player.Walk.Position(begun);
-                double contact = a.Release?.Fraction ?? StanceContact(player, m, a, begunSeq) ?? 0.5;
+                double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, begunSeq))
+                    ?? (string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, begunSeq) : null) ?? 0.5;
                 if (await WaitMonsterActionTime(player, id, m, action, begun + MonsterLaunchDelay(a, contact, begunSeconds)))
                     ReleaseExilePerforate(player, id, m, a, action, aim, begunSeq);
                 return false;
@@ -3232,7 +3234,8 @@ public static partial class Game
         }
         if (IsChasingSuicideMonster(m.Variety?.Id))
         {
-            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (a.Release?.Fraction ?? 1)))
+            double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
                 await ExplodeEssenceInsect(player, id, m, a, action);
             return false;
         }
@@ -3336,13 +3339,15 @@ public static partial class Game
         }
         if (IsCarnagePillarBoneSpire(m.Variety, a.Effect))
         {
-            double contact = StanceContact(player, m, a, seq) ?? .6;
+            double contact = CustomAnimationContact(player, m, a, seq)
+                ?? (string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, seq) : null) ?? .6;
             await RunCarnagePillarBoneSpire(player, id, m, a, action, startedAt + seconds * contact, beamOrigin, beamAim);
             return false;
         }
         if (IsWickerRighteousFire(m.Variety, a.Effect))
         {
-            double contact = StanceContact(player, m, a, seq) ?? .6;
+            double contact = CustomAnimationContact(player, m, a, seq)
+                ?? (string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, seq) : null) ?? .6;
             if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, startedAt + seconds * contact)))
                 ArmWickerRighteousFire(player, id, m, a);
             return false;
@@ -3444,7 +3449,8 @@ public static partial class Game
         }
         if (a.Effect == ExileFrostWallEffect)
         {
-            double contact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
+            double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq))
+                ?? (string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, seq) : null) ?? .5;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
                 using (ProjectileMutation(player))
                     if (MonsterActionCurrent(player, id, m, action))
@@ -3888,7 +3894,7 @@ public static partial class Game
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
-        if (a.Hits > 1 && StanceClipOf(player, m, a, seq) is { } clip)
+        if (a.Hits > 1 && AttackClipOf(player, m, a, seq) is { } clip)
             for (int hit = 1; hit < a.Hits && clip.ContactFractionAt(hit) is double at; hit++)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * at)) return false;
@@ -3926,11 +3932,20 @@ public static partial class Game
             : attack with { Projectile = shot, ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
     }
 
-    static double? CustomAnimationContact(Player player, SpawnedMonster m, MonsterAttack a, ushort seq) =>
-        !string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } v
-            ? SkillsFor(player).MonsterContact(v.Id, a.AnimationKey, seq)?.ContactFraction : null;
+    static SkillCatalog.MonsterClipContact? CustomAnimationClip(Player player, SpawnedMonster m, MonsterAttack a, ushort sequence)
+    {
+        if (string.IsNullOrEmpty(a.AnimationKey) || m.Variety is not { } variety) return null;
+        return StanceClipOf(player, m, a, sequence)
+            ?? SkillsFor(player).MonsterContact(variety.Id, a.AnimationKey, sequence, a.Projectile?.FallbackAnimationKey);
+    }
 
-    static double? ReleaseOrCustomContact(MonsterAttack a, double? customAnimContact) =>
+    static SkillCatalog.MonsterClipContact? AttackClipOf(Player player, SpawnedMonster m, MonsterAttack a, ushort sequence) =>
+        string.IsNullOrEmpty(a.AnimationKey) ? StanceClipOf(player, m, a, sequence) : CustomAnimationClip(player, m, a, sequence);
+
+    internal static double? CustomAnimationContact(Player player, SpawnedMonster m, MonsterAttack a, ushort seq) =>
+        CustomAnimationClip(player, m, a, seq)?.ContactFraction;
+
+    internal static double? ReleaseOrCustomContact(MonsterAttack a, double? customAnimContact) =>
         customAnimContact ?? a.Release?.Fraction;
 
     static SkillCatalog.MonsterProjectileInfo OrdinaryMonsterProjectileInfo(Player player, SpawnedMonster m, MonsterAttack a)

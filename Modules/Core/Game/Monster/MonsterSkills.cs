@@ -835,10 +835,14 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        double contact = blackguardStrike && m.Variety is { } blackguard
-            ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
-            : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
-            : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
+        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
+        double contact = customAnimContact
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? blackguardStrike && m.Variety is { } blackguard
+                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
+                : .6);
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
         {
@@ -1092,8 +1096,12 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, order.From.X, order.From.Y, corpseAt.X, corpseAt.Y, a.SkillId, seq,
                 player.MonsterOrderFlags, targetObjectId: a.Effect == FleshrendMassRaiseWindup ? 0u : corpseId);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4} on a corpse, {seconds:0.00} s")) return false;
-        double contact = a.Effect == BirdmanConsumeCorpse && a.Release is { } release
-            ? release.Fraction : StanceContact(player, m, a, seq) ?? .6;
+        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
+        double contact = customAnimContact
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? a.Effect == BirdmanConsumeCorpse && a.Release is { } release
+                    ? release.Fraction : StanceContact(player, m, a, seq) ?? .6
+                : .6);
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact)) return true;
         if (a.Effect is int effect && IsFleshrendRaise(effect))
         {
