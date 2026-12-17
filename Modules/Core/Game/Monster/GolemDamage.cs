@@ -544,6 +544,7 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
+        int hitChance = 100;
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
         bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
             && attack.Projectile is null;
@@ -560,7 +561,8 @@ public static partial class Game
             {
                 int accuracy = MonsterBlindRating(player, attacker, source,
                     source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
-                if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
+                hitChance = MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy));
+                if (random.Next(100) >= hitChance) return false;
             }
         }
         bool spellHit = attack.Spell && !attack.Secondary;
@@ -690,7 +692,7 @@ public static partial class Game
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterHitAgainstAlly(player, source, attack, m,
+            : MonsterHitAgainstAlly(player, source, attack, m, hitChance,
                 RollHitAgainstAlly(player, source, attack, m, random, now, g), random, now, CriticalReduction, out critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
@@ -995,7 +997,8 @@ public static partial class Game
                 var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 if (blocksAilments) settings = settings with { NeverIgnite = true };
-                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
+                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction(),
+                    EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
                 GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
                     settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
                     suppressedRecently);

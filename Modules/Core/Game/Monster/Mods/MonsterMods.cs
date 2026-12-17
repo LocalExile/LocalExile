@@ -146,7 +146,7 @@ public static partial class Game
         return rolls.Create(all, set.NameWords, MonsterRarity.Magic, level);
     }
 
-    /// <summary>The stats the client needs for the mods (it applies no modifier of its own to a monster, 14 §2): the
+    /// <summary>The stats the client needs for the mods (it applies no modifier of its own to a monster, 14 Â§2): the
     /// rarity's life stats and the final maximum_life its life bars read, movement_velocity_+% for its walk (the server
     /// walks it at the same speed), actor_scale_+% for its size and life_regeneration_rate_per_minute_%.</summary>
     public static IEnumerable<(uint Key, int Value)> MonsterModClientStats(MonsterModEffects e, uint maxLife, int baseLife)
@@ -175,7 +175,7 @@ public static partial class Game
 
     /// <summary>The monster's own part of its hit on the player, after the roll and before the player's defences: its
     /// critical strike (base 5% for attacks or skill SpellCritChance, scaled by critical_strike_chance_+% and power
-    /// charges; × Monster.ot's 130% multiplier less the player's <paramref name="selfCriticalReduction"/>), Frenzy
+    /// charges; Ã— Monster.ot's 130% multiplier less the player's <paramref name="selfCriticalReduction"/>), Frenzy
     /// charge more damage (+4% per charge), and Executioner's missing-life scaling. Call in the area's frame.</summary>
     public static DamagePacket MonsterModHit(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife, Random random,
         out bool critical, Func<int>? selfCriticalReduction = null, double now = double.NaN, bool cannotCrit = false,
@@ -214,25 +214,28 @@ public static partial class Game
     }
 
     static DamagePacket MonsterHitAgainstAlly(Player player, SpawnedMonster source, MonsterAttack attack,
-        SpawnedMonster target, DamagePacket rolled, Random random, double now, Func<int> criticalReduction, out bool critical)
+        SpawnedMonster target, int hitChance, DamagePacket rolled, Random random, double now, Func<int> criticalReduction, out bool critical)
     {
         var effects = target.Effects;
         long increased = (long)effects[Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf]
             + 20L * effects[Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue]
-            + attack.ProjectileFormCriticalIncreasePct;
+            + attack.ProjectileFormCriticalIncreasePct
+            + BlindedEnemyModifier(player, source, now, Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct, reduction: true);
         if (attack.Spell && !attack.Secondary) increased += source.Effects[Stat.SpellCriticalStrikeChancePlusPct];
         int added = ActorScale.Saturate((long)BrittleCriticalChance(target, now)
             + (attack.Secondary ? 0 : effects[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]));
         return MonsterModHitAgainstTarget(source, rolled, target.Life, target.MaxLife, random, out critical,
             criticalReduction, now, effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
-            added, null, MonsterAttackCriticalBase(player, source, attack), ActorScale.Saturate(increased),
-            MonsterDamageSuppressed(source, now), forceCritical: !attack.Secondary && effects[Stat.AlwaysTakeCriticalStrikes] != 0);
+            added, () => EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus),
+            MonsterAttackCriticalBase(player, source, attack), ActorScale.Saturate(increased),
+            MonsterDamageSuppressed(source, now), forceCritical: !attack.Secondary && effects[Stat.AlwaysTakeCriticalStrikes] != 0,
+            criticalHitChance: hitChance);
     }
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
         Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
-        MonsterModEffects? hitEffects = null, double criticalMore = 1)
+        MonsterModEffects? hitEffects = null, double criticalMore = 1, int criticalHitChance = 100)
     {
         var e = hitEffects ?? m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
@@ -249,7 +252,8 @@ public static partial class Game
         critical = !cannotCrit && !MaimPreventsCritical(m, now)
             && !TargetStateSnapshot.HasPlayerAura(m, GarbCriticalBuff)
             && !(m.HasCurses && m.Curses.PreventsCritical(now))
-            && (forceCritical || chance > 0 && random.Next(10_000) < chance);
+            && (forceCritical || chance > 0 && random.Next(10_000) < chance)
+            && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(criticalHitChance, random);
         if (damageSuppressed) return DamagePacket.Empty;
         // Excommunicate Support: an excommunicated enemy cannot deal chaos damage.
         if (m.ExcommunicatedUntil > now && !rolled[DamageType.Chaos].IsZero)

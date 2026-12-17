@@ -588,6 +588,7 @@ public static partial class Game
             + (acrobatics ? Math.Max(0, suppression) / 2 : 0), 0, DamageModel.SpellDodgeChanceCap);
         if (spellHit && !attack.CannotBeBlockedDodgedOrSuppressed && spellDodge > 0
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
+        int hitChance = 100;
         bool attackHit = !attack.Spell && !attack.Secondary;
         bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
@@ -597,7 +598,8 @@ public static partial class Game
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
             accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
-            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
+            hitChance = MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy));
+            if (random.Next(100) >= hitChance) return false;
         }
         var currentPlayer = PlayerStatValues(player);
         var linkDef = CompanionLinkDefenceAt(player, comp, currentPlayer, now);
@@ -761,7 +763,7 @@ public static partial class Game
                 return false;
             }
         }
-        var rolled = MonsterHitAgainstAlly(player, source, attack, m, RollHitAgainstAlly(player, source, attack, m, random, now),
+        var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
             random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
                 : m.Effects[stat]), out bool critical)
