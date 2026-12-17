@@ -143,13 +143,28 @@ internal static class Act6To8Driver
 
     static readonly RuleTable<SpawnedMonster, Dictionary<int, ushort>> BoundSkillMaps = new();
 
+    static bool CanActAs(Player player) =>
+        player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.Paused
+        && !player.RageRetired && player.PendingTransfer is null;
+
+    /// <summary>Picks a living, non-closed, non-leaving, non-paused viewer of the area to carry monster actions when the
+    /// area-frame runner cannot act (Dominus's ActionActor pattern), falling back to the caller's runner.</summary>
+    internal static Player ActionActor(Player runner)
+    {
+        if (CanActAs(runner)) return runner;
+        foreach (var p in ActivePlayers(runner))
+            if (CanActAs(p)) return p;
+        return runner;
+    }
+
     /// <summary>Shows the boss health bar for every active player who has not received it yet (including late joiners
     /// and portal re-entry clients).</summary>
     public static async Task EnsureBossBar(Player runner, uint id, SpawnedMonster boss)
     {
         if (boss.Variety is not { BossHealthBar: true }) return;
         if (boss.States?.IndexOf("boss_life_bar") is not >= 0) return;
-        foreach (var p in ActivePlayers(runner))
+        var actor = ActionActor(runner);
+        foreach (var p in ActivePlayers(actor))
         {
             if (MonsterShown(p, id) && !MonsterAsleep(p, id) && BossBars(p).Add(id))
             {
@@ -165,14 +180,15 @@ internal static class Act6To8Driver
     {
         if (boss.Variety is null || effectRows.Length == 0) return;
         if (BoundSkillMaps.TryGetValue(boss, out _)) return;
+        var actor = ActionActor(runner);
         var map = new Dictionary<int, ushort>();
-        var catalog = SkillsFor(runner);
+        var catalog = SkillsFor(actor);
         List<GrantedSkill> skills = [];
 
-        if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.Skills is { Count: > 0 } existing)
+        if (actor.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.Skills is { Count: > 0 } existing)
             skills.AddRange(existing);
         else if (boss.Kit.Count > 0)
-            skills.AddRange(BossKits.SkillsOf(runner, boss.Variety, boss.Level, boss.Kit));
+            skills.AddRange(BossKits.SkillsOf(actor, boss.Variety, boss.Level, boss.Kit));
         else if (boss.Attack is { } atk && catalog.FindByRow(atk.SkillId, 406, boss.Level) is { } melee)
             skills.Add(melee);
 
@@ -194,8 +210,8 @@ internal static class Act6To8Driver
         {
             if (map.ContainsKey(effect)) continue;
             int rank = catalog.MaxLevelAt(effect, boss.Level);
-            var atk = BossKits.AttackFor(runner, boss.Variety, boss.Level, effect, nextId);
-            var stats = MonsterActionSkillStats(runner, effect, rank, atk);
+            var atk = BossKits.AttackFor(actor, boss.Variety, boss.Level, effect, nextId);
+            var stats = MonsterActionSkillStats(actor, effect, rank, atk);
             if (catalog.FindByRow(nextId, effect, rank, stats) is { } granted)
             {
                 skills.Add(granted);
@@ -207,10 +223,10 @@ internal static class Act6To8Driver
 
         BoundSkillMaps.AddOrUpdate(boss, map);
         if (!added || skills.Count == 0) return;
-        if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var curOrigin))
-            runner.Instance.World.MonsterOrigins[id] = curOrigin with { Object = curOrigin.Object with { Skills = skills } };
-        if (ActivePlayers(runner).Any(p => MonsterShown(p, id) && !MonsterAsleep(p, id)))
-            await SendWorldRecord(runner, id, InstanceEntities.PlayerSkillsChange(id, skills, []), null);
+        if (actor.Instance.World.MonsterOrigins.TryGetValue(id, out var curOrigin))
+            actor.Instance.World.MonsterOrigins[id] = curOrigin with { Object = curOrigin.Object with { Skills = skills } };
+        if (ActivePlayers(actor).Any(p => MonsterShown(p, id) && !MonsterAsleep(p, id)))
+            await SendWorldRecord(actor, id, InstanceEntities.PlayerSkillsChange(id, skills, []), null);
     }
 
     public static ushort SkillIdFor(SpawnedMonster boss, int effect)
@@ -231,21 +247,22 @@ internal static class Act6To8Driver
         double stopRange = 10, string? log = null, bool requireArrival = false)
     {
         if (boss.Variety is { MovementSpeed: 0 } or { Immobile: true } || boss.Walk.MovementBlocked(now)) return false;
+        var actor = ActionActor(runner);
         var pos = boss.Walk.Position(now);
         double dist = Distance(pos, goal);
         if (dist <= stopRange) return false;
         double frac = Math.Clamp((dist - Math.Max(2, stopRange - 1)) / dist, 0, 1);
-        var dest = WalkableNear(runner, (
+        var dest = WalkableNear(actor, (
             (int)Math.Round(pos.X + (goal.X - pos.X) * frac),
             (int)Math.Round(pos.Y + (goal.Y - pos.Y) * frac)));
         int prior = boss.ActionGeneration;
         int gen = ++boss.ActionGeneration;
-        bool sent = await SendMonsterAction(runner, id, boss, gen, () =>
+        bool sent = await SendMonsterAction(actor, id, boss, gen, () =>
         {
-            double at = AreaTime(runner);
+            double at = AreaTime(actor);
             var here = boss.Walk.Position(at);
             // A snapped destination can be inside the client's three-cell minimum even when the target is far away.
-            if (requireArrival && (!LockstepTakesMove(here, dest) || runner.Layout.Walkable?.Invoke(dest.X, dest.Y) == false))
+            if (requireArrival && (!LockstepTakesMove(here, dest) || actor.Layout.Walkable?.Invoke(dest.X, dest.Y) == false))
                 return null;
             var saved = requireArrival ? boss.Walk.Save() : null;
             boss.Walk.Order(dest.X, dest.Y, at);
@@ -259,9 +276,9 @@ internal static class Act6To8Driver
                 boss.ClientChase = null;
                 boss.ClientActionWalkStop = null;
             }
-            ushort sequence = requireArrival && runner.Connection.LockstepClient ? boss.NextSequence() : runner.NextActionSequence();
+            ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
             return InstanceProtocol.ActionStarted(id, here.X, here.Y, dest.X, dest.Y, MoveSkillId, sequence,
-                requireArrival ? runner.MonsterOrderFlags : (ushort)0x0408);
+                actor.MonsterOrderFlags);
         }, log);
         if (requireArrival && !sent && boss.ActionGeneration == gen) boss.ActionGeneration = prior;
         return sent && boss.ActionGeneration == gen;
@@ -272,6 +289,7 @@ internal static class Act6To8Driver
         (int X, int Y) target, double duration, double now, string? log = null, uint? targetObjectId = null,
         bool useMonsterOrder = false, bool attackInPlace = false, Action<ushort>? onStarted = null)
     {
+        var actor = ActionActor(runner);
         var pos = boss.Walk.Position(now);
         boss.Walk.Order(pos.X, pos.Y, now);
         int gen = ++boss.ActionGeneration;
@@ -279,20 +297,21 @@ internal static class Act6To8Driver
         boss.BusyUntil = now + Math.Max(0.35, duration);
         ushort skillId = SkillIdFor(boss, effect);
         ushort seq = 0;
-        bool sent = await SendMonsterAction(runner, id, boss, gen, () =>
+        bool sent = await SendMonsterAction(actor, id, boss, gen, () =>
         {
-            var here = boss.Walk.Position(AreaTime(runner));
-            seq = useMonsterOrder ? boss.NextSequence() : runner.NextActionSequence();
-            ushort flags = useMonsterOrder ? runner.MonsterOrderFlags : (ushort)0x0408;
+            var here = boss.Walk.Position(AreaTime(actor));
+            bool monsterOrder = useMonsterOrder || actor.Connection.LockstepClient;
+            seq = monsterOrder ? boss.NextSequence() : actor.NextActionSequence();
+            ushort flags = actor.MonsterOrderFlags;
             if (attackInPlace) flags |= 0x0001; // Keep the aim, skip the client's melee walk-up.
             return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq, flags,
                 targetObjectId: targetObjectId);
         }, log);
         if (sent) onStarted?.Invoke(seq);
-        if (sent && SkillsFor(runner).IsChannelled(effect))
-            SendAfter(runner, Math.Max(0.35, duration), () =>
+        if (sent && SkillsFor(actor).IsChannelled(effect))
+            SendAfter(actor, Math.Max(0.35, duration), () =>
                 !boss.Dead && boss.ActionGeneration == gen
-                    ? SendWorldRecord(runner, id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae boss 0x{id:x} channel 0x{seq:x4} ended")
+                    ? SendWorldRecord(ActionActor(actor), id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae boss 0x{id:x} channel 0x{seq:x4} ended")
                     : Task.CompletedTask);
         return sent ? gen : null;
     }
@@ -302,6 +321,7 @@ internal static class Act6To8Driver
     public static async Task<double> StepChaseOrMelee(Player runner, uint id, SpawnedMonster boss, Player target,
         double now, double nextChaseAt, List<ScheduledHit> hits, double meleeScale = 1.0, int meleeEffect = 406)
     {
+        var actor = ActionActor(runner);
         var pos = boss.Walk.Position(now);
         var aim = target.Walk.Position(now);
         double dist = Distance(pos, aim);
@@ -309,13 +329,13 @@ internal static class Act6To8Driver
         if (dist <= reach + 2)
         {
             double swingSec = Math.Clamp((boss.Variety?.AttackMs ?? 1100) / 1000.0, 0.55, 1.8);
-            if (await CastAction(runner, id, boss, meleeEffect, aim, swingSec, now) is { } gen)
+            if (await CastAction(actor, id, boss, meleeEffect, aim, swingSec, now) is { } gen)
                 hits.Add(new(now + swingSec * 0.5, id, boss, aim, reach + 3, PhysicalAttack(boss, meleeScale, reach + 3), gen));
             return nextChaseAt;
         }
         if (now >= nextChaseAt)
         {
-            await MoveToward(runner, id, boss, aim, now, Math.Max(4, reach - 2));
+            await MoveToward(actor, id, boss, aim, now, Math.Max(4, reach - 2));
             return now + 0.7;
         }
         return nextChaseAt;
@@ -333,14 +353,15 @@ internal static class Act6To8Driver
         var due = hits.Where(hit => hit.At <= now).OrderBy(hit => hit.At).ToArray();
         if (due.Length == 0) return;
         hits.RemoveAll(hit => hit.At <= now);
-        var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        var actor = ActionActor(runner);
+        var players = ActivePlayers(actor).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
         foreach (var h in due)
         {
             if (!Alive(h.Source) || h.Source.WorldHidden) continue;
             if (h.Generation is int gen && (h.Source.ActionGeneration != gen || MonsterActionFactor(h.Source, now) == 0))
                 continue;
             if (!string.IsNullOrEmpty(h.ImpactAo))
-                await SpawnTimedEffect(runner, effects, h.Spot, h.ImpactAo, now + 1.1, scale: h.ImpactScale);
+                await SpawnTimedEffect(actor, effects, h.Spot, h.ImpactAo, now + 1.1, scale: h.ImpactScale);
             foreach (var p in players)
                 await ArenaHazards.Hit(p, h.SourceId, h.Source, h.Attack,
                     at => Distance(at, h.Spot) <= h.Radius,
@@ -360,7 +381,8 @@ internal static class Act6To8Driver
             if (along < 2 || along > length) return false;
             return Math.Abs(-dx * sin + dy * cos) <= halfWidth;
         }
-        var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        var actor = ActionActor(runner);
+        var players = ActivePlayers(actor).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
         foreach (var p in players)
             await ArenaHazards.Hit(p, sourceId, source, attack, Inside, () => active() && Alive(source));
     }
@@ -371,7 +393,7 @@ internal static class Act6To8Driver
         uint clamped = Math.Min(boss.MaxLife, Math.Max(boss.Life, newLife));
         if (clamped <= boss.Life) return;
         boss.Life = clamped;
-        await SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, clamped), log);
+        await SendWorldRecord(ActionActor(runner), id, InstanceProtocol.LifeUpdate(id, clamped), log);
     }
 
     /// <summary>Applies mixed Physical + Elemental damage attack packet scaled from monster base damage.</summary>

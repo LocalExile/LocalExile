@@ -157,19 +157,26 @@ public static partial class Game
         for (int i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
-            if (row.CanRun is { } canRun && !canRun(area)) continue;
-            // The context is created only when this row has no live object; a live encounter does not allocate a
-            // delegate or a context every frame.
-            var encounter = LiveEncounter(runtime, row, area, runner);
-
-            if (encounter.NeedsBind)
+            try
             {
-                viewers ??= CampaignBossHelpers.ActivePlayers(runner);
-                foreach (var viewer in viewers)
-                    await encounter.Bind(viewer);
+                if (row.CanRun is { } canRun && !canRun(area)) continue;
+                // The context is created only when this row has no live object; a live encounter does not allocate a
+                // delegate or a context every frame.
+                var encounter = LiveEncounter(runtime, row, area, runner);
+
+                if (encounter.NeedsBind)
+                {
+                    viewers ??= CampaignBossHelpers.ActivePlayers(runner);
+                    foreach (var viewer in viewers)
+                        await encounter.Bind(viewer);
+                }
+                now ??= AreaTime(runner);
+                await encounter.Step(runner, now.Value);
             }
-            now ??= AreaTime(runner);
-            await encounter.Step(runner, now.Value);
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] encounter {row.Name} failed: {ServerLog.Describe(ex)}");
+            }
         }
     }
 

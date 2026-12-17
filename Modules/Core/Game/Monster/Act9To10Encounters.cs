@@ -102,6 +102,20 @@ public static class Act9To10Encounters
 
     internal static readonly IReadOnlyDictionary<uint, int> EmptyStats = new Dictionary<uint, int>();
 
+    static bool CanActAs(Player player) =>
+        player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.Paused
+        && !player.RageRetired && player.PendingTransfer is null;
+
+    /// <summary>Picks a living, non-closed, non-leaving, non-paused viewer of the area to carry monster actions when the
+    /// area-frame runner cannot act (Dominus's ActionActor pattern), falling back to the caller's runner.</summary>
+    internal static Player ActionActor(Player runner)
+    {
+        if (CanActAs(runner)) return runner;
+        foreach (var p in ActivePlayers(runner))
+            if (CanActAs(p)) return p;
+        return runner;
+    }
+
     internal static ushort SkillSlot(int[] effects, int effect)
     {
         int idx = Array.IndexOf(effects, effect);
@@ -111,22 +125,23 @@ public static class Act9To10Encounters
     internal static async Task EnsureNativeSkills(Player runner, uint bossId, SpawnedMonster boss, int[] effects, HashSet<uint> boundBosses)
     {
         if (boss.Variety is null || !boundBosses.Add(bossId)) return;
-        var catalog = SkillsFor(runner);
+        var actor = ActionActor(runner);
+        var catalog = SkillsFor(actor);
         List<GrantedSkill> skills = [];
         for (int i = 0; i < effects.Length; i++)
         {
             int effect = effects[i];
             ushort slot = (ushort)(0x4000 + i);
             int rank = catalog.MaxLevelAt(effect, boss.Level);
-            var atk = BossKits.AttackFor(runner, boss.Variety, boss.Level, effect, slot);
-            if (catalog.FindByRow(slot, effect, rank, MonsterActionSkillStats(runner, effect, rank, atk)) is { } granted)
+            var atk = BossKits.AttackFor(actor, boss.Variety, boss.Level, effect, slot);
+            if (catalog.FindByRow(slot, effect, rank, MonsterActionSkillStats(actor, effect, rank, atk)) is { } granted)
                 skills.Add(granted);
         }
         if (skills.Count > 0)
         {
-            if (runner.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin))
-                runner.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { Skills = skills } };
-            await SendWorldRecord(runner, bossId, InstanceEntities.PlayerSkillsChange(bossId, skills, []),
+            if (actor.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin))
+                actor.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { Skills = skills } };
+            await SendWorldRecord(actor, bossId, InstanceEntities.PlayerSkillsChange(bossId, skills, []),
                 $"[Act9-10] bound {skills.Count} native skills to {boss.Variety.Id} 0x{bossId:x}");
         }
     }
@@ -135,21 +150,24 @@ public static class Act9To10Encounters
     {
         if (boss.Variety is not { BossHealthBar: true }) return;
         boss.BossBarShown = true;
-        foreach (var p in ActivePlayers(runner))
+        var actor = ActionActor(runner);
+        foreach (var p in ActivePlayers(actor))
             if (MonsterShown(p, bossId) && !MonsterAsleep(p, bossId) && BossBars(p).Add(bossId))
                 await ShowBossLifeBar(bossId, boss, p);
     }
 
     internal static async Task Chase(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) goal, double now, string tag)
     {
+        var actor = ActionActor(runner);
         int generation = ++boss.ActionGeneration;
         boss.SwingGeneration = null;
-        await SendMonsterAction(runner, bossId, boss, generation, () =>
+        await SendMonsterAction(actor, bossId, boss, generation, () =>
         {
-            double at = AreaTime(runner);
+            double at = AreaTime(actor);
             var here = boss.Walk.Position(at);
             boss.Walk.Order(goal.X, goal.Y, at);
-            return InstanceProtocol.ActionStarted(bossId, here.X, here.Y, goal.X, goal.Y, 0x2909, runner.NextActionSequence(), runner.MonsterOrderFlags);
+            ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            return InstanceProtocol.ActionStarted(bossId, here.X, here.Y, goal.X, goal.Y, 0x2909, sequence, actor.MonsterOrderFlags);
         }, $"[{tag}] chase");
         boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.55);
     }
@@ -157,9 +175,10 @@ public static class Act9To10Encounters
     internal static MonsterAttack BuildAttack(Player runner, SpawnedMonster boss, int[] effects, int effect,
         DamageType fallbackElement, double fallbackScale, double radius, bool? forceSpell = null)
     {
+        var actor = ActionActor(runner);
         ushort slot = SkillSlot(effects, effect);
         var atk = boss.Variety is not null
-            ? BossKits.AttackFor(runner, boss.Variety, boss.Level, effect, slot)
+            ? BossKits.AttackFor(actor, boss.Variety, boss.Level, effect, slot)
             : PhysicalAttack(boss, fallbackScale, radius);
         if (atk.Damage.IsZero)
         {
@@ -191,32 +210,39 @@ public static class Act9To10Encounters
         int[] effects, int effect, (int X, int Y) aim, double now, DamageType fallbackElement, double fallbackScale, double radius,
         string tag, bool? forceSpell = null, double extraRecovery = 0.25, uint? targetObjectId = null)
     {
-        var atk = BuildAttack(runner, boss, effects, effect, fallbackElement, fallbackScale, radius, forceSpell);
+        var actor = ActionActor(runner);
+        var atk = BuildAttack(actor, boss, effects, effect, fallbackElement, fallbackScale, radius, forceSpell);
         var pos = boss.Walk.Position(now);
         boss.Walk.Order(pos.X, pos.Y, now);
         int generation = ++boss.ActionGeneration;
         boss.SwingGeneration = null;
         boss.BusyUntil = now + Math.Max(0.6, atk.Seconds) + extraRecovery;
         ushort slot = SkillSlot(effects, effect);
-        bool sent = await SendMonsterAction(runner, bossId, boss, generation,
-            () => [.. InstanceProtocol.ActionStarted(bossId, pos.X, pos.Y, aim.X, aim.Y, slot, runner.NextActionSequence(), 0x0408,
-                       targetObjectId: targetObjectId),
-                   .. InstanceProtocol.ActionEnded(bossId)],
-            $"[{tag}] {SkillsFor(runner).EffectId(effect)}");
+        bool sent = await SendMonsterAction(actor, bossId, boss, generation,
+            () =>
+            {
+                ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+                return [.. InstanceProtocol.ActionStarted(bossId, pos.X, pos.Y, aim.X, aim.Y, slot, sequence, actor.MonsterOrderFlags,
+                           targetObjectId: targetObjectId),
+                       .. InstanceProtocol.ActionEnded(bossId)];
+            },
+            $"[{tag}] {SkillsFor(actor).EffectId(effect)}");
         return sent ? (generation, atk) : null;
     }
 
     internal static async Task HitCircle(Player runner, uint sourceId, SpawnedMonster source, MonsterAttack attack,
         (int X, int Y) center, double radius, Func<bool> current)
     {
-        foreach (var p in ActivePlayers(runner))
+        var actor = ActionActor(runner);
+        foreach (var p in ActivePlayers(actor))
             await ArenaHazards.Hit(p, sourceId, source, attack, at => Distance(at, center) <= radius, current);
     }
 
     internal static async Task HitCone(Player runner, uint sourceId, SpawnedMonster source, MonsterAttack attack,
         (int X, int Y) origin, double facingAngle, double halfAngleRad, double maxRange, Func<bool> current)
     {
-        foreach (var p in ActivePlayers(runner))
+        var actor = ActionActor(runner);
+        foreach (var p in ActivePlayers(actor))
             await ArenaHazards.Hit(p, sourceId, source, attack, at =>
             {
                 double d = Distance(at, origin);
@@ -231,7 +257,8 @@ public static class Act9To10Encounters
     {
         double dx = to.X - from.X, dy = to.Y - from.Y;
         double lenSq = dx * dx + dy * dy;
-        foreach (var p in ActivePlayers(runner))
+        var actor = ActionActor(runner);
+        foreach (var p in ActivePlayers(actor))
             await ArenaHazards.Hit(p, sourceId, source, attack, at =>
             {
                 if (lenSq < 1.0) return Distance(at, from) <= halfWidth;
@@ -244,8 +271,9 @@ public static class Act9To10Encounters
 
     internal static async Task TeleportBoss(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) dest, double now, string? log = null)
     {
-        var safe = WalkableNear(runner, dest);
+        var actor = ActionActor(runner);
+        var safe = WalkableNear(actor, dest);
         boss.Walk.Teleport(safe.X, safe.Y, now);
-        await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y, worldZ: InstanceProtocol.FollowTerrainZ), log);
+        await SendWorldRecord(actor, bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y, worldZ: InstanceProtocol.FollowTerrainZ), log);
     }
 }
