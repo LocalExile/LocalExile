@@ -72,7 +72,7 @@ internal static class MemoryAltarPetals
     static bool IsEquipment(string itemClass) =>
         ItemDrops.EquipmentClasses.Contains(itemClass) || itemClass == "AbyssJewel" || IsFlask(itemClass);
 
-    internal static bool CanHaveRarity(ItemCatalog.BaseType type) => IsEquipment(type.Class) || type.Class == "Map";
+    internal static bool CanHaveRarity(ItemCatalog.BaseType type) => IsEquipment(type.Class) || CurrencyEffects.IsMap(type);
 
     static bool IsGem(string itemClass) => itemClass is "Active Skill Gem" or "Support Skill Gem";
 
@@ -81,24 +81,39 @@ internal static class MemoryAltarPetals
 
     static void MakeOneType(Player player, List<ItemDrops.Drop> drops, MonsterInfo monster, Random rng)
     {
-        int[] natural = [.. Enumerable.Range(0, drops.Count).Where(i => HasType(drops[i]))];
+        var natural = drops.Where(HasType).ToArray();
         if (natural.Length < 2) return;
-        string type = drops[natural[rng.Next(natural.Length)]].Type.Class;
-        foreach (int i in natural)
-            if (drops[i].Type.Class != type && !(IsGem(type) && IsGem(drops[i].Type.Class)) && OfClass(player, type, monster, rng) is { } other)
-                drops[i] = other;
-    }
 
-    static ItemDrops.Drop? OfClass(Player player, string itemClass, MonsterInfo monster, Random rng)
-    {
-        var from = DropsFor(player);
-        if (itemClass == "StackableCurrency") return from.CurrencyDrop(monster.Level, rng);
-        if (itemClass == "DivinationCard")
-            return from.Card(rng, monster.Level, player.Layout.Id, global::Game.MapRunOf(player)?.Area.Tier ?? 0);
-        if (IsGem(itemClass)) return from.GemDrop(monster.Level, rng);
-        var bases = ItemsFor(player).All.Where(type => type.Class == itemClass && type.DropLevel <= monster.Level && ItemDrops.Droppable(type)).ToList();
-        return bases.Count == 0 ? null
-            : from.RollBase(ItemDrops.PickLevelWeighted(bases, monster.Level, rng), monster.Level, monster.Rarity, rng);
+        // Try another class from this kill if a pool is empty. Never leave a half-converted drop.
+        rng.Shuffle(natural);
+        var replacements = new ItemDrops.Drop[natural.Length];
+        foreach (var itemClass in natural.Select(d => d.Type.Class).Distinct())
+        {
+            var from = DropsFor(player);
+            var bases = itemClass is "StackableCurrency" or "DivinationCard" || IsGem(itemClass) ? null
+                : ItemsFor(player).All.Where(t => t.Class == itemClass && t.DropLevel <= monster.Level && ItemDrops.Droppable(t)).ToList();
+            int count = 0;
+            foreach (var drop in natural)
+            {
+                if (drop.Type.Class == itemClass) continue;
+                var other = itemClass switch
+                {
+                    "StackableCurrency" => from.CurrencyDrop(monster.Level, rng),
+                    "DivinationCard" => from.Card(rng, monster.Level, player.Layout.Id, global::Game.MapRunOf(player)?.Area.Tier ?? 0),
+                    "Active Skill Gem" or "Support Skill Gem" => from.GemDrop(monster.Level, rng, supportsOnly: itemClass == "Support Skill Gem"),
+                    _ => bases is { Count: > 0 }
+                        ? from.RollBase(ItemDrops.PickLevelWeighted(bases, monster.Level, rng), monster.Level, monster.Rarity, rng)
+                        : null,
+                };
+                if (other?.Type.Class != itemClass) break;
+                replacements[count++] = other;
+            }
+            if (count != natural.Count(d => d.Type.Class != itemClass)) continue;
+            for (int i = 0; i < drops.Count; i++)
+                if (HasType(drops[i]) && drops[i].Type.Class != itemClass)
+                    drops[i] = replacements[--count];
+            return;
+        }
     }
 
     static void EquipmentToGold(Player player, List<ItemDrops.Drop> drops, MonsterInfo monster, Random rng)
