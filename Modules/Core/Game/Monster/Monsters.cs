@@ -2940,6 +2940,12 @@ public static partial class Game
             if (!a.Spell && a.Summon is null)
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
+        if (a.Effect == MercenaryDivineRetribution)
+        {
+            if (!BossKits.Ready(m, a, startedAt)) return null;
+            MercenaryRetributionWindows.Remove(m);
+            BossKits.Consume(m, a, startedAt);
+        }
         m.MeleeClock = null;
         int uses = a.Effect == MercenaryDivineIreEffect ? DivineIreMaxStages
             : a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)
@@ -3950,6 +3956,15 @@ public static partial class Game
             }
             else
                 await MonsterSummon(player, id, m, summon, summonAim);
+            return false;
+        }
+        if (a.Effect == MercenaryDivineRetribution)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseMercenaryDivineRetribution(id, m, a, beamOrigin, areaAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryKineticRain)
         {
             using (ProjectileMutation(player))

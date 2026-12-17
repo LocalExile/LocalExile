@@ -840,6 +840,8 @@ public static partial class Game
             m.OverpoweredPercent = overpowered;
             m.OverpoweredUntil = Math.Max(m.OverpoweredUntil, now + duration / 1000.0);
         }
+        if (m.Hostile && !m.Dead && m.Kit.Any(entry => entry.Effect == MercenaryDivineRetribution))
+            MercenaryRetributionWindows.GetOrCreateValue(m).Until = now + 2; // GESS[12416], in seconds.
         return true;
     }
 

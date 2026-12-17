@@ -262,6 +262,14 @@ public static partial class Game
             return;
         }
         if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + contact)) return;
+        if (attack.Effect == MercenaryDivineRetribution)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, attacker, action))
+                    ProjectilesFor(player).ReleaseMercenaryDivineRetribution(id, attacker, attack,
+                        attacker.Walk.Position(startedAt), totem.At, sequence);
+            return;
+        }
         if (attack.Projectile is { } shot)
         {
             LaunchMonsterProjectile(player, id, attacker, attack, shot, action, totem.At, sequence: sequence);

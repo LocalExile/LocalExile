@@ -1383,6 +1383,14 @@ public static class BossKits
                 Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
                     Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
+        if (effect == MercenaryDivineRetribution)
+            return attack with
+            {
+                Ranged = true, Projectile = null, StationaryAttack = true,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
         if (effect == MercenaryHolyHammers)
             return attack with
             {
@@ -2505,6 +2513,7 @@ public static class BossKits
     /// and zero-cooldown skills).</summary>
     public static bool Ready(SpawnedMonster monster, MonsterAttack attack, double now)
     {
+        if (!MercenaryRetaliationReady(monster, attack.Effect, now)) return false;
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var entry = monster.Kit[i];
@@ -2877,6 +2886,7 @@ public static class BossKits
             if (isArakaali && !Arakaali.Allowed(monster, entry.Effect)) continue;
             // A skill that needs what is not there (a corpse, charges, summon capacity) waits.
             if (!IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists)) continue;
+            if (entry.Effect == MercenaryDivineRetribution) return atk;
             bool better;
             if (best is null) better = true;
             else if (tier != bestTier) better = plainFirst && tier < 2 && bestTier < 2 ? tier < bestTier : tier > bestTier;
@@ -2892,7 +2902,8 @@ public static class BossKits
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
-        !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
+        MercenaryRetaliationReady(monster, attack.Effect, now)
+        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
                     || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster, now))
                     && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)
