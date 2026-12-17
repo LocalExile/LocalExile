@@ -71,6 +71,9 @@ public static class EldritchInfluence
         public readonly object Gate = new();
         public readonly ConcurrentDictionary<uint, int> EldritchMonsters = new(); // monsterId -> packIndex
         public readonly ConcurrentDictionary<int, int> PackRemaining = new();     // packIndex -> remaining alive
+        internal IReadOnlyList<EldritchPack> PackTypes = [];
+        internal int LastPackIndex;
+        internal byte MonsterLevel;
         public readonly Dictionary<uint, EldritchAltars.SpawnedAltar> Altars = new();
         public readonly List<EldritchAltars.RolledMod> PlayerUpsides = [];
         public readonly List<EldritchAltars.RolledMod> PlayerDownsides = [];
@@ -426,6 +429,9 @@ public static class EldritchInfluence
         int packCount = Math.Clamp((int)Math.Round(basePackCount * Math.Min(2.0, Math.Max(0.75, mapPackSizeFactor))), 6, 20);
         var rng = new Random(HashCode.Combine(area.Seed, (int)boss, 0x454C4452));
         var centers = PickPackCenters(layout, walkable, area.Taken, packCount, rng);
+        var shuffled = packPool.ToArray();
+        rng.Shuffle(shuffled);
+        var packTypes = shuffled.Take(3).ToArray();
         byte monsterLevel = (byte)Math.Clamp(area.Level > 0 ? area.Level : (run.Area.Level > 0 ? run.Area.Level : 68), 1, 100);
 
         int packIndex = 0;
