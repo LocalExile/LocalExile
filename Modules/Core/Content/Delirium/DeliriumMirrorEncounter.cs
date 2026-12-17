@@ -1646,12 +1646,13 @@ public sealed class DeliriumMirrorEncounter
             return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
         if (state.IsDeliriousMap)
         {
-            // One roll per boss per encounter, chance = deliriousness percent (poewiki Delirium).
+            // Roll each eligible natural boss once, scaling the map depth by the Atlas modifier.
+            double chance = state.DepthPercent * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct) / 100.0);
             if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia)
-                && state.RolledBosses.Add(SimulacrumRules.Omniphobia) && rng.Next(100) < state.DepthPercent)
+                && state.RolledBosses.Add(SimulacrumRules.Omniphobia) && rng.NextDouble() * 100 < chance)
                 return SimulacrumRules.Omniphobia;
             if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis)
-                && state.RolledBosses.Add(SimulacrumRules.Kosis) && rng.Next(100) < state.DepthPercent)
+                && state.RolledBosses.Add(SimulacrumRules.Kosis) && rng.NextDouble() * 100 < chance)
                 return SimulacrumRules.Kosis;
             return null;
         }
