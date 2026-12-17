@@ -197,7 +197,7 @@ public static class SolarisLunaris
         }
         async Task RemoveOrbs(Player c)
         {
-            if (celestial is not null) { await celestial.Clear(c); celestial.Stop(); celestial = null; }
+            if (celestial is not null) { await celestial.Clear(c); celestial.Stop(c.Area); celestial = null; }
             uint[] ids = [.. c.Area.Monsters.Where(p => IsCelestial(p.Value.Variety)).Select(p => p.Key)];
             foreach (uint id in ids)
             {
@@ -481,7 +481,7 @@ public static class SolarisLunaris
             stopped = true;
             void Retire(GameArea current)
             {
-                celestial?.Stop();
+                celestial?.Stop(current);
                 pendingHits.Clear();
                 foreach (var fx in effects)
                     current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));

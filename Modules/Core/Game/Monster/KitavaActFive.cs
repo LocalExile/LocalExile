@@ -703,6 +703,7 @@ static class KitavaActFive
                     {
                         try
                         {
+                            Program.ProjectileOutputGuard.Value = null;
                             if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, targetArea))
                                 await PlayerOf(p).Send(InstanceProtocol.FreezeActions(false),
                                     "0x00bb unfreeze actions after Kitava A5 Sin rescue");
@@ -902,10 +903,16 @@ static class KitavaActFive
             {
                 void ReleaseFrozen(GameArea unloadArea)
                 {
-                    foreach (var member in stillFrozen)
-                        if (!member.Closed && !member.LeavingArea && ReferenceEquals(member.Area, unloadArea))
-                            _ = PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
-                                "0x00bb unfreeze actions on Kitava A5 unload");
+                    var previousGuard = Program.ProjectileOutputGuard.Value;
+                    Program.ProjectileOutputGuard.Value = null;
+                    try
+                    {
+                        foreach (var member in stillFrozen)
+                            if (!member.Closed && !member.LeavingArea && ReferenceEquals(member.Area, unloadArea))
+                                _ = PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                                    "0x00bb unfreeze actions on Kitava A5 unload");
+                    }
+                    finally { Program.ProjectileOutputGuard.Value = previousGuard; }
                 }
                 if (area.Driven && !area.Owned) area.Defer(ReleaseFrozen);
                 else ReleaseFrozen(area);

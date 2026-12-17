@@ -579,8 +579,13 @@ public static class Arakaali
                     && webs.Any(w => now < w.Until && CampaignBossHelpers.Distance(p.Walk.Position(now), w.At) <= w.Radius);
                 if (inWeb)
                 {
-                    lock (webAffected) webAffected.Add(p);
+                    lock (webAffected)
+                    {
+                        if (stopped) return;
+                        webAffected.Add(p);
+                    }
                     await HoldPlayerDebuff(p, webHolder, WebBuffRow, id, WebSlowStats);
+                    if (stopped) ClearHeldPlayerDebuffOnUnload(p, webHolder);
                 }
                 else
                 {
@@ -600,19 +605,17 @@ public static class Arakaali
                 await ReleasePlayerDebuff(p, webHolder);
         }
 
-        static async Task ReleaseWebOnUnload(Player p, object holder)
-        {
-            try { await ReleasePlayerDebuff(p, holder); }
-            catch (Exception ex) { Console.WriteLine($"[gateway] Arakaali: web debuff release on unload failed: {ex.Message}"); }
-        }
-
         public void Stop()
         {
-            stopped = true;
             Player[] held;
-            lock (webAffected) { held = [.. webAffected]; webAffected.Clear(); }
+            lock (webAffected)
+            {
+                stopped = true;
+                held = [.. webAffected];
+                webAffected.Clear();
+            }
             foreach (var p in held)
-                _ = p.Frames.Run(() => ReleaseWebOnUnload(p, webHolder));
+                ClearHeldPlayerDebuffOnUnload(p, webHolder);
             void Retire(GameArea current)
             {
                 CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
