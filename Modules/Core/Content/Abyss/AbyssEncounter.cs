@@ -1400,7 +1400,9 @@ public sealed partial class AbyssEncounter
             if (increase > 0)
             {
                 int extra = jewelCount * increase;
-                jewelCount += extra / 100 + (state.Random.Next(100) < extra % 100 ? 1 : 0);
+                int bonus = extra / 100 + (state.Random.Next(100) < extra % 100 ? 1 : 0);
+                jewelCount += bonus;
+                want += bonus;
             }
             byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
             for (int j = 0; j < jewelCount; j++)
