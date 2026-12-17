@@ -6,6 +6,7 @@ public static partial class Game
 {
     const ushort IceTrapActionSequence = ushort.MaxValue;
     const double IceTrapRuneInterval = .2;
+    const int MercenaryIceTrapEffect = 5179;
 
     sealed record IceTrapRunes(bool Hollow, int CentreRadius, int FirstRadius, int SecondRadius, float Distance);
 
@@ -16,7 +17,12 @@ public static partial class Game
     {
         if (effect is not ("IceTrap" or "IceTrapAltX")) return null;
         bool hollow = effect == "IceTrapAltX";
-        int Radius(int baseRadius) => SkillArea.Radius(baseRadius, areaStats.GetValueOrDefault, spell: true);
+        return CaptureIceTrapRunes(payload, areaStats.GetValueOrDefault, hollow);
+    }
+
+    static IceTrapRunes CaptureIceTrapRunes(Dictionary<uint, int> payload, Func<uint, int> area, bool hollow)
+    {
+        int Radius(int baseRadius) => SkillArea.Radius(baseRadius, area, spell: true);
         int main = payload.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadius);
         int secondary = Radius(payload.GetValueOrDefault(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius));
         int tertiary = hollow ? 0 : Radius(payload.GetValueOrDefault(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius));
@@ -131,6 +137,49 @@ public static partial class Game
                     || !GemSourceLifetimeCurrentLocked(player, placed.Skill, placed.Effect, placed.Source)) return;
                 double at = runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 foreach (var point in points) Hit(point, radius, at, wave);
+            });
+        }
+    }
+
+    static IceTrapRunes MonsterIceTrapRunes(SpawnedMonster source, Dictionary<uint, int> payload)
+    {
+        var effects = source.Effects;
+        // The proxy's base stats are left intact; only the resolved radii and its radius modifier are updated.
+        int Get(uint key) => ActorScale.Saturate((long)payload.GetValueOrDefault(key) + effects[key]);
+        payload[Stat.ActiveSkillAreaOfEffectRadius] = SkillArea.Radius(
+            payload.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
+        payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
+        return CaptureIceTrapRunes(payload, Get, hollow: false);
+    }
+
+    static void StartMonsterIceTrap(Player player, MonsterPlacedObjects.Trap trap, IceTrapRunes runes, ushort sequence)
+    {
+        using var mutation = ProjectileMutation(player);
+        var area = player.Area;
+        var session = ProjectilesFor(player);
+        var runtime = session.Runtime;
+        long start = runtime.Now;
+        bool Current() => session.Active && ReferenceEquals(player.Area, area)
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
+            && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+        float angle = IceTrapAngle(trap.Id);
+        Schedule(0, [trap.At], runes.CentreRadius);
+        Schedule(1, IceTrapRing(player, trap.At, angle, runes.Distance), runes.FirstRadius);
+        Schedule(2, IceTrapRing(player, trap.At, angle + MathF.PI / 4, runes.Distance), runes.SecondRadius);
+
+        void Schedule(int wave, IReadOnlyList<(int X, int Y)> points, int radius)
+        {
+            if (points.Count == 0 || radius <= 0) return;
+            runtime.Schedule(start + ProjectileRuntime.Time(wave * IceTrapRuneInterval), () =>
+            {
+                if (!Current()) return;
+                var peers = AreaPlayers(player).ToArray();
+                session.Enqueue(async () =>
+                {
+                    foreach (var point in points)
+                        await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
+                            trap.Monster, trap.Payload, point, radius, sequence, current: Current)));
+                });
             });
         }
     }
