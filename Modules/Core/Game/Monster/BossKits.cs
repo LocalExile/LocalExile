@@ -1576,7 +1576,8 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, projectile),
             };
         }
-        if (MonsterBallLightningArt(effect) is { } ballArt && catalog.Projectile(ballArt) is { } ball)
+        if ((effect != MercenaryOrbitingBallTrap || setOff)
+            && MonsterBallLightningArt(effect) is { } ballArt && catalog.Projectile(ballArt) is { } ball)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(ball.Id, ball.Speed, false, 2)
                 { AnimationKey = "SpellProjectileLightning" };

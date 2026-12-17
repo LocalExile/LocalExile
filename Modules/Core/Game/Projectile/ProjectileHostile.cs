@@ -533,7 +533,8 @@ public static partial class Game
         }
         if (ballLightning)
         {
-            profile = BallLightningPulses("BallLightning", profile, SkillStat);
+            bool orbiting = nativeEffect == MercenaryOrbitingBallTrap;
+            profile = BallLightningPulses(orbiting ? "BallLightningAltX" : "BallLightning", profile, SkillStat);
             int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (nativeEffect == 2489) // IncaBossBallLightning has its own duration and +22% radius, no base.
             {
