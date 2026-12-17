@@ -104,7 +104,9 @@ Then a sub-area named by stat 0x13ae (not ported). Then, with stat 0x1a13 (`map_
 Guardian map), `0x14204e21e` adds one of the guardian's arenas: the `ElderBossArenas` rows whose +0x10 is the
 variation, sorted by row (`0x14205b740`), `Next(count)`, then `0x14204d8e0` with the row's WorldAreas key, so the
 arena is a secondary record of the map's own level. MapWorldsStrand 1074361697 with 52 area stats: tile hash
-2141956186 on both sides (2026-12-17).
+2141956186 on both sides (2026-12-17). Then stat 0x36eb (`map_contains_citadel`, a Conqueror
+map) is an AtlasExiles row + 1: `0x14204e41b` adds the WorldArea (+0x10) of that Conqueror's `AtlasExileBossArenas` row the
+same way (no pick draw).
 
 **Secondary records** (`0x14204e6a0`, `DungeonTiler.PlaceSecondaries`): each record after the first gets parent
 +0x92 = its index ("Secondary graph: {}") and goes to a corner among those right of (x + w + 1, y) and below (x,

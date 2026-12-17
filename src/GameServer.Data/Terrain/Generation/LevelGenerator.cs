@@ -420,6 +420,14 @@ public static class LevelGenerator
                 Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
             }
         }
+        // 0x14204e41b: map_contains_citadel (stat 0x36eb, a Conqueror map) is an AtlasExiles row + 1; the
+        // AtlasExileBossArenas row of that Conqueror (0x140833450) adds its WorldArea (+0x10) through 0x14204d8e0.
+        if (area.Stat(0x36eb) is var conqueror and not 0 && area.Table?.Invoke("AtlasExileBossArenas") is { } citadels)
+        {
+            int row = citadels.Find(r => citadels.Ref(r, 0) == conqueror - 1);
+            if (row >= 0 && citadels.Ref(row, 0x10) is var wa and >= 0)
+                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+        }
         return result;
     }
 
