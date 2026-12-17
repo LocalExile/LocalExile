@@ -64,6 +64,11 @@ public static partial class Game
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
         bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null)
     {
+        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll);
+        if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
+        int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
+        var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
+        int Get(uint key) => NativeMonsterStat(stats, key);
         var player = session.Player;
         if (a.Effect == 4548)
         {
@@ -300,6 +305,19 @@ public static partial class Game
             };
         }
         ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if (nativeEffect == MercenaryLancingSteel)
+        {
+            int spent = SpendMercenarySteel(player.Area, id, m, SkillStat(Stat.SteelAmmoConsumedPerUse));
+            long bonus = (long)SkillStat(Stat.NumberOfProjectilesToFirePlusPctFinalPerSteelAmmoConsumed) * spent;
+            var lancing = GatewayProjectileSkillProfiles.Resolve("LancingSteel", projectile.Metadata, SkillStat, speed, attack: true);
+            profile = profile with
+            {
+                Count = (int)Math.Clamp(count * (100 + bonus) / 100, 1, 256),
+                SequentialDelay = lancing.SequentialDelay,
+                SpreadRadians = 0,
+            };
+            steelHits = new(DamageFactor(SkillStat(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
         if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
             profile = profile with
             {
@@ -651,6 +669,7 @@ public static partial class Game
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
                         ProjectileDamagePct = effects[Stat.ProjectileDamagePlusPct],
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
+                        LancingSteelHits = steelHits,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
@@ -1043,7 +1062,7 @@ public static partial class Game
                 projectileContact: !contact.IsArea, sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
@@ -1054,7 +1073,7 @@ public static partial class Game
                 sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
@@ -1064,11 +1083,12 @@ public static partial class Game
             var damage = shot.Attack.Damage;
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
+            double multiplier = shot.LancingSteelHits is null ? contact.Multiplier : shot.ContactMultiplier(contact);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (contact.Target.Id != player.Id)
         {
@@ -1083,7 +1103,7 @@ public static partial class Game
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
                         HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
-                    return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+                    return Accepted(landed);
                 }
             return ProjectileHitResult.Miss;
         }
@@ -1102,7 +1122,14 @@ public static partial class Game
             AttachMonsterFuseArrow(session, shot, contact);
         if (!outcome.Blocked && player.PlayerLife > 0)
             session.AttachHostileSnare(contact, shot);
-        return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
+        return outcome.Blocked ? ProjectileHitResult.Blocked : Accepted(true);
+
+        ProjectileHitResult Accepted(bool landed)
+        {
+            if (!landed) return ProjectileHitResult.Miss;
+            shot.LancingSteelHits?.Targets.Add(contact.Target);
+            return ProjectileHitResult.Hit;
+        }
     }
 
     static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
@@ -1191,6 +1218,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public DamagePacket? AreaDamage { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
+    internal ProjectileOffense.LancingSteelHitSeries? LancingSteelHits { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
     public int ProjectileDamagePct { get; init; }

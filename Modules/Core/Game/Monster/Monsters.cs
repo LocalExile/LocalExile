@@ -6045,8 +6045,9 @@ public static partial class Game
             TrimLeechLocked(player);
         }
         if (!blocked && player.PlayerLife > 0)
-            IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
-        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
+            IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats,
+                a.Effect == MercenaryLancingSteel ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player),
+                    MercenaryLancingSteel, m.Level), Stat.AttacksImpaleOnHitPctChance) : 0);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
         int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;

@@ -13,6 +13,90 @@ public static partial class Game
     // The native skill gives separate collection and reflection areas. Their radii are not in the exported stats.
     const int SteelCollectionRadius = 100, SteelReflectionRadius = 20;
     static readonly RuleTable<Player, SteelState> SteelStates = new();
+    static readonly RuleTable<SpawnedMonster, MercenarySteelState> MercenarySteelStates = new();
+    internal const int MercenaryCallOfSteel = 11475, MercenaryLancingSteel = 10016;
+
+    sealed class MercenarySteelState
+    {
+        public int Shards, Refill;
+    }
+
+    internal static Task CallMercenarySteel(Player player, uint id, SpawnedMonster monster, int action, MonsterSkillUse use)
+    {
+        int amount = use.Stats.GetValueOrDefault(Stat.CallOfSteelReloadAmount);
+        int interval = use.Stats.GetValueOrDefault(Stat.CallOfSteelReloadTime);
+        if (amount <= 0 || interval <= 0) return Task.CompletedTask;
+
+        return SendMonsterAction(player, id, monster, action, () =>
+        {
+            double now = AreaTime(player);
+            var area = player.Area;
+            var session = ProjectilesFor(player);
+            var state = MercenarySteelStates.GetOrCreateValue(monster);
+            int limit = (int)Math.Clamp((long)BaseSteelShardLimit + monster.Effects[Stat.MaxSteelAmmo], 0, ushort.MaxValue);
+            var from = monster.Walk.Position(now);
+            var targets = AreaPlayers(player).Where(peer => !peer.Closed && !peer.LeavingArea && !peer.Paused
+                && peer.PlayerLife > 0 && !InGracePeriod(peer) && monster.CanFight(peer))
+                .Select(peer => (Player: peer, At: peer.Walk.Position(now), Epoch: peer.IncomingHitEpoch)).ToArray();
+            List<((int X, int Y) At, double Damage)> blasts = [];
+            int removed = 0;
+            foreach (var target in targets)
+            {
+                var peer = target.Player;
+                if (Dist(from, target.At) > SteelCollectionRadius || !IncomingImpales.TryGetValue(peer, out var incoming)
+                    || incoming.Epoch != target.Epoch) continue;
+                var (count, damage) = incoming.Stacks.Consume(now);
+                IncomingImpales.Remove(peer);
+                removed += count;
+                if (damage > 0) blasts.Add((target.At, damage));
+            }
+            SetMercenarySteel(area, id, state, Math.Min(limit, state.Shards + amount + removed));
+            foreach (var (at, amountToReflect) in blasts)
+            {
+                var damage = DamagePacket.Of(DamageType.Physical, amountToReflect, amountToReflect);
+                foreach (var target in targets)
+                {
+                    var peer = target.Player;
+                    if (Dist(at, target.At) > SteelReflectionRadius || peer.PlayerUpdatesState is not PlayerUpdatesState updates) continue;
+                    session.Enqueue(() => AsPlayer(peer, updates, () =>
+                    {
+                        if (ReferenceEquals(peer.Area, area) && peer.IncomingHitEpoch == target.Epoch && !InGracePeriod(peer))
+                            ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel", reflectedPhysical: true);
+                        return Task.CompletedTask;
+                    }));
+                }
+            }
+
+            int refill = ++state.Refill;
+            long spacing = ProjectileRuntime.Time(interval / 1000d);
+            void Reload()
+            {
+                if (!session.Active || !MonsterPresent(player, id, monster) || refill != state.Refill) return;
+                SetMercenarySteel(area, id, state, Math.Min(limit, state.Shards + amount));
+                if (state.Shards < limit) session.Runtime.Schedule(session.Runtime.Now + spacing, Reload);
+            }
+            // An idle projectile clock can predate this cast. Start the first refill at the action time.
+            long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+            if (state.Shards < limit) session.Runtime.Schedule(start + spacing, Reload);
+            return null;
+        });
+    }
+
+    static void SetMercenarySteel(GameArea area, uint id, MercenarySteelState state, int count)
+    {
+        state.Shards = count;
+        if (count == 0) area.Buffs.Clear(id, SteelShardBuff, id);
+        else area.Buffs.Set(id, new(SteelShardBuff, id, Stacks: (ushort)count, KeepInstance: true));
+    }
+
+    static int SpendMercenarySteel(GameArea area, uint id, SpawnedMonster monster, int cost)
+    {
+        if (cost <= 0 || !MercenarySteelStates.TryGetValue(monster, out var state) || state.Shards == 0) return 0;
+        int spent = Math.Min(cost, state.Shards);
+        state.Refill++;
+        SetMercenarySteel(area, id, state, state.Shards - spent);
+        return spent;
+    }
 
     sealed class SteelState
     {
@@ -263,7 +347,8 @@ public static partial class Game
             shot = shot with { ShatteringSteelAmmoHitBonus = bonus };
         }
         use = use with { Profile = profile, Payload = shot };
-        return shot.LancingSteelHits is { } series ? AimLancingSteelCluster(context, use, series) : use;
+        return shot.LancingSteelHits is { } series
+            ? AimLancingSteelCluster(context, use, series) : use;
     }
 
     static ProjectileUse AimLancingSteelCluster(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense.LancingSteelHitSeries series)

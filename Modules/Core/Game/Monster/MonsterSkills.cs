@@ -157,6 +157,8 @@ public static partial class MonsterSkills
             return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
+        if (effect is MercenaryCallOfSteel or MercenaryFrostShield)
+            return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats);
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
         if (effect == MercenaryTempestShield)
