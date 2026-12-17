@@ -202,8 +202,10 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                         case Kind.Text: column.Texts![row] = strings.Get(raw.sqlite3_column_blob(stmt, i)); break;
                         default:
                             var json = raw.sqlite3_column_blob(stmt, i);
-                            // Keep empty gem lists readable even if another row forces raw JSON storage.
-                            if (json.IsEmpty && name == "SkillGems" && column.Name == "GemVariants") json = "[]"u8;
+                            // Untouched cells must remain valid JSON during a column merge. A broken restriction
+                            // must still fail validation, unlike an unrestricted empty array or SQL NULL.
+                            if (json.IsEmpty && ValidateArtList(name, column.Name))
+                                json = column.Name == "BaseItemTypes" ? "null"u8 : "[]"u8;
                             lists[k]!.Add(row, json, strings);
                             break;
                     }
@@ -560,10 +562,11 @@ public readonly struct ClientRow(ClientTable table, int index)
     public double[] Reals(string column)
     {
         if (List(column) is not { } c) return [];
+        // Only unordered associations can drop an invalid sibling without shifting art slots.
+        bool associations = Table.Name == "SkillArtVariations" && c.Name is "GrantedEffect" or "ActiveSkill";
         if (c.ItemKind == ClientTable.Items.Json)
         {
-            // Effect associations are unordered. Dropping a bad sibling must not erase a valid art bound.
-            if (Table.Name == "SkillArtVariations" && c.Name is "GrantedEffect" or "ActiveSkill")
+            if (associations)
                 return Parse<double>(c, "a list of art links", static (ref Utf8JsonReader r) =>
                 {
                     if (r.TokenType == JsonTokenType.Number && r.TryGetInt32(out int id) && id >= 0) return id;
@@ -584,7 +587,7 @@ public readonly struct ClientRow(ClientTable table, int index)
             case ClientTable.Items.Integers: for (int i = from; i < to; i++) result[i - from] = c.ItemLongs![i]; break;
             case ClientTable.Items.Texts when to > from: throw Mismatch(column, "a list of numbers");
         }
-        return result;
+        return associations ? result.Where(id => id is >= 0 and <= int.MaxValue && id == Math.Truncate(id)).ToArray() : result;
     }
 
     /// <summary>A list column's strings (empty when null or missing).</summary>

@@ -93,6 +93,16 @@ public static class SkillArtBase
         _ => 0,
     };
 
+    // Spark keeps its shipped ceiling when names disappear, but shorter lists still bound the authored base.
+    static (int? Count, bool Failed) ArtLimit(SkillCatalog skills, int effectRow)
+    {
+        var (bound, failed) = skills.ArtVariantLimit(effectRow);
+        if (skills.EffectId(effectRow) is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark"
+            or "SparkMercenary" or "SparkMercenaryEncounter")
+            bound = Math.Min(bound ?? 20, 20);
+        return (bound, failed);
+    }
+
     static int Fallback(SkillCatalog skills, int effectRow, int value, int? count)
     {
         string? id = skills.EffectId(effectRow);
@@ -122,7 +132,7 @@ public static class SkillArtBase
         int own = authored ?? shipped.Base;
         int graft = GraftBase(id);
         if (graft > 0) return proxy ? null : offset > 0 && offset <= graft ? offset : graft;
-        var (bound, failed) = skills.ArtVariantLimit(effectRow);
+        var (bound, failed) = ArtLimit(skills, effectRow);
         int? count = failed ? 0 : bound;
         if (Reserved(id, own)) own = sunder && (count is null or 0 or > 5) ? 5 : 0;
         if (shipped.Count > 0)
@@ -175,7 +185,7 @@ public static class SkillArtBase
     {
         if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0)
         {
-            var (bound, failed) = skills.ArtVariantLimit(effectRow);
+            var (bound, failed) = ArtLimit(skills, effectRow);
             return Fallback(skills, effectRow, original, failed ? 0 : bound);
         }
         // Check the candidate through the same range and sparse-slot rules used for a worn offset.
