@@ -1672,6 +1672,7 @@ public static partial class Game
             if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 bool newlyShattered = !m.Ailments.Shattered;
+                m.HadElementalAilmentAtDeath = MonsterHasElementalAilment(m, now);
                 m.Ailments.Shatter();
                 if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
                     && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
