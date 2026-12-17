@@ -2,6 +2,53 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryBaneEffect = 10472;
+    const ushort BaneDebuffRow = 1267;
+
+    static async Task ApplyMercenaryBane(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) centre)
+    {
+        var area = player.Area;
+        double now = AreaTime(player);
+        var catalog = SkillsFor(player);
+        var own = GolemData.Skill(catalog, MercenaryBaneEffect, monster.Level).Stats;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        var effects = monster.Effects;
+        int increased = Get(Stat.SpellDamagePlusPct) + effects[Stat.SpellDamagePlusPct]
+            + Get(Stat.AreaDamagePlusPct) + effects[Stat.AreaDamagePlusPct];
+        double baseDamage = MonsterDamageSuppressed(monster, now) ? 0
+            : effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased);
+        double radius = attack.AreaRadius * effects.AreaScaleFactor;
+        var hexes = monster.Kit.Where(k => catalog.HasType(k.Effect, "Hex")
+            && k.Attack.Use is { Shape: MonsterSkillShape.Curse, BuffRow: > 0 })
+            .Select(k => k.Attack.Use!).DistinctBy(use => use.BuffRow).ToArray();
+        var targets = AreaPlayers(player).Where(target => !target.Closed && !target.LeavingArea && !target.Paused
+            && ReferenceEquals(target.Area, area) && monster.CanFight(target) && target.PlayerLife > 0
+            && !InGracePeriod(target) && Dist(centre, target.Walk.Position(now)) <= radius).ToArray();
+        await Task.WhenAll(targets.Select(target => target.PlayerUpdatesState is PlayerUpdatesState updates
+            ? AsPlayer(target, updates, () => Apply(target)) : Task.CompletedTask));
+
+        async Task Apply(Player target)
+        {
+            int applied = 0;
+            foreach (var hex in hexes)
+            {
+                if (!ReferenceEquals(target.Area, area)) return;
+                if (await ApplyPlayerDebuff(target, hex.BuffRow, id, MonsterSkills.CursePlayerStats(hex.Stats),
+                    hex.Seconds, holder: null)) applied++;
+            }
+            if (!ReferenceEquals(target.Area, area)) return;
+            double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => effects[key],
+                key => Get(key) + (key == SkillDurationModifiers.IncreasedDuration
+                    ? applied * Get(Stat.DarkRitualSkillEffectDurationPlusPctPerCurseApplied) : 0));
+            int perMinute = (int)Math.Clamp(baseDamage * DamageFactor(applied * Get(Stat.DarkRitualDamagePlusPctFinalPerCurseApplied)),
+                0, int.MaxValue);
+            if (perMinute > 0 && seconds > 0)
+                await AddPlayerDebuff(target, BaneDebuffRow, id,
+                    new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = perMinute }, seconds);
+        }
+    }
+
     static bool IsBaneEffect(string? effect) => effect is "Bane" or "BaneAltX";
 
     static bool IsBane(Player player, int effect) => IsBaneEffect(SkillsFor(player).EffectId(effect));

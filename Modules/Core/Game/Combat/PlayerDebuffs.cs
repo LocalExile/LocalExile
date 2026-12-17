@@ -385,18 +385,18 @@ public static partial class Game
         return changed;
     }
 
-    static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
+    static async Task<bool> ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
-        bool canReflect = true, bool allowLinkRedirect = true, ushort? displayStacks = null, int stackCount = 1)
+        bool canReflect = true, bool allowLinkRedirect = true, ushort? displayStacks = null, int stackCount = 1, int stackLimit = 0, MonsterSiphon? siphon = null, ushort rayStages = 0)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return false;
         double now = AreaTime(player);
-        if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
+        if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return false;
         if (FlaskMovementImmune(player, row, now)
             || row == MaimedBuffRow && PlayerAvoidsMaim(PlayerStatValues(player).GetValueOrDefault, AreaRng(player))
             || row == HinderedBuffRow && PlayerStatValues(player) is var own
                 && (own.GetValueOrDefault(Stat.YouCannotBeHindered) != 0 || own.GetValueOrDefault(Stat.ImmuneToHinder) != 0))
-            return;
+            return false;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
         if (isCurse) stats = SanitizePlayerCurseStats(row, stats);
@@ -404,17 +404,17 @@ public static partial class Game
         {
             await ApplyPlayerDebuff(linkCaster, row, caster, stats, seconds, holder: null, endsOnDeath,
                 casterIncreased, casterMore, canReflect, allowLinkRedirect: false);
-            return;
+            return false;
         }
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         if (row == WitheredBuffRow)
         {
             var recipient = PlayerStatValues(player);
-            if (recipient.GetValueOrDefault(Stat.ImmuneToWither) != 0) return;
+            if (recipient.GetValueOrDefault(Stat.ImmuneToWither) != 0) return false;
             if (holder is null)
             {
                 int duration = recipient.GetValueOrDefault(Stat.SelfWitherDurationPlusPct);
-                if (duration <= -100) return;
+                if (duration <= -100) return false;
                 seconds *= 1 + duration / 100d;
             }
             int effect = recipient.GetValueOrDefault(Stat.WitheredEffectOnSelfPlusPct);
@@ -447,7 +447,7 @@ public static partial class Game
             || row == SilencePlayerBuffRow && defence.GetValueOrDefault(Stat.CannotBeCursedWithSilence) != 0
             || isCurse && (PlayerRejectsCurse(player, now, defence)
                 || row == SilencePlayerBuffRow && PlayerUnaffectedByCurse(player, defence.GetValueOrDefault, row))))
-            return;
+            return false;
         if (exposure && defence?.GetValueOrDefault(Stat.ExposureEffectPlusPct) is int exposureEffect and not 0)
         {
             long scale = Math.Max(0L, 100L + exposureEffect);
@@ -458,7 +458,7 @@ public static partial class Game
         {
             // Scale once on the final recipient, including redirected and reflected hexes.
             int duration = defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct);
-            if (duration <= -100) return;
+            if (duration <= -100) return false;
             seconds *= 1 + duration / 100d;
         }
         // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
@@ -504,23 +504,23 @@ public static partial class Game
                     held.AppliedSelfEffect = appliedSelfEffect;
                     held.AppliedSelfFinalEffect = appliedSelfFinalEffect;
                 }
-                return;
+                return false;
             }
             replaced.Add(held);
             set.Active.Remove(held);
         }
         else if (row is ChilledGroundBuff or ShockedGroundBuff
             && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
-            && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return;
+            && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return false;
         foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray()) { replaced.Add(expired); set.Active.Remove(expired); }
         int toAdd = 1;
         if (row != 0 && info is { Stacks: true })
         {
             toAdd = holder is null ? Math.Max(1, info.Limit > 0 ? Math.Min(stackCount, info.Limit) : stackCount) : 1;
             var same = set.Active.Where(d => d.Row == row && d.Holder is null).ToList();
-            if (holder is null && info.Limit > 0 && same.Count + toAdd > info.Limit)
+            if (holder is null && limit > 0 && same.Count + toAdd > limit)
             {
-                int evict = same.Count + toAdd - info.Limit;
+                int evict = same.Count + toAdd - limit;
                 foreach (var oldest in same.OrderBy(d => d.Until).Take(evict))
                 {
                     replaced.Add(oldest);
@@ -548,7 +548,7 @@ public static partial class Game
                             foreach (var old in replaced) ClearPlayerDebuff(player, old);
                             await RefreshDebuffedPlayer(player);
                         }
-                        return;
+                        return false;
                     }
                 }
                 for (int i = set.Active.Count - 1; i >= 0; i--)
@@ -594,6 +594,7 @@ public static partial class Game
                 ExpiryRate = expiryRate,
                 Count = displayStacks ?? stacks ?? 1,
                 RawCurseStats = rawCurseStats,
+                Siphon = siphon, RayStages = rayStages,
                 RawHinderStats = row == HinderedBuffRow ? stats : null,
                 CurseCasterIncreased = casterIncreased,
                 CurseCasterMore = casterMore,
@@ -603,15 +604,16 @@ public static partial class Game
             // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several from one caster).
             // Curses and exposures never stack across sources: RefreshDebuffedPlayer presents only the strongest active
             // instance per row.
-            if (row != 0 && !isCurse && !exposure)
+            if (row is not (0 or BlightBuffRow) && !isCurse && !exposure)
             {
                 var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
-                player.Area.Buffs.Set(player.Id, (displayStacks ?? stacks) is { } count ? buff with { Stacks = count } : buff);
+                player.Area.Buffs.Set(player.Id, (rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count ? buff with { Stacks = count } : buff);
             }
         }
         if (row != 0)
             Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}{info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
         await RefreshDebuffedPlayer(player);
+        return true;
     }
 
     sealed record ChannelCurseRemoval(int Generation, double At);
@@ -793,7 +795,7 @@ public static partial class Game
 
     static void ClearPlayerDebuff(Player player, PlayerDebuff debuff)
     {
-        if (debuff.Row != 0 && !IsPlayerCurseRow(debuff.Row) && !IsPlayerExposureRow(debuff.Row))
+        if (debuff.Row is not (0 or BlightBuffRow) && !IsPlayerCurseRow(debuff.Row) && !IsPlayerExposureRow(debuff.Row))
             player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
     }
 

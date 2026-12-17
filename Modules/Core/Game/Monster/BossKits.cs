@@ -1315,6 +1315,9 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == MercenaryBaneEffect)
+            return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
         if (effect == MercenaryFlameblastEffect)
         {
             int stages = Math.Max(1, Get(Stat.FlameblastMaximumStages));
