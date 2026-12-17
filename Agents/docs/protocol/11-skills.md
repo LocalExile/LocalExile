@@ -4375,8 +4375,10 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   (`endurance_charge_duration_+%`, `base_frenzy_charge_duration_+%`, `power_charge_duration_+%`) +
   `frenzy_charge_duration_+%_per_frenzy_charge` × the Frenzy Charges after the gain) × (1 +
   `power_charge_duration_+%_final`), floored to milliseconds. Gaining a charge restarts the duration of every charge of
-  its type, also at the maximum, where none is added, and all charges of a type expire together (poewiki). The maximum
-  is `ChargePanelStats`' (3 from Character.ot plus `max_*_charges`, the combined power-and-endurance
+  its type, also at the maximum, where none is added, and all charges of a type expire together (poewiki). A grant can
+  name its own duration (`ChargeEvent.Grant.DurationMs`): its charges last that long from the grant instead of the
+  character's duration, while the cached limits and other grants keep the character's duration; zero or less gains
+  nothing. The maximum is `ChargePanelStats`' (3 from Character.ot plus `max_*_charges`, the combined power-and-endurance
   mod and `maximum_frenzy_power_endurance_charges`; verified on the native Charges tab with all three
   baseline rows at `0 / 3`); the minimum is `base_minimum_*_charges` +
   `minimum_frenzy_power_endurance_charges`, at most the maximum, and is always held; a gain adds on top of what the
@@ -4419,9 +4421,10 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   `chance_%_to_gain_brine_charge_instead_of_endurance_charge` once for the whole gain (multi-charge gains such as
   Enduring Cry grant either all Brine Charges or all Endurance Charges, never a mix; "up to maximum" gains such as
   Replica Farrul's Fur or Unflinching grant the missing Endurance Charges, at least one). Held charges live in
-  `Charges.State.Brine` beside Endurance Charges, with the same maximum and duration and no minimum. A Brine Charge gain
-  is not an Endurance Charge gain ("recently", sharing, "on reaching maximum"). Each charge held adds the two
-  `PanelStatDefaults` coefficients to `physical_damage_%_to_add_as_cold` and `physical_damage_%_to_add_as_lightning`.
+  `Charges.State.Brine` beside Endurance Charges, with the same maximum and the duration of the gain they replace and
+  no minimum. A Brine Charge gain is not an Endurance Charge gain ("recently", sharing, "on reaching maximum"). Each
+  charge held adds the two `PanelStatDefaults` coefficients to `physical_damage_%_to_add_as_cold` and
+  `physical_damage_%_to_add_as_lightning`.
   None are gained while Endurance Charges are Brutal Charges. Stats: `current_brine_charges` and
   `virtual_maximum_brine_charges` (BuffDefinitions 30 `Current_StatsKey` / `Maximum_StatsKey`; 3.29
   `CharacterPanelStats` has no Brine Charge rows); HUD: BuffDefinitions 30 `brine_charge`. Rules: ReminderText 445 and
