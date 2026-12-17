@@ -45,8 +45,9 @@ public static partial class Game
                     CharacterPlayerStats(Player).GetValueOrDefault, Own, DurationKinds(Player, gem.Effect));
                 if (duration <= 0) return;
 
+                int reach = MeleeSkillReach(Player, weapon, gem.Effect, source.Stats);
                 var direction = Vector(aim) - Vector(from);
-                var at = RoundCell(Vector(from) + direction.Unit * Math.Min(direction.Length, WeaponFor(Player).Range));
+                var at = RoundCell(Vector(from) + direction.Unit * Math.Min(direction.Length, reach));
                 if (!Player.Layout.WalkableFor(at.X, at.Y, 0) || !MeleeArcSight(Player, from, at)) at = from;
                 var captured = CaptureGemProjectile(Player, this, gem.Id, gem, aim, critical, weaponHand: null,
                     sequence: sequence, sacrifice: sacrifice, from: at, capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore);
