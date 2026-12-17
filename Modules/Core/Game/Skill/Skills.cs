@@ -1841,6 +1841,22 @@ public static partial class Game
             WeaponIdentity.Allows(allowed, hand?.Type?.ClassRow ?? emptyClass,
                 hand is { } held && WeaponIdentity.AllOneHandMelee(held.Item, ItemsFor(player).Mods));
         var main = ActiveMainHand(player);
+        if (effectId == "DualStrikeAltX")
+        {
+            var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
+            var mainClass = main?.Type?.Class;
+            var offClass = off?.Type?.Class;
+            if (WeaponIdentity.OneHandMelee(mainClass) && WeaponIdentity.OneHandMelee(offClass)
+                && Fits(main, null) && Fits(off, null))
+            {
+                var mods = ItemsFor(player).Mods;
+                bool allOneHandMelee = WeaponIdentity.AllOneHandMelee(main!.Value.Item, mods)
+                    || WeaponIdentity.AllOneHandMelee(off!.Value.Item, mods);
+                if (WeaponIdentity.WieldingDifferentTypes(WeaponTypeStats.Of(mainClass), WeaponTypeStats.Of(offClass), allOneHandMelee))
+                    return null;
+            }
+            return "Dual Strike of Ambidexterity requires two different one-handed melee weapon types";
+        }
         if (IsSwordstorm(effectId))
         {
             var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
