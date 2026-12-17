@@ -3988,6 +3988,15 @@ public static partial class Game
                 if (MonsterActionCurrent(player, id, m, action))
                     ProjectilesFor(player).ReleaseHostileStormOrb(id, m, a, areaAim);
             }
+            return false;
+        }
+        if (a.Effect == MercenaryArtilleryBallista && a.Proxy)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseMercenaryArtilleryBallista(player, id, m, a, beamOrigin, areaAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryToxicRain)
         {
             using (ProjectileMutation(player))
