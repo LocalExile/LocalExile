@@ -1371,6 +1371,11 @@ public static class BossKits
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
                 AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
+        if (effect == MercenaryLacerate)
+        {
+            double radius = SkillArea.Radius(LacerateWaves.BaseRadius, Get, spell: false);
+            return attack with { AreaRadius = radius, Range = radius, Projectile = null };
+        }
         if (effect == MercenaryBladestorm)
         {
             double reach = SkillArea.Radius(SkillArea.BaseRadius("Bladestorm", Get), Get, spell: false);

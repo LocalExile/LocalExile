@@ -3749,6 +3749,11 @@ public static partial class Game
             await Tendrils(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
+        if (a.Effect == MercenaryLacerate)
+        {
+            await RunMercenaryLacerate(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);

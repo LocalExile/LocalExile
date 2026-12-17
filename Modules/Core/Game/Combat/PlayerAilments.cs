@@ -500,7 +500,7 @@ public static partial class Game
     static void ApplyMonsterDamagingAilmentsLocked(Player player, uint source, SpawnedMonster m,
         DamagePacket hit, bool blocked, double now, bool attack, IReadOnlyDictionary<uint, int>? prepared,
         int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds,
-        Func<uint, int>? skillStats = null, bool spell = false, bool melee = false)
+        Func<uint, int>? skillStats = null, bool spell = false, bool melee = false, int skillBleedChance = 0)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         var effects = m.Effects;
@@ -523,7 +523,7 @@ public static partial class Game
         bool alwaysBleed = skillAlwaysBleeds || Source(Stat.GlobalBleedOnHit) != 0
             || attack && cursed && Source(Stat.AttacksCauseBleedingVsCursedEnemies) != 0;
         int bleedChance = Math.Max(alwaysBleed ? 100 : 0, attack ? Source(Stat.BleedOnHitWithAttacksPct) : 0);
-        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + Player(Stat.ReceiveBleedingChancePctWhenHitByAttack)
+        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + skillBleedChance + Player(Stat.ReceiveBleedingChancePctWhenHitByAttack)
             + (melee ? Source(Stat.BleedOnMeleeAttackChancePct) : 0)
             + (critical ? Source(Stat.BleedOnCritPctWithAttacks) : 0)
             + (cursed ? 25L * Source(Stat.AttacksChanceToBleed25PctVsCursedEnemies) : 0));
@@ -636,7 +636,7 @@ public static partial class Game
             double seconds = MonsterPoisons.BaseSeconds(Source) * durationMultiplier / speed
                 * (skillPoisonSeconds > 0 ? skillPoisonSeconds / Ailments.PoisonDurationSeconds : 1)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
-            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
+            if (player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
                 * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source, reflected: false,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player),
                 sourceCategory: m.Hostile ? m.Variety?.Category : null);
