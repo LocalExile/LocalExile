@@ -569,6 +569,7 @@ public sealed partial class UniqueCatalog
             CreationVariant = selected.Name,
             BaseTypeId = selected.BaseTypeId ?? definition.BaseTypeId,
             Mods = [.. definition.Mods.Where(id => !variantMods.Contains(id)), .. selected.Mods],
+            RollGroups = definition.RollGroups?.Where(g => g.Variant is null || g.Variant == selected.Name).ToArray(),
         };
     }
 

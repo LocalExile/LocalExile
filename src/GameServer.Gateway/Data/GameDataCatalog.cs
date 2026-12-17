@@ -134,7 +134,8 @@ public static class GameDataCatalog
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => Text(o, "mod"))],
                     IntOrNull(g, "high_level"), IntOrNull(g, "high_level_count"),
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)])
-                    { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit })] : null,
+                    { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit,
+                        Variant = g.GetValueOrDefault("variant") as string })] : null,
                 jewelLimit) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
                     RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
                     VisualIdentityId = identities.GetValueOrDefault(identityKey),

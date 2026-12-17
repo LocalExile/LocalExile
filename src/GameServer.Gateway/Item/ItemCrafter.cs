@@ -142,6 +142,8 @@ public static class ItemCrafter
             {
                 foreach (var (selectable, resolved) in uniques.Selectable(definition))
                 {
+                    // A unique whose roll groups name a variant has pools that depend on it; the named entries cover it.
+                    if (resolved.CreationVariant is null && resolved.RollGroups?.Any(g => g.Variant is not null) == true) continue;
                     var templateRandom = new Random(0);
                     var resolvedForTemplate = uniques.ResolveVariant(resolved, templateRandom);
                     var template = uniques.Create(resolvedForTemplate, templateRandom);
