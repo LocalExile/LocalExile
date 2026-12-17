@@ -5347,9 +5347,7 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
-        bool hasCurrentEs = (hadShield ?? player.EnergyShield.Current > 0)
-            && Get(Stat.KeystoneEldritchBattery) == 0
-            && Get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        bool hasCurrentEs = hadShield ?? player.EnergyShield.Current > 0;
         int extraAvoidStun = Get(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
             && player.RecentEvents.Happened(StatConditions.KilledEnemy, now) ? killAvoid : 0;
         var hit = new PlayerHitRecovery.HitContext(Melee: melee, PhysicalShare: physicalOnly ? 1 : 0,

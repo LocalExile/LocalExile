@@ -6242,9 +6242,7 @@ public static partial class Game
         if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
-        bool hadEnergyShield = player.EnergyShield.Current > 0
-            && StatOf(Stat.KeystoneEldritchBattery) == 0
-            && StatOf(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
@@ -6635,7 +6633,7 @@ public static partial class Game
             : PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee: hit.Melee,
                 stunDurationIncrease: stunDurationIncrease);
         double roll = seconds > 0 ? AreaRng(player).NextDouble() * 100 : 100;
-        double recoveryChance = hit.HasCurrentEnergyShield ? chance * .5 : chance;
+        double recoveryChance = PlayerHitRecovery.ShieldAvoidsStun(hit, Get) ? chance * .5 : chance;
         if (seconds <= 0 || roll >= chance || player.Closed || player.PlayerLife == 0)
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
         if (roll >= recoveryChance)
