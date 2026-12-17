@@ -58,9 +58,9 @@ uses the `KitavaDestroySign` basic action. The heart is a separate target with g
 The player's `SinPickup` action (`ActionTypes` 1251, `0x1412bd2e0`) runs two
 clips at speed 1.0: `Knockdown` (`knock_down_01` / `knocked_down_01`, 600 ms on Str/Int/DexInt and 666 ms on the other
 four rigs) followed by `DodgeBack` (`pick_up_Sin_01`, 5666 ms, contact at 5466 ms) with attached `Metadata/NPC/Act5/Sin.ao`
-`pick_up_Swordsman_01` (swoop, `SinPCRescue` voice, wings) on the local player and `DodgeForward` (`knock_down_idle_01`)
-on party peers; `0x00cb` (`altClear`, 0.25 s) starts at contact so full black and `0x01b7` land at clip end while
-hiding the post-clip `Idle` blend before the 1.5 s fade-in at `LandingZone`.
+`pick_up_Swordsman_01` (swoop, `SinPCRescue` voice, wings) on the local player and `DodgeForward` (`knock_down_idle_01`
+/ `knocked_down_idle_01`) on party peers; `0x00cb` (`altClear`, 0.25 s) starts at contact so full black and `0x01b7` land
+at clip end while hiding the post-clip `Idle` blend before the 1.5 s fade-in at `LandingZone`.
 The first change occurs at 90% life, the heart appears at 75% and 60%, and the fight ends at 50%.
 The client draws `UniqueBossFrameImmuneOverlay` at
 `cannot_drop_below_%_life`. Clearing `virtual_is_hidden_monster` resets it before the next hit.
