@@ -62,6 +62,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterMarkersOnUnload();
         Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
+        Rules.RemoveMonsterAegisOnUnload();
+        MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         global::HunterCitadel.CleanupOnUnload();

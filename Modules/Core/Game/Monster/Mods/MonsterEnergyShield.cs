@@ -344,6 +344,8 @@ public static partial class Game
         TimedWitherResistances.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);
+        ClearMonsterAegisLocked(area, id, m);
+        MonsterSkills.ClearMonsterBuffsLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);

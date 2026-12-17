@@ -51,9 +51,8 @@ public static partial class Game
         const string burningArrow = "Metadata/Projectiles/VaalBurningArrow";
         definitions[VaalBurningArrowEffect] = SkillProjectileDefinition(VaalBurningArrowEffect, burningArrow,
             SkillProjectileParameters(VaalBurningArrowEffect, burningArrow));
-        const string causticArrow = "Metadata/Projectiles/VaalCausticArrow";
-        definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, causticArrow,
-            SkillProjectileParameters(VaalCausticArrowEffect, causticArrow));
+        definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, VaalCausticArrowProjectile,
+            SkillProjectileParameters(VaalCausticArrowEffect, VaalCausticArrowProjectile));
         const string galvanicArrow = "Metadata/Projectiles/ShrapnelShot";
         const string normalGalvanicArrow = "Metadata/Projectiles/ShrapnelShotSpecificRange";
         definitions["GalvanicArrow"] = SkillProjectileDefinition("GalvanicArrow", normalGalvanicArrow,

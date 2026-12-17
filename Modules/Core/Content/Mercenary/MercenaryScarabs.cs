@@ -136,7 +136,7 @@ public sealed partial class MercenaryModule
                     ? MercenaryEquipment.DuelEffects(pick.Build, area.Level, AreaLevelOf(player), equipment, difficulty, stats)
                     : MercenaryEquipment.Effects(equipment, difficulty, stats, area.Level));
             var kit = MercenaryActorSkills.RemapKit(
-                KitOf(player, variety, pick.Build, area.Level, area.Seed, wildIdentity.Skills, stats) ?? [],
+                KitOf(player, variety, pick.Build, area.Level, area.Seed, equipment, wildIdentity.Skills, stats) ?? [],
                 wildIdentity.Skills, encounter: true);
             var actorSkills = MercenaryActorSkills.Build(player, variety, area.Level, wildIdentity.Skills, encounter: true,
                 kit, effects.Effects);
@@ -153,6 +153,13 @@ public sealed partial class MercenaryModule
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
                     instanceOwned: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
+                    owned: kit.Count > 0
+                        ? (_, body) =>
+                        {
+                            if (body.Mods.Effects.Ids.Count > 0)
+                                body.SetKit(BossKits.ScaleOwnedKit(kit, body.Mods.Effects, area.Level));
+                        }
+                        : null,
                     ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), ownedKit: kit.Count > 0 ? kit : null,
                     shape: o => o with
                     {
@@ -199,19 +206,20 @@ public sealed partial class MercenaryModule
         // rolled actor records (0x8080+ slots, inline support stats, PortalOut, id & 0xffff seed) after area vacate/re-entry.
         if (run.Body != 0 && player.Area.Monsters.TryGetValue(run.Body, out var mainBody) && !mainBody.Dead
             && MercenaryTables.ClassOf(run.Class) is { } mainClass && MercenaryTables.BuildOf(run.Build) is { } mainBuild)
-            await RestoreRolledActorSkills(player, run.Body, mainBody, mainClass, mainBuild, run.Level, run.Seed, run.Skills);
+            await RestoreRolledActorSkills(player, run.Body, mainBody, mainClass, mainBuild, run.Level, run.Seed, run.Equipment, run.Skills);
         foreach (var wild in run.Wilds)
         {
             if (wild.Paid || wild.Body == 0 || !player.Area.Monsters.TryGetValue(wild.Body, out var wildBody) || wildBody.Dead) continue;
             if (MercenaryTables.ClassOf(wild.Class) is not { } wKind || MercenaryTables.BuildOf(wild.Build) is not { } wBuild) continue;
-            await RestoreRolledActorSkills(player, wild.Body, wildBody, wKind, wBuild, run.Level, run.Seed, wild.Skills);
+            await RestoreRolledActorSkills(player, wild.Body, wildBody, wKind, wBuild, run.Level, run.Seed, wild.Equipment, wild.Skills);
         }
         Save(player, run);
     }
 
     static async Task RestoreRolledActorSkills(Player player, uint id, SpawnedMonster body, MercenaryTables.Class kind,
-        MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
+        MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
     {
+        equipment ??= [];
         if (rolledSkills.Count == 0 || body.Variety is not { } variety) return;
         var world = player.Instance.World;
         bool hasOrigin = world.MonsterOrigins.TryGetValue(id, out var origin);
@@ -225,7 +233,7 @@ public sealed partial class MercenaryModule
 
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         var kit = MercenaryActorSkills.RemapKit(
-            KitOf(player, variety, build, level, seed, rolledSkills, mapStats) ?? [], rolledSkills, encounter: true);
+            KitOf(player, variety, build, level, seed, equipment, rolledSkills, mapStats, body.Mods.Effects) ?? [], rolledSkills, encounter: true);
         var actorSkills = WithPortalOut(player, variety, level,
             MercenaryActorSkills.Build(player, variety, level, rolledSkills, encounter: true, kit, body.Mods.Effects)) ?? [];
         if (actorSkills.Count == 0) return;

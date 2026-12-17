@@ -391,8 +391,7 @@ public static partial class Game
                 if (grounds is { Count: > 0 })
                     foreach (var ground in grounds)
                     {
-                        double dx = (double)at.X - ground.At.X, dy = (double)at.Y - ground.At.Y;
-                        if (dx * dx + dy * dy > ground.Radius * ground.Radius) continue;
+                        if (!ground.Covers(at)) continue;
                         received |= MonsterAuraFlags.Consecrated;
                         break;
                     }
@@ -701,7 +700,11 @@ public static partial class Game
     const int ConsecratedGroundRegen = 120;
     static readonly IReadOnlyDictionary<uint, int> MonsterConsecratedGroundStats =
         new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = ConsecratedGroundRegen };
-    readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius);
+    readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius)
+
+    {
+        public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
+    }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)

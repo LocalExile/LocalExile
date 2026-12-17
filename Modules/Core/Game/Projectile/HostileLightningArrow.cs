@@ -34,7 +34,7 @@ public static partial class Game
                 session.Runtime.RepeatContact(contact.Projectile, actor, "hostile-lightning-arrow");
             else if (target.Peer is { } peer)
             {
-                var attack = HostileContactAttack(shot, contact, shot.ContactMultiplier(contact));
+                var attack = HostileContactAttack(peer, shot, contact, shot.ContactMultiplier(contact));
                 session.Enqueue(() => ArenaHazards.Hit(peer, shot.MonsterId, shot.Monster, attack,
                     point => (ProjectileSession.Vector(point) - centre).Length <= radius,
                     () => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
