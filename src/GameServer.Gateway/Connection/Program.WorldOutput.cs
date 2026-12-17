@@ -119,8 +119,20 @@ public partial class Program
             // A message that is not about an object (a death screen, a window) is the sender's own; what a player's view
             // makes (ViewOf) is that player's alone.
             var view = ViewOf.Value;
+            bool traceLockstep = ConnectionPerformance.TraceLockstep;
             foreach (var record in batch.Records)
-                delta.Add(new(record.Object?.Id ?? 0, record.CopyBytes(), record.Log,
+            {
+                byte[]? bytes = null;
+                if (traceLockstep)
+                {
+                    bytes = record.CopyBytes();
+                    if (bytes.Length >= 6
+                        && (ushort)(bytes[0] << 8 | bytes[1]) is InstanceProtocol.ActionStartedId
+                            or InstanceProtocol.ActionTargetId or InstanceProtocol.TeleportId or 0x01ae
+                        && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
+                        player.Connection.Performance.LockstepResponse((ushort)(bytes[0] << 8 | bytes[1]));
+                }
+                delta.Add(new(record.Object?.Id ?? 0, bytes ?? record.CopyBytes(), record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {
                         OutputRecord.RecordKind.Immediate => AreaDelta.Kind.Message,
@@ -129,6 +141,7 @@ public partial class Program
                         _ => AreaDelta.Kind.World,
                     }, Only: record.Kind == OutputRecord.RecordKind.Immediate ? player
                         : view ?? (record.Object is { } target ? delta.ViewerOf(target.Id, player) : null)));
+            }
             admitted = true;
             admission.Finish(true);
             return true;
@@ -233,8 +246,11 @@ public partial class Program
             // and coalesced ackIndex (N - 1), computed atomically with HNC under WireGates to guarantee strict FIFO order.
             long slowTickReadAt = 0;
             DeferredPong? trailingPong = null;
+            // Measure the reported server delay after the frame's records are built, as late as the pong's own write
+            // path allows: the client subtracts serverDelay from its tick RTT, so an earlier stamp under-reports it.
+            long pongAt = Stopwatch.GetTimestamp();
             if (player.Connection.Inbox is { } inbox && wire.Hnc is { } hnc
-                && inbox.TryTakeFramePongCount(writing, FrameMs, out ushort serverDelayMs, out int tickCount, out long tickReadAt))
+                && inbox.TryTakeFramePongCount(pongAt, FrameMs, out ushort serverDelayMs, out int tickCount, out long tickReadAt))
             {
                 trailingPong = new DeferredPong(hnc, inbox, serverDelayMs, tickCount);
                 bytes += PongPacketLength;

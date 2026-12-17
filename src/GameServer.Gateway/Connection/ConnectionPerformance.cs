@@ -5,7 +5,7 @@ using System.Text;
 public enum LatencyPhase
 {
     InputQueue, Handler, SendWait, SendHold, WireWait, WireHold, SocketWrite,
-    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, PongWait, Count,
+    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, PongWait, LockstepResponse, Count,
 }
 
 /// <summary>Monotonic server timings, independent of the client's tick/latency display. No account/character tags.</summary>
@@ -23,6 +23,25 @@ public sealed class ConnectionPerformance
     /// trace per empty send, a thread-time read per message).</summary>
     public static readonly bool LagProbe =
         (Environment.GetEnvironmentVariable("Game_TRACE") ?? "").Contains("lag", StringComparison.OrdinalIgnoreCase);   // Game_TRACE=latency (or Game_LATENCY_METRICS=1)
+    /// <summary>Whether a lockstep request's arrival is held for <see cref="LatencyPhase.LockstepResponse"/>: with the lag
+    /// probe or the verbose latency trace only, so an ordinary server pays one static check, no timestamp or allocation.</summary>
+    public static readonly bool TraceLockstep = LagProbe || Verbose;
+    long lockstepRequestReadAt;
+
+    /// <summary>Remembers when the batch carrying a lockstep request was read (Game_TRACE=lag/latency only).</summary>
+    public void LockstepRequest(long readAt)
+    {
+        if (TraceLockstep && readAt != 0) Volatile.Write(ref lockstepRequestReadAt, readAt);
+    }
+
+    /// <summary>Records the wait from the latest lockstep request's read time to the action record's queue time
+    /// (S→C 0x1ab/0x1ad/0x1ae/0x1b7 for this player). Off the probe, this does nothing.</summary>
+    public void LockstepResponse(ushort id)
+    {
+        if (!TraceLockstep) return;
+        long readAt = Interlocked.Exchange(ref lockstepRequestReadAt, 0);
+        if (readAt != 0) Elapsed(LatencyPhase.LockstepResponse, readAt, MessageIds[id] ??= $"0x{id:x4}");
+    }
     readonly Sample[] samples = Enumerable.Range(0, (int)LatencyPhase.Count).Select(_ => new Sample()).ToArray();
     long reportedAt = Stopwatch.GetTimestamp();
     int pendingBatches;
@@ -89,6 +108,20 @@ public sealed class ConnectionPerformance
         var sample = samples[(int)phase];
         return new(Volatile.Read(ref sample.Count), Volatile.Read(ref sample.Total) * 1000.0 / Stopwatch.Frequency,
             Volatile.Read(ref sample.Maximum) * 1000.0 / Stopwatch.Frequency);
+    }
+
+    /// <summary>Clears the per-connection phase totals and maxima (a benchmark's measured window starts fresh).</summary>
+    public void Reset()
+    {
+        foreach (var sample in samples)
+        {
+            Interlocked.Exchange(ref sample.Count, 0);
+            Interlocked.Exchange(ref sample.Total, 0);
+            Interlocked.Exchange(ref sample.Maximum, 0);
+            Interlocked.Exchange(ref sample.IntervalMaximum, 0);
+        }
+        Interlocked.Exchange(ref pendingBatches, 0);
+        Volatile.Write(ref lockstepRequestReadAt, 0);
     }
 
     public void SurroundAllocation(long bytes) => Allocations.Record(Math.Max(0, bytes));

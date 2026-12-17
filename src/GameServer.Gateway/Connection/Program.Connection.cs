@@ -743,6 +743,13 @@ public partial class Program
     {
         string remote = player.Connection.Session.Remote;
         ActingPlayer.Value = player;
+        if (ConnectionPerformance.TraceLockstep)
+            foreach (var (id, _) in batch.Messages)
+                if (InstanceProtocol.IsLockstepRequest(id))
+                {
+                    player.Connection.Performance.LockstepRequest(batch.ReadAt);
+                    break;
+                }
         long start = Stopwatch.GetTimestamp();
         try { await Logic.OnClientMessages(batch.Messages, batch.Unknown, player, batch.ReadAt); }
         catch (Exception ex)
@@ -1228,8 +1235,28 @@ public partial class Program
     // A tick's answer (0x1c) only reports that the server is there: it needs no game state, so it takes the wire alone
     // and goes out between two other packets instead of waiting behind their state callbacks (combat, Rage, stats).
     public static Task SendPong(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes) => Write(stream, ciphers, bytes);
-    /// <summary>A reply written at once, outside the send gate's order (the lockstep probe's AFK request).</summary>
-    public static Task SendPong(Player player, byte[] bytes) => Write(player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes);
+    /// <summary>A reply written at once, outside the send gate's order (the lockstep probe's AFK request). The frame
+    /// pass calls this from WorldFrameEnded: keep its socket wait off the area's frame thread, so a client whose send
+    /// buffer is full cannot hold the frame end and every action echo behind the probe. The wire gate still orders it
+    /// against the frame's writes.</summary>
+    public static Task SendPong(Player player, byte[] bytes)
+    {
+        var session = player.Connection.Session;
+        if (session.Stream is null || session.Ciphers is null) return Task.CompletedTask;
+        var (stream, ciphers) = (session.Stream, session.Ciphers);
+        ThreadPool.UnsafeQueueUserWorkItem(static state =>
+        {
+            var (stream, ciphers, bytes) = state;
+            _ = WriteInBackground(stream, ciphers, bytes);
+        }, (stream, ciphers, bytes), preferLocal: false);
+        return Task.CompletedTask;
+    }
+
+    static async Task WriteInBackground(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes)
+    {
+        try { await Write(stream, ciphers, bytes).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+    }
 
     // Serializes ackIndex, HncSender.NextIdleU32() (unsynchronized Salsa20 state), encryption, and socket write under
     // WireGates so deferred ticks and frame-synced Pongs never race on HNC state or transmit out of order.
