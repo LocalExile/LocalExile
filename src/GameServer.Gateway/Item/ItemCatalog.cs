@@ -1139,13 +1139,17 @@ public sealed class ItemCatalog
         DropSockets(type, level, random, quality: 0, noWhite: false);
 
     public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random,
-        byte quality, bool noWhite)
+        byte quality, bool noWhite) =>
+        DropSockets(type, level, random, quality, noWhite, ignoreLevelSocketLimit: false);
+
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random,
+        byte quality, bool noWhite, bool ignoreLevelSocketLimit)
     {
         if (!type.Components.Contains("Sockets") || ResonatorSockets(type) > 0 || type.Id == AbyssJewels.StygianVise || type.HasOneSocket)
             return DefaultSockets(type, level, quality, random, noWhite);
         int capacity = Math.Min(SystemSettings.Default.SocketMax(type.Class), DropSocketCounts.Length);
         int total = 0, maximum = 0;
-        while (maximum < capacity && DropSocketCounts[maximum].Level <= level)
+        while (maximum < capacity && (ignoreLevelSocketLimit || DropSocketCounts[maximum].Level <= level))
         {
             var entry = DropSocketCounts[maximum++];
             total += capacity == 4 ? entry.FourSocketWeight : entry.Weight;

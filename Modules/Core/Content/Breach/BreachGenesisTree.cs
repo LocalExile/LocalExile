@@ -1057,7 +1057,8 @@ public static partial class BreachGenesisTree
             if (PickEquipmentBase(catalog, ilvl, stats, jewelEnabled, rng) is not { } baseType) continue;
 
             // Lucky socket & link rolls on weapons and armour.
-            var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
+            var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng,
+                ignoreLevelSocketLimit: true);
             byte quality = randomQuality && baseType.Components.Contains("Quality")
                 ? (byte)rng.Next(1, 31)
                 : (byte)0;
@@ -1680,7 +1681,7 @@ public static partial class BreachGenesisTree
     // ---- Shared item rolling utilities ----
 
     static (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) RollLuckySockets(
-        ItemCatalog catalog, ItemCatalog.BaseType baseType, int ilvl, int extraRolls, Random rng)
+        ItemCatalog catalog, ItemCatalog.BaseType baseType, int ilvl, int extraRolls, Random rng, bool ignoreLevelSocketLimit = false)
     {
         var best = catalog.DropSockets(baseType, ilvl, rng);
         if (extraRolls <= 0 || best.Sockets.Count == 0) return best;
@@ -1692,7 +1693,7 @@ public static partial class BreachGenesisTree
         int tries = Math.Clamp(extraRolls, 1, 80);
         for (int i = 0; i < tries; i++)
         {
-            var next = catalog.DropSockets(baseType, ilvl, rng);
+            var next = catalog.DropSockets(baseType, ilvl, rng, quality: 0, noWhite: false, ignoreLevelSocketLimit: ignoreLevelSocketLimit);
             int score = SocketScore(next.Sockets, next.Links);
             if (score > bestScore) { bestScore = score; best = next; }
         }
