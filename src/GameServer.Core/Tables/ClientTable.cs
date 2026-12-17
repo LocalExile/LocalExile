@@ -200,7 +200,12 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                         case Kind.Integer or Kind.Boolean: column.SetInteger(row, raw.sqlite3_column_int64(stmt, i)); break;
                         case Kind.Real: column.Reals![row] = raw.sqlite3_column_double(stmt, i); break;
                         case Kind.Text: column.Texts![row] = strings.Get(raw.sqlite3_column_blob(stmt, i)); break;
-                        default: lists[k]!.Add(row, raw.sqlite3_column_blob(stmt, i), strings); break;
+                        default:
+                            var json = raw.sqlite3_column_blob(stmt, i);
+                            // Keep empty gem lists readable even if another row forces raw JSON storage.
+                            if (json.IsEmpty && name == "SkillGems" && column.Name == "GemVariants") json = "[]"u8;
+                            lists[k]!.Add(row, json, strings);
+                            break;
                     }
                 }
                 row++;
