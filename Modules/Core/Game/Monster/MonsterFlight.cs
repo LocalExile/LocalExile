@@ -148,8 +148,15 @@ public static partial class Game
                 stancePending = output.StancePending;
                 elevationPending = output.ElevationPending;
             }
-            if (stancePending) await Publish(isStance: true);
-            if (elevationPending) await Publish(isStance: false);
+            try
+            {
+                if (stancePending) await Publish(isStance: true);
+            }
+            finally
+            {
+                // A failed stance write must not strand healthy viewers at the old height.
+                if (elevationPending) await Publish(isStance: false);
+            }
 
             async Task Publish(bool isStance)
             {

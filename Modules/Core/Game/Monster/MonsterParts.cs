@@ -139,11 +139,14 @@ public static partial class Game
             created = await SendMonsterUpdate(player, area, instance, id, async viewer =>
             {
                 bool unframed = !viewer.Connection.WorldOutput.Started && !viewer.Connection.LockstepClient;
+                // A predictive batch can run its gate after this call returns without admission.
+                bool abandoned = false;
                 bool sent = await SendWorldCreate(viewer, id,
                     () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                     log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-                    still: () => !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
+                    still: () => !abandoned && !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
                     wake: true, awaitBirth: false);
+                abandoned = !sent;
                 if (sent && unframed) (direct ??= []).Add(new(viewer));
                 return sent;
             });

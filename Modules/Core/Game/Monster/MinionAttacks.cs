@@ -163,10 +163,12 @@ public static partial class Game
         var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
         double nearestPick = double.MaxValue;
+        bool chooseSkill = chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1;
+        MonsterAttack? pickedAttack = null;
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
-            if (targetId == id || !ValidMinionCombatTarget(player, t) || !MonsterAttackCanReach(t, a)) continue;
+            if (targetId == id || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = ReferenceEquals(initial, t) && d <= range
@@ -175,16 +177,27 @@ public static partial class Game
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
             if (!prey && (d >= nearestPick || outside)) continue;
+            double distance = Dist(to, at);
+            MonsterAttack? candidate = null;
+            if (chooseSkill && !MonsterFlight.IsMeleeReachable(t))
+            {
+                // Check the rotation without spending opener state on a candidate we may not pick.
+                double gap = Math.Max(0, distance - LivingCollision.Size(t));
+                int slot = UtilityAbilitySelector.BestRotation(new(player, id, m, now, gap, CachedAreaLists: true), out _, t);
+                if (slot < 0) continue;
+                candidate = m.Kit[slot].Attack;
+            }
+            pickedAttack = candidate;
             nearestPick = d;
-            nearest = Dist(to, at);
+            nearest = distance;
             best = new(targetId, t, to, false, default);
             if (prey) break;
         }
         if (best is not { } picked) return null;
-        if (chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1)
+        if (chooseSkill)
         {
             double rangeToBody = Math.Max(0, nearest - LivingCollision.Size(picked.Monster));
-            a = m.Attack = MonsterAbilitySelection.Select(new(player, id, m, now, rangeToBody, CachedAreaLists: true)) ?? a;
+            a = m.Attack = pickedAttack ?? MonsterAbilitySelection.Select(new(player, id, m, now, rangeToBody, CachedAreaLists: true)) ?? a;
         }
         double reach = MinionReach(a, picked.Monster), fraction = nearest > 0 ? Math.Max(0, reach - 1) / nearest : 0;
         var toTarget = picked.At;
