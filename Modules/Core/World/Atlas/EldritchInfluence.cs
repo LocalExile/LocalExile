@@ -91,6 +91,7 @@ public static class EldritchInfluence
         public int AltarsSpawned;
         public int AltarsActivated;
         public int EldritchKills;
+        internal int FirstInfluenceAltarRolled;
         public bool MapBossDead;
         public bool StoryStepAdvanced;
         public bool TrackerStepAdvanced;
@@ -429,6 +430,7 @@ public static class EldritchInfluence
 
         int packIndex = 0;
         int totalSpawned = 0;
+        (int X, int Y)? firstSpawned = null;
         foreach (var center in centers)
         {
             packIndex++;
@@ -481,6 +483,8 @@ public static class EldritchInfluence
                 ctx.PackRemaining[packIndex] = spawnedInPack;
         }
 
+        if (firstSpawned is { } first)
+            await EldritchAltars.TrySpawnFirstInfluenceAltar(player, ctx, first, rng);
         if (totalSpawned > 0)
             Console.WriteLine($"[atlas] {player.Layout.Id}: spawned {totalSpawned} {boss} Eldritch monster(s) across {ctx.PackRemaining.Count} pack(s)");
     }

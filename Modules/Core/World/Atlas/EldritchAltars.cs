@@ -639,6 +639,16 @@ public static class EldritchAltars
         await TrySpawnAltarAt(player, ctx, (monster.X, monster.Y), peers);
     }
 
+    internal static async Task TrySpawnFirstInfluenceAltar(Player player, EldritchInfluence.InstanceContext ctx,
+        (int X, int Y) at, Random rng)
+    {
+        if (ctx.Boss != PrimordialBoss.CleansingFire
+            || Interlocked.Exchange(ref ctx.FirstInfluenceAltarRolled, 1) != 0) return;
+        int chance = global::Game.MapModsOf(player)?.Get(Stat.MapCleansingFireInfluenceAltarSpawnOnInfluenceTickChancePct) ?? 0;
+        if (chance > 0 && rng.Next(100) < chance)
+            await TrySpawnAltarAt(player, ctx, at, guaranteed: true, rng: rng);
+    }
+
     /// <summary>Attempts to roll and spawn an Eldritch Altar at <paramref name="at"/> in the current map instance.</summary>
     public static async Task<SpawnedAltar?> TrySpawnAltarAt(Player player, EldritchInfluence.InstanceContext ctx,
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
