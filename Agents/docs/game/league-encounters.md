@@ -386,6 +386,16 @@ cells for that art. Whoever stands in it has buff row 1033 until they leave it o
 in 7 recorded grounds). The slow is the stat `action_speed_-%` of `AfflictionTemporalAnomaly`, 25 at level 1 and 75 at
 level 83. The daemon uses no skill.
 
+Vengeful Bones (Mods row 22733, the light is visual 1309) was in one of the five areas, there on 7 of 331 Normal and 2 of
+78 Magic monsters. The death creates `AfflictionCascadeDaemon` in the same frame. One frame later it uses its third skill
+(0x4002, `EASAfflictionCascadeDaemon`) with the player as the target. 29 frames after that the first S->C 0x1ce of its first
+skill (0x4000, `AfflictionCascade`, whose art is `spikes.ao`) comes on its own cell, then five more, each 10 frames and 12.5
+cells on in a straight line; 11 frames after the last the daemon is gone. That is GeometryTrigger Id 158, the variation of
+its second skill `AfflictionTriggerCascade`: `__col3` 6 eruptions in `__col4` 2000 ms over `__col7` 75 cells. The line points
+at the player's cell at the first eruption, not at the use (within 6 degrees). The radius is `__col6` 12 of GeometryAttack
+Id 425: the player was hit at 10.0 and 12.4 cells and missed from 16.0 up, totems were hit up to 14.9 cells from the cell
+they were created on.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
