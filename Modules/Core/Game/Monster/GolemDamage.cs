@@ -182,16 +182,13 @@ public static partial class Game
 
     // A hit on an ally must not run charge theft against the player.
     static void EnemyHitAllyLocked(Player player, uint attacker, SpawnedMonster source, MonsterAttack attack,
-        MonsterModEffects defender, DamagePacket mitigated, long damage, double now)
+        MonsterModEffects defender, long damage, double physical, long chaos, double now)
     {
         if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary);
         if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
         if (damage <= 0 || defender[Stat.CannotHaveLifeLeechedFrom] != 0) return;
-        double scale = mitigated.MinTotal > 0 ? damage / mitigated.MinTotal : 0;
-        double physical = mitigated[DamageType.Physical].Min * scale;
-        double elemental = (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min
-            + mitigated[DamageType.Lightning].Min) * scale;
+        double elemental = Math.Max(0, damage - chaos - physical);
         LeechFromMonsterHit(source, now, damage, !attack.Spell && !attack.Secondary ? (long)physical : 0,
             physical, elemental, resistance: defender[Stat.ResistLifeLeechPct]);
     }
@@ -768,7 +765,8 @@ public static partial class Game
         long fireTaken = 0, keptNonChaos = 0;
         bool trackFire = !reflectedPhysical && effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently] != 0;
         long damage = 0, nonChaos = 0, damageAfterInterception = 0;
-        int chaos = 0;
+        int chaos = 0, retainedChaos = 0;
+        double retainedPhysical = 0;
         var mitigated = DamagePacket.Empty;
         var unblockedMitigated = DamagePacket.Empty;
         int interceptedPct = 0;
@@ -865,6 +863,8 @@ public static partial class Game
                     if (rejuvenation is null)
                     {
                         int retained = TakePoolDamage(value, type == DamageType.Chaos);
+                        if (type == DamageType.Physical) retainedPhysical = retained;
+                        if (type == DamageType.Chaos) retainedChaos = retained;
                         if (trackFire && type == DamageType.Fire) fireTaken += retained;
                         if (retained > 0 && checkRecoup && (interceptedPct > 0 || frostShield))
                             retainedHit = retainedHit.Add(type, new(retained, retained));
@@ -905,12 +905,13 @@ public static partial class Game
                 overflow -= chunk;
             }
             keptNonChaos += TakePoolDamage(kept.NonChaos, false);
-            int keptChaos = TakePoolDamage(kept.Chaos, true);
+            retainedChaos = TakePoolDamage(kept.Chaos, true);
+            double share = nonChaos > 0 ? keptNonChaos / (double)nonChaos : 0;
+            retainedPhysical = mitigated[DamageType.Physical].Min * share;
             if (damageAfterInterception < mitigated.MinTotal && checkRecoup)
             {
-                double share = nonChaos > 0 ? keptNonChaos / (double)nonChaos : 0;
                 foreach (var (type, range) in mitigated.Components)
-                    retainedHit = retainedHit.Add(type, type == DamageType.Chaos ? new(keptChaos, keptChaos) : range.Scale(share));
+                    retainedHit = retainedHit.Add(type, type == DamageType.Chaos ? new(retainedChaos, retainedChaos) : range.Scale(share));
             }
             // The redirection path combines non-chaos types, so use fire's share of the retained hit.
             if (trackFire && nonChaos > 0)
@@ -972,7 +973,7 @@ public static partial class Game
             if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))
             {
                 StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-                EnemyHitAllyLocked(player, attacker, source, attack, effects, mitigated, damageAfterInterception, now);
+                EnemyHitAllyLocked(player, attacker, source, attack, effects, damageAfterInterception, retainedPhysical, retainedChaos, now);
             }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);

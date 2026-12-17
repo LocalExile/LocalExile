@@ -866,13 +866,15 @@ public static partial class Game
         // Preserve the typed hit before Aegis, Ward and resource routing divide it into separate payments.
         if (finalDamage > 0 && CompanionDefences.TryGetValue(comp, out var connected))
             connected.Recovery.Recoup(m, connected.Shield, mitigated, now, suppressed, critical, source.Hostile);
-        if (comp.PhysicalAegis.Exists && mitigated[DamageType.Physical].Min > 0)
+        double physicalRemaining = mitigated[DamageType.Physical].Min;
+        if (comp.PhysicalAegis.Exists && physicalRemaining > 0)
         {
             int physMitigated = (int)Math.Clamp(Math.Round(mitigated[DamageType.Physical].Min), 0, int.MaxValue);
             int absorbedAegis = physMitigated - comp.PhysicalAegis.Absorb(physMitigated, now);
             if (absorbedAegis > 0)
             {
                 nonChaosDamage = Math.Max(0, nonChaosDamage - absorbedAegis);
+                physicalRemaining -= absorbedAegis;
                 nonChaosTotal = Math.Max(0, nonChaosTotal - absorbedAegis);
                 finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
             }
@@ -974,7 +976,11 @@ public static partial class Game
                     mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
         }
         if (!blocked && actorSource)
-            EnemyHitAllyLocked(player, attacker, source, attack, effects, mitigated, finalDamage, now);
+        {
+            // After Aegis, the remaining defences route physical and elemental damage together.
+            double physical = nonChaosTotal > 0 ? nonChaosDamage * (physicalRemaining / nonChaosTotal) : 0;
+            EnemyHitAllyLocked(player, attacker, source, attack, effects, finalDamage, physical, chaosDamage, now);
+        }
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
