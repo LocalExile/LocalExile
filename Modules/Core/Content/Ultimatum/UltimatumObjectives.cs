@@ -317,14 +317,19 @@ public sealed partial class UltimatumModule
 
     /// <summary>Damage comes from a living attacker's ordinary rolled skill contact, never elapsed-time altar decay.</summary>
     public static uint AltarHit(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng)
-        => AltarDamage(source, attack, objective, now, rng, launched: false);
+        => AltarDamage(null, source, attack, objective, now, rng, launched: false);
 
-    static uint AltarDamage(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng, bool launched)
+    public static uint AltarHit(Player victim, SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective,
+        double now, Random rng) => AltarDamage(victim, source, attack, objective, now, rng, launched: false);
+
+    static uint AltarDamage(Player? victim, SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective,
+        double now, Random rng, bool launched)
     {
         if (!launched && (source.Dead || source.Life == 0 || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0)
             || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
             || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, rng).Roll(rng),
+        var hit = victim is null ? MonsterTemporaryHit(source, attack, rng) : MonsterTemporaryHit(victim, source, attack, rng);
+        var rolled = MonsterModHit(source, hit.Roll(rng),
             objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now));
         uint damage = (uint)Math.Clamp(rolled.MinTotal, 0, int.MaxValue);
@@ -349,7 +354,7 @@ public sealed partial class UltimatumModule
                 continue;
             }
             if (Distance(m.Walk.Position(now), altar) <= hit.Attack.Range + 5)
-                AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
+                AltarHit(p, m, hit.Attack, objective, now, p.IncomingHitRandom);
         }
         if (objective.Destroyed) return;
         var players = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
@@ -415,7 +420,7 @@ public sealed partial class UltimatumModule
                         await SendWorldRecord(p, live.Altar, [], null, atGate: () =>
                         {
                             if (!stopped && live.Run.Current == UltimatumRun.Stage.Fighting && ReferenceEquals(live.Run.Objective, objective))
-                            { AltarDamage(body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
+                            { AltarDamage(p, body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
                             return null;
                         });
                     } },

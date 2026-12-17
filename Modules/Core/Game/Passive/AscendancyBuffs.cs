@@ -166,6 +166,7 @@ public static partial class Game
     static readonly RuleTable<Player, AscendancyBuffState> AscendancyBuffStates = new();
     static readonly RuleTable<Player, System.Runtime.CompilerServices.StrongBox<bool>> StatTailwindStates = new();
     static readonly RuleTable<SpawnedMonster, FullLifeHitMark> FullLifeHitMarks = new();
+    static volatile bool AnyFullLifeHitMarks;
 
     static void SetStatTailwindActive(Player player, bool active)
     {
@@ -297,20 +298,23 @@ public static partial class Game
                 || playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
                     && !double.IsPositiveInfinity(monster.IntimidatedUntil)
                 || playerStats.GetValueOrDefault(Stat.CrushOnHitMsVsFullLifeEnemies) > 0)
+            {
                 FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
+                AnyFullLifeHitMarks = true;
+            }
         }
-        else if (FullLifeHitMarks.TryGetValue(monster, out var stale))
+        else if (AnyFullLifeHitMarks && FullLifeHitMarks.TryGetValue(monster, out var stale))
             stale.MarkedAt = double.NegativeInfinity;
         return rolled;
     }
 
     internal static bool WasFullLifeAtHitLocked(SpawnedMonster monster, double now) =>
         MonsterOnFullLife(monster)
-        || (FullLifeHitMarks.TryGetValue(monster, out var mark) && double.IsFinite(mark.MarkedAt) && Math.Abs(now - mark.MarkedAt) <= 0.5);
+        || (AnyFullLifeHitMarks && FullLifeHitMarks.TryGetValue(monster, out var mark) && double.IsFinite(mark.MarkedAt) && Math.Abs(now - mark.MarkedAt) <= 0.5);
 
     internal static bool ConsumeFullLifeHitMark(SpawnedMonster monster, double now)
     {
-        if (!FullLifeHitMarks.TryGetValue(monster, out var mark)) return false;
+        if (!AnyFullLifeHitMarks || !FullLifeHitMarks.TryGetValue(monster, out var mark)) return false;
         double markedAt = mark.MarkedAt;
         mark.MarkedAt = double.NegativeInfinity;
         return double.IsFinite(markedAt) && Math.Abs(now - markedAt) <= 0.5;

@@ -5,8 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Hostile mercenaries resolve staged attacks, steel volleys, timed summons, ground effects and defensive triggers.
 - Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
 - Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
+- Hostile mercenary ground effects, ally protection, offerings and returning blades.
 - Renkarr in Silo switches stance at half life and uses his enraged melee attack.
 - Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
 - Distant Memory guardians pause attacks until their reinforcement wave dies.
@@ -19,7 +21,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
 - Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
-- Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
+- Every monster's Orb of Storms stands, charges from its caster's lightning skills and strikes whoever is in range
+  ([11](../docs/protocol/11-skills.md)).
+- A monster's landed Static Strike discharges around it when its time is over (`MonsterStaticStrike.cs`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
@@ -176,6 +180,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Authored casts, phases and bars are unchanged.
   Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
   Docs: [actor-runtime](../docs/refactor/actor-runtime.md), [performance](../docs/dev/performance.md).
+- The shared Act 6–10 boss helpers use monster orders in Lockstep and a living viewer if the area runner dies.
+  The encounter host logs individual controller failures and continues with the remaining encounters.
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
@@ -287,7 +293,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Zorath: four different Eyes in the Map Device open The Lightless Hollow (checked in the client).
   Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable has no source until Kurgal spawns.
   Zorath is immune for 15 s at half life; drops one unique plus Crystalfall Support 10% (ESTIMATED; checked).
-  Historic Abyss jewels and Reclaimed Malevolence carry their mod (checked); their conquered passives are not applied.
+  The Lightless Hollow skull task lets the map owner place four distinct Eyes and consumes them once to spawn Zorath.
+  After the kill the pit skull exchanges four Historic jewels for one Reclaimed Malevolence (not checked live).
+  Historic Abyss jewels and Reclaimed Malevolence apply their alternate-tree substitutions to allocated passives;
+  Searching Reclaimed Malevolence's range applies; unmodelled keystone and notable markers keep the original.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
@@ -296,6 +305,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
   Hired companions use independent projectile contacts, timed ground effects and minion offerings.
+  Hostile mercenary kits dispatch staged casts, secondary strikes, per-effect projectiles and placed spells.
+  Timed traps, ground contacts and typed aegis pools follow the same kit model.
   Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
@@ -314,6 +325,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
   Hired followers resolve delayed slams, channelling, temporary allied fighters and hit-triggered effects.
+  Mercenary duels: Wrath adds flat lightning to attacks, Divine Ire converts physical to lightning once and reaches ten
+  stages, and Conflagration arrows detonate nearby with spread scaling and rolled extra projectiles (not checked live).
+  Effective hire level scales traps, accuracy and evasion; Noble Blood scales by level (temporary followers excluded);
+  withdrawal guards a roster slot, wild-exile provenance filters Infamy companions, and escorts join or clear on kill.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most

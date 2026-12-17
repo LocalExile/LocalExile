@@ -2,6 +2,7 @@ public static partial class Game
 {
     const ushort MonsterWardBrokenRow = 1878;
     static readonly RuleTable<SpawnedMonster, WardState> MonsterWards = new();
+    static volatile bool AnyMonsterWardState;
 
     public static void StepMonsterWardLocked(GameArea area, uint id, SpawnedMonster monster, double now)
     {
@@ -13,7 +14,7 @@ public static partial class Game
     {
         if (damage <= 0 || monster.Invulnerable) return damage;
         var effects = monster.Effects;
-        int percent = effects[Stat.MonsterGainBaseWardEqualToTotalMaximumLifePct];
+        int percent = effects.BaseWardPct;
         uint id = monster.ObjectId;
         if (percent <= 0)
         {
@@ -27,11 +28,12 @@ public static partial class Game
             ClearMonsterWardLocked(area, id, monster);
             return damage;
         }
+        AnyMonsterWardState = true;
         var ward = MonsterWards.GetValue(monster, _ => new());
         ward.SetMaximum(maximum);
         StepMonsterWardLocked(area, id, monster, now);
         bool wasBroken = ward.Broken;
-        int remaining = ward.Damage(damage, now, key => effects[key]);
+        int remaining = WardDamageLocked(ward, damage, now, effects);
         if (!wasBroken && ward.Broken && id != 0)
             area.Buffs.Set(id, new(MonsterWardBrokenRow, id));
 
@@ -43,8 +45,11 @@ public static partial class Game
         return remaining;
     }
 
+    static int WardDamageLocked(WardState ward, int damage, double now, MonsterModEffects effects) =>
+        ward.Damage(damage, now, key => effects[key]);
+
     static void ClearMonsterWardLocked(GameArea area, uint id, SpawnedMonster monster)
     {
-        if (MonsterWards.Remove(monster) && id != 0) area.Buffs.Clear(id, MonsterWardBrokenRow, id);
+        if (AnyMonsterWardState && MonsterWards.Remove(monster) && id != 0) area.Buffs.Clear(id, MonsterWardBrokenRow, id);
     }
 }

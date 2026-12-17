@@ -115,14 +115,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   New one-way arrivals also need clearance from campaign chests, including where there is no return gate.
 - Twilight's End still needs a two-client check with different plate flags and a rules reload before the second claim.
 
-### The Wildwood (Affliction) league
+### The Viridian Wildwood (core 3.29)
 
-- **Known:** the 3.29.3c client keeps the Wildwood league's data and UI: the Wisp mechanic (the Primalist's
-  `azmeri_primalist_wisps_found_+%` is one of its consumers), the three Wildwood Descendancy rows
-  ([status](../status/progression.md), "Descendancy") and the `AnimalCharm` item class. The server implements none of
-  the league: no Wisps spawn, and there is no Wildwood area, NPC or reward flow.
-- **Done when:** the Wildwood's Wisp collection and its areas exist server-side, and the Primal Wisps found node
-  feeds `azmeri_primalist_wisps_found_+%` into that system.
+- **Done:** core 3.29 Viridian Wildwood (`AzmeriPlugin` terrain generation, `AzmeriRules` `0x91` darkness/fuel/wisp protocol, T16+ Twisted Burrow spawns, one-way exit dispersal into `MapWisps`, core phenomena, native Wildwood uniques, `azmeri_*_wisps_found_+%` scaling, and `WildwoodEvents` / `BuyAzmeriItems` hooks for add-on mods; see [wildwood](../docs/game/wildwood.md)).
+- **Remaining:** retail calibration of wisp trail density, fuel burn rate, and phenomenon spawn weights; optional add-on mod support for legacy 3.23 NPCs, wisp shops, and campaign intro tunnel.
 
 ### The Allflame (Deepwater) league
 
@@ -148,7 +144,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
      and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
-  3. Deferred niche crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
+  3. Deferred niche crafting orbs: Resonator leftovers.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
 - **Done when:** an Allflame character plays the full league progression (Coast → The Sovereign → Charts & Voyages →
@@ -251,7 +247,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     On the 3.29.3b client held walks and pack fights (wand, bow, sword) stayed on the client's cells within GGG's
     margin, and single probes followed natural packs, a dense area, pick-ups, spells after a Move, a reconnect and
     two players.
-    Dense Kinetic Blast hits have a local server benchmark. The reported Dunes stall near a strongbox still needs a matching trace.
+    `PerfBench` covers dense area hits, stat refresh and lockstep request/frame response against retail figures;
+    the reported Dunes stall near a strongbox still needs a matching trace.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;

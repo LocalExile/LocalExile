@@ -257,6 +257,7 @@ public static partial class Game
                 if (!contact.CannotBeEvaded && !monster.AttackEvasion.Hits(chance, now, player.AttackAccuracyRandom))
                     continue;
                 uint lifeBefore = monster.Life;
+                double arctic = MonsterArcticArmourFactor(monster, ProjectileWorldTime(player));
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
                     baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
@@ -271,12 +272,12 @@ public static partial class Game
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                var stun = OwnerStun(player, gem.Effect, monster, damage, resisted, melee: false, spell: false,
+                var stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(damage, arctic), resisted, melee: false, spell: false,
                     critical, playerStats, gem.Stats, lifeBefore,
                     local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), resolvedWeapon.ItemClass) with { Owner = player };
                 CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats, stun: stun);
-                ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
-                    playerStats, gem.Stats, takenRules);
+                ApplyMonsterReflectToPlayerLocked(player, id, monster, MonsterArcticPacket(resisted, arctic),
+                    MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, takenRules);
                 hits++;
             }
         }

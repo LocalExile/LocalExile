@@ -140,8 +140,8 @@ public sealed class MapRunCatalog
         /// <summary>MapDeviceRecipes.MicrotransactionPortalVariation as the 0x8f Index; 0 none. An init property so the
         /// constructor and Deconstruct mods compiled against stay as they were.</summary>
         public ushort PortalVariation { get; init; }
-        /// <summary>MapDeviceRecipes.__col11: single-fragment Vaal/Mortal recipes (AnyCorruptedSideArea) that also
-        /// act as map-enhancing fragments alongside maps and scarabs.</summary>
+        /// <summary>MapDeviceRecipes.__col11: legacy single-fragment Vaal/Mortal recipe rows. Since 3.28 these
+        /// fragments enhance a map or form a full set; the single-fragment row cannot open an area.</summary>
         public bool MapModifierFragment { get; init; }
     }
 

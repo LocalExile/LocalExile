@@ -381,7 +381,8 @@ public static partial class Game
         Send(player, InstanceMapDevice.Portals(0, [SinglePortalEntry(player, id, area, owner, variation)]),
             $"0x008f portal 0x{id:x} leads to 0x{area:x4} before its create ({what} stands already)");
 
-    // Custom standalone portals opened by modules/mods via IPlayerWorld.SpawnPortalAsync.
+    // Custom standalone portals opened by modules/mods via IPlayerWorld.SpawnPortalAsync. Shared portals live on the
+    // instance instead of one player so every party member clicks the same object and shares its resolved instance.
     public sealed class CustomPortal(uint id, int x, int y, ushort targetArea, PortalOptions options, bool isReturnPortal = false)
     {
         public uint Id { get; } = id;
@@ -390,6 +391,12 @@ public static partial class Game
         public ushort TargetArea { get; } = targetArea;
         public PortalOptions Options { get; } = options;
         public bool IsReturnPortal { get; } = isReturnPortal;
+        /// <summary>Whether this portal is listed with S→C 0x8f like a device portal (the return portal); authored portals
+        /// such as the ElderPortal use their own object components and are not device-portal entries.</summary>
+        public bool Listed { get; init; }
+        /// <summary>The map/arena run opened on the first use (a direct-entry boss arena carries the parent map's level
+        /// and modifiers).</summary>
+        public MapDevice.Run? Map { get; init; }
         public int? UsesLeft = options.UsesLeft;
         public ulong ResolvedInstance = options.TargetInstance;
         public bool InFlight;
@@ -400,11 +407,45 @@ public static partial class Game
     sealed record CustomReturnKey(ushort Area, ulong Instance);
 
     static readonly Store<Player, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> CustomPortals = new();
+    static readonly Store<InstanceState, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> SharedCustomPortals = new();
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(ushort Area, ulong Instance), CustomReturnOrigin> CustomReturnOrigins = new();
     static readonly Store<InstanceState, CustomReturnKey> CustomReturnInstanceKeys = new();
+    const string CustomReturnOriginKey = "customReturn.origin";
+    const string CustomReturnPortalKey = "customReturn.portal";
+
+    static string SaveCustomReturnOrigin(CustomReturnOrigin origin) =>
+        $"{origin.Area}|{origin.Instance}|{origin.X}|{origin.Y}|{origin.Owner ?? ""}|{(origin.Variation is { } variation ? variation.ToString() : "")}|{(origin.PlaceEntrancePortal ? 1 : 0)}|{origin.TrialUpgradeChance}";
+
+    static CustomReturnOrigin? ParseCustomReturnOrigin(string text)
+    {
+        var parts = text.Split('|');
+        if (parts.Length != 8 || !ushort.TryParse(parts[0], out ushort area)
+            || !ulong.TryParse(parts[1], out ulong instance) || !int.TryParse(parts[2], out int x)
+            || !int.TryParse(parts[3], out int y)
+            || (parts[5].Length > 0 && !ushort.TryParse(parts[5], out _))
+            || parts[6] is not ("0" or "1") || !int.TryParse(parts[7], out int trial))
+            return null;
+        ushort? variation = parts[5].Length == 0 ? null : ushort.Parse(parts[5]);
+        return new CustomReturnOrigin(area, instance, x, y, parts[4].Length == 0 ? null : parts[4], variation, DateTimeOffset.UtcNow,
+            parts[6] == "1", trial);
+    }
 
     public static bool HasCustomPortal(Player player, uint id) =>
-        CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id);
+        CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id)
+        || player.Instance is { } instance && SharedCustomPortals.TryGetValue(instance, out var shared) && shared.ContainsKey(id);
+
+    /// <summary>Registers a portal object created by a module for every player in <paramref name="instance"/>; the click
+    /// uses one shared <see cref="CustomPortal.ResolvedInstance"/> so a party enters the same destination instance.</summary>
+    internal static CustomPortal RegisterSharedCustomPortal(InstanceState instance, uint id, int x, int y, ushort targetArea,
+        PortalOptions options, MapDevice.Run? map = null, bool listed = false)
+    {
+        var portal = new CustomPortal(id, x, y, targetArea, options) { Map = map, Listed = listed };
+        SharedCustomPortals.GetOrCreateValue(instance)[id] = portal;
+        return portal;
+    }
+
+    internal static bool RemoveSharedCustomPortalRegistration(InstanceState instance, uint id) =>
+        SharedCustomPortals.TryGetValue(instance, out var shared) && shared.TryRemove(id, out _);
 
     internal static void RecordCustomReturnOrigin(ushort targetArea, ulong targetInstance,
         ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null,
@@ -430,6 +471,8 @@ public static partial class Game
     {
         if (CustomReturnInstanceKeys.TryGetValue(instance, out var key))
             CustomReturnOrigins.TryRemove((key.Area, key.Instance), out _);
+        instance.ContentState.TryRemove(CustomReturnOriginKey, out _);
+        instance.ContentState.TryRemove(CustomReturnPortalKey, out _);
     }
 
     /// <summary>Spawns a clickable standalone portal at <c>(x, y)</c> leading to <paramref name="targetArea"/>.</summary>
@@ -462,7 +505,16 @@ public static partial class Game
     /// <summary>Removes a standalone custom portal spawned via <see cref="SpawnCustomPortal"/>.</summary>
     public static async Task<bool> RemoveCustomPortal(Player player, uint id)
     {
-        if (!CustomPortals.TryGetValue(player, out var portals) || !portals.TryRemove(id, out _)) return false;
+        bool removed = false;
+        if (CustomPortals.TryGetValue(player, out var portals) && portals.TryRemove(id, out _)) removed = true;
+        if (player.Instance is { } instance && SharedCustomPortals.TryGetValue(instance, out var shared)
+            && shared.TryRemove(id, out _))
+        {
+            removed = true;
+            if (instance.ContentState.TryGetValue(CustomReturnPortalKey, out var stored) && stored == id.ToString())
+                instance.ContentState.TryRemove(CustomReturnPortalKey, out _);
+        }
+        if (!removed) return false;
         if (SinglePortals.TryGetValue(player, out var singles)) singles.TryRemove(id, out _);
         if (!player.Closed && !player.LeavingArea)
         {
@@ -478,17 +530,26 @@ public static partial class Game
         return true;
     }
 
-    /// <summary>Handles clicks on standalone custom portals (GameEvents.ObjectUse).</summary>
+    /// <summary>Handles clicks on standalone or instance-shared custom portals (GameEvents.ObjectUse).</summary>
     public static async Task<bool> TryUseCustomPortal(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!CustomPortals.TryGetValue(player, out var portals) || !portals.TryGetValue(use.TargetId, out var portal))
-            return false;
+        System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>? playerPortals = null, sharedPortals = null;
+        CustomPortal? portal = null;
+        if (CustomPortals.TryGetValue(player, out var own) && own.TryGetValue(use.TargetId, out portal))
+            playerPortals = own;
+        else if (player.Instance is { } instance && SharedCustomPortals.TryGetValue(instance, out var shared)
+            && shared.TryGetValue(use.TargetId, out portal))
+            sharedPortals = shared;
+        if (portal is null) return false;
+        bool StillActive() =>
+            playerPortals?.TryGetValue(use.TargetId, out var mine) == true && ReferenceEquals(mine, portal)
+            || sharedPortals?.TryGetValue(use.TargetId, out var theirs) == true && ReferenceEquals(theirs, portal);
         if (!TryBeginObjectWalk(player, requestedAt, portal.X, portal.Y, AreaTransitionObjectSize, out var walk)) return true;
         var (action, now, _, stop, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null) return true;
         if (!PlayerWalk.InWalkUpRange(stop, (portal.X, portal.Y), AreaTransitionObjectSize)) return true;
-        if (!portals.TryGetValue(use.TargetId, out var active) || !ReferenceEquals(active, portal)) return true;
+        if (!StillActive()) return true;
 
         ulong targetInstance;
         lock (portal)
@@ -518,6 +579,12 @@ public static partial class Game
                     newInstance = false;
                     arriveAt = null;
                 }
+                else if (portal.Options.NewInstance && portal.Map is not null)
+                {
+                    // A persistent authored portal (the ElderPortal) opens a fresh arena instance when the old one expired.
+                    targetInstance = 0;
+                    newInstance = true;
+                }
                 else
                 {
                     await Send(player, InstanceChat.ChatLine("The instance does not exist."), "0x0017 custom portal instance expired");
@@ -533,6 +600,7 @@ public static partial class Game
             var transfer = new PendingTransfer(destArea, targetInstance, newInstance, ArriveAt: arriveAt)
             {
                 TransitionType = InstanceTransfer.TransitionMapPortal,
+                Map = portal.Map,
                 Done = response =>
                 {
                     if (!response.Ok || response.Instance == 0) return;
@@ -561,15 +629,96 @@ public static partial class Game
         return true;
     }
 
-    /// <summary>Spawns an automatic return portal when entering an instance opened with <see cref="PortalOptions.SpawnReturnPortal"/>.</summary>
-    public static async Task SpawnCustomReturnPortal(Player player)
+    static async Task<uint?> SpawnSharedCustomPortalCore(Player driver, InstanceState instance, int x, int y,
+        ushort targetArea, PortalOptions options, bool isReturnPortal, bool listed)
     {
-        if (player.InstanceNumber == 0
-            || !CustomReturnOrigins.TryGetValue((player.Layout.Hash, player.InstanceNumber), out var origin))
-            return;
-        if (player.Instance is { } instance)
-            CustomReturnInstanceKeys.GetValue(instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
+        if (driver.Closed || driver.LeavingArea || targetArea == 0 || !ReferenceEquals(driver.Instance, instance)) return null;
+        var opts = options;
+        var (px, py) = driver.Layout.Walkable?.Invoke(x, y) == false ? driver.Layout.Near((x, y)) : (x, y);
+        uint id = instance.World.TakeObjectId();
+        var portal = new CustomPortal(id, px, py, targetArea, opts, isReturnPortal) { Listed = listed };
+        SharedCustomPortals.GetOrCreateValue(instance)[id] = portal;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = null;
+        bool sent;
+        try
+        {
+            sent = await SendWorldCreate(driver, id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+                    new MapPortalObject(px, py, -1, MapPortalType, Open: 1, Rotation: driver.PortalRotationRadians).Blob()),
+                $"0x02bb create shared custom portal 0x{id:x} at ({px}, {py}) -> 0x{targetArea:x4}", wake: true, awaitBirth: false);
+        }
+        finally { Program.ViewOf.Value = previousView; }
+        if (!sent)
+        {
+            RemoveSharedCustomPortalRegistration(instance, id);
+            return null;
+        }
+        if (listed)
+        {
+            var members = instance.PlayersExcept(0).Where(m => !m.Closed && !m.LeavingArea).ToList();
+            if (!members.Contains(driver) && !driver.Closed && !driver.LeavingArea) members.Add(driver);
+            foreach (var member in members)
+                ListPortal(member, id, targetArea, "shared custom portal", MapPortalEntryMs,
+                    owner: opts.Owner, variation: opts.Variation);
+        }
+        return id;
+    }
+
+    static void ReplaySharedCustomPortals(Player player)
+    {
+        if (player.Instance is not { } instance || !SharedCustomPortals.TryGetValue(instance, out var shared)) return;
+        foreach (var portal in shared.Values)
+            if (portal.Listed)
+                ListPortal(player, portal.Id, portal.TargetArea, "shared custom portal", MapPortalEntryMs,
+                    owner: portal.Options.Owner, variation: portal.Options.Variation);
+    }
+
+    /// <summary>Re-registers the shared portals of a reloaded module after a hot reload (the world objects were removed).</summary>
+    internal static void CleanupSharedCustomPortalsOnUnload(InstanceState instance, GameArea? area)
+    {
+        if (SharedCustomPortals.TryGetValue(instance, out var shared))
+        {
+            foreach (uint id in shared.Keys.ToArray())
+            {
+                if (area is { } a) OnSharedPortalArea(a, ar => ar.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)));
+                shared.TryRemove(id, out _);
+            }
+        }
+        instance.ContentState.TryRemove(CustomReturnPortalKey, out _);
+    }
+
+    internal static void RemoveSharedCustomPortalAt(InstanceState instance, GameArea? area, uint id)
+    {
+        RemoveSharedCustomPortalRegistration(instance, id);
+        if (area is { } a) OnSharedPortalArea(a, ar => ar.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)));
+        if (instance.ContentState.TryGetValue(CustomReturnPortalKey, out var stored) && stored == id.ToString())
+            instance.ContentState.TryRemove(CustomReturnPortalKey, out _);
+    }
+
+    static void OnSharedPortalArea(GameArea area, Action<GameArea> cleanup)
+    {
+        if (area.Driven && !area.Owned) area.Defer(cleanup);
+        else if (area.Owned) cleanup(area);
+    }
+
+    /// <summary>Spawns an automatic return portal when entering an instance opened with <see cref="PortalOptions.SpawnReturnPortal"/>.</summary>
+    public static Task SpawnCustomReturnPortal(Player player) => EnsureCustomReturnPortal(player, listExisting: true);
+
+    internal static async Task EnsureCustomReturnPortal(Player player, bool listExisting)
+    {
+        if (player.Instance is not { } instance || player.InstanceNumber == 0) return;
+        if (listExisting) ReplaySharedCustomPortals(player);
+        CustomReturnOrigin? origin = null;
+        if (CustomReturnOrigins.TryGetValue((player.Layout.Hash, player.InstanceNumber), out var recorded)) origin = recorded;
+        else if (instance.ContentState.TryGetValue(CustomReturnOriginKey, out var saved))
+            origin = ParseCustomReturnOrigin(saved);
+        if (origin is null) return;
+        CustomReturnInstanceKeys.GetValue(instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
         if (!origin.PlaceEntrancePortal) return;
+        instance.ContentState[CustomReturnOriginKey] = SaveCustomReturnOrigin(origin);
+        if (SharedCustomPortals.TryGetValue(instance, out var shared)
+            && shared.Values.Any(p => p.IsReturnPortal)) return;
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         var opts = new PortalOptions(
             TargetInstance: origin.Instance,
@@ -579,7 +728,8 @@ public static partial class Game
             SpawnReturnPortal: false,
             Owner: origin.Owner,
             Variation: origin.Variation);
-        await SpawnCustomPortalCore(player, x, y, origin.Area, opts, isReturnPortal: true, standing: true);
+        if (await SpawnSharedCustomPortalCore(player, instance, x, y, origin.Area, opts, isReturnPortal: true, listed: true) is uint id)
+            instance.ContentState[CustomReturnPortalKey] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     // One 0x8f without a device for every portal of SinglePortals that still stands, each with the worn portal effect.

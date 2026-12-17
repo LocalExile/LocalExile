@@ -635,7 +635,7 @@ public static class BlightChests
                 {
                     var mapMods = global::Game.MapModsOf(player);
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(mapMods, global::Game.RollMapInfluence, level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                        if (drops.Map(mapMods, global::MapInfluence.MapRollFor(player), level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
                             elevatedRegion: mapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             items.Add(map.Item);
                 }

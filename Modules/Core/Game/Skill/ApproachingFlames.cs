@@ -61,6 +61,7 @@ public static partial class Game
         flame.End(now, player);
         player.WardBreak.EndSustainedAdrenaline(flame.RemoveAdrenaline);
         player.Area.Buffs.Clear(player.Id, FlameTouchedBuffRow, player.Id);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
@@ -70,6 +71,7 @@ public static partial class Game
         {
             player.WardBreak.EndSustainedAdrenaline(flame.RemoveAdrenaline);
             player.Area.Buffs.Clear(player.Id, FlameTouchedBuffRow, player.Id);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
         owner.FlameTouched = null;
@@ -102,6 +104,7 @@ public static partial class Game
                     OnAdrenalineGainedLocked(player, now, stats);
                 }
                 player.Area.Buffs.Set(player.Id, new(FlameTouchedBuffRow, player.Id));
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
 

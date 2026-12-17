@@ -4,17 +4,6 @@ public static class GrandSpectrum
 {
     const uint CountStat = Stat.NumberOfStackableUniqueJewels;
 
-    // The current three outcomes for each base. The old mana and armour versions still have readable item mods.
-    static readonly Dictionary<string, string[]> Variants = new()
-    {
-        ["Crimson Jewel"] = ["AllResistancePerStackableJewelUnique__1", "MaximumLifePerStackableJewelUnique__1",
-            "MinimumEnduranceChargesPerStackableJewelUnique__1"],
-        ["Cobalt Jewel"] = ["CriticalStrikeChancePerStackableJewelUnique__1", "MinionCriticalStrikeMultiplierPerStackableJewelUnique__1",
-            "MinimumPowerChargesPerStackableJewelUnique__1"],
-        ["Viridian Jewel"] = ["IncreasedDamagePerStackableJewelUnique__1", "AvoidElementalAilmentsPerStackableJewelUnique__1",
-            "MinimumFrenzyChargesPerStackableJewelUnique__1"],
-    };
-
     // Each "<prefix>_per_stackable_unique_jewel" coefficient and the stat it adds to.
     static readonly (uint Per, uint Target)[] Targets = [.. new (string Prefix, uint Target)[]
     {
@@ -30,9 +19,6 @@ public static class GrandSpectrum
         ("minimum_frenzy_charges", Stat.BaseMinimumFrenzyCharges),
         ("minimum_power_charges", Stat.BaseMinimumPowerCharges),
     }.Select(t => (Stat.Of(t.Prefix + "_per_stackable_unique_jewel"), t.Target))];
-
-    public static string? Roll(string baseName, Random random) =>
-        Variants.TryGetValue(baseName, out var variants) ? variants[random.Next(variants.Length)] : null;
 
     public static bool IsSpectrum(Item item, ModCatalog mods) => item.Rarity == ItemRarity.Unique
         && ItemModStats.Values(item, mods).Any(stat => stat.Id == CountStat && stat.Value > 0);

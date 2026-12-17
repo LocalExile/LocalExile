@@ -6,11 +6,8 @@ namespace GameServer.Modules.Abyss;
 /// <summary>
 /// Zorath, Vile Assembled (<c>AbyssPinnacleBoss</c>) in The Lightless Hollow (WorldAreas <c>AbyssLeagueBoss3</c>, level 84).
 /// <list type="bullet">
-/// <item>The fight opens from the Map Device: four different Zorath's Eyes open the Hollow. On retail the Eyes are placed
-/// "into Zorath's head" in the arena; the client has that window (GraphicalItemReceptacle <c>AbyssPinnacleActivationSkull</c>,
-/// Inventories 110/111, the four <c>AbyssPinnacle*EyeKeySocketed</c> quest flags) but nothing in the server speaks it yet, and
-/// MapDeviceRecipes row 73 lists a dummy item, so this is the recipe fallback. The boss itself stands in the arena from the
-/// area's own boss list (WorldAreas <c>Bosses_MonsterVarietiesKeys</c>).</item>
+/// <item>The Atlas node or the four Eyes open the Hollow without consuming items. The owner
+/// sockets them at the skull. Only a successful resurrection consumes the set.</item>
 /// <item>At half life Zorath is immune for a while. The wiki names the phase but not what happens in it.</item>
 /// </list>
 /// Drops (the Eyes from the Liches and Catarina, Zorath's unique) are <c>drop_boss_pools</c> rows in
@@ -40,8 +37,7 @@ static class AbyssZorath
     sealed class BossId { public uint Id; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, BossId> BossIds = new();
 
-    /// <summary><see cref="GameEvents.MapOpening"/>: exactly the four different Eyes in the device (no map) open the
-    /// Hollow. The device's check refuses them ("These items do not open an area"), so nothing else claims the opening.</summary>
+    /// <summary><see cref="GameEvents.MapOpening"/>: allow the empty Hollow node or the four different Eyes.</summary>
     public static void Opening(MapOpening request)
     {
         if (request.Campaign) return;
@@ -61,19 +57,27 @@ static class AbyssZorath
             request.Opening = null;
             request.ConsumeSlots = null;
         }
-        if (!IsEyeSet(request) || AreaTransitionCatalog.HashOf(Arena) is not { } hash) return;
+        if (AreaTransitionCatalog.HashOf(Arena) is not { } hash) return;
         if (!ServerLevels.IsSupported(Arena)) { request.Reason = ServerLevels.UnsupportedMessage; return; }
         var rows = ClientTables.Table("WorldAreas").Where(r => r.Text("Id") == Arena).ToList();
         if (rows.Count == 0) return;
         var row = rows[0];
+        if (!IsEyeSet(request))
+        {
+            if (request.Slots.Count != 0 || request.Target == 0) return;
+            if (request.Target != hash && !ClientTables.Table("MapDeviceRecipes").Any(recipe =>
+                recipe.IntOrNull("WorldArea") == row.Index && recipe.IntOrNull("AtlasNode") is int node
+                && ClientTables.Table("AtlasNode").Any(n => n.Index == node && n.Int("HASH16") == request.Target))) return;
+        }
         var area = new MapDevice.MapArea(hash, Arena, row.Text("Name") ?? "The Lightless Hollow", 0)
         {
             Level = row.IntOrNull("AreaLevel") ?? 84,
             IsMapArea = true,
             IsUniqueMapArea = true,
         };
-        request.Opening = new MapDevice.Opening(area, MapMods.None, request.Slots[0].BaseRow)
+        request.Opening = new MapDevice.Opening(area, MapMods.None, request.Slots.Count == 0 ? 0 : request.Slots[0].BaseRow)
             { PortalVariation = MapDevices.RecipePortalVariation(row.Index) };
+        request.ConsumeSlots = [];
         request.Reason = "";
     }
 

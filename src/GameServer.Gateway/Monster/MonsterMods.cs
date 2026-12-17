@@ -46,6 +46,11 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Permanent shrine buffs whose stats have already been folded into <see cref="Effects"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ushort>? ShrineBuffRows { get; init; }
+
+    /// <summary>The converted increased area-of-effect and critical-strike-chance stats added by a wisp roll
+    /// (<c>MapWisps.ApplyAmounts</c>), recorded so re-empowering a living monster can remove the old conversion exactly.</summary>
+    public int WispAddedBaseSkillAreaOfEffectPct { get; init; }
+    public int WispAddedCriticalStrikeChancePct { get; init; }
 }
 
 /// <summary>
@@ -53,19 +58,69 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
 /// on the player, its walk, the player's hit chance and the damage the player deals read. Only the stats in
 /// <see cref="MonsterModCatalog.Modelled"/> act; the others are kept for the record.
 /// </summary>
-public sealed class MonsterModEffects
+public sealed class MonsterModEffects : IHasComponents
 {
+    Components? components;
+    public Components Components
+    {
+        get
+        {
+            if (components is { } existing) return existing;
+            lock (this) return components ??= new Components();
+        }
+    }
     public static readonly MonsterModEffects None = new(new Dictionary<uint, int>());
 
     readonly IReadOnlyDictionary<uint, int> ids;
+    readonly Dictionary<uint, int>? direct;
     readonly byte _immunityMask;
     readonly bool _cannotBeCrit;
     readonly int _resistAll;
+    readonly int _resistFire, _resistCold, _resistLightning, _resistChaos;
+    readonly int _maxResAllBonus, _maxResEleBonus;
+    readonly int _physicalReductionFlat;
+    readonly int _baseDamageTaken, _spellTakenLess, _atlasTakenMore;
+    readonly double _spellTakenFactor, _atlasTakenFactor, _bodyguardTakenFactor;
+    readonly int _armourFlat, _armourInc, _armourFinal;
+    readonly int _evasionFlat, _evasionInc, _evasionFinal;
+    readonly int _blockBase, _blockShield, _blockMax;
+    readonly int _spellBlockBase, _spellBlockMax;
+    readonly bool _cannotBeStunned, _noExtraCriticalDamage;
+    internal readonly int AvoidAilmentsFromCritPct, BaseAvoidChillValue, AvoidChillValue, BaseAvoidFreezeValue, AvoidFreezeValue,
+        BaseAvoidShockValue, AvoidShockValue, AvoidAllElementalStatusValue, AvoidShockWhileChilledValue;
+    internal readonly int ChanceToBeFrozenValue, ChanceToBeShockedValue;
+    internal readonly bool CritAlwaysAppliesAilments;
+    internal readonly bool ImmuneChill, ImmuneFreeze, ImmuneShock;
+    internal readonly int BaseSelfChillDurationMinus, BaseSelfFreezeDurationMinus, BaseSelfShockDurationMinus,
+        SelfElementalStatusDurationMinus, BaseAllAilmentDurationOnSelfPlus;
+    internal readonly int ChillEffectOnSelf, ColdAilmentEffectOnSelf, ShockedEffectOnSelf, LightningAilmentEffectOnSelf,
+        NonDamagingAilmentEffectOnSelf;
+    internal readonly int ChillPreventionMsValue, FreezePreventionMsValue, ShockPreventionMsValue;
+    public readonly bool BaseCannotBeDamaged, AlternateWhenHitPossible;
+    public readonly int AvoidDamagePct, UniqueGainOnslaughtWhenHitMs, ChillEnemyWhenHitMs, ChillEffectPlusPct,
+        BlightTakenFromPlayerPct, BaseSpellSuppressionPct;
+    public readonly int CurseWhenHitPctSilenceValue, EnemyGrantXRageOnStunValue;
+    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue, BaseWardPct,
+        CorruptBloodOnHitPower, CorruptBloodOnHitDurationMs, BaseStunRecoveryPlusPct, StunThresholdPlusPct,
+        EnemyDoubleStunDurationPct, MaxFireThorns, MinFireThorns;
+    public readonly bool CannotBeFrozenValue, ImmuneToExposureValue, ImmuneToWitherValue;
+    public readonly bool FullLifeOverridePossibleValue, LowLifeNotFullLifeValue, LowLifeVulnerabilityValue;
+
+    static readonly uint ScorchedWhenHitStat = Stat.Of("chance_to_be_scorched_when_hit_%"),
+        SappedWhenHitStat = Stat.Of("chance_to_be_sapped_when_hit_%");
 
     /// <summary>By stat id (StatCatalog.Id): a monster's stat graph's values, held as they are.</summary>
     public MonsterModEffects(IReadOnlyDictionary<uint, int> ids)
     {
         this.ids = ids;
+        direct = ids as Dictionary<uint, int>;
+        LowLifeThresholdPctValue = LowLife.Threshold(ids.GetValueOrDefault(Stat.LowLifeThresholdPctOverride),
+            ids.GetValueOrDefault(Stat.LowLifeThresholdPct));
+        FullLifeOverridePossibleValue = ids.Count != 0
+            && (ids.GetValueOrDefault(Stat.FullLifeThresholdPctOverride) > 0
+                || ids.GetValueOrDefault(Stat.YouCountAsFullLifeWhileAffectedByVulnerability) != 0);
+        LowLifeNotFullLifeValue = ids.GetValueOrDefault(Stat.YouCountAsLowLifeWhileNotOnFullLife) != 0;
+        LowLifeVulnerabilityValue = ids.GetValueOrDefault(Stat.YouCountAsLowLifeWhileAffectedByVulnerability) != 0;
         if (ids.Count > 0)
         {
             byte mask = 0;
@@ -77,7 +132,87 @@ public sealed class MonsterModEffects
             _immunityMask = mask;
             _cannotBeCrit = ids.GetValueOrDefault(Stat.NeverTakeCriticalStrike) != 0;
             _resistAll = ids.GetValueOrDefault(Stat.ResistAllPct);
+            BaseCannotBeDamaged = ids.GetValueOrDefault(Stat.BaseCannotBeDamaged) > 0;
+            AlternateWhenHitPossible = ids.GetValueOrDefault(ScorchedWhenHitStat) > 0
+                || ids.GetValueOrDefault(SappedWhenHitStat) > 0;
+            AvoidDamagePct = ids.GetValueOrDefault(Stat.AvoidDamagePct);
+            UniqueGainOnslaughtWhenHitMs = ids.GetValueOrDefault(Stat.UniqueGainOnslaughtWhenHitDurationMs);
+            ChillEnemyWhenHitMs = ids.GetValueOrDefault(Stat.ChillEnemyWhenHitDurationMs);
+            ChillEffectPlusPct = ids.GetValueOrDefault(Stat.ChillEffectPlusPct);
+            BlightTakenFromPlayerPct = ids.GetValueOrDefault(Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
+            BaseSpellSuppressionPct = ids.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct);
+            GainFrenzyChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainFrenzyChargeForEachQuarterLifeRemoved);
+            BaseWardPct = ids.GetValueOrDefault(Stat.MonsterGainBaseWardEqualToTotalMaximumLifePct);
+            CorruptBloodOnHitPower = ids.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack);
+            CorruptBloodOnHitDurationMs = ids.GetValueOrDefault(Stat.CorruptedBloodOnHitDuration);
+            BaseStunRecoveryPlusPct = ids.GetValueOrDefault(Stat.BaseStunRecoveryPlusPct);
+            StunThresholdPlusPct = ids.GetValueOrDefault(Stat.StunThresholdPlusPct);
+            EnemyDoubleStunDurationPct = ids.GetValueOrDefault(Stat.EnemyChanceToDoubleStunDurationPctVsSelf);
+            MaxFireThorns = ids.GetValueOrDefault(Stat.MaximumFireDamageToReturnWhenHit);
+            MinFireThorns = ids.GetValueOrDefault(Stat.MinimumFireDamageToReturnWhenHit);
+            CannotBeFrozenValue = ids.GetValueOrDefault(Stat.CannotBeFrozen) != 0
+                || ids.GetValueOrDefault(Stat.BaseCannotBeFrozen) != 0;
+            ImmuneToExposureValue = ids.GetValueOrDefault(Stat.ImmuneToExposure) != 0;
+            ImmuneToWitherValue = ids.GetValueOrDefault(Stat.ImmuneToWither) != 0;
         }
+        int resistAllElements = ids.GetValueOrDefault(Stat.BaseResistAllElementsPct);
+        _resistFire = ids.GetValueOrDefault(Stat.BaseFireDamageResistancePct) + resistAllElements + _resistAll;
+        _resistCold = ids.GetValueOrDefault(Stat.BaseColdDamageResistancePct) + resistAllElements + _resistAll;
+        _resistLightning = ids.GetValueOrDefault(Stat.BaseLightningDamageResistancePct) + resistAllElements + _resistAll;
+        _resistChaos = ids.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) + _resistAll;
+        _maxResAllBonus = ids.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct);
+        _maxResEleBonus = ids.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
+        CurseWhenHitPctSilenceValue = ids.GetValueOrDefault(Stat.CurseWhenHitPctSilence);
+        EnemyGrantXRageOnStunValue = ids.GetValueOrDefault(Stat.EnemyGrantXRageOnStun);
+        _physicalReductionFlat = ids.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct);
+        _baseDamageTaken = ids.GetValueOrDefault(Stat.BaseDamageTakenPlusPct);
+        _spellTakenLess = ids.GetValueOrDefault(Stat.RareMonsterModSpellDamageTakenPlusPctFinal);
+        _atlasTakenMore = ids.GetValueOrDefault(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone);
+        _spellTakenFactor = Math.Max(0, 1 + _spellTakenLess / 100.0);
+        _atlasTakenFactor = Math.Max(0, 1 + _atlasTakenMore / 100.0);
+        _bodyguardTakenFactor = Math.Max(0, 1 + ids.GetValueOrDefault(Stat.RogueExileBodyguardDamageTakenPlusPctFinal) / 100d);
+        _armourFlat = ids.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
+        _armourInc = ids.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct);
+        _armourFinal = ids.GetValueOrDefault(Stat.DeterminationAuraArmourPlusPctFinal);
+        _evasionFlat = ids.GetValueOrDefault(Stat.BaseEvasionRating);
+        _evasionInc = ids.GetValueOrDefault(Stat.EvasionRatingPlusPct);
+        _evasionFinal = ids.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal);
+        _blockBase = ids.GetValueOrDefault(Stat.MonsterBaseBlockPct);
+        _blockShield = ids.GetValueOrDefault(Stat.ShieldBlockPct);
+        _blockMax = ids.GetValueOrDefault(Stat.MaximumBlockPct);
+        _spellBlockBase = ids.GetValueOrDefault(Stat.BaseSpellBlockPct);
+        _spellBlockMax = ids.GetValueOrDefault(Stat.BaseMaximumSpellBlockPct);
+        _cannotBeStunned = ids.GetValueOrDefault(Stat.BaseCannotBeStunned) > 0;
+        _noExtraCriticalDamage = ids.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) > 0
+            || ids.GetValueOrDefault(Stat.VirtualSelfTakeNoExtraDamageFromCriticalStrikes) > 0 || _cannotBeCrit;
+        AvoidAilmentsFromCritPct = ids.GetValueOrDefault(Stat.AvoidAilmentsPctFromCrit);
+        BaseAvoidChillValue = ids.GetValueOrDefault(Stat.BaseAvoidChillPct);
+        AvoidChillValue = ids.GetValueOrDefault(Stat.AvoidChillPct);
+        BaseAvoidFreezeValue = ids.GetValueOrDefault(Stat.BaseAvoidFreezePct);
+        AvoidFreezeValue = ids.GetValueOrDefault(Stat.AvoidFreezePct);
+        BaseAvoidShockValue = ids.GetValueOrDefault(Stat.BaseAvoidShockPct);
+        AvoidShockValue = ids.GetValueOrDefault(Stat.AvoidShockPct);
+        AvoidAllElementalStatusValue = ids.GetValueOrDefault(Stat.AvoidAllElementalStatusPct);
+        AvoidShockWhileChilledValue = ids.GetValueOrDefault(Stat.AvoidShockPctWhileChilled);
+        ChanceToBeFrozenValue = ids.GetValueOrDefault(Stat.ChanceToBeFrozenPct);
+        ChanceToBeShockedValue = ids.GetValueOrDefault(Stat.ChanceToBeShockedPct);
+        CritAlwaysAppliesAilments = ids.GetValueOrDefault(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+        ImmuneChill = PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Chill, ids);
+        ImmuneFreeze = PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Freeze, ids);
+        ImmuneShock = PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Shock, ids);
+        BaseSelfChillDurationMinus = ids.GetValueOrDefault(Stat.BaseSelfChillDurationMinusPct);
+        BaseSelfFreezeDurationMinus = ids.GetValueOrDefault(Stat.BaseSelfFreezeDurationMinusPct);
+        BaseSelfShockDurationMinus = ids.GetValueOrDefault(Stat.BaseSelfShockDurationMinusPct);
+        SelfElementalStatusDurationMinus = ids.GetValueOrDefault(Stat.SelfElementalStatusDurationMinusPct);
+        BaseAllAilmentDurationOnSelfPlus = ids.GetValueOrDefault(Stat.BaseAllAilmentDurationOnSelfPlusPct);
+        ChillEffectOnSelf = ids.GetValueOrDefault(Stat.ChillEffectivenessOnSelfPlusPct);
+        ColdAilmentEffectOnSelf = ids.GetValueOrDefault(Stat.ColdAilmentEffectOnSelfPlusPct);
+        ShockedEffectOnSelf = ids.GetValueOrDefault(Stat.ShockedEffectOnSelfPlusPct);
+        LightningAilmentEffectOnSelf = ids.GetValueOrDefault(Stat.LightningAilmentEffectOnSelfPlusPct);
+        NonDamagingAilmentEffectOnSelf = ids.GetValueOrDefault(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+        ChillPreventionMsValue = ids.GetValueOrDefault(Stat.ChillPreventionMsWhenChilled);
+        FreezePreventionMsValue = ids.GetValueOrDefault(Stat.FreezePreventionMsWhenFrozen);
+        ShockPreventionMsValue = ids.GetValueOrDefault(Stat.ShockPreventionMsWhenShocked);
     }
 
     /// <summary>Monster.ot's <c>base_critical_strike_multiplier</c> (130), the critical multiplier of every monster.
@@ -134,7 +269,14 @@ public sealed class MonsterModEffects
     /// <summary>The stats by id (the same as <see cref="Ids"/>).</summary>
     public IReadOnlyDictionary<uint, int> Stats => ids;
 
-    public int this[uint stat] => ids.GetValueOrDefault(stat);
+    public int this[uint stat] => direct is { } map
+        ? (map.TryGetValue(stat, out int value) ? value : 0)
+        : ids.GetValueOrDefault(stat);
+
+    Func<uint, int>? _getDelegate;
+    /// <summary>This effects' stat read as a delegate, cached per instance (ailment rules take one per hit).</summary>
+    public Func<uint, int> GetDelegate => _getDelegate ??= Get;
+    public int Get(uint stat) => this[stat];
 
     /// <summary>Moves "+X to Armour and Evasion Rating" (<c>base_physical_damage_reduction_and_evasion_rating</c>) into
     /// both base ratings, which the defence and hit code read. Removes the combined stat, so folding twice adds nothing.</summary>
@@ -497,12 +639,20 @@ public sealed class MonsterModEffects
     }
 
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
+    public bool PreventsPenetration(DamageType type) => type switch
+    {
+        DamageType.Fire => this[Stat.FireResistanceCannotBePenetrated] != 0,
+        DamageType.Cold => this[Stat.ColdResistanceCannotBePenetrated] != 0,
+        DamageType.Lightning => this[Stat.LightningResistanceCannotBePenetrated] != 0,
+        _ => false,
+    };
+
     public int Resistance(DamageType type) => type switch
     {
-        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
-        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
-        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
-        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct] + _resistAll,
+        DamageType.Fire => _resistFire,
+        DamageType.Cold => _resistCold,
+        DamageType.Lightning => _resistLightning,
+        DamageType.Chaos => _resistChaos,
         _ => 0,
     };
 
@@ -514,9 +664,9 @@ public sealed class MonsterModEffects
 
     public int MaximumResistance(DamageType type, long additional)
     {
-        int allBonus = this[Stat.AdditionalMaximumAllResistancesPct];
+        int allBonus = _maxResAllBonus;
         bool isElemental = type is DamageType.Fire or DamageType.Cold or DamageType.Lightning;
-        int eleBonus = isElemental ? this[Stat.AdditionalMaximumAllElementalResistancesPct] : 0;
+        int eleBonus = isElemental ? _maxResEleBonus : 0;
         allBonus = (int)Math.Clamp(allBonus + additional, int.MinValue, int.MaxValue);
         int code = (int)Math.Clamp(MaxResistance + (long)allBonus + eleBonus, 0, 90);
         return !Quantities.HasOverrides ? code
@@ -529,7 +679,7 @@ public sealed class MonsterModEffects
     {
         get
         {
-            int flatPdr = this[Stat.BaseAdditionalPhysicalDamageReductionPct];
+            int flatPdr = _physicalReductionFlat;
             int code = Math.Clamp(flatPdr, 0, MaxPhysicalReduction);
             return !Quantities.HasOverrides ? code
                 : (int)Math.Clamp(Quantities.OfDouble("monster_physical_reduction_capped", code, s_monsterPhysicalReductionCappedInputs,
@@ -542,9 +692,9 @@ public sealed class MonsterModEffects
 
     public int Armour(int baseArmour, long additionalFlat, long additionalIncreased)
     {
-        int flatArmour = ActorScale.Saturate(additionalFlat + this[Stat.BasePhysicalDamageReductionRating]);
-        int incPct = ActorScale.Saturate(additionalIncreased + this[Stat.PhysicalDamageReductionRatingPlusPct]);
-        int finalPct = this[Stat.DeterminationAuraArmourPlusPctFinal];
+        int flatArmour = ActorScale.Saturate(additionalFlat + _armourFlat);
+        int incPct = ActorScale.Saturate(additionalIncreased + _armourInc);
+        int finalPct = _armourFinal;
         int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour)
             * Math.Max(0, 1 + incPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
@@ -582,9 +732,9 @@ public sealed class MonsterModEffects
 
     public int Evasion(int baseEvasion, int additionalIncreasedPct)
     {
-        int flat = this[Stat.BaseEvasionRating];
-        int incPct = this[Stat.EvasionRatingPlusPct];
-        int finalPct = this[Stat.GraceAuraEvasionRatingPlusPctFinal];
+        int flat = _evasionFlat;
+        int incPct = _evasionInc;
+        int finalPct = _evasionFinal;
         int code = (int)Math.Clamp(Math.Round(((long)baseEvasion + flat)
             * Math.Max(0, 1 + ((long)incPct + additionalIncreasedPct) / 100.0)
             * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
@@ -645,16 +795,15 @@ public sealed class MonsterModEffects
     /// taken stats (<see cref="HandOverMore(IReadOnlyCollection{uint}, IReadOnlyCollection{uint}, IReadOnlyCollection{uint})"/>).</summary>
     public double DamageTaken(bool spell, double increasedPct = 0)
     {
-        int baseTaken = this[Stat.BaseDamageTakenPlusPct];
-        int spellLess = this[Stat.RareMonsterModSpellDamageTakenPlusPctFinal];
-        int atlasMore = this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone];
+        int baseTaken = _baseDamageTaken;
+        int spellLess = _spellTakenLess;
+        int atlasMore = _atlasTakenMore;
         double baseFactor = Math.Max(0, 1 + (baseTaken + increasedPct) / 100.0)
-            * (spell ? Math.Max(0, 1 + spellLess / 100.0) : 1)
-            * Math.Max(0, 1 + atlasMore / 100.0);
+            * (spell ? _spellTakenFactor : 1) * _atlasTakenFactor;
         if (Quantities.HasOverrides)
             baseFactor = Quantities.OfDouble("monster_damage_taken_base_factor", baseFactor, s_monsterDamageTakenBaseFactorInputs,
                 [baseTaken, increasedPct, spellLess, atlasMore, spell ? 1 : 0]);
-        return baseFactor * More(_moreTaken) * Math.Max(0, 1 + this[Stat.RogueExileBodyguardDamageTakenPlusPctFinal] / 100d);
+        return baseFactor * (_moreTaken.Length == 0 ? 1 : More(_moreTaken)) * _bodyguardTakenFactor;
     }
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>
@@ -662,9 +811,9 @@ public sealed class MonsterModEffects
     {
         get
         {
-            int baseBlock = this[Stat.MonsterBaseBlockPct];
-            int shieldBlock = this[Stat.ShieldBlockPct];
-            int maxBonus = this[Stat.MaximumBlockPct];
+            int baseBlock = _blockBase;
+            int shieldBlock = _blockShield;
+            int maxBonus = _blockMax;
             int code = (int)Math.Clamp((long)baseBlock + shieldBlock, 0, Math.Clamp(MaxBlock + (long)maxBonus, 0, 100));
             return !Quantities.HasOverrides ? code
                 : (int)Math.Clamp(Quantities.OfDouble("monster_block_chance", code, s_monsterBlockChanceInputs,
@@ -677,8 +826,8 @@ public sealed class MonsterModEffects
     {
         get
         {
-            int baseSpellBlock = this[Stat.BaseSpellBlockPct];
-            int maxBonus = this[Stat.BaseMaximumSpellBlockPct];
+            int baseSpellBlock = _spellBlockBase;
+            int maxBonus = _spellBlockMax;
             int code = (int)Math.Clamp((long)baseSpellBlock, 0, Math.Clamp(MaxBlock + (long)maxBonus, 0, 100));
             return !Quantities.HasOverrides ? code
                 : (int)Math.Clamp(Quantities.OfDouble("monster_spell_block_chance", code, s_monsterSpellBlockChanceInputs,
@@ -715,11 +864,10 @@ public sealed class MonsterModEffects
                 [totalXp, innate]), 0, int.MaxValue);
     }
 
-    public bool CannotBeStunned => this[Stat.BaseCannotBeStunned] > 0;
+    public bool CannotBeStunned => _cannotBeStunned;
 
     /// <summary>"Takes no extra damage from critical strikes": a critical hit on it deals its normal damage.</summary>
-    public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0
-        || this[Stat.VirtualSelfTakeNoExtraDamageFromCriticalStrikes] > 0 || this[Stat.NeverTakeCriticalStrike] > 0;
+    public bool NoExtraCriticalDamage => _noExtraCriticalDamage;
 
     /// <summary><c>never_take_critical_strike</c>: hits against this monster can never be critical strikes.</summary>
     public bool CannotBeCrit => _cannotBeCrit;
@@ -794,15 +942,19 @@ public sealed class MonsterModCatalog
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
         Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.FireResistanceCannotBePenetrated, Stat.ColdResistanceCannotBePenetrated, Stat.LightningResistanceCannotBePenetrated,
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
+        Stat.RemovePctOfCurrentManaOnHit, Stat.RemovePctOfCurrentEnergyShieldOnHit,
         Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
         Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
         Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
         Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
         Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
+        Stat.BaseSpellSuppressionChancePct,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
         Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct,

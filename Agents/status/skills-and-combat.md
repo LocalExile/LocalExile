@@ -540,8 +540,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
   hit roll and drops them along the swing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Combat load: input-checked caches and snapshots; pathfinding and load spikes are still under investigation.
-  Docs: [performance](../docs/dev/performance.md).
+- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs;
+  pathfinding and entry spikes remain under investigation. Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - An attack walks up as far as the client's action does, slams and sweeps by their area.
@@ -1218,6 +1218,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).
+- Mercenary duels: Wrath adds flat lightning to attacks; Divine Ire converts once, channels ten stages and releases;
+  Conflagration arrows detonate nearby with spread scaling and supported extra arrows (not checked live).
 - Garb of the Ephemeral's nearby-ally action-speed floor reaches players, minions and Mercenaries (not checked live).
 - Player ailment and debuff icons (ignite, chill, freeze, shock, scorch, brittle, sap, impale, blind) show with their
   durations (not checked live; `PlayerElementalAilments.cs`, `RuleAilments.cs`).

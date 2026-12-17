@@ -7,6 +7,7 @@ public static partial class Game
     internal static bool IsVoltaxicBurst(string? effect) =>
         effect is "VoltaxicBurst" or "VoltaxicBurstAltX" or "VoltaxicBurstAltY";
 
+    const int MercenaryVoltaxicBurstEffect = 11977;
     public const string VoltaxicBurstAo = "Metadata/Effects/Spells/void_burst/explosion.ao";
     public const double VoltaxicBurstArtSeconds = 1.5;
     const double VoltaxicBurstDebuffSeconds = 0.5;
@@ -75,7 +76,11 @@ public static partial class Game
     }
 
     public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
-        long nowQuanta, long dueQuanta, bool syncClient)
+        long nowQuanta, long dueQuanta, bool syncClient) =>
+        RegisterVoltaxicBurstCast(player, actorId, skillId, effect, nowQuanta, dueQuanta, syncClient, nativeSkill: false);
+
+    public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
+        long nowQuanta, long dueQuanta, bool syncClient, bool nativeSkill)
     {
         var state = VoltaxicBursts.GetOrCreateValue(player);
         ulong castId;
@@ -96,12 +101,17 @@ public static partial class Game
             count = actor.CastIds.Count;
             lastExpiry = actor.LastExpiry;
         }
-        SyncVoltaxicBurstBuff(player, actorId, skillId, effect, count, lastExpiry, nowQuanta, syncClient);
+        SyncVoltaxicBurstBuff(player, actorId, skillId, effect, count, lastExpiry, nowQuanta, syncClient, nativeSkill);
         return castId;
     }
 
     public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
-        long nowQuanta, bool syncClient, out int remainingStacks)
+        long nowQuanta, bool syncClient, out int remainingStacks) =>
+        TryConsumeVoltaxicBurstCast(player, actorId, skillId, effect, castId, nowQuanta, syncClient, out remainingStacks,
+            nativeSkill: false);
+
+    public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
+        long nowQuanta, bool syncClient, out int remainingStacks, bool nativeSkill)
     {
         remainingStacks = 0;
         if (!VoltaxicBursts.TryGetValue(player, out var state)) return false;
@@ -115,12 +125,12 @@ public static partial class Game
             lastExpiry = actor.LastExpiry;
             if (remainingStacks == 0) state.Actors.Remove(actorId);
         }
-        SyncVoltaxicBurstBuff(player, actorId, skillId, effect, remainingStacks, lastExpiry, nowQuanta, syncClient);
+        SyncVoltaxicBurstBuff(player, actorId, skillId, effect, remainingStacks, lastExpiry, nowQuanta, syncClient, nativeSkill);
         return true;
     }
 
     static void SyncVoltaxicBurstBuff(Player player, uint actorId, ushort skillId, int effect,
-        int count, long lastExpiry, long nowQuanta, bool syncClient)
+        int count, long lastExpiry, long nowQuanta, bool syncClient, bool nativeSkill)
     {
         if (!syncClient || player.Closed || player.LeavingArea) return;
         player.Area.Stats.Set(actorId, Stat.VoltaxicBurstStackCount, count);
@@ -131,7 +141,7 @@ public static partial class Game
             player.Area.Buffs.Clear(actorId, row, actorId);
             return;
         }
-        ushort sourceSkill = actorId == player.Id ? skillId : (ushort)0x4000;
+        ushort sourceSkill = nativeSkill || actorId == player.Id ? skillId : (ushort)0x4000;
         (ushort Id, ushort Action)? active = SkillsFor(player).ActionHash(effect) is ushort action
             ? (sourceSkill, action) : null;
         double remaining = Math.Max(0, (lastExpiry - nowQuanta) / (double)ProjectileRuntime.QuantaPerSecond);
@@ -262,6 +272,36 @@ public static partial class Game
                     hitAndAilmentMore: beidatMore * stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Id, gem.Effect, liveSource.Stats, liveSource.Supports,
                         ProjectileWorldTime(Player), radius)));
+            });
+        }
+
+        internal void ReleaseMercenaryVoltaxicBurst(uint id, SpawnedMonster source, MonsterAttack attack, ushort sequence)
+        {
+            var own = GolemData.Skill(SkillsFor(Player), MercenaryVoltaxicBurstEffect, source.Level).Stats;
+            int Own(uint key) => own.GetValueOrDefault(key);
+            double delay = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => source.Effects[key], Own);
+            double scale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
+            int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            double radius = SkillArea.Radius(baseRadius > 0 ? baseRadius : VoltaxicBurstBaseRadius, Own, spell: true) * scale;
+            System.Diagnostics.Debug.Assert(delay > 0 && radius > 0);
+            if (delay <= 0 || radius <= 0) return;
+
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, id, source) && source.Hostile;
+            long due = Runtime.Now + ProjectileRuntime.Time(delay);
+            // shortcut: pending casts are tied to this combat session until monster timers are area-owned.
+            ulong cast = RegisterVoltaxicBurstCast(Player, id, attack.SkillId, MercenaryVoltaxicBurstEffect,
+                Runtime.Now, due, syncClient: true, nativeSkill: true);
+            Runtime.Schedule(due, () =>
+            {
+                if (!TryConsumeVoltaxicBurstCast(Player, id, attack.SkillId, MercenaryVoltaxicBurstEffect, cast,
+                        Runtime.Now, syncClient: true, out int waiting, nativeSkill: true) || !Current()) return;
+                var centre = source.Walk.Position(ProjectileWorldTime(Player));
+                var explosion = attack with { Damage = attack.Damage.Scale(VoltaxicBurstStackMore(waiting, own)) };
+                Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
+                var peers = AreaPlayers(Player).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
+                    explosion, centre, radius, sequence, current: Current))));
             });
         }
 

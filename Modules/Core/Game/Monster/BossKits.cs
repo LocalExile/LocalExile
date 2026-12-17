@@ -218,6 +218,8 @@ public static class BossKits
         if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (IsTravelSpin(variety, effect)) return true;
         if (variety.Row == 4557 && effect == 4256) return true;
+        if (effect is MercenaryChargedDash or MercenarySmokeMine or MercenarySummonSkitterbots)
+            return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         if (effect == ExileFrostWallEffect) return true;
         if (effect == MonsterSkills.MonsterSmokeMineEffect) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -226,16 +228,16 @@ public static class BossKits
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
-            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
+            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
             // must never be admitted as repeatable ranged spells in a summon or boss kit.
             || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills unless it has a scripted travel action.
-            || (catalog.IsMovement(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
+            || (catalog.IsMovement(effect) && !IsMercenaryArrowClone(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
                 && !TowerLevitation(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
-            || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
+            || catalog.IsAura(effect) && effect != MercenarySmite && !(auraAttacks && catalog.IsAttack(effect))) return false;
         if (DistantMemory.IsQuicksandEffect(variety, effect)
             || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
             || DistantMemory.IsPhaseEffect(variety, effect))
@@ -244,7 +246,7 @@ public static class BossKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (hydraTeleport) return true;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
-        if (MonsterSkills.IsFleshrendRaise(effect)) return true;
+        if (MonsterSkills.IsFleshrendRaise(effect) || IsMercenaryArrowClone(effect)) return true;
         if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect)
             || TowerProjectiles(variety, effect) || TowerWallHook(variety, effect) || TowerLevitation(variety, effect)
             || variety.Row == TowerPair.Bazur && effect == 6710
@@ -312,7 +314,9 @@ public static class BossKits
             var attack = AttackFor(conn, variety, level, effect, (ushort)(0x4000 + kit.Count));
             if (attack.Damage.IsZero && attack.Summon is null && attack.Projectile is null) continue;
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, attack.Range);
-            kit.Add(new(effect, attack, catalog.CooldownMs(effect, effectLevel) / 1000d)
+            double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, GolemData.Skill(SkillsFor(conn), effect, level).Stats));
+            kit.Add(new(effect, attack, cooldown)
             {
                 MinRange = minRange,
                 CooldownGroup = cdGroup,
@@ -330,6 +334,8 @@ public static class BossKits
     {
         var kit = BuildKit(conn, variety, level, UniqueOrder(SkillsFor(conn), variety, effects, keepUnshaped), null,
             unique: true, keepFirst: false, modifiers: modifiers, keepUnshaped: keepUnshaped);
+        if (effects.Contains(MonsterSkills.MercenaryBoilingBlood))
+            kit = [.. kit.Select(k => k with { Attack = k.Attack with { LeavesBoilingBlood = true } })];
         if (kit.Count <= 1 || (kit[0].Attack.Use is null && kit[0].TriggerThreshold == 0 && kit[0].CooldownSeconds <= 0))
             return kit;
         // Put a direct attack at slot 0 (preferring zero cooldown): SpawnMonster and walk-up fallbacks treat kit[0] as
@@ -395,7 +401,7 @@ public static class BossKits
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
                     && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
-                    && (!IsUnsafeGenericTarget(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
+                    && (!IsUnsafeGenericTarget(effect) || MonsterSkills.TargetsMonsterAlly(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
                     && !(MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect)))
                     && IsDamageTakenTrigger(catalog, effect) == trigger
@@ -903,7 +909,7 @@ public static class BossKits
                     Effect = effect, Projectile = null, Strike = null, AreaRadius = radius,
                     Ranged = true, StationaryAttack = true,
                 };
-                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom, level) : ScaleAttack(doom), cooldown));
                 continue;
             }
             if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow)
@@ -924,7 +930,7 @@ public static class BossKits
             {
                 var quake = BuildExpeditionIceQuake(player, variety, level, id);
                 var scaledQuake = MonsterCombos.ScaleComboAttack(quake, modifiers ?? MonsterModEffects.None,
-                    c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                    c => modifiers is null ? ApplyNativeConversion(c, level) : ScaleAttack(c));
                 kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
                 continue;
             }
@@ -948,7 +954,7 @@ public static class BossKits
                     double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
                         : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
-                        c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                        c => modifiers is null ? ApplyNativeConversion(c, level) : ScaleAttack(c));
                     var (comboMin, comboGroup) = KitSkillConstraints(catalog, effect, level, scaledCombo.Range);
                     kit.Add(new(effect, scaledCombo, comboCd) { MinRange = comboMin, CooldownGroup = comboGroup });
                     continue;
@@ -970,6 +976,8 @@ public static class BossKits
                 continue;
             }
             var built = AttackFor(player, variety, level, effect, id);
+            // Clone arrows spawn their archer at impact, after the projectile chooses the landing cell.
+            if (IsMercenaryArrowClone(effect)) built = built with { Summon = null };
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default
             // attack makes of it (Vickas Giantbone's Ethereal Knives totem).
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
@@ -1025,7 +1033,8 @@ public static class BossKits
                     : MonsterSkills.IsCyclone(effect) ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
-                    : use.Shape == MonsterSkillShape.Corpse ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
+                    : use.Shape == MonsterSkillShape.Corpse || !double.IsFinite(use.Seconds)
+                        ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
                 var (useMin, useGroup) = KitSkillConstraints(catalog, effect, level, reach);
                 kit.Add(new(effect, Scaled(attack), cooldown)
                 {
@@ -1084,6 +1093,9 @@ public static class BossKits
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
             var scaled = Scaled(attack);
             var stats = GolemData.Skill(catalog, effect, level).Stats;
+            // Nor is an Orb of Storms while the caster has all it may keep: a new one takes the oldest away, and an orb
+            // replaced sooner than its first bolt never strikes.
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, stats));
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range, stats);
             bool chargedBlast = SkillCatalog.ActionTypeId(effect) == "ChargedBlast";
             // Only hostile direct spells use ordinary engagement distance. The sweep, orb and charged blast
@@ -1093,7 +1105,7 @@ public static class BossKits
                     Summon: null, Storm: null, Strike: null, Trap: null }
                 && (scaled.Ground is null || effect == ArchitectBloodExplosion)
                 && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
-                && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
+                && effect != PietyBeamEffect && !MonsterStormOrb(effect))
             {
                 int distancePct = stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
                 double reach = MonsterSpellReach(catalog, variety, effect, distancePct);
@@ -1111,34 +1123,64 @@ public static class BossKits
             });
 
             MonsterAttack ScaleNewNativeAction(MonsterAttack action) =>
-                modifiers is null ? ApplyNativeConversion(action) : ScaleAttack(action);
+                modifiers is null ? ApplyNativeConversion(action, level) : ScaleAttack(action);
 
             MonsterAttack Scaled(MonsterAttack action)
             {
                 // Spawn's default attack already carries the map, rarity and species modifiers. Every other kit
                 // entry is built from native skill data and needs the same scaling before its actor record is sent.
                 if (keepsDefault) return action;
-                if (modifiers is null) return ApplyNativeConversion(action);
+                if (modifiers is null) return ApplyNativeConversion(action, level);
                 return ScaleAttack(action);
             }
-            MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) => action with
-            {
-                Damage = modifiers!.Hit(action.Damage.Scale(mapDamage), level,
-                    action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
-                Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
-                AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
-                Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
-                    ? action.Range * modifiers.AreaScaleFactor : action.Range,
-                Projectile = action.Projectile is { } shot ? shot with
-                {
-                    Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
-                    SpreadRadians = shot.Count + modifiers.AdditionalProjectiles > 1 && shot.SpreadRadians == 0 ? .45 : shot.SpreadRadians,
-                    AreaRadius = shot.AreaRadius * modifiers.AreaScaleFactor,
-                } : null,
-                Trap = action.Trap is { } trap ? ScaleAttack(trap, placed: true) : null,
-            };
+            MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) =>
+                ScaleWithMods(action, modifiers!, level, mapDamage, placed);
         }
         return kit;
+    }
+
+    // One kit entry scaled by a monster's live modifiers: permanent hit scaling (and the skill's own
+    // physical conversion) once, attack/cast time, and the area/projectile parts the kit carries.
+    static MonsterAttack ScaleWithMods(MonsterAttack action, MonsterModEffects modifiers, byte level,
+        double mapDamage, bool placed = false) => action with
+    {
+        Damage = modifiers.Hit(action.Damage.Scale(mapDamage), level,
+            action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
+        SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+        Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
+        AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
+        Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
+            ? action.Range * modifiers.AreaScaleFactor : action.Range,
+        Projectile = action.Projectile is { } shot ? shot with
+        {
+            Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
+            SpreadRadians = shot.Count + modifiers.AdditionalProjectiles > 1 && shot.SpreadRadians == 0 ? .45 : shot.SpreadRadians,
+            AreaRadius = shot.AreaRadius * modifiers.AreaScaleFactor,
+        } : null,
+        Trap = action.Trap is { } trap ? ScaleWithMods(trap, modifiers, level, mapDamage, placed: true) : null,
+    };
+
+    /// <summary>Scales a kit built from native skill data by a monster's filled-out modifier set once (a wild or
+    /// restored mercenary's owned kit, which is not passed through <see cref="Kit"/>). Use
+    /// <see cref="ApplyNativeConversion(MonsterAttack, int)"/> first when the kit has not yet had its own conversion.</summary>
+    public static IReadOnlyList<MonsterKitSkill> ScaleOwnedKit(IReadOnlyList<MonsterKitSkill> kit,
+        MonsterModEffects modifiers, byte level, double mapDamage = 1)
+    {
+        if (kit.Count == 0) return kit;
+        var result = new MonsterKitSkill[kit.Count];
+        for (int i = 0; i < kit.Count; i++)
+        {
+            var entry = kit[i];
+            var atk = entry.Attack;
+            result[i] = entry with
+            {
+                Attack = atk.ComboSteps is { Count: > 0 }
+                    ? MonsterCombos.ScaleComboAttack(atk, modifiers,
+                        c => ScaleWithMods(c, modifiers, level, mapDamage))
+                    : ScaleWithMods(atk, modifiers, level, mapDamage),
+            };
+        }
+        return result;
     }
 
     static bool KeepsCompanionUnshaped(SkillCatalog catalog, int effect)
@@ -1180,19 +1222,20 @@ public static class BossKits
         };
     }
 
-    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
-    public static MonsterAttack ApplyNativeConversion(MonsterAttack action)
+    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion. Converts the skill's
+    // physical-to-element once through the same monster hit pipeline (including the level conversion factor).
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action) => ApplyNativeConversion(action, 0);
+
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action, int level)
     {
         if (action.SkillPhysicalToFire == 0 && action.SkillPhysicalToCold == 0 && action.SkillPhysicalToLightning == 0)
             return action;
-        var conversion = new DamageConversion();
-        if (action.SkillPhysicalToFire > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Fire, action.SkillPhysicalToFire);
-        if (action.SkillPhysicalToCold > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Cold, action.SkillPhysicalToCold);
-        if (action.SkillPhysicalToLightning > 0)
-            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Lightning, action.SkillPhysicalToLightning);
-        return action with { Damage = action.Damage.Convert(conversion).Round() };
+        return action with
+        {
+            Damage = MonsterModEffects.None.Hit(action.Damage, level, action.SkillPhysicalToFire,
+                action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
+            SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0,
+        };
     }
 
     // Words of an id that mark a piece another skill sets off (an impact, an explosion, a death effect, a ground), not
@@ -1223,7 +1266,10 @@ public static class BossKits
     /// debuff on the player, leaves a ground, or drives S3 combo child triggers.</summary>
     public static bool Acts(MonsterAttack a) => !a.Damage.IsZero || a.Summon is not null || a.Projectile is not null
         || a.Storm is not null || a.Trap is not null || a.Debuffs.Count > 0 || a.Ground is not null
-        || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 };
+        || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 }
+ || a.Effect is MercenaryFlameWallEffect or MercenaryBaneEffect or MercenaryBlightEffect
+            or MercenaryScorchingRayTotemEffect or MercenaryWitherTotemEffect or MercenarySmokeMine or MercenaryDesecrate
+            or MercenaryFrostWall or MercenaryPhysicalBeaconEffect;
 
     /// <summary>A unique's skill as it plays, by what the skill is (its ActiveSkillTypes) and what its client action
     /// class does (<see cref="ActionClasses"/>), in this order:
@@ -1255,6 +1301,82 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect == MercenaryDesecrate)
+        {
+            double radius = SkillArea.Radius(DesecrateBaseRadius, Get, spell: true);
+            return attack with
+            {
+                Ranged = true, StationaryAttack = true, Projectile = null, AreaRadius = radius,
+                Damage = DamagePacket.Empty,
+                Ground = new("Desecration", 0, new Dictionary<uint, int>
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] = Get(Stat.BaseChaosDamageToDealPerMinute),
+                }, radius, Get(Stat.BaseSkillEffectDuration) / 1000d),
+            };
+        }
+        if (effect == MercenarySmokeMine)
+            return attack with { Ranged = true, StationaryAttack = true, Range = PlacedThrowMaxRange,
+                Projectile = null, Damage = DamagePacket.Empty };
+        if (effect == MercenaryFrostWall)
+            return attack with { Ranged = true, StationaryAttack = true, Projectile = null };
+        if (effect == MercenaryChargedDash)
+        {
+            int reach = Math.Max(0, 60 + 60 * Get(Stat.SkillTravelDistancePlusPct) / 100);
+            return attack with
+            {
+                Ranged = true, StationaryAttack = true, Range = reach, Projectile = null,
+            };
+        }
+        if (effect == MercenaryWitherTotemEffect && body)
+            return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true, StationaryAttack = true };
+        if (effect == MercenaryHolyFlameTotem && body)
+        {
+            if (catalog.Projectile(HolyFlameTotemProjectile) is not { } spray) return null;
+            var sprayShot = new SkillCatalog.MonsterProjectileInfo(spray.Id, spray.Speed, false,
+                catalog.ProjectileContactCells(spray.Id) ?? 2)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)),
+                SpreadRadians = Math.PI / 6,
+            };
+            return attack with
+            {
+                Summon = null, Projectile = sprayShot, ReleaseEffect = effect, StationaryAttack = true, Ranged = true,
+                Release = MonsterReleaseFor(player, variety, effect, level, sprayShot),
+            };
+        }
+        if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
+        {
+            var missile = new SkillCatalog.MonsterProjectileInfo(arrowRow.Id, arrowRow.Speed, false,
+                catalog.ProjectileContactCells(arrowRow.Id) ?? 2);
+            return attack with
+            {
+                Ranged = true, Projectile = missile, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, missile),
+                Damage = ChaoticShotDamage(attack.Damage, Get),
+                PoisonChance = Get(Stat.GlobalPoisonOnHit) != 0 ? 100 : attack.PoisonChance,
+            };
+        }
+        if (effect == MercenaryArtilleryBallista && body)
+            return ApplyNativeConversion(attack with
+            {
+                Summon = null, Projectile = null, AreaAtSelf = false, StationaryAttack = true, Ranged = true,
+                AreaRadius = SkillArea.Radius(10, Get, spell: false),
+            }, level);
+        if (effect == MercenaryStormRain)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
+                AreaRadius = SkillArea.Radius(10, Get, spell: false) };
+        if (effect == MercenaryToxicRain)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
+                AreaRadius = SkillArea.Radius(ToxicRainPodRadius, Get, spell: false),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToChaos))) };
+        if (effect is Game.MercenaryConvictionWave or Game.MercenaryReturningConvictionWave)
+            return attack with
+            {
+                Projectile = null,
+                AreaRadius = SkillArea.BaseRadius(null, Get),
+                AreaAtSelf = effect == Game.MercenaryReturningConvictionWave,
+            };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {
@@ -1312,7 +1434,191 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == MercenaryPhysicalBeaconEffect)
+            return attack with
+            {
+                Ranged = true, Projectile = null, AreaAtSelf = false, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(IzaroChronos.CircleRadius, Get, spell: true),
+            };
+        if (effect is MercenaryReapEffect or MercenaryVaalReapEffect)
+            return attack with { Ranged = true, Projectile = null, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius(effect == MercenaryVaalReapEffect ? VaalReapEffect : null, Get),
+                    Get, spell: true) };
+        if (effect == MercenaryBaneEffect)
+            return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
+        if (effect == MercenaryVaalMoltenStrikeEffect)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
+        if (effect == MercenaryRingBallista && body)
+        {
+            if (ArtShot(catalog, effect, level) is not { } ballistaBolt) return null;
+            ballistaBolt = ballistaBolt with { Count = 1, SpreadRadians = 0 };
+            return attack with
+            {
+                Summon = null, Ranged = true, StationaryAttack = true, Projectile = ballistaBolt, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, ballistaBolt),
+            };
+        }
+        if (effect == MercenaryScorchingRayTotemEffect && body)
+            return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
+                StationaryAttack = true };
+        if (effect == MonsterSkills.MercenaryLeapSlam)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
+                AreaHitsAllPlayers = true,
+            };
+        if (effect == MercenaryTectonicSlam)
+            return attack with { AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get) };
+        if (effect == MercenaryConsecratedPathEffect)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("ConsecratedPathMercenary", Get), Get, spell: false),
+                AreaHitsAllPlayers = true,
+            };
+        if (effect == MercenaryHolyStrike)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
+        if (effect == MercenaryDivineRetribution)
+            return attack with
+            {
+                Ranged = true, Projectile = null, StationaryAttack = true,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true),
+            };
+        if (effect == MercenaryHolyHammers)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
+            };
+        if (effect == MercenaryKineticRain)
+            return attack with
+            {
+                Ranged = true, Projectile = null,
+                Range = Math.Max(attack.Range, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)),
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius), Get, spell: false),
+            };
+        if (effect == MercenaryBladefallEffect)
+            return attack with { AreaRadius = MercenaryBladefallRadius(Get), Projectile = null };
+        if (effect == MercenaryPurifyingFlameEffect)
+            return attack with { Ranged = true, Projectile = null,
+                AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
+        if (effect == MercenaryTunnelslam)
+            return attack with
+            {
+                Range = TunnelslamReach,
+                AreaRadius = SkillArea.Radius(TunnelslamRadius, Get, spell: false),
+                Stationary = true,
+                Projectile = null,
+                IntimidateOnHitPct = Get(Stat.ChanceToIntimidateOnHitPct),
+            };
+        if (effect == MercenaryChainHook)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0, Range = Get(Stat.ChainHookAttachmentRange) };
+        if (effect == MercenaryLacerate)
+        {
+            double radius = SkillArea.Radius(LacerateWaves.BaseRadius, Get, spell: false);
+            return attack with { AreaRadius = radius, Range = radius, Projectile = null };
+        }
+        if (effect == MercenaryBladestorm)
+        {
+            double reach = SkillArea.Radius(SkillArea.BaseRadius("Bladestorm", Get), Get, spell: false);
+            double radius = SkillArea.Radius(BladestormRadius, Get, spell: false);
+            int limit = Get(Stat.BladestormMaximumNumberOfStormsAllowed);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0, Get);
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true, Projectile = null, AreaRadius = reach, Range = reach,
+                Aftershock = limit > 0 && duration > 0
+                    ? new(duration, BloodBladestormArt, null, 0, StrikesTogether: false)
+                    {
+                        StationaryPulses = true, PulseSeconds = attack.Seconds, PulseRadius = radius, PerOwnerLimit = limit,
+                    }
+                    : null,
+                AftershockDamageFactor = Math.Max(0, 1 + Get(Stat.BladestormStormDamagePlusPctFinal) / 100d),
+            };
+        }
+        if (effect == MercenaryWildStrikeEffect)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
+        if (effect == MercenaryFrostBladesEffect)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
+                Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };
+        string? steelProjectile = effect switch
+        {
+            MercenaryShatteringSteel => "Metadata/Projectiles/ShatteringSteelProjectile",
+            MercenarySplittingSteel => "Metadata/Projectiles/ImpactingSteelProjectile",
+            MercenaryLancingSteel => "Metadata/Projectiles/LancingSteelNewProjectile",
+            _ => null,
+        };
+        if (steelProjectile is not null && catalog.Projectile(steelProjectile) is { } steel)
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(45, attack.Range), AreaRadius = 0,
+                Projectile = new(steel.Id, steel.Speed, Lobbed: false, catalog.ProjectileContactCells(steel.Id) ?? 2)
+                {
+                    Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)),
+                },
+            };
+        if (effect == MercenaryStationaryShield
+            && catalog.Projectile("Metadata/Projectiles/TrarthanShieldThrow") is { } shield)
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(45, attack.Range), AreaRadius = 0,
+                Projectile = new(shield.Id, shield.Speed, Lobbed: false, catalog.ProjectileContactCells(shield.Id) ?? 2),
+            };
+        if (effect == MercenaryScourgeMenace && catalog.Projectile(ScourgeMenaceProjectile) is { } virulentArrow)
+        {
+            var virulentShot = new SkillCatalog.MonsterProjectileInfo(virulentArrow.Id, virulentArrow.Speed, false,
+                catalog.ProjectileContactCells(virulentArrow.Id) ?? 1);
+            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
+            return attack with { Ranged = true, Damage = damage, Projectile = virulentShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, virulentShot) };
+        }
+        if (effect == MercenarySmite)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
+                Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };
+        if (effect == MercenaryTrarthusBlastRain)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) };
+        if (effect == MercenaryStaticBallEffect)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false, CannotStun = Get(Stat.CannotStun) != 0,
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("BallLightningAltY", Get), Get, spell: true) };
+        if (effect == MercenaryBladeVortexEffect)
+        {
+            double radius = SkillArea.Radius(MercenaryBladeVortexBaseRadius, Get, spell: true);
+            return attack with { Projectile = null, AreaAtSelf = true, AreaRadius = radius, Range = radius };
+        }
+        if (effect == MercenaryBlightEffect)
+        {
+            double radius = SkillArea.Radius(BlightBaseRadius, Get, spell: true);
+            return attack with { Damage = DamagePacket.Empty, Ranged = true, Range = radius, AreaRadius = radius,
+                Projectile = null, Seconds = catalog.CastTimeMs(effect) / 1000d };
+        }
+        if (effect == MercenaryFlameblastEffect)
+        {
+            int stages = Math.Max(1, Get(Stat.FlameblastMaximumStages));
+            double stageSeconds = catalog.CastTimeMs(effect) / 1000d
+                / Math.Max(.01, 1 + ((double)Get(Stat.CastSpeedPlusPct) + Get(Stat.BaseCastSpeedPlusPct)) / 100)
+                / Math.Max(.01, 1 + Get(Stat.ActiveSkillCastSpeedPlusPctFinal) / 100d);
+            return attack with { Seconds = Math.Max(.01, stageSeconds), Projectile = null, AreaHitsAllPlayers = true,
+                AreaRadius = SkillArea.Radius(FlameblastRelease(stats, stages).BaseRadius, Get, spell: true) };
+        }
+        if (effect == Game.MercenaryShockNovaEffect)
+        {
+            double radius = SkillArea.Radius(Game.ShockNovaRadius, Get, spell: true);
+            return attack with { AreaAtSelf = true, AreaRadius = radius, Range = radius, Projectile = null };
+        }
+        if (effect == Game.MercenaryStaticStrikeEffect)
+            return attack with { AreaRadius = 0, Projectile = null, Ranged = false };
+        if (effect == Game.MercenaryImmolationEffect)
+            return attack with { AreaRadius = 0, Projectile = null, Ranged = false };
+        if (effect == Game.MercenaryFlameWallEffect)
+            return attack with { Ranged = true, Projectile = null, Damage = DamagePacket.Empty,
+                AreaRadius = Game.FlameWallHalfWidth };
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (effect == Game.MercenaryDivineIreEffect)
+            return attack with { AreaRadius = SkillArea.Radius(Game.DivineIreBaseRadius, Get, spell: true) };
+        if (effect == Game.MercenaryConflagrationEffect)
+            return attack with { Ranged = true, AreaRadius = SkillArea.Radius(
+                Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false) };
         if (Game.IsVaganSwordTornado(variety.Row, effect))
             return attack with
             {
@@ -1323,6 +1629,17 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == MercenaryMoltenWell)
+        {
+            var ground = SkillGround(kind, new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
+                ActionClasses.GroundAt.Landing, Get, names, radius: null, spell: false);
+            if (ground is null || ground.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute) <= 0) return null;
+            return attack with
+            {
+                Ranged = true, Damage = DamagePacket.Empty, Projectile = null, Ground = ground,
+                AreaRadius = ground.Radius, Release = null, ReleaseEffect = null,
+            };
+        }
         if (effect == 1530 && catalog.MonsterProjectile(effect) is { } dragonFireball)
             return attack with
             {
@@ -1333,12 +1650,7 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, dragonFireball),
             };
         if (effect == ExileLightningStrikeEffect)
-            return attack with
-            {
-                Ranged = false, Projectile = null, Range = variety.AttackRange,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
-            };
+            return attack with { Ranged = false, Projectile = null, Range = variety.AttackRange };
         if (effect == ExileFrostWallEffect)
             return attack with { Damage = DamagePacket.Empty, Projectile = null, Use = null, Ranged = true,
                 Range = ActionClasses.SpellActionDistance(effect, Get) };
@@ -1477,7 +1789,8 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, projectile),
             };
         }
-        if (MonsterBallLightningArt(effect) is { } ballArt && catalog.Projectile(ballArt) is { } ball)
+        if ((effect != MercenaryOrbitingBallTrap || setOff)
+            && MonsterBallLightningArt(effect) is { } ballArt && catalog.Projectile(ballArt) is { } ball)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(ball.Id, ball.Speed, false, 2)
                 { AnimationKey = "SpellProjectileLightning" };
@@ -1546,22 +1859,27 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = missile, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, missile) };
         }
-        if (effect == AurelioVortex)
+        if (effect == AurelioVortex || effect == MercenaryVortexTrapEffect && setOff)
         {
             int Radius(uint stat) => SkillArea.Radius(Get(stat),
                 key => Get(key) + (key == SkillArea.BaseIncreased ? Get(Stat.FrostBoltNovaRadiusPlusPct) : 0), spell: true);
             double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0,
                 key => Get(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.FrostBoltNovaDurationPlusPct) : 0));
             int radius = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
-            var ground = new MonsterGroundSpec("Maelstorm", Get(Stat.GroundMaelstromArtVariation), new Dictionary<uint, int>
+            var groundStats = new Dictionary<uint, int>
             {
                 [Stat.BaseColdDamageTakenPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute),
                 [Stat.ActionSpeedMinusPctFromChill] = 10,
-            }, Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration);
+            };
+            // The mercenary's trap ground is recomputed from the caster's effects when it detonates (HostileGrounds).
+            if (effect == MercenaryVortexTrapEffect) groundStats[Stat.BaseColdDamageToDealPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute);
+            var ground = new MonsterGroundSpec("Maelstorm", Get(Stat.GroundMaelstromArtVariation), groundStats,
+                Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration, ClientDrawn: setOff);
+            System.Diagnostics.Debug.Assert(effect != MercenaryVortexTrapEffect || ground.Radius > 0 && ground.Seconds > 0);
             return attack with { AreaRadius = radius, AreaAtSelf = true, Ground = ground };
         }
-        if (effect == ExilePerforate)
-            return attack with { AreaRadius = PerforateBloodBaseRadius };
+        if (IsHostilePerforate(effect))
+            return attack with { AreaRadius = PerforateBloodBaseRadius, AreaHitsAllPlayers = effect == MercenaryPerforate };
         if (effect == TempleScholarIncinerate && catalog.Projectile("Metadata/Projectiles/Flamethrower1") is { } firstFlame)
         {
             var flame = new SkillCatalog.MonsterProjectileInfo(firstFlame.Id, firstFlame.Speed, false, 1);
@@ -1573,16 +1891,65 @@ public static class BossKits
                 Range = variety.AttackRange,
             };
         }
-        if (effect == AntalieVaalBurningArrow && catalog.Projectile("Metadata/Projectiles/VaalBurningArrow") is { } arrow)
+        if (IsMercenaryLightningArrow(effect)
+            && catalog.Projectile(effect == MercenaryVaalLightningArrow ? "Metadata/Projectiles/VaalLightningArrow"
+                : "Metadata/Projectiles/LightningArrow") is { } lightningArrow)
+        {
+            var encounterShot = new SkillCatalog.MonsterProjectileInfo(lightningArrow.Id, lightningArrow.Speed, false,
+                catalog.ProjectileContactCells(lightningArrow.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfArrows)) + Get(Stat.NumberOfAdditionalProjectiles),
+                SpreadRadians = Math.PI / 6,
+            };
+            return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
+        }
+        if (effect is AntalieVaalBurningArrow or MercenaryVaalBurningArrow
+            && catalog.Projectile("Metadata/Projectiles/VaalBurningArrow") is { } arrow)
         {
             var burningArrow = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
                 catalog.ProjectileContactCells(arrow.Id) ?? 1);
-            var fireDamage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                Get(Stat.SkillPhysicalDamagePctToConvertToFire)));
-            return attack with { Ranged = true, Damage = fireDamage, Projectile = burningArrow, ReleaseEffect = effect,
+            return attack with { Ranged = true, Projectile = burningArrow, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, burningArrow) };
         }
-        if (effect == AntalieIceShot && catalog.Projectile("Metadata/Projectiles/IceArrow") is { } iceArrow)
+        if ((effect == MercenaryKineticBolt || IsMercenaryKineticBlast(effect))
+            && catalog.Projectile(effect == MercenaryKineticBolt ? "Metadata/Projectiles/ZigZagWandProjectile"
+                : "Metadata/Projectiles/WandProjectile") is { } bolt)
+        {
+            var encounterShot = new SkillCatalog.MonsterProjectileInfo(bolt.Id, bolt.Speed, false, catalog.ProjectileContactCells(bolt.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+                SpreadRadians = Math.PI / 6,
+            };
+            return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
+        }
+        if (effect == MercenaryExplosiveArrow && catalog.Projectile(FuseArrowProjectile) is { } encounterFuse)
+        {
+            var encounterShot = new SkillCatalog.MonsterProjectileInfo(encounterFuse.Id, encounterFuse.Speed, false,
+                catalog.ProjectileContactCells(encounterFuse.Id) ?? 1)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfArrows)) + Get(Stat.NumberOfAdditionalProjectiles),
+            };
+            return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
+        }
+        if (effect == MercenaryVaalCausticArrow && catalog.Projectile(VaalCausticArrowProjectile) is { } causticArrow)
+        {
+            var vaalShot = new SkillCatalog.MonsterProjectileInfo(causticArrow.Id, causticArrow.Speed, false,
+                catalog.ProjectileContactCells(causticArrow.Id) ?? 1);
+            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
+            return attack with { Ranged = true, Damage = damage, Projectile = vaalShot, Ground = null,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, vaalShot) };
+        }
+        if (IsMercenaryArrowClone(effect) && catalog.Projectile(OrdinaryRangedAttack.Arrow) is { } cloneArrow)
+            return attack with
+            {
+                Ranged = true, Damage = DamagePacket.Empty, Range = Math.Max(45, attack.Range),
+                Projectile = new(cloneArrow.Id, cloneArrow.Speed, Lobbed: true, 1),
+            };
+        if (IsHostileIceShot(effect) && catalog.Projectile("Metadata/Projectiles/IceArrow") is { } iceArrow)
         {
             var iceShot = new SkillCatalog.MonsterProjectileInfo(iceArrow.Id, iceArrow.Speed, false,
                 catalog.ProjectileContactCells(iceArrow.Id) ?? 1)
@@ -1590,8 +1957,14 @@ public static class BossKits
                 Count = SkillProjectileCount(stats),
                 SpreadRadians = Math.PI / 6,
             };
-            return attack with { Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
-                Release = MonsterReleaseFor(player, variety, effect, level, iceShot) };
+            return attack with
+            {
+                Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
+                Range = effect == AntalieIceShot ? attack.Range : Math.Max(45, attack.Range),
+                // Keep the mercenary's physical packet intact for the flight's distinct hit and cone conversions.
+                SkillPhysicalToCold = effect == AntalieIceShot ? attack.SkillPhysicalToCold : 0,
+                Release = MonsterReleaseFor(player, variety, effect, level, iceShot),
+            };
         }
         if (variety.Row == 7709 && effect == 1543)
             return attack with { Projectile = null, Range = 50, Ranged = true, StationaryAttack = true };
@@ -1670,20 +2043,29 @@ public static class BossKits
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, causticVolley),
                 Ground = SkillGround(groundAction, groundAction.Ground, ActionClasses.GroundAt.ProjectileEnd, GroundStat, names, null, spell: true) };
         }
-        if (SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
-            && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs
-            && Get(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal) is int aftershock and not 0)
+        int aftershock = Get(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
+        bool mercenaryQuake = IsMercenaryEarthquake(effect);
+        if ((aftershock != 0 || mercenaryQuake) && SkillCatalog.ActionTypeId(effect) == "QuakeSlam"
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var quakeMs)
         {
-            double quakeRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(16, Get, spell: false);
+            double quakeRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(mercenaryQuake ? 18 : 16, Get, spell: false);
+            int steps = quakeMs / 100;
+            double More(uint key) => Math.Max(0, 1 + (aftershock + Get(key) * (double)steps) / 100);
+            double hitFactor = More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration);
+            double ailmentFactor = More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration);
+            double areaFactor = Math.Max(0, 1 + Get(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * steps / 100d);
             return attack with
             {
                 AreaRadius = quakeRadius,
                 AreaAtSelf = true,
+                AreaHitsAllPlayers = mercenaryQuake,
                 StationaryAttack = true,
                 Range = quakeRadius,
                 Aftershock = new(quakeMs / 1000d, "Metadata/Effects/Spells/quake_slam/marker_animations.ao",
                     "Metadata/Effects/Spells/quake_slam/quakeslam_second.ao", .5, StrikesTogether: false),
-                AftershockDamageFactor = Math.Max(0, 1 + aftershock / 100d),
+                AftershockDamageFactor = hitFactor,
+                AftershockAilmentFactor = hitFactor > 0 ? ailmentFactor / hitFactor : 1,
+                AftershockRadius = mercenaryQuake ? SkillArea.Radius(28, Get, spell: false, areaFactor) : 0,
             };
         }
         bool nativeTrap = Get(Stat.IsTrap) != 0;
@@ -1758,6 +2140,7 @@ public static class BossKits
 
         string? namedProjectile = effectId switch
         {
+            "CreepingFrostTrapMercenaryEncounter" => "Metadata/Projectiles/ArcticBreath",
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
             "LegionKaruiSergeantIceSpear" => KaruiFireArrow,
             "BloodwingThrownShieldProjectile" or "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
@@ -1857,8 +2240,9 @@ public static class BossKits
                 Projectile = null,
             };
         }
-        if (effectId == "SandstormChaosElementalMapBoss")
+        if (effect == MercenaryScourstorm || effectId == "SandstormChaosElementalMapBoss")
         {
+            bool attached = effect == MercenaryScourstorm;
             int duration = Get(Stat.BaseSkillEffectDuration);
             int damage = Get(Stat.BaseChaosDamageToDealPerMinute);
             if (duration <= 0 || damage <= 0) return null;
@@ -1866,6 +2250,8 @@ public static class BossKits
             return attack with
             {
                 AreaRadius = sandstormRadius,
+                AreaAtSelf = attached || attack.AreaAtSelf,
+                StationaryAttack = attached || attack.StationaryAttack,
                 Damage = DamagePacket.Empty,
                 Projectile = null,
                 Ground = new("ChaosSandstorm", 0,
@@ -1998,7 +2384,8 @@ public static class BossKits
                 reach = SkillArea.Radius(14, Get, spell);
             // A trap's skill without a radius hits whoever set it off (MonsterTraps).
             if (reach <= 0) return setOff ? attack with { AreaAtSelf = true } : null;
-            bool selfArea = setOff || catalog.HasType(effect, "Nova")
+            bool selfNova = catalog.IsNova(effect) && (!spell || Get(Stat.NovaSpellsCastAtTargetLocation) == 0);
+            bool selfArea = setOff || selfNova
                 || groundSpec?.Type == "Tar" && effectId != "ParasiticSquidGroundEffectTar"
                 || SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
             attack = attack with
@@ -2006,11 +2393,24 @@ public static class BossKits
                 AreaRadius = reach,
                 AreaAtSelf = selfArea,
                 Range = selfArea && !setOff ? reach : attack.Range,
+                Damage = effectId == "CGEOilGroundSlowMercenary" ? DamagePacket.Empty : attack.Damage,
                 Ground = ground,
             };
-            if (catalog.EffectId(effect) == "StormCallAltMercenary"
+            if (effect == Game.MercenaryBloodStormCallEffect
+                || catalog.EffectId(effect) == "StormCallAltMercenary"
                 || catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
-                return Game.StormCallStrikeOf(catalog, effect, level) is { } strike ? attack with { Strike = strike } : null;
+            {
+                if (Game.StormCallStrikeOf(catalog, effect, level) is not { } strike) return null;
+                if (effect == Game.MercenaryBloodStormCallEffect
+                    && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var blood
+                    && Get(Stat.BaseSecondarySkillEffectDuration) is > 0 and var duration)
+                {
+                    ground = new MonsterGroundSpec("Blood", Game.TrarthusBloodArt,
+                        new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = blood }, reach,
+                        SkillDurationModifiers.Seconds(duration, _ => 0, Get, SkillDurationModifiers.Kinds.Secondary));
+                }
+                return attack with { Strike = strike, Ground = ground };
+            }
             return attack;
         }
         // A trap's skill with neither a projectile nor an area hits whoever set it off (MonsterTraps: Bear Trap).
@@ -2033,6 +2433,7 @@ public static class BossKits
         "MinerThrowFireSpectre" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChimeralFlameBreath" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChromeArcticBreath" => new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd),
+        "CGEOilGroundSlowMercenary" => new("Oil", Stat.GroundOilArtVariation, ActionClasses.GroundAt.Landing),
         "CastGroundEffectGoldenTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         "ParasiticSquidGroundEffectTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
         // The slavers' net: no hit damage, each of its three shots leaves slowing tar where it ends (its stats:
@@ -2113,6 +2514,7 @@ public static class BossKits
         // The skill's own summon is this body: the body uses the skill itself.
         var attack = AttackFor(player, body, level, effect, id) with { Effect = effect, Proxy = true };
         if (Shaped(player, body, level, effect, attack, body: true) is not { } shaped) return null;
+        shaped = ApplyNativeConversion(shaped, level);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         if (Stat.BaseTotemRange is var key && stats.GetValueOrDefault(key) is > 0 and var range)
             shaped = shaped with { Range = range };
@@ -2157,6 +2559,9 @@ public static class BossKits
         int count = SkillProjectileCount(stats);
         // A nova (projectiles_nova: Lightning Trap's) fires its projectiles around the full turn.
         bool nova = Stat.ProjectilesNova is var novaKey && stats.GetValueOrDefault(novaKey) != 0;
+        if (effect == MercenaryVenomGyre && catalog.Projectile(VenomGyreProjectile) is { } venom)
+            return new(venom.Id, venom.Speed, false, catalog.ProjectileContactCells(venom.Id) ?? 2)
+                { Count = Math.Max(1, count), SpreadRadians = Math.PI / 6 };
         if (ClassProjectile(catalog, effect, Get) is { } cls)
             return new(cls.Id, cls.Speed, false, cls.CollisionRadius) { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : Math.PI / 6 };
         if (catalog.VariationProjectileInfo(effect) is { } variation)
@@ -2257,6 +2662,7 @@ public static class BossKits
     /// and zero-cooldown skills).</summary>
     public static bool Ready(SpawnedMonster monster, MonsterAttack attack, double now)
     {
+        if (!MercenaryRetaliationReady(monster, attack.Effect, now)) return false;
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var entry = monster.Kit[i];
@@ -2358,7 +2764,7 @@ public static class BossKits
         // geometry row; use the monster's base melee damage so the landing slam deals physical damage.
         bool movementSlam = spell && damage.IsZero && catalog.IsMovement(effect) && !BossMoves.IsTeleport(catalog, effect)
             && catalog.EffectId(effect) is { } eid && (eid.Contains("LeapSlam", StringComparison.Ordinal) || eid.Contains("Slam", StringComparison.Ordinal));
-        if ((!spell || movementSlam) && damage.IsZero)
+        if ((!spell || movementSlam || effect == MercenaryChaoticShot) && damage.IsZero)
         {
             var (min, max) = Monsters.BaseDamage(variety, actorLevel) ?? (1, 1);
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
@@ -2416,10 +2822,11 @@ public static class BossKits
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
         bool stationarySummon = summon is not null
             && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect
-                or ParasiteTreeSummonEffect or MassSummonBloodRavensEffect;
+                or ParasiteTreeSummonEffect or MassSummonBloodRavensEffect or MercenarySummonSkitterbots;
         if (effect == ParasiteTreeSummonEffect && summon is not null) reach = Math.Min(variety.AggroRange, 45);
         if (stationarySummon) damage = DamagePacket.Empty;
         if (effect == CarrionQueenSpawnEffect && summon is not null) reach = Math.Max(reach, variety.AggroRange);
+        if (effect == MercenarySummonSkitterbots && summon is not null) reach = variety.AggroRange;
         var attack = new MonsterAttack(skillId, summon is { CastSeconds: > 0, KeepsAttack: false } ? summon.CastSeconds : Math.Max(.25, seconds), reach, damage)
         {
             Spell = spell,
@@ -2436,12 +2843,18 @@ public static class BossKits
             DamageMoreVsBurning = Raw(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies),
             DamageMoreAtAreaCentre = Raw(Stat.VollSlamDamagePlusPctFinalAtCentre),
             FortifyOnMeleeHitPct = Raw(Stat.ChanceToFortifyOnMeleeHitPlusPct),
+            FortifyOnMeleeHitMilliseconds = Raw(Stat.GainFortifyOnMeleeHitMs),
+            BleedChanceOnHitPct = effect == MercenaryDoubleStrike ? Raw(Stat.BleedOnHitWithAttacksPct) : 0,
+            TraumaDurationMs = effect == MercenaryBoneshatter ? Raw(Stat.BoneshatterTraumaBaseDurationMs) : 0,
+            TraumaSelfDamagePerStack = effect == MercenaryBoneshatter ? Raw(Stat.TraumaStrikeSelfDamagePerTrauma) : 0,
+            TraumaDamagePerStackPct = effect == MercenaryBoneshatter ? Raw(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma) : 0,
             GrantsFrenzyOnHit = SkillCatalog.ActionTypeId(effect) == "Frenzy",
             FrenzyPhysicalDamagePerCharge = effect == VaultHunterFrenzyEffect ? Raw(Stat.PhysicalDamagePlusPctPerFrenzyCharge) : 0,
             FrenzyAttackSpeedPerCharge = effect == VaultHunterFrenzyEffect ? Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) : 0,
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
             CannotStun = Raw(Stat.CannotStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
+            GuaranteedAccuracy = Raw(Stat.GlobalAlwaysHit) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             StationaryAttack = stationarySummon,
             IsDischarge = isDischarge,
@@ -2623,6 +3036,7 @@ public static class BossKits
             if (isArakaali && !Arakaali.Allowed(monster, entry.Effect)) continue;
             // A skill that needs what is not there (a corpse, charges, summon capacity) waits.
             if (!IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists)) continue;
+            if (entry.Effect == MercenaryDivineRetribution) return atk;
             bool better;
             if (best is null) better = true;
             else if (tier != bestTier) better = plainFirst && tier < 2 && bestTier < 2 ? tier < bestTier : tier > bestTier;
@@ -2638,7 +3052,8 @@ public static class BossKits
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
-        !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
+        MercenaryRetaliationReady(monster, attack.Effect, now)
+        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
                     || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster, now))
                     && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)

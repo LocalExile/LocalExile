@@ -1,12 +1,75 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
 {
-    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random)
+    /// <summary>The four map-wide Eldritch altar elemental aura gains carried by a player; passed by value so a hit
+    /// does not allocate a dictionary.</summary>
+    readonly struct EldritchAltarAura(int fire, int cold, int lightning, int chaos)
+    {
+        public readonly int Fire = fire, Cold = cold, Lightning = lightning, Chaos = chaos;
+        public bool Any => (Fire | Cold | Lightning | Chaos) != 0;
+        public int Get(uint stat) => stat switch
+        {
+            Stat.PhysicalDamagePctToAddAsFire => Fire,
+            Stat.PhysicalDamagePctToAddAsCold => Cold,
+            Stat.PhysicalDamagePctToAddAsLightning => Lightning,
+            Stat.PhysicalDamagePctToAddAsChaos => Chaos,
+            _ => 0,
+        };
+    }
+
+    static EldritchAltarAura EldritchAltarAuraStats(Player victim, SpawnedMonster source,
+        IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        int fire = playerStats.GetValueOrDefault(Stat.DisplayAltarFireAura);
+        int cold = playerStats.GetValueOrDefault(Stat.DisplayAltarColdAura);
+        int lightning = playerStats.GetValueOrDefault(Stat.DisplayAltarLightningAura);
+        int chaos = playerStats.GetValueOrDefault(Stat.DisplayAltarChaosAura);
+        if ((fire | cold | lightning | chaos) == 0 || !source.Hostile || source.TemporaryAllyUntil > now) return default;
+
+        // Each live player carries the same map altar penalties. Overlapping players do not repeat a choice.
+        const double radius = 4 * CellsPerMetre;
+        var position = source.Walk.Position(now);
+        if (!AltarAuraNearby(victim, victim.Instance, position, now, radius))
+        {
+            var peers = victim.Frames.Players();
+            bool found = false;
+            for (int i = 0; i < peers.Length; i++)
+                if (AltarAuraNearby(peers[i], victim.Instance, position, now, radius)) { found = true; break; }
+            if (!found) return default;
+        }
+        return new EldritchAltarAura(fire, cold, lightning, chaos);
+
+        static bool AltarAuraNearby(Player player, InstanceState? instance, (int X, int Y) position, double now, double radius) =>
+            ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && Dist(player.Walk.Position(now), position) <= radius;
+    }
+
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random) =>
+        MonsterTemporaryHit(monster, attack, random, null, default);
+
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random,
+        IReadOnlyDictionary<uint, int>? nearbyStats) =>
+        MonsterTemporaryHit(monster, attack, random, nearbyStats, default);
+
+    /// <summary>Public entry for separate modules (Ultimatum, etc.): applies the victim player's map-wide altar aura
+    /// when the attacking monster is near that player or another live player in the instance.</summary>
+    public static DamagePacket MonsterTemporaryHit(Player victim, SpawnedMonster monster, MonsterAttack attack, Random random) =>
+        MonsterTemporaryHit(monster, attack, random, null,
+            EldritchAltarAuraStats(victim, monster, PlayerStatValues(victim), AreaTime(victim)));
+
+    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random,
+        EldritchAltarAura altarAura) =>
+        MonsterTemporaryHit(monster, attack, random, null, altarAura);
+
+    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random,
+        IReadOnlyDictionary<uint, int>? nearbyStats, EldritchAltarAura altarAura)
     {
         bool isAttack = !attack.Spell && !attack.Secondary;
         var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: isAttack,
-            spell: attack.Spell && !attack.Secondary);
+            spell: attack.Spell && !attack.Secondary, nearbyStats: nearbyStats, altarAura: altarAura);
         // The active skill's final modifiers apply after conversion, including temporary gains as elements.
         var effects = monster.Mods.Effects;
         if (isAttack && effects[Stat.ActiveSkillAttackDamagePlusPctFinal] is int more and not 0)
@@ -28,6 +91,7 @@ public static partial class Game
         Stat.AttackMinimumAddedFireDamage, Stat.AttackMaximumAddedFireDamage,
         Stat.AttackMinimumAddedLightningDamage, Stat.AttackMaximumAddedLightningDamage,
         Stat.SpellMinimumAddedFireDamage, Stat.SpellMaximumAddedFireDamage,
+        Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage,
         Stat.PhysicalDamagePctToAddAsFire, Stat.PhysicalDamagePctToAddAsCold,
         Stat.PhysicalDamagePctToAddAsLightning, Stat.PhysicalDamagePctToAddAsChaos,
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.ElementalDamagePctToAddAsChaos,
@@ -36,26 +100,49 @@ public static partial class Game
     ];
 
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
-    /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
+    /// its permanent percentage modifiers; permanent flat attack added damage and auras (Wrath, Anger) are applied
+    /// here once, alongside temporary sources.</summary>
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false) =>
         MonsterTemporaryHit(monster, hit, random, attack, spell: false);
 
-    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell)
+    static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell,
+        IReadOnlyDictionary<uint, int>? nearbyStats = null, EldritchAltarAura altarAura = default)
     {
+        var effects = monster.Mods.Effects;
         var buffs = monster.BuffStats;
         bool buffDamage = false;
         if (buffs is { Count: > 0 })
             for (int i = 0; i < TemporaryDamageStats.Length && !buffDamage; i++)
                 buffDamage = buffs.GetValueOrDefault(TemporaryDamageStats[i]) != 0;
-        int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
-        if (randomGain <= 0 && monster.EncounterStats is null && !buffDamage)
+        int randomGain = effects[Stat.PhysicalDamagePctToAddAsRandomElement];
+        int wrath = spell ? effects[Stat.WrathAuraSpellLightningDamagePlusPctFinal] : 0;
+        int permanentMinFire = attack ? effects[Stat.AttackMinimumAddedFireDamage] : 0;
+        int permanentMaxFire = attack ? effects[Stat.AttackMaximumAddedFireDamage] : 0;
+        int permanentMinLightning = attack ? effects[Stat.AttackMinimumAddedLightningDamage] : 0;
+        int permanentMaxLightning = attack ? effects[Stat.AttackMaximumAddedLightningDamage] : 0;
+        int permanentMinGlobalFire = effects[Stat.GlobalMinimumAddedFireDamage];
+        int permanentMaxGlobalFire = effects[Stat.GlobalMaximumAddedFireDamage];
+        bool permanentFlat = permanentMaxFire != 0 || permanentMinFire != 0
+            || permanentMaxLightning != 0 || permanentMinLightning != 0
+            || permanentMaxGlobalFire != 0 || permanentMinGlobalFire != 0;
+        bool hasOther = wrath != 0 || randomGain > 0 || monster.EncounterStats is not null || buffDamage || nearbyStats is not null;
+        if (!hasOther)
         {
-            if (monster.TemporaryStats.Count == 0) return hit;
+            if (monster.TemporaryStats.Count == 0)
+            {
+                if (!altarAura.Any && !permanentFlat) return hit;
+                return TemporaryMonsterDamage(hit, null, random, attack, spell, altarAura,
+                    permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+                    permanentMinGlobalFire, permanentMaxGlobalFire);
+            }
             if (monster.TemporaryStats.Count == 1)
                 foreach (var only in monster.TemporaryStats.Values)
-                    return TemporaryMonsterDamage(hit, only, random, attack, spell);
+                    return TemporaryMonsterDamage(hit, only, random, attack, spell, altarAura,
+                        permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+                        permanentMinGlobalFire, permanentMaxGlobalFire);
         }
         var extra = new Dictionary<uint, int>();
+        if (wrath != 0) extra[Stat.WrathAuraSpellLightningDamagePlusPctFinal] = wrath;
         if (randomGain > 0) extra[Stat.PhysicalDamagePctToAddAsRandomElement] = randomGain;
         void Add(IReadOnlyDictionary<uint, int> source)
         {
@@ -65,28 +152,36 @@ public static partial class Game
         if (monster.EncounterStats is { } encounter) Add(encounter);
         foreach (var source in monster.TemporaryStats.Values) Add(source);
         if (buffs is not null) Add(buffs);
-        return TemporaryMonsterDamage(hit, extra, random, attack, spell);
+        if (nearbyStats is not null) Add(nearbyStats);
+        return TemporaryMonsterDamage(hit, extra, random, attack, spell, altarAura,
+            permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
+            permanentMinGlobalFire, permanentMaxGlobalFire);
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
         bool attack = false) => TemporaryMonsterDamage(hit, extra, random, attack, spell: false);
 
-    static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
-        bool attack, bool spell)
+    static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? extra, Random random,
+        bool attack, bool spell, EldritchAltarAura altarAura = default,
+        int permanentMinFire = 0, int permanentMaxFire = 0,
+        int permanentMinLightning = 0, int permanentMaxLightning = 0,
+        int permanentMinGlobalFire = 0, int permanentMaxGlobalFire = 0)
     {
-        int Get(uint key) => extra.GetValueOrDefault(key);
-        void AddFlatDamage(DamageType type, uint minimum, uint maximum)
+        int Get(uint key) => (extra?.GetValueOrDefault(key) ?? 0) + altarAura.Get(key);
+        void AddFlatDamage(DamageType type, int minimum, int maximum)
         {
-            int min = Get(minimum), max = Get(maximum);
-            if (max != 0 || min != 0) hit = hit.Add(type, new(min, Math.Max(min, max)));
+            if (maximum != 0 || minimum != 0) hit = hit.Add(type, new(minimum, Math.Max(minimum, maximum)));
         }
         if (attack)
         {
-            AddFlatDamage(DamageType.Fire, Stat.AttackMinimumAddedFireDamage, Stat.AttackMaximumAddedFireDamage);
-            AddFlatDamage(DamageType.Lightning, Stat.AttackMinimumAddedLightningDamage, Stat.AttackMaximumAddedLightningDamage);
+            AddFlatDamage(DamageType.Fire, Get(Stat.AttackMinimumAddedFireDamage) + permanentMinFire,
+                Get(Stat.AttackMaximumAddedFireDamage) + permanentMaxFire);
+            AddFlatDamage(DamageType.Lightning, Get(Stat.AttackMinimumAddedLightningDamage) + permanentMinLightning,
+                Get(Stat.AttackMaximumAddedLightningDamage) + permanentMaxLightning);
         }
-        if (spell)
-            AddFlatDamage(DamageType.Fire, Stat.SpellMinimumAddedFireDamage, Stat.SpellMaximumAddedFireDamage);
+        if (spell) AddFlatDamage(DamageType.Fire, Get(Stat.SpellMinimumAddedFireDamage), Get(Stat.SpellMaximumAddedFireDamage));
+        AddFlatDamage(DamageType.Fire, Get(Stat.GlobalMinimumAddedFireDamage) + permanentMinGlobalFire,
+            Get(Stat.GlobalMaximumAddedFireDamage) + permanentMaxGlobalFire);
         var conversion = new DamageConversion()
             .AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.PhysicalDamagePctToAddAsFire))
             .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.PhysicalDamagePctToAddAsCold))

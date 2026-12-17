@@ -122,9 +122,9 @@ public static partial class Game
         !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null;
 
     /// <summary>Whether <paramref name="attack"/> can reach <paramref name="target"/>: any melee-reachable target, or a
-    /// non-melee attack (spell, secondary, ranged or projectile).</summary>
+    /// non-melee attack (spell, secondary, ranged, projectile or an area explosion).</summary>
     public static bool MonsterAttackCanReach(SpawnedMonster target, MonsterAttack attack) =>
-        MonsterFlight.IsMeleeReachable(target) || !MonsterAttackIsMelee(attack);
+        MonsterFlight.IsMeleeReachable(target) || !MonsterAttackIsMelee(attack) || attack.AreaRadius > 0;
 
     /// <summary>Builds a height-preserving S→C <c>0x1b7</c> position correction for a monster, keeping any fixed
     /// elevation. Encounter scripts that teleport a monster able to be elevated must use this helper instead of raw

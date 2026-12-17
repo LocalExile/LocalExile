@@ -79,7 +79,8 @@ public static class MonsterKits
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
         if (Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
-            || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+            || (BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0
+                && !MonsterSkills.TargetsMonsterAlly(effect)) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
         if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;
@@ -207,7 +208,7 @@ public static class MonsterKits
     /// <summary>Instantiates a cached kit with a live monster's <see cref="MonsterModEffects"/> (speed, damage,
     /// additional projectiles, AoE scaling) in O(kit.Count) without touching client tables.</summary>
     internal static IReadOnlyList<MonsterKitSkill> ApplyMods(IReadOnlyList<MonsterKitSkill> baseKit, MonsterModEffects mods,
-        byte level, double mapBossDamage)
+        byte level, double mapBossDamage, bool nativeConverted = false)
     {
         var result = new MonsterKitSkill[baseKit.Count];
         int extraProj = mods.AdditionalProjectiles;
@@ -220,23 +221,29 @@ public static class MonsterKits
             {
                 result[i] = entry with
                 {
-                    Attack = MonsterCombos.ScaleComboAttack(atk, mods, c => ApplyModToAttack(c, mods, level, mapBossDamage, extraProj, aoeScale))
+                    Attack = MonsterCombos.ScaleComboAttack(atk, mods,
+                        c => ApplyModToAttack(c, mods, level, mapBossDamage, extraProj, aoeScale, nativeConverted))
                 };
                 continue;
             }
-            result[i] = entry with { Attack = ApplyModToAttack(atk, mods, level, mapBossDamage, extraProj, aoeScale) };
+            result[i] = entry with
+            {
+                Attack = ApplyModToAttack(atk, mods, level, mapBossDamage, extraProj, aoeScale, nativeConverted)
+            };
         }
         return result;
     }
 
     static MonsterAttack ApplyModToAttack(MonsterAttack atk, MonsterModEffects mods, byte level, double mapBossDamage,
-        int extraProj, double aoeScale)
+        int extraProj, double aoeScale, bool nativeConverted)
     {
         var damage = atk.Damage;
         if (!damage.IsZero)
         {
             if (mapBossDamage != 1.0) damage = damage.Scale(mapBossDamage);
-            damage = mods.Hit(damage, level, atk.SkillPhysicalToFire, atk.SkillPhysicalToCold, atk.SkillPhysicalToLightning);
+            damage = nativeConverted
+                ? mods.Hit(damage, level, skillPhysicalToFire: 0, skillPhysicalToCold: 0, skillPhysicalToLightning: 0)
+                : mods.Hit(damage, level, atk.SkillPhysicalToFire, atk.SkillPhysicalToCold, atk.SkillPhysicalToLightning);
         }
         double seconds = atk.Summon is { KeepsAttack: false } ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
         var proj = atk.Projectile;
@@ -254,6 +261,9 @@ public static class MonsterKits
         return atk with
         {
             Damage = damage,
+            SkillPhysicalToFire = nativeConverted ? 0 : atk.SkillPhysicalToFire,
+            SkillPhysicalToCold = nativeConverted ? 0 : atk.SkillPhysicalToCold,
+            SkillPhysicalToLightning = nativeConverted ? 0 : atk.SkillPhysicalToLightning,
             AreaRadius = atk.Effect == ExpeditionEgg ? atk.AreaRadius * aoeScale : atk.AreaRadius,
             Seconds = Math.Max(0.25, seconds),
             Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
@@ -605,6 +615,7 @@ public static class MonsterKits
 
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
+            cd = Math.Max(cd, MonsterStormOrbCooldown(effect, GolemData.Skill(catalog, effect, level).Stats));
             var rawAttack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
             if (effect == ParasiteTreeSummonEffect && rawAttack.Summon is null) continue;
             if (rawAttack.Damage.IsZero && rawAttack.Projectile is null && rawAttack.Summon is null && rawAttack.Ground is null
@@ -659,7 +670,7 @@ public static class MonsterKits
             bool selfBurn = SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
             if (selfBurn && shaped.AreaRadius > 0)
                 shaped = shaped with { AreaAtSelf = true, Range = shaped.AreaRadius, Ranged = false };
-            else if (shaped.Spell && shaped.Ranged && shaped.Summon is null && shaped.Range > 45)
+            else if (!MonsterStormOrb(effect) && shaped.Spell && shaped.Ranged && shaped.Summon is null && shaped.Range > 45)
                 shaped = shaped with { Range = Math.Min(shaped.Range, shaped.Projectile is not null ? 45 : 32) };
 
             if (effect == EyeSpawnerFleshCall)

@@ -39,6 +39,7 @@ public static class MonsterRegeneration
                     var (id, m) = living[i];
                     Game.StepMonsterEnergyShieldLocked(a, id, m, seconds, now);
                     Game.StepMonsterWardLocked(a, id, m, now);
+                    Game.StepMonsterAegisLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
 
@@ -56,6 +57,7 @@ public static class MonsterRegeneration
                     return strongest;
                 }
             }
+            Game.StepMercenaryFrostShieldsLocked(a, now, players);
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
             Game.StepMonsterGroundTrailsLocked(a, living, now);
             Game.StepMonsterRulesLocked(a, living, now, players);

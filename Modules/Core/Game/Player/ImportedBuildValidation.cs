@@ -45,7 +45,9 @@ public static partial class Game
                 throw new InvalidDataException(limitRefusal);
             placedJewels.Add(new InventoryItem(placement.Id, placement.X, placement.Y, item));
         }
-        var bypass = AllocationBypassNodes(allocated, jewels, Items.Mods, Passives, newlyAllocated: allocated);
+        var ascendancyDefinition = ascendancy.Selection is { } selection ? Ascendancies.Find(selection) : null;
+        var bypass = AllocationBypassNodes(allocated, jewels, Items.Mods, Passives, newlyAllocated: allocated, cls,
+            ascendancyDefinition);
         OrdinaryPassives.Validate(cls, ascendancy.Selection?.Family ?? AscendancyFamily.Normal, ordinary, ascendancy.Allocated,
             bypass.Keys.ToHashSet(), bypass);
         var tattoos = save.Tattoos ?? [];

@@ -996,13 +996,14 @@ static class AtlasBosses
         // poewiki lists "Memory Strand items" among Dread's drops (no odds): the kill's own equipment, not unique or
         // corrupted, carries 1-3 strands (every piece: chosen), as Voidstone rewards' equipment does.
         int lucky = MapModsOf(drop.Player)?.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct) ?? 0;
+        drop.RollStrands = random => RollMemoryStrands(random, lucky);
         drop.Changes.Add((d, rng) =>
         {
             var type = d.Type;
-            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
-                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
-            return equipment && d.Item.Rarity != ItemRarity.Unique && !d.Item.Corrupted && d.Item.MemoryStrands == 0
-                ? [d with { Item = d.Item with { MemoryStrands = RollMemoryStrands(rng, lucky) } }]
+            bool equipment = !type.Unmodifiable && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver");
+            return !d.StrandsRolled && equipment && d.Item.Rarity != ItemRarity.Unique && !d.Item.Corrupted && d.Item.MemoryStrands == 0
+                ? [d with { Item = d.Item with { MemoryStrands = drop.RollStrands(rng) }, StrandsRolled = true }]
                 : [d];
         });
     }

@@ -314,7 +314,13 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount);
+        bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
+            && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
+                || BossKits.IsCampaignBoss(variety) || BossKits.IsAtlasGuardianOrConqueror(variety)
+                || FinalActBossVarieties.Contains(variety.Id));
+        var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
+            areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount, killContext);
         int areaLevel = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -323,9 +329,6 @@ public static partial class Game
         iir += synthesised.Rarity;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
-        bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
-            && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
-                || BossKits.IsCampaignBoss(variety) || FinalActBossVarieties.Contains(variety.Id));
         List<ItemDrops.Drop> drops = [];
 
         // The King in the Mists always drops one of four uniques, plus its support gems and card.
@@ -401,8 +404,6 @@ public static partial class Game
             int mapTier = map?.Area.Tier ?? 0;
             string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             double dropPenalty = loot.CurrencyAndCardPenalty;
-            var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
-                areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
@@ -417,7 +418,7 @@ public static partial class Game
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
-                areaCardPack: m.DropsAreaCard));
+                areaCardPack: m.DropsAreaCard, rollStrands: modded?.RollStrands));
             // A preview must account for the current bank without depositing or spending the map's equity.
             var equity = player.Instance is not { } lootInstance ? null
                 : award ? LootStateOf(lootInstance).Equity
@@ -477,7 +478,6 @@ public static partial class Game
         if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
             EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
-        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else
         {
@@ -499,6 +499,8 @@ public static partial class Game
             corruptionChance = Math.Min(100, corruptionChance);
             if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
         }
+        // Corruption can reroll sockets and links, so the remnant links the finished drops.
+        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
             for (int i = 0; i < drops.Count; i++)
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
@@ -575,7 +577,7 @@ public static partial class Game
         {
             var d = drops[i];
             if (d.Type.Stackable || d.Type.Unmodifiable || d.Type.Class == ItemDrops.GoldClass
-                || d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial) continue;
+                || d.Item.Mirrored || d.Item.Vestigial) continue;
             int total = d.Item.Sockets.Count;
             if (total <= 1) continue;
             int abyss = 0;

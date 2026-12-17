@@ -76,8 +76,27 @@ public static partial class Game
         return (body, null, family, limit);
     }
 
-    static bool VaalMinionAvailable(Player player, ushort source) =>
-        VaalMinionTargetAvailable(player, source, 0);
+    internal static long VaalMinionRosterToken(Player player)
+    {
+        double now = AreaTime(player);
+        long token = TokenSeed;
+        int count = 0;
+        foreach (var minion in player.Summons.Fighters.Values)
+            if (LivingSummonAt(player, minion, now))
+            {
+                token = TokenMix(token, minion.Id);
+                token = TokenMix(token, (uint)StringComparer.Ordinal.GetHashCode(minion.Definition.Kind));
+                count++;
+            }
+        return TokenMix(token, count);
+    }
+
+    static bool VaalMinionAvailable(Player player, ushort source)
+    {
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(SkillDynamicKey.VaalMinionRoster, VaalMinionRosterToken(player));
+        return VaalMinionTargetAvailable(player, source, 0);
+    }
 
     static bool VaalMinionTargetAvailable(Player player, ushort source, uint target)
     {
@@ -132,6 +151,7 @@ public static partial class Game
         {
             if (!Live() || !GolemCurrent(player, refreshed) || !LivingSummonAt(player, refreshed, now)) return false;
             player.Summons.Until[refreshed.Id]=now+duration;
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.VaalMinionRoster);
             foreach(var m in player.Minions.All.Where(m=>m.Id==refreshed.Id)) m.Until=now+duration;
             return true;
         }

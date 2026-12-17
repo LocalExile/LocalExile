@@ -1328,14 +1328,15 @@ public static class MercenaryEquipment
                 stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + bonuses.MaxLifeIncreasedPct;
             if (bonuses.DamageIncreasedPct != 0)
                 stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + bonuses.DamageIncreasedPct;
-            if (bonuses.DamageMoreFromLuminaryPct != 0)
-                stats[Stat.DamagePlusPctFinalFromLuminary] = bonuses.DamageMoreFromLuminaryPct;
+            int damagePenalty = bonuses.MercenaryDamagePenalty(mercLevel);
+            if (damagePenalty != 0)
+                stats[Stat.DamagePlusPctFinalFromLuminary] = damagePenalty;
             if (bonuses.DamageMorePerUniquePct != 0)
                 stats[Stat.DamagePlusPctFinalPerEquippedUnique] = bonuses.DamageMorePerUniquePct * uniqueCount;
             if (bonuses.TauntOnHitPct > 0)
                 stats[Stat.ChanceToTauntOnHitPct] = stats.GetValueOrDefault(Stat.ChanceToTauntOnHitPct) + bonuses.TauntOnHitPct;
 
-            foreach (var (key, value) in LuminaryCompanionStats(player, uniqueCount, isPermanent: true))
+            foreach (var (key, value) in LuminaryCompanionStats(player, mercLevel, uniqueCount, isPermanent: true))
                 clientStats[key] = value;
 
             // Ensure all 7 unique-slot flags (0x59a1..0x59a7) are explicitly written (including 0s when unallocated, or 1s under Phase 2 mod override)
@@ -1393,16 +1394,7 @@ public static class MercenaryEquipment
             maxLife = (uint)Math.Clamp((long)Math.Floor(computedLife), 1L, int.MaxValue);
         }
 
-        const int DefaultMonsterBaseMana = 200; // Metadata/Monsters/Monster.ot: base_maximum_mana = 200
-        bool noMana = stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0
-            || stats.GetValueOrDefault(Stat.NoMana) != 0
-            || stats.GetValueOrDefault(Stat.BaseNoMana) != 0;
-        int maxMana = noMana
-            ? 0
-            : (int)Math.Clamp(
-                (long)Math.Floor(Math.Max(0, ActorScale.Saturate((long)DefaultMonsterBaseMana + stats.GetValueOrDefault(Stat.BaseMaximumMana)))
-                    * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MaximumManaPlusPct) / 100.0)),
-                0L, int.MaxValue);
+        int maxMana = global::Game.MonsterMaximumMana(stats.GetValueOrDefault);
 
         // CompanionRegenerationPerMinute handles shield thresholds on each tick.
         MaximumPoolItemSources.Apply(new PlainStatMap(stats), Program.Stats, maxLife, (uint)maxMana);

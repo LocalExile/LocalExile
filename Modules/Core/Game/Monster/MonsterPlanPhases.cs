@@ -332,7 +332,7 @@ public static partial class Game
             m.SwingGeneration = ++m.ActionGeneration;
             cadence.BeginSwing(m, m.ActionGeneration);
             // The order names this attack's skill: what it used now goes on cooldown.
-            BossKits.Consume(m, a, now);
+            if (a.Effect != MercenaryDivineRetribution) BossKits.Consume(m, a, now);
             plan.Swings.Add((id, m, m.ActionGeneration));
             return new(true, inReach, blockedShot);
         }
@@ -349,6 +349,7 @@ public static partial class Game
         // one its hit recovery ends in (TakeHitPacket).
         if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
             || m.StageRunning || LifePhaseHolds(m) || m.WorldHidden || SolarisLunaris.Held(player, m) || CaerBlaidd.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+            || MonsterArcticArmourActive(m, now)
             || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) return false;
         // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the client
         // has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).

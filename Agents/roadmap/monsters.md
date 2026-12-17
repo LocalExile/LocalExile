@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Compare mercenary beacon and smoke mine visuals during party play.
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
@@ -74,6 +75,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Mercenaries have in-place wild duels (`0x01be` team 70 -> 1), rolled `0x8080+` actor skills, allied follower
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
+  Compare hostile mercenary channel release timing and strike visuals with reference encounters.
+  Calibrate hostile mercenary landing radii, hit timing and secondary projectile visuals against client traces.
+  Check mercenary attack timing on additional weapon stances when animation event data changes.
   Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.
   Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
   Calibrate Tunnelslam travel speed against reference timings at known distances.

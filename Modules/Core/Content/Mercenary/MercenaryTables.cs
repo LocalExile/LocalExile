@@ -411,11 +411,14 @@ public static class MercenaryTables
         return pool;
     }
 
+    internal static int EffectiveLevel(int recordLevel, int areaLevel) =>
+        Math.Max(recordLevel, Math.Min(68, areaLevel));
+
     /// <summary>Evaluates <c>MercenaryBuildExtraStats</c> for a build using the exact client level curve (<c>0x1405a9a20</c>):
     /// <c>effectiveLevel = max(recordLevel, min(68, areaLevel))</c> with piecewise-linear interpolation over (24, 68, 84).</summary>
     public static Dictionary<uint, int> EvaluateExtraStats(Build build, int recordLevel, int areaLevel)
     {
-        int effectiveLevel = Math.Max(recordLevel, Math.Min(68, areaLevel));
+        int effectiveLevel = EffectiveLevel(recordLevel, areaLevel);
         Dictionary<uint, int> result = [];
         foreach (int row in build.ExtraStats)
         {

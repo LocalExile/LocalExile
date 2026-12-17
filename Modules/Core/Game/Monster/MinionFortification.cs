@@ -6,6 +6,7 @@ public static partial class Game
     internal const ushort FortificationBuffRow = 1943;
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
+    static volatile bool AnyEnemyFortification;
 
     static int MonsterAddedMaxFortification(SpawnedMonster monster) =>
         monster.Effects[FortificationState.MaximumStat] + monster.Effects[Stat.MaxFortificationPlus1Per5] / 5;
@@ -13,7 +14,7 @@ public static partial class Game
     public static FortificationState.Value EnemyFortificationAt(SpawnedMonster monster, double now)
     {
         int added = MonsterAddedMaxFortification(monster);
-        return double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
+        return AnyEnemyFortification && double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
             ? state.Read(now, added, 0, 0)
             : new(0, 0, FortificationState.Maximum(added), null);
     }
@@ -32,7 +33,7 @@ public static partial class Game
     }
 
     public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
-        double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
+        AnyEnemyFortification && double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
             ? state.Read(now, MonsterAddedMaxFortification(monster), 0, 0).HitDamageFactor : 1;
 
     public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now) =>
@@ -45,8 +46,9 @@ public static partial class Game
         int chance = attack.FortifyOnMeleeHitPct + monster.Effects[Stat.ChanceToFortifyOnMeleeHitPlusPct];
         int duration = monster.IsAlliedCompanion && attack.Effect is int effect
             ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
-                FortificationSession.DirectMeleeHitDurationMilliseconds) : 0;
+                FortificationSession.DirectMeleeHitDurationMilliseconds) : attack.FortifyOnMeleeHitMilliseconds;
         if (chance <= 0 && duration <= 0 && monster.Effects[FortificationSession.OnMeleeHit] == 0) return;
+        AnyEnemyFortification = true;
         var state = EnemyFortification.GetOrCreateValue(monster);
         int Get(uint key) => key switch
         {

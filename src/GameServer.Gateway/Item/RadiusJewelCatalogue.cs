@@ -753,7 +753,10 @@ public static class RadiusJewelCatalogue
     public static Item? Create(ItemCatalog items, Entry entry, string? variant = null, string folder = "data")
     {
         if (items.Find(entry.Base) is not { } baseType) return null;
-        if (UniqueJewelVisuals.Of(entry.Name) is not ushort visual) return null;
+        ushort? visual = GameDataCatalog.UniqueItemVisualIdentity(entry.Name, baseType.Id) is { Length: > 0 } identity
+            ? items.Visual(identity) : null;
+        visual ??= UniqueJewelVisuals.Of(entry.Name);
+        if (visual is not > 0) return null;
         if (WordHash(entry.Name, folder) is not uint word) return null;
 
         Variant? chosen = null;
@@ -843,7 +846,7 @@ public static class RadiusJewelCatalogue
             Identified = true,
             ItemLevel = entry.Level,
             Corrupted = entry.Corrupted,
-            VisualIdentity = visual,
+            VisualIdentity = visual.Value,
             NameWords = [word],
             Mods = mods,
         };

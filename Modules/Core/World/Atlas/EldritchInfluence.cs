@@ -413,15 +413,16 @@ public static class EldritchInfluence
         int influencePackSizePct = mods?.Get(boss == PrimordialBoss.Tangle
             ? Stat.MapTangleInfluencePackSizePlusPct
             : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
-        if (influencePackSizePct == 0) influencePackSizePct = mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0;
-        double packSizeFactor = (mods?.PackSizeFactor ?? 1.0) * Math.Max(0.25, 1.0 + influencePackSizePct / 100.0);
+        influencePackSizePct += mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0;
+        double mapPackSizeFactor = mods?.PackSizeFactor ?? 1.0;
+        double influencePackSizeFactor = mapPackSizeFactor * Math.Max(0.25, 1.0 + influencePackSizePct / 100.0);
         int extraBossChancePct = mods?.Get(boss == PrimordialBoss.Tangle
             ? Stat.MapTangleInfluencedPacksAdditionalTentacleMassChancePct
             : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
 
         // Place ~12 Eldritch packs spread across walkable cells away from spawn.
         const int basePackCount = 12;
-        int packCount = Math.Clamp((int)Math.Round(basePackCount * Math.Min(2.0, Math.Max(0.75, packSizeFactor))), 6, 20);
+        int packCount = Math.Clamp((int)Math.Round(basePackCount * Math.Min(2.0, Math.Max(0.75, mapPackSizeFactor))), 6, 20);
         var rng = new Random(HashCode.Combine(area.Seed, (int)boss, 0x454C4452));
         var centers = PickPackCenters(layout, walkable, area.Taken, packCount, rng);
         byte monsterLevel = (byte)Math.Clamp(area.Level > 0 ? area.Level : (run.Area.Level > 0 ? run.Area.Level : 68), 1, 100);
@@ -433,7 +434,7 @@ public static class EldritchInfluence
             packIndex++;
             var pack = packPool[rng.Next(packPool.Count)];
             int rawCount = rng.Next(pack.MinCount, pack.MaxCount + 1);
-            int memberCount = Math.Clamp((int)Math.Round(rawCount * packSizeFactor), 2, 16);
+            int memberCount = Math.Clamp((int)Math.Round(rawCount * influencePackSizeFactor), 2, 16);
             var rarity = rng.Next(100) < 25 ? MonsterRarity.Magic : MonsterRarity.Normal;
             int spawnedInPack = 0;
 

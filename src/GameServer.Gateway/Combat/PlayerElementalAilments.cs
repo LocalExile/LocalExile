@@ -433,6 +433,17 @@ public sealed class PlayerElementalAilments
             || kind is Kind.Chill or Kind.Freeze && get(Stat.BaseImmuneToColdAilments) != 0;
     }
 
+    internal static bool Immune(Kind kind, IReadOnlyDictionary<uint, int> ids)
+    {
+        var entry = KindStats[(int)kind];
+        return ids.GetValueOrDefault(entry.Immune) != 0 || ids.GetValueOrDefault(entry.BaseImmune) != 0
+            || ids.GetValueOrDefault(entry.CannotBe) != 0 || ids.GetValueOrDefault(entry.BaseCannotBe) != 0
+            || ids.GetValueOrDefault(Stat.ImmuneToElementalAilments) != 0
+            || ids.GetValueOrDefault(Stat.CannotReceiveElementalAilments) != 0
+            || kind is Kind.Ignite or Kind.Shock && ids.GetValueOrDefault(Stat.ImmuneToIgniteAndShock) != 0
+            || kind is Kind.Chill or Kind.Freeze && ids.GetValueOrDefault(Stat.BaseImmuneToColdAilments) != 0;
+    }
+
     public void Reconcile(Func<uint, int> get)
     {
         bool changed = false;
