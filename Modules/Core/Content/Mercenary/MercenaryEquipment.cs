@@ -327,6 +327,8 @@ public static class MercenaryEquipment
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
         public int TyrantResistance { get; init; }
         public int EyeResistance { get; init; }
+        public int UncappedFireResistance { get; init; }
+        public int MaxFireResistance { get; init; }
         public uint[] AvatarHosts { get; init; } = [];
     }
 
@@ -1458,10 +1460,20 @@ public static class MercenaryEquipment
         int baseColdRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Cold).Value;
         int baseLightRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Lightning).Value;
         int baseChaosRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Chaos).Value;
-        int uncappedFire = baseFireRes + allEle + stats.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
-        int uncappedCold = baseColdRes + allEle + stats.GetValueOrDefault(Stat.BaseColdDamageResistancePct);
-        int uncappedLight = baseLightRes + allEle + stats.GetValueOrDefault(Stat.BaseLightningDamageResistancePct);
-        int uncappedChaos = baseChaosRes + stats.GetValueOrDefault(Stat.BaseChaosDamageResistancePct);
+        int allResPct = stats.GetValueOrDefault(Stat.AllDamageResistancePlusPct);
+        long eleResPct = (long)allResPct + stats.GetValueOrDefault(Stat.ElementalDamageResistancePlusPct);
+        int fireResPct = stats.GetValueOrDefault(Stat.FireDamageResistancePlusPct);
+        long sharedFireResPct = (long)fireResPct
+            * stats.GetValueOrDefault(Stat.ModifiersToFireResistanceAlsoApplyToColdLightningResistanceAtPctValue) / 100;
+        static int ScaleRes(int total, long pct) => pct == 0 ? total
+            : (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + pct) / 100m, int.MinValue, int.MaxValue);
+        int uncappedFire = ScaleRes(baseFireRes + allEle + stats.GetValueOrDefault(Stat.BaseFireDamageResistancePct),
+            eleResPct + fireResPct);
+        int uncappedCold = ScaleRes(baseColdRes + allEle + stats.GetValueOrDefault(Stat.BaseColdDamageResistancePct),
+            eleResPct + sharedFireResPct + stats.GetValueOrDefault(Stat.ColdDamageResistancePlusPct));
+        int uncappedLight = ScaleRes(baseLightRes + allEle + stats.GetValueOrDefault(Stat.BaseLightningDamageResistancePct),
+            eleResPct + sharedFireResPct + stats.GetValueOrDefault(Stat.LightningDamageResistancePlusPct));
+        int uncappedChaos = ScaleRes(baseChaosRes + stats.GetValueOrDefault(Stat.BaseChaosDamageResistancePct), allResPct);
 
         int maxFire = Math.Clamp(75 + maxAllEle + stats.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct), -100, 90);
         int maxCold = Math.Clamp(75 + maxAllEle + stats.GetValueOrDefault(Stat.BaseMaximumColdDamageResistancePct), -100, 90);
@@ -1478,6 +1490,13 @@ public static class MercenaryEquipment
         // and uncapped resistances, CannotDie, IsPlayerMinion and IsHiredMercenary), not only the Defence tab deltas.
         foreach (var (key, value) in stats)
             if (value != 0) clientStats[key] = value;
+        if (stats.GetValueOrDefault(Stat.OvercappedFireResistanceGainAsFirePenetration) != 0)
+        {
+            int overcapFirePen = Math.Min(200, DamageModel.Overcap(uncappedFire, maxFire));
+            if (overcapFirePen > 0)
+                clientStats[Stat.BaseReduceEnemyFireResistancePct] = ActorScale.Saturate(
+                    (long)clientStats.GetValueOrDefault(Stat.BaseReduceEnemyFireResistancePct) + overcapFirePen);
+        }
 
         int mainWeaponType = WeaponTypeStats.Of(weapons.MainHand?.ItemClass);
         int offWeaponType = weapons.OffHand is not null ? WeaponTypeStats.Of(weapons.OffHand.ItemClass)
@@ -1602,6 +1621,8 @@ public static class MercenaryEquipment
             EquipmentAuras = [.. ItemDamageAuras(localGear)],
             TyrantResistance = HelmetAura(Stat.LocalDisplayNearbyEnemiesAllResistancesPct),
             EyeResistance = HelmetAura(Stat.LocalDisplayFireAndColdResistDebuff),
+            UncappedFireResistance = uncappedFire,
+            MaxFireResistance = maxFire,
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
                 ? [.. equipment.Select(slot => slot.Item).Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],

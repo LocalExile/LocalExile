@@ -567,8 +567,80 @@ public static partial class Game
         return effects.Evasion(basis, ActorScale.Saturate(increased));
     }
 
-    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now) =>
+    public static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now) =>
         MonsterHitResistance(m, type, default, now);
+
+    /// <summary>Mitigates a self-inflicted fire hit (such as Enmity's Embrace's <c>self_fire_damage_on_skill_use</c>)
+    /// through the companion's fire resistance, elemental reduction, damage taken, Fortification, Soul Link, item recoup,
+    /// Ward, and Guard-like hit modifiers. Returns the remaining fire damage to apply to Guard, Energy Shield, and Life.</summary>
+    public static int CompanionResolveSelfFireHitLocked(Player player, ActiveCompanion comp, int rawFire, double now, out bool healed)
+    {
+        healed = false;
+        var m = comp.Monster;
+        if (rawFire <= 0 || !CompanionAliveInArea(player, comp) || m.Invulnerable || InGracePeriod(player)) return 0;
+        var effects = m.Effects;
+        if (effects[Stat.BaseCannotBeDamaged] != 0 || effects.IsImmuneTo(DamageType.Fire)
+            || BastionProtectionStat(player.Area, m, BastionInvulnerabilityBuffRow, now) != 0)
+            return 0;
+
+        int Get(uint key) => effects[key];
+        var resistance = CompanionHitResistance(m, DamageType.Fire, now);
+        int value = (int)Math.Clamp(Math.Round(
+            DamageModel.Mitigate(DamagePacket.Of(DamageType.Fire, rawFire, rawFire), _ => resistance)[DamageType.Fire].Min),
+            0, int.MaxValue);
+        int elementalReduction = CompanionElementalReduction(m, now);
+        bool blockedRecently = now - comp.AttackBlockedAt is >= 0 and <= RecentEvents.WindowSeconds
+            || now - comp.SpellBlockedAt is >= 0 and <= RecentEvents.WindowSeconds;
+        int share = MinionArmourShare(effects, DamageType.Fire, blockedRecently)
+            + BastionProtectionStat(player.Area, m, BastionPrismplateBuffRow, now);
+        double hitArmour = share > 0 && value > 0
+            ? CompanionHitArmour(comp, CompanionArmourAt(comp, now), ranged: false, now, AreaRng(player)) : 0;
+        value = PlayerHitMitigation.AfterResistance(DamageType.Fire, value, 0, elementalReduction,
+            (int)Math.Min(int.MaxValue, hitArmour), share, Get(Stat.KeystoneSacredBastion) != 0, 0);
+        value = (int)Math.Clamp(value + PlayerDamageTaken.Flat(DamageType.Fire, attack: false, Get), 0, int.MaxValue);
+
+        double increased = (effects[Stat.UnaffectedByShock] == 0
+                ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+            + m.Ailments.ChillDamageTakenPct(now) + m.Ailments.FrozenDamageTakenPct(now)
+            + Get(Stat.DamageTakenPlusPctFromHits)
+            + (MonsterOnFullLife(m) ? Get(Stat.DamageTakenPlusPctOnFullLife) : 0)
+            + (comp.EnergyShieldFull?.Invoke() == true ? Get(Stat.DamageTakenPlusPctWhileEsFull) : 0)
+            + (MonsterOnLowLife(m) ? Get(Stat.DamageTakenPlusPctOnLowLife) : 0)
+            + AllyHitDebuffIncrease(m, DamageType.Fire, now)
+            + PlayerDamageTaken.IncreasedPct(DamageType.Fire, melee: false, Get, spell: false, projectile: false);
+        var linkDef = CompanionLinkDefenceAt(player, comp, CharacterPlayerStats(player), now);
+        double fortificationFactor = CompanionFortificationHitFactorLocked(player, m, now);
+        value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * Math.Max(0, 1 + increased / 100d)
+            * fortificationFactor * AllyFinalHitFactor(m, DamageType.Fire, now)), 0, int.MaxValue);
+        if (value <= 0) return 0;
+
+        if (effects[Stat.BaseElementalDamageHeals] != 0)
+        {
+            uint lifeCeiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+            if (m.Life < lifeCeiling && RecoverMinionElementalDamageAsLife(m, Math.Min(value, lifeCeiling - m.Life)))
+            {
+                healed = true;
+                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+            }
+            return 0;
+        }
+        if (CompanionDefences.TryGetValue(comp, out var connected))
+            connected.Recovery.Recoup(m, connected.Shield, DamagePacket.Of(DamageType.Fire, value, value),
+                now, suppressed: false, critical: false, enemy: false);
+        value = comp.Ward.Damage(value, now, Get);
+        if (value > 0 && comp.ModifyTakenHitLocked is { } modify)
+            value = Math.Clamp(modify(value, now), 0, value);
+        if (value > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
+        {
+            int intercept = (int)((long)value * linkDef.SoulLinkEsInterceptPct / 100);
+            uint esBefore = player.EnergyShield.Current;
+            int remaining = player.EnergyShield.Damage(intercept, bypass: false, now);
+            value -= intercept - remaining;
+            if (player.EnergyShield.Current != esBefore)
+                player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
+        }
+        return Math.Max(0, value);
+    }
 
     static int CompanionElementalReduction(SpawnedMonster m, double now)
     {

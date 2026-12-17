@@ -2081,6 +2081,17 @@ public sealed partial class MercenaryModule
         }
 
         bool rt = Get(Stat.ResoluteTechnique) != 0;
+        int overcapFirePen = 0;
+        if (Get(Stat.OvercappedFireResistanceGainAsFirePenetration) != 0)
+        {
+            if (companion is not null)
+            {
+                var fireRes = global::Game.CompanionHitResistance(companion, DamageType.Fire, now);
+                overcapFirePen = Math.Min(200, DamageModel.Overcap(fireRes.Value, fireRes.Maximum));
+            }
+            else
+                overcapFirePen = Math.Min(200, DamageModel.Overcap(computed.UncappedFireResistance, computed.MaxFireResistance));
+        }
         // The follower's raw stats include both spellings of each elemental roll. The player's
         // non-base rows are panel totals, so this translation belongs only to the follower.
         long ExtraPenetration(uint key)
@@ -2088,7 +2099,7 @@ public sealed partial class MercenaryModule
             long extra = (long)(supportStats?.GetValueOrDefault(key) ?? 0) + (selfBuffStats?.GetValueOrDefault(key) ?? 0);
             return extra + (key switch
             {
-                Stat.BaseReduceEnemyFireResistancePct => Get(Stat.ReduceEnemyFireResistancePct),
+                Stat.BaseReduceEnemyFireResistancePct => (long)Get(Stat.ReduceEnemyFireResistancePct) + overcapFirePen,
                 Stat.BaseReduceEnemyColdResistancePct => Get(Stat.ReduceEnemyColdResistancePct),
                 Stat.BaseReduceEnemyLightningResistancePct => Get(Stat.ReduceEnemyLightningResistancePct),
                 _ => 0,
@@ -3456,6 +3467,14 @@ public sealed partial class MercenaryModule
                 comp.Cooldowns[skill.Effect] = now + .5;
                 return;
             }
+        }
+
+        int selfFire = m.Effects[Stat.SelfFireDamageOnSkillUse];
+        if (selfFire > 0 && !InGracePeriod(player) && player.Companion is { } selfComp && selfComp.EntityId == comp.EntityId)
+        {
+            int taken = global::Game.CompanionResolveSelfFireHitLocked(player, selfComp, selfFire, now, out _);
+            if (taken > 0) ApplyCompanionDamageLocked(player, comp, taken, now, isHit: true, selfDamage: true);
+            if (m.Dead || m.Life == 0 || comp.Closed) return;
         }
 
         int sacrificePct = m.Effects[Stat.SacrificePctLifeOnSpellSkill];
