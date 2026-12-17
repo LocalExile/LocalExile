@@ -3294,6 +3294,12 @@ public sealed class ItemDrops
         }
         Inspect(definition.Implicits);
         Inspect(definition.Mods);
+        if (definition.RollGroups is { } groups)
+            foreach (var group in groups)
+                Inspect(group.Options);
+        if (definition.Variants is { } variants)
+            foreach (var variant in variants)
+                Inspect(variant.Mods);
         int level = over is int o ? Math.Max(0, o) : Math.Max(0, required + plus);
         return Math.Max(baseDropLevel, level);
     }

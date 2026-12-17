@@ -94,6 +94,7 @@ public sealed partial class UniqueCatalog
     {
         foreach (var group in definition.RollGroups ?? [])
         {
+            if (group.Variant is not null && group.Variant != definition.CreationVariant) continue;
             int count = group.HighLevel is int level && definition.ItemLevel >= level
                 ? group.HighLevelCount ?? group.Count : group.Count;
             var options = new List<RollOption>();

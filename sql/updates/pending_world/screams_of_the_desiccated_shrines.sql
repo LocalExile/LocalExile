@@ -1,5 +1,6 @@
 -- Screams of the Desiccated (Belt3) rolls one of 13 shrine modifiers, or (about 6.5%, poewiki) one offensive and one
--- defensive shrine. The shrines are equally likely because no weights are published. Path of Building belt.lua lists them.
+-- defensive shrine. The shrines are equally weighted: poewiki's probabilities are approximate, not official weights.
+-- Path of Building belt.lua lists the modifiers.
 ALTER TABLE unique_item_roll_groups ADD COLUMN variant TEXT;
 
 DELETE FROM unique_item_mods
