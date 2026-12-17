@@ -111,6 +111,21 @@ internal static class CampaignBossHelpers
         return Math.Sqrt(dx * dx + dy * dy);
     }
 
+    // SendMonsterAction requires a living actor. The area's first viewer can still be watching
+    // after death. Use the instance snapshot so selecting a replacement doesn't allocate per order.
+    internal static Player ActionActor(Player runner)
+    {
+        static bool CanAct(Player p) => p.PlayerLife > 0 && !p.Closed && !p.LeavingArea
+            && !p.Paused && !p.RageRetired && p.PendingTransfer is null;
+
+        if (CanAct(runner)) return runner;
+        foreach (var peer in runner.Instance.PlayersSnapshot)
+            if (ReferenceEquals(peer.Instance, runner.Instance) && CanAct(peer) && peer.Connection.PlayerSent
+                && peer.Connection.WorldOutput is { Started: true, Closed: false })
+                return peer;
+        return runner;
+    }
+
     public static Player[] ActivePlayers(Player runner) =>
         [.. runner.Frames.Players().Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent
             && ReferenceEquals(p.Instance, runner.Instance))];
