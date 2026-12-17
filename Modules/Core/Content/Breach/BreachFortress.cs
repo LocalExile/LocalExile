@@ -999,7 +999,7 @@ public sealed class BreachFortress
     }
 
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
-    /// completion Hiveblood, two Wombgifts, the Hivebrain Gland and a body-part roll, dropped where each player stands.</summary>
+    /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
     {
         var rng = AreaRng(runner);
@@ -1018,7 +1018,8 @@ public sealed class BreachFortress
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }
-            if (MakeHivebrainGland(m, level) is { } gland)
+            // ESTIMATED: estimated Gland chance until observed drop rates are available.
+            if (rng.NextDouble() < 0.30 && MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, at, gland, "Hive Fortress Hivebrain Gland");
             if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
             {
