@@ -2539,6 +2539,7 @@ public static partial class Game
         }
     }
 
+    internal const int FrostblinkGroundBaseRadius = 16;
     public static Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
         CooldownUseTicket? use, Func<bool>? triggeredCurrent = null) =>
@@ -2608,7 +2609,7 @@ public static partial class Game
         int Own(uint name) => GolemStat(own, name);
         int Player(uint name) => GolemStat(playerStats, name);
         var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
-        int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
+        int groundRadius = SkillArea.Radius(FrostblinkGroundBaseRadius, groundStats.GetValueOrDefault, spell: true);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
             key => key == SkillDurationModifiers.IncreasedDuration
                 ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))

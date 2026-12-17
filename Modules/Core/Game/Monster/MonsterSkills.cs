@@ -91,16 +91,16 @@ public static partial class MonsterSkills
         };
 
     internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
-    internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831;
+    internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831, MercenaryProximityShield = 2843;
     internal const int MonsterSmokeMineEffect = 2806;
     const int AxisLeapSlamFireEffect = 817, AxisLeapSlamFireDamageEffect = 818, AxisLeapSlamBurningGroundEffect = 5724;
-    internal static bool IsCastProximityShield(int? effect) => effect is ProximityShieldEffect or LegionProximityShieldEffect;
+    internal static bool IsCastProximityShield(int? effect) => effect is ProximityShieldEffect or LegionProximityShieldEffect or MercenaryProximityShield;
 
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
         if (effect == Game.MercenaryVaalArcticArmour) return MonsterSkillShape.Self;
-        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
+        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect or MercenaryChargedDash or MercenarySmokeMine) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
@@ -324,7 +324,7 @@ public static partial class MonsterSkills
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (raises || eats ? !UsableHostileCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (raises || eats ? !UsableHostileCorpse(corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
@@ -515,13 +515,13 @@ public static partial class MonsterSkills
     /// <summary>Takes the corpse and, for a skill that takes several, others within its radius: they leave the client
     /// (0x2bd) and every corpse use. Returns where each was and its maximum life.</summary>
     static async Task<List<((int X, int Y) At, uint MaxLife)>> Consume(Player player, uint corpseId, MonsterSkillUse use,
-        Func<SpawnedMonster, bool>? canTake = null)
+        Func<SpawnedMonster, bool>? canTake = null, bool offering = false)
     {
         List<(uint Id, string Label, (int X, int Y) At, uint MaxLife)> taken = [];
         using (ProjectileMutation(player))
         {
             double now = AreaTime(player);
-            if (!player.Area.Monsters.TryGetValue(corpseId, out var first) || !IsCorpse(first) || canTake?.Invoke(first) == false)
+            if (!player.Area.Monsters.TryGetValue(corpseId, out var first) || !Usable(first) || canTake?.Invoke(first) == false)
                 return [];
             var centre = first.Walk.Position(now);
             if (use.Corpses == 1)
@@ -646,6 +646,7 @@ public static partial class MonsterSkills
         return text.ToString();
     }
 
+    internal static ushort AbyssalCryRow => BuffRows.GetValueOrDefault("abyssal_cry");
     static Dictionary<string, ushort> BuffRows = default!;
 
     static Dictionary<string, ushort> LoadBuffRows()
@@ -1039,6 +1040,25 @@ public static partial class MonsterSkills
         await MonsterAreaHit(player, id, monster, hit, action, destination, radius, sequence);
     }
 
+    const int MercenaryFrostblink = 10655;
+
+    static async Task LayMercenaryFrostblinkGround(Player player, uint id, SpawnedMonster source,
+        (int X, int Y) from, (int X, int Y) to)
+    {
+        if (!source.Hostile || GroundKindOf("Ice") is not { } ice) return;
+        var area = player.Area;
+        var own = GolemData.Skill(SkillsFor(player), MercenaryFrostblink, source.Level).Stats;
+        double radius = SkillArea.Radius(FrostblinkGroundBaseRadius, own.GetValueOrDefault, spell: true)
+            * source.Effects.AreaScaleFactor;
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => source.Effects[key], own.GetValueOrDefault);
+        await PlaceHostileGround(player, id, ice, MonsterChilledGroundStats, from, radius, duration,
+            combatParticipants: source.CombatParticipants, expectedArea: area);
+        if (from != to)
+            await PlaceHostileGround(player, id, ice, MonsterChilledGroundStats, to, radius, duration,
+                combatParticipants: source.CombatParticipants, expectedArea: area);
+    }
+
     internal const int MercenaryBoilingBlood = 5760;
 
     static Task LayMonsterBoilingBlood(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
@@ -1225,7 +1245,7 @@ public static partial class MonsterSkills
         var corpses = await Consume(player, corpseId, use, a.Effect == BirdmanConsumeCorpse
             ? corpse => MonsterActionCurrent(player, id, m, action) && UsableHostileCorpse(corpse)
                 && Dist(m.Walk.Position(AreaTime(player)), corpse.Walk.Position(AreaTime(player))) <= use.Reach
-            : null);
+            : null, offering);
         if (corpses.Count == 0) return true;
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
@@ -1570,7 +1590,7 @@ public static partial class MonsterSkills
     }
 
     const double ArcticTrailRadius = 5;
-    static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
+    internal static readonly IReadOnlyDictionary<uint, int> MonsterChilledGroundStats = new Dictionary<uint, int>
     {
         [Stat.ActionSpeedMinusPctFromChill] = 10,
     };
@@ -1587,7 +1607,7 @@ public static partial class MonsterSkills
 
     internal static Task PlaceArcticTrail(Player player, uint owner, (int X, int Y) at, double seconds) =>
         GroundKindOf("Ice", variation: 6) is { } ice
-            ? PlaceHostileGround(player, owner, ice, ArcticTrailStats, at, ArcticTrailRadius, seconds)
+            ? PlaceHostileGround(player, owner, ice, MonsterChilledGroundStats, at, ArcticTrailRadius, seconds)
             : Task.CompletedTask;
 
     const uint PhaseRunMeleeStat = Stat.PhaseRunMeleePhysicalDamagePlusPctFinal;
