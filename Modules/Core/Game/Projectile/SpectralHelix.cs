@@ -4,6 +4,8 @@ public static partial class Game
 {
     const string SpectralHelixEffect = "SpectralHelix", SpectralHelixTrapEffect = "SpectralHelixAltY";
 
+    const int MercenarySpectralHelixTrap = 12023, MercenarySpectralHelix = 12024;
+
     internal static bool IsSpectralHelix(string? effect) => effect is SpectralHelixEffect or SpectralHelixTrapEffect;
 
     public static ProjectileProfile SpectralHelixProfile(ProjectileProfile profile, Func<uint, int> get)
@@ -24,21 +26,22 @@ public static partial class Game
 
     public static ProjectileUse ReleaseSpectralHelix(ProjectileUse use, int rotations, bool offHand)
     {
-        int bounces = use.Profile.TerrainBounces;
-        int winding = offHand ? 1 : -1;
-        double speed = use.Profile.Speed;
+            int winding = offHand ? 1 : -1;
         return use with
         {
             Origin = new(Math.Round(use.Origin.X), Math.Round(use.Origin.Y)),
-            Profile = use.Profile with
-            {
-                // The steered flight spends its own bounces. The generic reflected-line continuation must not spend them again.
-                TerrainBounces = 0,
-                Legs = _ => new SpectralHelixLegs(speed, rotations, bounces, winding),
-                TerrainSteps = new(3, 11),
-            },
+            Profile = SpectralHelixFlight(use.Profile, rotations, winding),
         };
     }
+
+    static ProjectileProfile SpectralHelixFlight(ProjectileProfile profile, int rotations, int winding) =>
+        profile with
+        {
+            // The steered flight spends its own bounces.
+            TerrainBounces = 0,
+            Legs = _ => new SpectralHelixLegs(profile.Speed, rotations, profile.TerrainBounces, winding),
+            TerrainSteps = new(3, 11),
+        };
 
     sealed class SpectralHelixLegs(double speed, int rotations, int bounceBudget, int initialWinding) : IProjectileLegs
     {

@@ -563,6 +563,14 @@ public static partial class Game
                     : new(ProjectileHitScope.Projectile),
             };
         }
+        if (nativeEffect is MercenarySpectralHelix or MercenarySpectralHelixTrap)
+        {
+            int rotations = SkillStat(Stat.SpectralHelixRotationsPct);
+            System.Diagnostics.Debug.Assert(rotations > 0 && SkillStat(Stat.SpectralSpiralWeaponBaseNumberOfBounces) > 0);
+            profile = SpectralHelixFlight(SpectralHelixProfile(profile, SkillStat), rotations, winding: -1);
+            origin = new(Math.Round(origin.X), Math.Round(origin.Y));
+            nativeTargets = null;
+        }
         MonsterAttack? walkerImpact = null;
         if (m.Variety is { Row: 10658 } walker && a.Effect == PitWalkerDeathMortar
             && ClientTables.TableOrNull("GeometryAttack")?.Row(1319) is { } walkerGeometry)
