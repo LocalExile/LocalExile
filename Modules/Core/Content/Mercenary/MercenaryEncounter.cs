@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Mercenary;
@@ -833,6 +834,7 @@ public sealed partial class MercenaryModule
 
     async Task Tick(Player player, double seconds)
     {
+        EnsureArmamentWeapons(player);
         if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { WildsPlanned: false } pending
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
@@ -886,6 +888,24 @@ public sealed partial class MercenaryModule
             CaptureRallyingWeapon(body, weapon);
     }
 
+    static void BindArmamentWeapon(SpawnedMonster body, IReadOnlyList<MercenaryEquipment.Worn> equipment)
+    {
+        if (equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } weapon)
+            global::Game.SetArmamentWeapon(body, weapon.Item, weapon.Look);
+    }
+
+    void EnsureArmamentWeapons(Player player)
+    {
+        if (Peek(player) is not { } run) return;
+        if (run.Body != 0 && player.Area.Monsters.TryGetValue(run.Body, out var body)
+            && !body.Dead && body.Life > 0 && !global::Game.ArmamentWeaponBound(body))
+            BindArmamentWeapon(body, run.Equipment);
+        foreach (var wild in run.Wilds)
+            if (!wild.Paid && wild.Body != 0 && player.Area.Monsters.TryGetValue(wild.Body, out var wildBody)
+                && !wildBody.Dead && wildBody.Life > 0 && !global::Game.ArmamentWeaponBound(wildBody))
+                BindArmamentWeapon(wildBody, wild.Equipment);
+    }
+
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
         byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment,
         IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null,
@@ -900,13 +920,38 @@ public sealed partial class MercenaryModule
         if (effects.Contains(encounterTempestShield) && !equipment.Any(worn =>
             worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
             effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
-        var kit = BossKits.KitFromEffects(player, variety, level, effects, modifiers);
+        var actionEffects = effects.Where(effect => effect != MonsterSkills.MercenaryFireSlam).ToArray();
+        var kit = BossKits.KitFromEffects(player, variety, level, actionEffects, modifiers);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects], modifiers);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. actionEffects], modifiers);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
+        if (effects.Contains(MonsterSkills.MercenaryFireSlam))
+        {
+            var leap = kit.FirstOrDefault(k => k.Effect == MonsterSkills.MercenaryLeapSlam
+                && k.Attack.Use?.Shape == MonsterSkillShape.Travel);
+            if (leap is not null)
+            {
+                const int effect = MonsterSkills.MercenaryFireSlam;
+                var stats = global::Game.NativeMonsterSkillStats(SkillsFor(player), effect, level);
+                int Get(uint key) => stats?.GetValueOrDefault(key) ?? 0;
+                var fire = BossKits.AttackFor(player, variety, level, effect, MercenaryWire.LandingFireSlamSkillId);
+                fire = fire with
+                {
+                    Effect = effect, AreaHitsAllPlayers = true, Projectile = null,
+                    // shortcut: the geometry has no radius stat; use its parent leap's 15 cells pending a retail trace.
+                    AreaRadius = SkillArea.Radius(15, Get, spell: false),
+                    EnduranceChargeOnHitPct = Get(Stat.AddEnduranceChargeOnSkillHitPct),
+                };
+                fire = modifiers is null
+                    ? BossKits.ApplyNativeConversion(fire, level)
+                    : BossKits.ScaleOwnedKit([new MonsterKitSkill(effect, fire, 0)], modifiers, level)[0].Attack;
+                var step = new MonsterComboStep("landing", 0, 0, effect, fire, MonsterComboDispatch.TriggeredAction);
+                kit = [.. kit.Select(k => k == leap ? k with { Attack = k.Attack with { ComboSteps = [step] } } : k)];
+            }
+        }
         bool onslaught = area?.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
         int cdr = area?.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct) ?? 0;
         if (!onslaught && cdr == 0 && !encounterEffects.Any(e => e.AdditionalProjectiles > 0)) return kit;
@@ -971,6 +1016,8 @@ public sealed partial class MercenaryModule
             if (builtKit.Count > 0) duelKit = builtKit;
         }
         body.CombatParticipants = participants;
+        if (run.Equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } bodyWeapon)
+            global::Game.SetArmamentWeapon(body, bodyWeapon.Item, bodyWeapon.Look);
         int wrath = MercenaryTables.EncounterEffectsFromRolled(run.Skills).Select(skill => skill.Effect)
             .FirstOrDefault(effect => SkillsFor(player).EffectId(effect) == "WrathMercenaryEncounter", -1);
         if (!await ActivateHostileMonster(player, id, body, wrath, kit: duelKit,
@@ -1035,6 +1082,8 @@ public sealed partial class MercenaryModule
             {
                 BindRallyingWeapon(player, idle, kit, wild.Equipment, run.Level);
                 idle.CombatParticipants = participants;
+                if (wild.Equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } idleWeapon)
+                    global::Game.SetArmamentWeapon(idle, idleWeapon.Item, idleWeapon.Look);
                 if (!await ActivateHostileMonster(player, oldBody, idle,
                     kit: idle.Kit.Count == 0 && kit.Count > 0 ? kit : null,
                     extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
@@ -1070,6 +1119,8 @@ public sealed partial class MercenaryModule
                 {
                     BindRallyingWeapon(player, escort, kit, wild.Equipment, run.Level);
                     escort.CombatParticipants = participants;
+                    if (wild.Equipment.FirstOrDefault(gear => gear.Slot == MercenaryGear.MainHand) is { } escortWeapon)
+                        global::Game.SetArmamentWeapon(escort, escortWeapon.Item, escortWeapon.Look);
                     if (kit.Count > 0)
                     {
                         if (escort.Mods.Effects.Ids.Count > 0)

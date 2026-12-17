@@ -1008,7 +1008,17 @@ public static partial class Game
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, impaleDamage,
                     chaosDamage, defaultTaken, null, contactAt);
-                int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, m, afterAegis, ref chaosDamage, contactAt);
+                int afterFrostShield = AbsorbMercenaryFrostShieldLocked(player, m, afterAegis, ref chaosDamage, null, contactAt);
+                if (afterFrostShield != afterAegis && afterAegis > 0)
+                {
+                    double frostRatio = (double)afterFrostShield / afterAegis;
+                    damage = Math.Max(0, damage - (afterAegis - afterFrostShield));
+                    impaleDamage = (int)Math.Round(impaleDamage * frostRatio);
+                    directDamage = (int)Math.Round(directDamage * frostRatio);
+                    defaultTaken = defaultTaken.Scale(frostRatio);
+                    initialChaosDamage = (int)Math.Round(initialChaosDamage * frostRatio);
+                }
+                int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, m, afterFrostShield, ref chaosDamage, contactAt);
                 int afterShell = AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
@@ -4781,9 +4791,20 @@ public static partial class Game
         int afterAegis = damageOverTimeType is null
             ? AbsorbMonsterAegisLocked(player.Area, m, damage, totalImpaleBonus, chaosDamage, breakdown, singleType, hitNow)
             : damage;
-        int afterMoltenShell = !dot && (hitContact || reflected)
-            ? AbsorbMercenaryMoltenShell(player.Area, m, afterAegis, ref chaosDamage, hitNow)
+        int afterFrostShield = !dot && (hitContact || reflected)
+            ? AbsorbMercenaryFrostShieldLocked(player, m, afterAegis, ref chaosDamage, allyAt, hitNow)
             : afterAegis;
+        if (afterFrostShield != afterAegis && afterAegis > 0)
+        {
+            double frostRatio = (double)afterFrostShield / afterAegis;
+            damage = Math.Max(0, damage - (afterAegis - afterFrostShield));
+            totalImpaleBonus = (int)Math.Round(totalImpaleBonus * frostRatio);
+            initialChaosDamage = (int)Math.Round(initialChaosDamage * frostRatio);
+            breakdown = breakdown?.Scale(frostRatio);
+        }
+        int afterMoltenShell = !dot && (hitContact || reflected)
+            ? AbsorbMercenaryMoltenShell(player.Area, m, afterFrostShield, ref chaosDamage, hitNow)
+            : afterFrostShield;
         int afterShell = dot ? damage : AbsorbSomaticShell(m, afterMoltenShell, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = dot ? afterShell : AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));

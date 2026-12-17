@@ -282,6 +282,11 @@ sealed class UtilityAbilitySelector : IAbilitySelector
                 continue;
             if (!MonsterAbilityPolicies.Allows(monster, entry.Effect)) continue;
             if (!BossKits.SkillUsable(context, attack)) continue;
+            if (entry.Effect == Game.MercenaryDivineRetribution)
+            {
+                score = double.PositiveInfinity;
+                return i;
+            }
             eligible[i] = true;
             ready[i] = used;
             tier[i] = tierOf;

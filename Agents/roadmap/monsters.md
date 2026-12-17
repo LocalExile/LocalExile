@@ -75,6 +75,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
   Compare hostile mercenary channel release timing and strike visuals with reference encounters.
+  Calibrate hostile mercenary landing radii, hit timing and secondary projectile visuals against client traces.
   Check mercenary attack timing on additional weapon stances when animation event data changes.
   Compare hostile Warchief leap animations and Lightning Warp trap timing with reference encounters.
   Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.

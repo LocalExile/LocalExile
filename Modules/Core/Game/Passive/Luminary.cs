@@ -596,6 +596,7 @@ public static partial class Game
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
+        if (MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
@@ -1015,6 +1016,12 @@ public static partial class Game
             // After Aegis, the remaining defences route physical and elemental damage together.
             double physical = nonChaosTotal > 0 ? nonChaosDamage * (physicalRemaining / nonChaosTotal) : 0;
             EnemyHitAllyLocked(player, attacker, source, attack, effects, finalDamage, physical, chaosDamage, now);
+            if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+            {
+                MercenaryRelicOnAttackHitLocked(player, source, now);
+                GainEnemyTraumaLocked(player, attacker, source, attack, now);
+                GainMercenaryChainRage(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now);
+            }
         }
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);

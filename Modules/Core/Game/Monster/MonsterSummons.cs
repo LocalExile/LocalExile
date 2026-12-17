@@ -122,7 +122,13 @@ public static partial class Game
             bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
                 || player.Area.DormantMonsters.TryGetValue(parent.Id, out held)
                     && ReferenceEquals(held, parent.Monster);
-            if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted)) continue;
+            if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted))
+            {
+                if (present && child.Variety?.Row == MercenaryHolyRelicVariety
+                    && MercenaryHolyRelics.TryGetValue(parent.Monster, out var relic) && ReferenceEquals(relic.Body, child))
+                    FollowMercenaryRelic(player, parent.Monster, relic, now);
+                continue;
+            }
             EndMonsterSummonLocked(player, id, child, now);
             ended++;
         }

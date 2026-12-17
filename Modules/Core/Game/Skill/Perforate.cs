@@ -5,7 +5,8 @@ public static partial class Game
     // BloodSpears reads the final count, stance and variation on the released action. The network skill
     // snapshot does not run the client's virtual count or its GrantedEffects.SkillID calculator.
     const ushort PerforateAction = 0x69ac;
-    internal const int ExilePerforate = 10641;
+    internal const int ExilePerforate = 10641, MercenaryPerforate = 10637;
+    internal static bool IsHostilePerforate(int? effect) => effect is ExilePerforate or MercenaryPerforate;
     internal const int PerforateBloodBaseRadius = 8;
 
     static int PerforateSpikeCount(Func<uint, int> get, bool changedStance) =>
@@ -47,14 +48,12 @@ public static partial class Game
     static double PerforateBloodDamageMore(Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.BloodSpearsDamagePlusPctFinalInBloodStance) / 100d);
 
-    static void ReleaseExilePerforate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+    static void ReleaseHostilePerforate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         (int X, int Y) aim, ushort sequence)
     {
-        using var mutation = ProjectileMutation(player);
         if (!MonsterActionCurrent(player, id, monster, action)) return;
-        var session = ProjectilesFor(player);
-        if (!session.Active) return;
-        var stats = NativeMonsterSkillStats(SkillsFor(player), ExilePerforate, monster.Level);
+        var instance = player.Instance;
+        var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect!.Value, monster.Level);
         int Own(uint key) => NativeMonsterStat(stats, key);
         int count = PerforateSpikeCount(Own, changedStance: false);
         double now = AreaTime(player);
@@ -64,18 +63,26 @@ public static partial class Game
         var steps = PerforateSteps(origin, aim, reach, count, sand: false, bloodshed: false, (int)area,
             Own(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, id);
         var payload = attack with { Damage = attack.Damage.Scale(PerforateBloodDamageMore(Own)) };
-        bool Current() => session.Active && MonsterPresent(player, id, monster);
-        long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
-        long interval = ProjectileRuntime.Time(.05);
+        var areaInstance = player.Area;
         for (int index = 0; index < steps.Length; index++)
         {
             var step = steps[index];
             if (step.Radius <= 0 || !MeleeArcSight(player, origin, step.Centre)) continue;
-            session.Runtime.Schedule(start + index * interval, () =>
+            MonsterAreaAfter(player, areaInstance, index * .05, async () =>
             {
-                if (!Current()) return;
+                if (instance is null || AreaViewer(player, instance, areaInstance) is not { } view) return;
+                bool Current(Player peer) => MonsterAreaAlive(areaInstance, id, monster)
+                    && !MonsterDamageSuppressed(monster, AreaTime(peer));
+                if (!Current(view)) return;
                 var hit = payload with { AreaRadius = step.Radius };
-                session.Enqueue(() => MonsterDetachedAreaHit(player, id, monster, hit, step.Centre, step.Radius, sequence, Current));
+                if (attack.AreaHitsAllPlayers)
+                {
+                    var struck = new HashSet<uint>();
+                    foreach (var peer in AreaPlayersIn(instance, areaInstance))
+                        await MonsterPeerAreaHit(peer, areaInstance, id, monster, hit, step.Centre, step.Radius, sequence,
+                            hitOnce: struck, current: () => Current(peer));
+                }
+                else await MonsterDetachedAreaHit(view, id, monster, hit, step.Centre, step.Radius, sequence, () => Current(view));
             });
         }
     }

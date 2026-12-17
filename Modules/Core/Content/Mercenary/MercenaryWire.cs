@@ -73,6 +73,7 @@ public static class MercenaryWire
     /// <summary>The actor skill id of a duel body's EASMercenaryPortalOut: above every kit (0x4000+) and combo child (0x4400+) id,
     /// since the client binary-searches the actor's skills by id.</summary>
     public const ushort PortalOutSkillId = 0x4ff0;
+    internal const ushort LandingFireSlamSkillId = 0x4fef;
 
     /// <summary>The frames, counted from the duel choice, of the second mark, the quiet state and the switch to the duel.</summary>
     public static readonly int[] CountdownFrames = [18, 24, 54];

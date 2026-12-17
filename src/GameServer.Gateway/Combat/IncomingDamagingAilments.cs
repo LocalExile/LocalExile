@@ -39,6 +39,8 @@ public sealed class IncomingDamagingAilments
         bleeds.Where(b => Active(b.From, b.Until, now)).Select(b => b.DamagePerSecond).DefaultIfEmpty(0).Max();
     public double PoisonPerSecond(double now) =>
         poisons.Where(p => Active(p.From, p.Until, now)).Sum(p => p.DamagePerSecond);
+    public double StrongestPoisonPerSecond(double now) =>
+        poisons.Where(p => Active(p.From, p.Until, now)).Select(p => p.DamagePerSecond).DefaultIfEmpty(0).Max();
     public double BleedingUntil(double now) =>
         bleeds.Where(b => Active(b.From, b.Until, now)).Select(b => b.Until).DefaultIfEmpty(double.NegativeInfinity).Max();
     public double PoisonUntil(double now) =>
