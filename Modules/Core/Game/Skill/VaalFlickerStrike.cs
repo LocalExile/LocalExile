@@ -164,13 +164,23 @@ public static partial class Game
             if (!current()) return;
             using var scope = new PlayerStatScope(player, fresh: true);
             var stats = CharacterPlayerStats(player);
+            var weapon = WeaponFor(player);
             double now = ProjectileWorldTime(player);
             cuts.Clear();
             foreach (var (target, wound) in cuts.Targets)
             {
                 if (!cuts.Area.Monsters.TryGetValue(wound.Id, out var live) || !ReferenceEquals(live, target)
                     || target is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, EntranceGrace: false }) continue;
-                var hit = ApplyMonsterHitCoreLocked(player, target, wound.Damage,
+                if (MonsterBlocks(target, AreaRng(player), spell: false, now, source.Stats, attacker: stats,
+                    playerId: player.Id, weaponClass: weapon.ItemClass, weaponLocal: weapon.LocalSources))
+                {
+                    QueueMonsterTempestShieldLocked(player, target, now);
+                    continue;
+                }
+                var impale = ApplyPlayerImpaleContact(player, target, wound.Damage, wound.ImpalePhysical,
+                    now, now, wound.Impale, AreaRng(player));
+                if (impale.Applied) player.RecentEvents.Record("impaled", now);
+                var hit = ApplyMonsterHitCoreLocked(player, target, impale.Damage,
                     RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
                     ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true);
