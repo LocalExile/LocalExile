@@ -210,13 +210,18 @@ static class HeistExtraction
         if (plan.Blueprint || !HeistTrip.IsOwner(p)) return;
         data.CompletedContracts++;
         if (plan.AreaLevel < RevealLevel(Progression.LevelFor(p.Character.Experience, CharacterStats.LevelStarts))) return;
-        int reveals = 1 + HeistCrew.Bonus(p, plan, Stat.MapHeistContractAdditionalRevealsGranted);
+        int reveals = HeistCrew.Bonus(p, plan, Stat.MapHeistContractAdditionalRevealsGranted);
         int chance = HeistCrew.Bonus(p, plan, Stat.HeistContractAdditionalWhakanoIntelligenceChanceOnCompletionPct);
         int extra = chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(p)) ? 1 : 0;
-        byte Add(byte old, int bonus = 0) => (byte)Math.Clamp(old + reveals + bonus, 0, byte.MaxValue);
-        data.WhakanoReveals = Add(data.WhakanoReveals, extra);
-        if (plan.Wing.Crew.Contains((byte)1)) data.NilesReveals = Add(data.NilesReveals);
-        if (plan.Wing.Crew.Contains((byte)7)) data.GiannaReveals = Add(data.GiannaReveals);
+        byte Add(byte old, int granted) => (byte)Math.Clamp(old + reveals + granted, 0, byte.MaxValue);
+        data.WhakanoReveals = Add(data.WhakanoReveals, 1 + extra);
+        // Niles' and Gianna's reveals are their perks, so "Rogue Perks are doubled" doubles them.
+        if (plan.Wing.Crew.Contains((byte)1))
+            data.NilesReveals = Add(data.NilesReveals,
+                HeistCrew.Bonus(p, plan, Stat.HeistNpcContractGeneratesNilesIntelligence, 1));
+        if (plan.Wing.Crew.Contains((byte)7))
+            data.GiannaReveals = Add(data.GiannaReveals,
+                HeistCrew.Bonus(p, plan, Stat.HeistNpcContractGeneratesGiannaIntelligence, 7));
     }
 
     /// <summary><paramref name="leaving"/>: the owner is taking the exit portal, so a target not carried out is lost.</summary>

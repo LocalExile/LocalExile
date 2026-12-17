@@ -122,7 +122,7 @@ static class HeistTrip
                     new HeistLayout(wing.Seed, HeistLayout.Blueprint, byte.MaxValue, wing.Wings)) is not { } plan
                 || plan.Area != area) return null;
             var ticket = new Dictionary<string, string>();
-            var state = SignLayout(p, plan, ticket);
+            var state = SignLayout(p, plan, ticket, null);
             if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
             uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level,
                 AreaTransitionCatalog.HashOf(area) is { } hash ? HeistTables.WingAreaStats(hash) : null, 60, [(plugin, state)], hardMode);
@@ -132,9 +132,10 @@ static class HeistTrip
         return null;
     }
 
-    static byte[] SignLayout(Player p, HeistContractPlan plan, Dictionary<string, string> ticket)
+    static byte[] SignLayout(Player p, HeistContractPlan plan, Dictionary<string, string> ticket,
+        IReadOnlyDictionary<uint, int>? stats)
     {
-        var layout = plan.Layout with { Rogues = HeistCrew.Capture(p, plan, ticket) };
+        var layout = plan.Layout with { Rogues = HeistCrew.Capture(p, plan, ticket, stats) };
         var state = layout.State();
         ticket[StateKey] = Convert.ToHexString(state);
         return state;
@@ -222,7 +223,7 @@ static class HeistTrip
         }
         // The plugin bytes carry the rogues' stats; the client times their jobs from them.
         var ticket = new Dictionary<string, string> { [Token] = token };
-        var state = SignLayout(player, plan, ticket);
+        var state = SignLayout(player, plan, ticket, stats);
         var mods = new MapMods(stats) { MapRarity = item.Rarity, Corrupted = item.Corrupted };
         var generate = Prepare(player, plan, mods, plugin, state);
         var instance = player.Instance;

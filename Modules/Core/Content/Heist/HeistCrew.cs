@@ -21,20 +21,25 @@ static class HeistCrew
         .Select(r => Stat.Of(ClientTables.Table("Stats")[r.Int("StatsKey")].Text("Id")!))
         .Where(key => key is > 0 and < StatCatalog.FirstServerId).ToHashSet());
 
-    public static HeistLayout.Rogue[] Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket)
+    /// <param name="contract">The contract's own stats; "Rogue Perks are doubled" scales the perks.</param>
+    public static HeistLayout.Rogue[] Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket,
+        IReadOnlyDictionary<uint, int>? contract = null)
     {
         var hired = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().ToArray();
-        var crew = Capture(p, hired, ticket);
+        var crew = Capture(p, hired, ticket, contract);
         return hired.Select(row => new HeistLayout.Rogue(row, crew.TryGetValue(row, out var stats)
             ? stats.Where(s => s.Value != 0 && WingStats.Value.Contains(s.Key)).OrderBy(s => s.Key).ToDictionary()
             : new Dictionary<uint, int>())).ToArray();
     }
 
-    public static Dictionary<byte, Dictionary<uint, int>> Capture(Player p, IEnumerable<byte> hired, Dictionary<string, string> ticket)
+    public static Dictionary<byte, Dictionary<uint, int>> Capture(Player p, IEnumerable<byte> hired,
+        Dictionary<string, string> ticket, IReadOnlyDictionary<uint, int>? contract = null)
     {
         var crew = new Dictionary<byte, Dictionary<uint, int>>();
         var perks = ClientTables.Table("HeistNPCStats");
         var progress = HeistProgress.Load(p);
+        // As the client (0x141eb3ad0), in float: each perk is scaled, then cut to a whole number. Rogue gear is not.
+        float effect = (contract?.GetValueOrDefault(Stat.MapHeistNpcPerksEffectPlusPctFinal) ?? 0) / 100f + 1f;
         foreach (byte rogue in hired)
         {
             if (rogue >= InstanceHeist.RogueCount) continue;
@@ -48,7 +53,8 @@ static class HeistCrew
             for (int i = 0; i < keys.Length; i++)
             {
                 uint stat = (uint)perks[keys[i]].Int("StatsKey") + 1;
-                bonus[stat] = bonus.GetValueOrDefault(stat) + (int)(add[i] + perLevel[i] * skill);
+                int perk = (int)((skill * (float)perLevel[i] + (float)add[i]) * effect);
+                bonus[stat] = bonus.GetValueOrDefault(stat) + perk;
             }
             crew[rogue] = bonus;
         }
