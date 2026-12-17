@@ -186,6 +186,8 @@ public static class ItemCrafter
                             };
                             if (option.Weight != 1) optionLine["weight"] = option.Weight;
                             if (option.Label is not null) optionLine["label"] = option.Label;
+                            if (option.Excludes.Count > 0)
+                                optionLine["excludes"] = new JsonArray([.. option.Excludes.Select(id => JsonValue.Create(id))]);
                             options.Add(optionLine);
                         }
                         var rollLine = new JsonObject
@@ -195,6 +197,7 @@ public static class ItemCrafter
                         };
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
                         if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
+                        if (pool.Repeats) rollLine["repeats"] = true;
                         rollLine["options"] = options;
                         rollLines.Add(rollLine);
                     }

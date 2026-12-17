@@ -2,8 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public sealed partial class UniqueCatalog
 {
-    /// <summary>A pool the item draws <paramref name="Count"/> different rows from, each by its weight (null or a missing
-    /// entry: 1).</summary>
+    /// <summary>A pool the item draws <paramref name="Count"/> rows from, each by its weight (null or a missing entry: 1);
+    /// <see cref="RollPool.Repeats"/> tells whether one row can come twice.</summary>
     public sealed record RollGroup(int Count, string[] Options, int? HighLevel = null, int? HighLevelCount = null,
         int[]? Weights = null)
     {
@@ -25,21 +25,22 @@ public sealed partial class UniqueCatalog
         if (definition.RollGroups is not { Length: > 0 }) return true;
         foreach (var pool in RollGroupPools(definition))
         {
-            // A row the item already has is not drawn again: pools may overlap (Precursor's Emblem's Two-Stone rings
-            // draw one mod of each charge and a third of either).
+            // A row the item already has is drawn again only from a pool that repeats.
             var options = pool.Options
-                .Where(o => !mods.Any(mod => mod.Hash == o.Mod.Hash))
-                .Select(o => (o.Mod, o.Weight))
+                .Where(o => !mods.Any(mod => pool.Repeats
+                    ? items.Mods.ByHash(mod.Hash) is { } own && o.Excludes.Contains(own.Id)
+                    : mod.Hash == o.Mod.Hash))
                 .ToList();
-            if (pool.Count < 0 || options.Count < pool.Count) return false;
+            if (pool.Count < 0 || options.Count < (pool.Repeats ? 1 : pool.Count)) return false;
             for (int i = 0; i < pool.Count; i++)
             {
-                // Weighted, without replacement: Voices' 1-passive row has weight 5 of 1000 (poedb).
-                int weightOf((ModCatalog.Mod Mod, double Weight) option) => (int)option.Weight;
+                // Weighted: Voices' 1-passive row has weight 5 of 1000 (poedb).
+                int weightOf(RollOption option) => (int)option.Weight;
                 int roll = random.Next(options.Sum(weightOf)), pick = 0;
                 while (roll >= weightOf(options[pick])) roll -= weightOf(options[pick++]);
                 var chosen = options[pick];
-                options.RemoveAt(pick);
+                if (pool.Repeats) options.RemoveAll(o => o.Excludes.Contains(chosen.Mod.Id));
+                else options.RemoveAt(pick);
                 mods.Add(RollOwn(chosen.Mod, pool.Section, random, stat =>
                     RollOf(definition, chosen.Mod, pool.Section, stat)));
             }
