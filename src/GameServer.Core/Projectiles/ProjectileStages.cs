@@ -137,6 +137,13 @@ public sealed partial class ProjectileRuntime
             var use = parent.Use with { Profile = child, Origin = parent.Position, Payload = payload,
                 EmittedAfterReturn = parent.Phase > 0 || parent.EmittedAfterReturn,
                 Aim = parent.Position + direction * child.Range };
+            if (recipe.ChildTarget is { } childTarget)
+            {
+                var target = childTarget(parent, i, parent.Use.AllocateContinuationIndex!());
+                direction = (target - parent.Position).Unit;
+                use = use with { Aim = target, FirstDirection = parent.Use.FirstDirection ?? parent.Direction,
+                    Profile = child with { Range = Math.Max(.001, (target - parent.Position).Length) } };
+            }
             long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
             if (delay > 0)
                 ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets, i);

@@ -151,6 +151,16 @@ public static partial class Game
             for (int i = 0; i < count; i++)
                 nativeTargets[i] = MonsterMortarTarget(from, origin, translated, projectile.MinimumRange, spreadRadius, sequence, id, i);
         }
+        int forks = projectile is { SpellMortarRow: > 0, Lobbed: true } ? SkillStat(Stat.MonsterMortarNumberOfForks) : 0;
+        int mortarDistance = forks > 0 ? SkillStat(Stat.MortarProjectileDistanceOverride) : 0;
+        if (forks > 0)
+        {
+            // The client draws these landings by itself, so the first one too goes where the client puts it.
+            origin = new(Math.Floor(origin.X + .5), Math.Floor(origin.Y + .5));
+            nativeTargets = new ProjectileVector[count];
+            for (int i = 0; i < count; i++)
+                nativeTargets[i] = MonsterMortarTarget(from, origin, aim, projectile.MinimumRange, projectile.SpreadRadius, sequence, id, i, mortarDistance);
+        }
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
@@ -574,6 +584,8 @@ public static partial class Game
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
+        if (forks > 0)
+            profile = MortarForks(profile, forks, from, projectile.MinimumRange, projectile.SpreadRadius, mortarDistance, sequence, id);
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
