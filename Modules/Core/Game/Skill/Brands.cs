@@ -2348,10 +2348,12 @@ public static partial class Game
 
         bool blinded = Blinded(player, monsterId, now);
         long vsBlinded = blinded ? inputs.Get(PlayerHitDamage.VsBlindedDamageStat) : 0;
-        if (blinded && inputs.Get(FireVsBlinded) != 0)
+        if (HasTypedTargetDamage(inputs.Get))
         {
             var source = inputs.Get;
-            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited: false, bleeding: false, blinded: true) };
+            bool ignited = m.Ignites.IgnitedAt(now);
+            bool bleeding = m.Bleeds.IgnitedAt(now);
+            inputs = inputs with { Get = name => TypedTargetDamageStat(source, name, ignited, bleeding, attack: false, blinded: blinded) };
         }
         long brandSpecific = BrandFamilyOf(SkillsFor(player).EffectId(gem.Effect)) switch
         {
