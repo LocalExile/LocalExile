@@ -34,6 +34,7 @@ public static partial class Game
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
     const int MercenarySpectralThrowTrap = 2859;
+    internal const int MercenaryKineticBolt = 10999;
 
     internal const int PoporoLightningOrbs = 6248;
 
@@ -319,6 +320,16 @@ public static partial class Game
                 Pierce = pierce,
                 Fork = fork,
             };
+        }
+        if (nativeEffect == MercenaryKineticBolt)
+        {
+            bool forksBecomeTurns = SkillStat(Stat.KineticBoltForksApplyToZigZags) != 0;
+            int turns = SkillStat(Stat.KineticWandBaseNumberOfZigZags) + (forksBecomeTurns ? profile.Fork : 0);
+            System.Diagnostics.Debug.Assert(turns >= 5);
+            profile = GatewayProjectileSkillProfiles.WithKineticBoltLegs(profile with
+            {
+                ZigZags = Math.Clamp(turns, 0, 64), CannotFork = forksBecomeTurns,
+            }, sequence);
         }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
         if (a.Effect == 6184) profile = HydraForkArrow(profile, distance);
