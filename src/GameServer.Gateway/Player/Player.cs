@@ -524,8 +524,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     }
     /// <summary>Optional custom stance action/animation key (e.g. <c>"Hover"</c>, <c>"Run"</c>) for encounter/mod drivers.</summary>
     public string? CustomStanceActionKey { get; set; }
-    /// <summary>Optional current facing in radians used for directional multi-part hit attribution.</summary>
-    public float FacingRadians { get; set; }
+    /// <summary>Override the walk heading for directional hits. Set null to resume tracking turns.</summary>
+    public float? FacingRadians { get; set; }
+    public float SpawnFacingRadians { get; init; }
     /// <summary>Optional per-part hitbox/break state attached by encounter scripts or mods (<c>null</c> for ordinary monsters).</summary>
     public MonsterPartState? Parts { get; set; }
     /// <summary>The action it takes now. A boss with a kit of its own swaps this for the chosen skill of that kit each

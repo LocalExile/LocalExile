@@ -92,14 +92,16 @@ public static partial class Game
             if (retiringPartProps || damage <= 0 || !IsLiveAreaViewer(player, area, instance)) return null;
             MonsterPartHitResult hit;
             double now = AreaTime(player);
+            float facing;
             using (ProjectileMutation(player, advance: false))
             lock (parts)
             {
                 if (!MonsterFlight.IsCurrent(player, monsterId, monster) || monster.Parts != parts
                     || parts.Generation != generation || !parts.TryApplyDamage(partId, damage, out hit)) return null;
+                facing = PartFacing(monster, now);
                 ApplyPartBreakStats(monster, hit);
             }
-            await DispatchPartHits(player, area, instance, monsterId, monster, parts, generation, [hit], monster.Walk.Position(now), now);
+            await DispatchPartHits(player, area, instance, monsterId, monster, parts, generation, facing, [hit], monster.Walk.Position(now), now);
             return hit;
         }
     }
@@ -251,7 +253,8 @@ public static partial class Game
         uint id = monster.ObjectId;
         if (monster.Parts != parts || area.Monsters.GetValueOrDefault(id) != monster) return;
         var generation = parts.Generation;
-        var hits = parts.ApplyDirectionalDamage(damage, monsterPos, attackerPos, monster.FacingRadians);
+        var facing = PartFacing(monster, now);
+        var hits = parts.ApplyDirectionalDamage(damage, monsterPos, attackerPos, facing);
         if (hits.Count == 0) return;
         foreach (var hit in hits) ApplyPartBreakStats(monster, hit);
 
@@ -261,12 +264,19 @@ public static partial class Game
             // Outside a frame Start uses the thread pool and can race the enclosing hit.
             lock (gate) { }
             if (CurrentGameRules)
-                await DispatchPartHits(player, area, instance, id, monster, parts, generation, hits, monsterPos, now);
+                await DispatchPartHits(player, area, instance, id, monster, parts, generation, facing, hits, monsterPos, now);
         });
     }
 
+    static float PartFacing(SpawnedMonster monster, double now)
+    {
+        float facing = monster.FacingRadians ?? (monster.Walk.KnownFacing(now) is { } dir
+            ? MathF.Atan2(dir.Y, dir.X) : monster.SpawnFacingRadians);
+        return float.IsFinite(facing) ? facing : 0f;
+    }
+
     static async Task DispatchPartHits(Player player, GameArea area, InstanceState? instance, uint id, SpawnedMonster monster,
-        MonsterPartState parts, long generation, IReadOnlyList<MonsterPartHitResult> hits, (int X, int Y) at, double now)
+        MonsterPartState parts, long generation, float facing, IReadOnlyList<MonsterPartHitResult> hits, (int X, int Y) at, double now)
     {
         bool Current() => !retiringPartProps && monster.ObjectId == id && monster.Parts == parts && generation == parts.Generation
             && area.Monsters.GetValueOrDefault(id) == monster;
@@ -285,7 +295,7 @@ public static partial class Game
         {
             if (!Current()) return;
             if (hit.JustBroke)
-                await ApplyPartBreakVisualsAsync(player, area, instance, id, monster, hit, at, Current);
+                await ApplyPartBreakVisualsAsync(player, area, instance, id, monster, hit, at, facing, Current);
         }
     }
 
@@ -352,7 +362,7 @@ public static partial class Game
     }
 
     static async Task ApplyPartBreakVisualsAsync(Player preferred, GameArea area, InstanceState? instance,
-        uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos, Func<bool> current)
+        uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos, float rotation, Func<bool> current)
     {
         if (hit.Part.TakeAttachedVisual(area) is uint attachedId)
         {
@@ -377,10 +387,10 @@ public static partial class Game
         if (current() && hit.Part.Definition.SeveredPropAoPath is { Length: > 0 } aoPath
             && ResolveLiveAreaViewer(preferred, area, instance) is { } propViewer)
         {
+            var saved = Program.ViewOf.Value;
             try
             {
-                float rotation = monster.FacingRadians;
-                if (!float.IsFinite(rotation)) rotation = 0f;
+                if (instance?.World.MonsterOrigins.ContainsKey(monsterId) == true) Program.ViewOf.Value = null;
                 uint propId = await SpawnPartProp(propViewer, monsterPos, aoPath,
                     hit.Part.Definition.SeveredPropScale, rotation, null, null, current);
                 if (propId == 0) return;
@@ -392,6 +402,7 @@ public static partial class Game
                 }
             }
             catch (Exception ex) { TracePartFailure(ex); }
+            finally { Program.ViewOf.Value = saved; }
         }
     }
 }

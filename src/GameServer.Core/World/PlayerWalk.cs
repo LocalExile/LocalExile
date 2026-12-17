@@ -39,7 +39,7 @@ public sealed class PlayerWalk
     private (int X, int Y) _rest;
     private double _restSince;
     private (int X, int Y) _target;
-    private (int X, int Y) _facing = (0, -1);
+    private (int X, int Y) _facing;
     private int _maxRange, _tolerance = -1;
     // The current order's precision (MoveTo +0x528): the projectile grid value its line to the target needs; 1 again once
     // a search above 1 found nothing (0x141e82010), for the rest of the order.
@@ -403,7 +403,14 @@ public sealed class PlayerWalk
     }
 
     /// <summary>Facing of the path piece at this cell, or the last known facing when standing.</summary>
-    public (int X, int Y) Facing(double now) => PathFacing(Frame(now));
+    public (int X, int Y) Facing(double now) => KnownFacing(now) ?? (0, -1);
+
+    /// <summary>Returns null until a path or explicit turn establishes a heading.</summary>
+    public (int X, int Y)? KnownFacing(double now)
+    {
+        var direction = PathFacing(Frame(now));
+        return direction == default ? null : direction;
+    }
 
     public void Face((int X, int Y) from, (int X, int Y) target)
     {
