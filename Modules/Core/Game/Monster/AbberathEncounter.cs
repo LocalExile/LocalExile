@@ -26,6 +26,14 @@ internal sealed class AbberathEncounter : IEncounter
     public const string GoatShaman = "Metadata/Monsters/Goatman/GoatmanShamanAbberath";       // MV 280
 
     const string PhaseKey = "Abberath";
+
+    internal static (int X, int Y) UpheavalPosition(Player player, (int X, int Y) from, (int X, int Y) aim, int index)
+    {
+        double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double distance = index * 11;
+        return WalkableNear(player, ((int)Math.Round(from.X + Math.Cos(angle) * distance),
+            (int)Math.Round(from.Y + Math.Sin(angle) * distance)));
+    }
     static readonly int[] Phase1Thresholds = [50];
     static readonly int[] Phase1Effects = [406, 6744, 6748, 6751, 6752, 6753, 808];
     static readonly int[] Phase2Effects = [406, 6744, 6748, 6751, 808, 6140, 6141, 6142, 6143, 6144];
@@ -40,7 +48,9 @@ internal sealed class AbberathEncounter : IEncounter
 
     const string HoofArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/abberathenragedhoof.ao";
     const string JumpOutArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/abberathjumpout.ao";
-    const string CliffBombArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/cliffbomb_01.ao";
+    internal const int UpheavalBaseRadius = 10;
+    internal const double UpheavalInterval = .2;
+    internal const string CliffBombArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/cliffbomb_01.ao";
     const string FireballBigArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballbig.ao";
     const string FireballSmallArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballsmall.ao";
 
@@ -420,15 +430,12 @@ internal sealed class AbberathEncounter : IEncounter
                 nextUpheavalAt = now + (phase2 ? 6.0 : 7.5);
                 if (await CastAction(runner, id, boss, 6748, aim, 1.35, now, "[Abberath] Meteor Upheaval") is { } gen)
                 {
-                    double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.05, 11);
                     for (int s = 1; s <= 4; s++)
                     {
-                        var burst = WalkableNear(runner, (
-                            (int)Math.Round(pos.X + Math.Cos(angle) * (s * 11)),
-                            (int)Math.Round(pos.Y + Math.Sin(angle) * (s * 11))));
-                        await SpawnTimedEffect(runner, effects, burst, FireballSmallArt, now + 0.55 + s * 0.2, scale: 1.0f);
-                        hits.Add(new(now + 0.5 + s * 0.2, id, boss, burst, 10, atk, gen, CliffBombArt, 1.05f));
+                        var burst = UpheavalPosition(runner, pos, aim, s);
+                        await SpawnTimedEffect(runner, effects, burst, FireballSmallArt, now + 0.55 + s * UpheavalInterval, scale: 1.0f);
+                        hits.Add(new(now + 0.5 + s * UpheavalInterval, id, boss, burst, UpheavalBaseRadius, atk, gen, CliffBombArt, 1.05f));
                     }
                     return;
                 }

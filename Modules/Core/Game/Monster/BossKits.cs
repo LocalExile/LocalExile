@@ -1324,6 +1324,14 @@ public static class BossKits
                 PoisonChance = Get(Stat.GlobalPoisonOnHit) != 0 ? 100 : attack.PoisonChance,
             };
         }
+        if (effect == MercenaryMeteorUpheavalEffect)
+            return attack with
+            {
+                Ranged = true, Projectile = null,
+                AreaRadius = SkillArea.Radius(AbberathEncounter.UpheavalBaseRadius, Get, spell: true),
+                Damage = attack.Damage.Convert(new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
         if (effect == MercenaryArtilleryBallista && body)
             return ApplyNativeConversion(attack with
             {

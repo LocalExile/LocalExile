@@ -4048,6 +4048,13 @@ public static partial class Game
                     EncounterProjectiles(player).ReleaseMonsterConvictionWave(id, m, a, beamOrigin, beamAim, seq);
             return false;
         }
+        if (a.Effect == MercenaryMeteorUpheavalEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseMercenaryMeteorUpheaval(id, m, a, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryChaosCascadeEffect)
         {
             using (ProjectileMutation(player))
