@@ -179,8 +179,8 @@ public static class BlightSpores
                 RegisterSpore(instance, new(position.X, position.Y, now + SporeDurationSeconds, aura) { Actor = actor }, now);
                 SendAfter(player, SporeDurationSeconds, async () =>
                 {
-                    if (!ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea) return;
-                    using (ProjectileMutation(player))
+                    if (LiveAreaPlayer(player, instance) is not { } live || !ReferenceEquals(live.Area, area)) return;
+                    using (ProjectileMutation(live))
                     {
                         if (area.Monsters.GetValueOrDefault(id) != actor || actor.Dead) return;
                         actor.Life = 0;
@@ -188,7 +188,7 @@ public static class BlightSpores
                         area.Monsters.Remove(id);
                         instance.World.MonsterOrigins.TryRemove(id, out _);
                     }
-                    await SendWorldRemoval(player, id, "Blighted Spore expired");
+                    await SendWorldRemoval(live, id, "Blighted Spore expired");
                 });
             });
     }
@@ -542,8 +542,8 @@ public static class BlightSpores
     static bool RemoveSporeStats(Player player)
     {
         if (!PlayerSporeStates.TryRemove(player, out var prior)) return false;
-        if (prior.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) != 0)
-            player.Area.RemoveStatBuff(new(player.Id), SporeRegeneration);
+        if (prior.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) != 0 && player.Area is { } area)
+            area.RemoveStatBuff(new(player.Id), SporeRegeneration);
         return true;
     }
     public static async Task ClearPlayer(Player player)

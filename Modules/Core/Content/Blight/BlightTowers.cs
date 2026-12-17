@@ -485,9 +485,9 @@ public static class BlightTowers
     {
         if (!_playerAuras.TryRemove(player, out var prev)) return;
         if (prev.TemporalActionMinusPct != 0)
-            player.Area.RemoveStatBuff(new(player.Id), TemporalPlayerSpeed);
+            player.Area?.RemoveStatBuff(new(player.Id), TemporalPlayerSpeed);
         if (prev.GrantsOnslaught)
-            player.Area.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
+            player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
         await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
@@ -511,6 +511,7 @@ public static class BlightTowers
         {
             if (!_playerAuras.TryRemove(player, out var state)) continue;
             if (state.GrantsOnslaught) player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
+            if (state.TemporalActionMinusPct != 0) player.Area?.RemoveStatBuff(new EntityId(player.Id), TemporalPlayerSpeed);
             if (player.Closed || player.LeavingArea) continue;
             if (player.Area is { } area)
                 ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
@@ -1748,25 +1749,41 @@ public static class BlightTowers
 
             ApplyTemporalSlow(m, state, wantTemporalSlow, canBeSlowed, decaySeconds, now);
 
-            if (invigoration > state.Invigoration)
+            if (invigoration != state.Invigoration)
             {
                 state.Invigoration = invigoration;
-                m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats.ToDictionary(
-                    stat => stat.Key, stat => ActorScale.Saturate((long)stat.Value * invigoration)));
-                ushort addedInst = 0;
-                lock (d)
+                if (invigoration > 0)
                 {
-                    d.EnhancedMonsters[id] = invigoration;
-                    if (!d.InvigoratedBuffInstances.ContainsKey(id))
+                    m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats.ToDictionary(
+                        stat => stat.Key, stat => ActorScale.Saturate((long)stat.Value * invigoration)));
+                    ushort addedInst = 0;
+                    lock (d)
                     {
-                        addedInst = ++d.NextTowerBuffInstance;
-                        if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
-                        d.InvigoratedBuffInstances[id] = addedInst;
+                        d.EnhancedMonsters[id] = invigoration;
+                        if (!d.InvigoratedBuffInstances.ContainsKey(id))
+                        {
+                            addedInst = ++d.NextTowerBuffInstance;
+                            if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
+                            d.InvigoratedBuffInstances[id] = addedInst;
+                        }
                     }
+                    if (addedInst != 0)
+                        await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
+                            $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
                 }
-                if (addedInst != 0)
-                    await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
-                        $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
+                else
+                {
+                    m.RemoveTemporaryStats(InvigorationStatsKey);
+                    ushort removedInst = 0;
+                    lock (d)
+                    {
+                        d.EnhancedMonsters.Remove(id);
+                        if (d.InvigoratedBuffInstances.Remove(id, out removedInst)) { }
+                    }
+                    if (removedInst != 0)
+                        await update(player, id, () => InstanceEntities.RemoveBuff(id, removedInst),
+                            $"0x01c2 remove Invigoration on monster 0x{id:x}");
+                }
             }
         }
     }
