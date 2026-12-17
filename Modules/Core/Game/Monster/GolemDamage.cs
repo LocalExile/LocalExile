@@ -700,10 +700,11 @@ public static partial class Game
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);
             int lightning = source.Ailments.ShockPhysicalConversion(now);
-            if (fire > 0 || lightning > 0)
+            int cold = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+            if (fire > 0 || cold > 0 || lightning > 0)
             {
                 var conversions = new Dictionary<uint, int>();
-                AddAilmentConversions(conversions, fire, lightning);
+                AddAilmentConversions(conversions, fire, cold, lightning);
                 rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }

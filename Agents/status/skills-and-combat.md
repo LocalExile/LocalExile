@@ -79,6 +79,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
   Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
+- Velka's Salt and Scale gives each nearby enemy a Barnacle a second (at most 10, 30 s each): per stack 5% of its
+  physical damage is converted to cold, and chills and freezes on it last 5% longer.
 - The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - The Hungry Loop consumes up to four distinct uncorrupted supports when they reach their natural maximum through
   either gem level-up action. The learned supports persist and apply to the ring's socketed skill at native level and zero quality.
