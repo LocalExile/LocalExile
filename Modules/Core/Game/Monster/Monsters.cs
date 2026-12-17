@@ -5600,6 +5600,10 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) projectile avoided");
             return null;
         }
+        const int mercenaryDualStrike = 314;
+        var fullLifeStrike = a.Effect == mercenaryDualStrike && attackHit
+            && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats)
+            ? NativeMonsterSkillStats(SkillsFor(player), mercenaryDualStrike, m.Level) : null;
         GainLifeBeforeEnemyHitLocked(player, stats, now);
         uint manaBefore = player.PlayerMana;
         GainManaBeforeEnemyHitLocked(player, stats);
@@ -5620,6 +5624,8 @@ public static partial class Game
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, AreaTime(player)) > 0
             || player.RighteousFire is { } burn && RighteousFireOwnerCurrentLocked(player, burn)))
             baseDamage = baseDamage.Scale(Math.Max(0, 1 + a.DamageMoreVsBurning / 100d));
+        int dualStrikeDamage = NativeMonsterStat(fullLifeStrike, Stat.DualStrikeDamagePlusPctFinalAgainstEnemiesOnFullLife);
+        if (dualStrikeDamage != 0) baseDamage = baseDamage.Scale(Math.Max(0, 1 + dualStrikeDamage / 100d));
         var map = MapModsOf(player);
         int phaseRunMore = meleeHit && baseDamage[DamageType.Physical].Max > 0
             ? MonsterSkills.PhaseRunMeleeBonus(m, now) : 0;
