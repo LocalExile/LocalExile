@@ -194,7 +194,7 @@ public static partial class Game
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
         AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
-        AddBodyArmourAscendancySupports(player, host, candidates);
+        AddAscendancyItemSupports(player, selected.Place.Row, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
@@ -396,7 +396,8 @@ public static partial class Game
         // The accepted-use path cannot trust the last panel publication: requirements and support eligibility must
         // come from the current equipment/attribute snapshot even when no stat update announced the change.
         requirements ??= CurrentGemRequirements(player, equipment);
-        var host = equipment.Single(e => e.Item.Id == grant.Host).Item.Item;
+        var (hostRow, hostItem) = equipment.Single(e => e.Item.Id == grant.Host);
+        var host = hostItem.Item;
         var local = ItemModStats.Local(host, ItemsFor(player).Mods);
         (int Level, int Quality) LocalBonus(int socket, Item gem) =>
             SocketedGemBonuses.For(host, socket, gem, ItemsFor(player), SkillsFor(player), local, player.Pools.Level);
@@ -406,7 +407,7 @@ public static partial class Game
                 + SocketedGemBonuses.ColourQuality(host.Sockets[socket].Colour, gem, ItemsFor(player), local);
         }
         var candidates = new List<GemSupports.Candidate>();
-        AddBodyArmourAscendancySupports(player, host, candidates);
+        AddAscendancyItemSupports(player, hostRow, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
@@ -468,8 +469,14 @@ public static partial class Game
         };
     }
 
-    static void AddBodyArmourAscendancySupports(Player player, Item host, List<GemSupports.Candidate> candidates)
+    /// <summary>Ascendancy and Bloodline stats that support every skill from one equipped item: the Chieftain's body
+    /// armour supports and Bitter Lash's Cruelty for the main hand (<paramref name="row"/> is the host's equipment row;
+    /// the weapon swap moves the active set into Weapon1).</summary>
+    static void AddAscendancyItemSupports(Player player, byte row, Item host, List<GemSupports.Candidate> candidates)
     {
+        // The description reads "level 1" for the stat's only value, 1.
+        if (row == PlayerInventories.Weapon1)
+            Add(Stat.SareshBloodlineMainHandSupportedByCruelty, "SupportCruelty");
         if (ItemsFor(player).ByHash(host.TypeHash)?.Class != "Body Armour") return;
         Add(Stat.ChieftainBodyArmourSupportedByLevelXAncestralCall, "SupportAncestralCall");
         Add(Stat.ChieftainBodyArmourSupportedByLevelXFistOfWar, "SupportFistofWar");
