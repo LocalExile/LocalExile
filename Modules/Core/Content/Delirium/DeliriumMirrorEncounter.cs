@@ -1335,6 +1335,10 @@ public sealed class DeliriumMirrorEncounter
         }
     }
 
+    static int AstrolabeTier(MirrorState state, IReadOnlyDictionary<uint, int> stats) => state.IsDeliriousMap
+        || stats.GetValueOrDefault(Stat.MapAstrolabeDeliriumMonsterRewardAndDifficulty) <= 0
+            ? 0 : Math.Max(0, stats.GetValueOrDefault(Stat.MapAtlasMissionNumCompletedMapsInRegion));
+
     public void OnKill(KillContext kill)
     {
         if (!IsEligibleMap(kill.Player) || Existing(kill.Player) is not { } state) return;
@@ -1377,7 +1381,10 @@ public sealed class DeliriumMirrorEncounter
                 prevCounts = [.. state.RewardCounts];
             }
             int existingRewardTypes = state.Rewards.Length;
-            state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
+            int counterBonusPct = stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct);
+            if (state.Monsters.Contains(kill.Monster.ObjectId))
+                counterBonusPct += 25 * AstrolabeTier(state, stats);
+            state.RecordKill(kill.Monster.Rarity, bonusPct, counterBonusPct, kill.At);
             if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
                 || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0
                 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0
@@ -1726,6 +1733,7 @@ public sealed class DeliriumMirrorEncounter
 
         var rng = AreaRng(player);
         bool spawnedAny = false;
+        int tier = AstrolabeTier(state, stats);
         double podRadiusScale = podSpec is not null ? Math.Clamp((100.0 + podSpec.RadiusPct) / 100.0, 0.25, 2.0) : 1.0;
 
         for (int i = 0; i < packSize; i++)
@@ -1747,6 +1755,13 @@ public sealed class DeliriumMirrorEncounter
                 [Stat.DamageTakenPlusPctFinalFromAfflictionDepth] = -LessDamageTakenPct(rarity, delirious),
                 [Stat.MonsterRarityDamagePlusPctFinal] = (int)Math.Round(30 * delirious),
             };
+            if (tier > 0)
+            {
+                extraStats[MonsterModCatalog.EncounterLifeStat] = 30 * tier;
+                extraStats[Stat.DamagePlusPct] = 20 * tier;
+                extraStats[Stat.MonsterDroppedItemQuantityPlusPct] = 25 * tier;
+                extraStats[Stat.MonsterDroppedItemRarityPlusPct] = 25 * tier;
+            }
             if (StatCatalog.IsClientId(Stat.MonsterIsInAfflictionFog)) extraStats[Stat.MonsterIsInAfflictionFog] = 1;
             if (StatCatalog.IsClientId(Stat.IsInAfflictionFog)) extraStats[Stat.IsInAfflictionFog] = 1;
             var extra = new MonsterModSet([], [], new MonsterModEffects(extraStats));
