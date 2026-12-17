@@ -34,14 +34,14 @@ static class HeistCrew
     {
         var crew = new Dictionary<byte, Dictionary<uint, int>>();
         var perks = ClientTables.Table("HeistNPCStats");
+        var progress = HeistProgress.Load(p);
         foreach (byte rogue in hired)
         {
             if (rogue >= InstanceHeist.RogueCount) continue;
             var items = ItemsOf(p).Items((byte)(HeistTables.FirstNpcEquipmentRow + rogue));
             var bonus = ItemModStats.Sum(items.Select(i => i.Item), ItemsFor(p).Mods);
             var npc = ClientTables.Table("HeistNPCs")[rogue];
-            int skill = npc.IntOrNull("HeistJobsKey") is int job
-                ? HeistProgress.EffectiveJobLevel(p, HeistProgress.Load(p), rogue, (byte)job) : 0;
+            int skill = PerkLevel(p, progress, rogue, npc.IntOrNull("HeistJobsKey"));
             var keys = npc.Ints("HeistNPCStatsKeys");
             var add = npc.Reals("StatValues");
             var perLevel = npc.Reals("StatValues2");
@@ -54,6 +54,17 @@ static class HeistCrew
         }
         ticket[Key] = JsonSerializer.Serialize(crew, Json);
         return crew;
+    }
+
+    // As the client (0x141eb3ad0): a rogue with a main job scales the perk with
+    // that job's level; one without (Huck) uses the highest of its jobs, at least 1.
+    static int PerkLevel(Player p, HeistProgress.ProgressData progress, byte rogue, int? mainJob)
+    {
+        if (mainJob is int job) return HeistProgress.EffectiveJobLevel(p, progress, rogue, (byte)job);
+        int level = 1;
+        foreach (byte j in HeistTables.Rogues[rogue].Jobs)
+            level = Math.Max(level, HeistProgress.EffectiveJobLevel(p, progress, rogue, j));
+        return level;
     }
 
     public static int Bonus(Player p, HeistContractPlan plan, uint stat, byte? only = null)
