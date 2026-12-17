@@ -517,6 +517,8 @@ public static partial class Game
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
                     directContact |= !m.Invulnerable && !splashMore.ContainsKey(id);
+                    if (!splashMore.ContainsKey(id) && !m.Invulnerable && IsFrostBladesOfKatabasis(gem.Effect))
+                        PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, skillStats, playerStats, targetAt);
                     if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))

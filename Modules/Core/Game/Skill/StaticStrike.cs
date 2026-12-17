@@ -297,8 +297,7 @@ static partial class Game
         var used = new HashSet<uint>();
         foreach (var first in primary.OrderBy(p => Dist(p.Position, from)).ThenBy(p => p.Id).Take(count))
         {
-            bool fromSphere = sphere?.Id == first.Id;
-            var visited = fromSphere ? new HashSet<uint>() : used;
+            var visited = used;
             if (!visited.Add(first.Id)) continue;
             result.Add(first);
             var origin = first.Position;
