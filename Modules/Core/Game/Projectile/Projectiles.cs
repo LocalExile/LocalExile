@@ -1796,7 +1796,8 @@ public static partial class Game
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
             bool strongMaim = !immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimMovementSlowPct > 30;
-            if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
+            int maimPhysicalTaken = shot.SkillStats?.GetValueOrDefault(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct) ?? 0;
+            if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, maimPhysicalTaken, at,
                 contact.Projectile.ReactionRandomSource, player.GetValueOrDefault))
             {
                 var maims = StrongMaims.GetOrCreateValue(target);
@@ -1805,7 +1806,7 @@ public static partial class Game
             }
             int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
-                TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
+                TryMaimOnHitLocked(target, maimChance, maimPhysicalTaken, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault);
             if (!immune && hit.Value.Life == 0 && shot.Ignite.CanIgnite(rolled))
                 KillIgnitedLocked(Player, target, shot.Ignite, critical, at, playerIgnite: shot.ActualCaster is null,
