@@ -312,9 +312,12 @@ public static partial class MapEssences
         return true;
     }
 
-    public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods)
+    public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);
+
+    /// <summary>A planned monolith that also keeps the cell's monster effect ids, area stats (wisps) and Pantheon touch
+    /// for the released rare. Separate from <see cref="MonolithRequest"/> to keep that value type's compiled layout.</summary>
+    public readonly record struct DetailedMonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods)
     {
-        /// <summary>The cell's monster effect ids, area stats (wisps) and Pantheon touch kept for the released rare.</summary>
         public IReadOnlyDictionary<uint, int>? SpawnEffects { get; init; }
         public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
         public string? ForcedMod { get; init; }
@@ -322,7 +325,11 @@ public static partial class MapEssences
 
     /// <summary>Places additional Essence monoliths at explicit coordinates with explicit monster varieties and
     /// per-location <see cref="MapMods"/> (respecting <c>map_essences_are_1_tier_higher_chance_%</c>).</summary>
-    public static async Task<int> SpawnMonolithsAt(Player player, IReadOnlyList<MonolithRequest> requests, Random random)
+    public static Task<int> SpawnMonolithsAt(Player player, IReadOnlyList<MonolithRequest> requests, Random random) =>
+        SpawnDetailedMonolithsAt(player,
+            [.. requests.Select(r => new DetailedMonolithRequest(r.X, r.Y, r.VarietyId, r.Level, r.Mods))], random);
+
+    public static async Task<int> SpawnDetailedMonolithsAt(Player player, IReadOnlyList<DetailedMonolithRequest> requests, Random random)
     {
         if (player.Instance is null || requests.Count == 0) return 0;
         var area = Areas.GetValue(player.Instance, _ => new());

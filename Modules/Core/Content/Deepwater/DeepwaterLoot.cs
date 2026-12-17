@@ -278,7 +278,7 @@ internal static class DeepwaterLoot
     /// whose room places no packs either) DeepwaterRooms <c>__col10..__col11</c> Sulphur nodes, scattered objects, and any
     /// guaranteed chart/border objects (Lost Messages, Golden Lanterns, Pirate's Lockers, Treasure Anchors, Izaro Altars,
     /// Torment Cages), plus planned strongbox and Essence monolith placements returned for <c>StartRun</c> to spawn.</summary>
-    public static (List<MapStrongboxes.SpawnRequest> Strongboxes, List<MapEssences.MonolithRequest> Monoliths) Plan(
+    public static (List<MapStrongboxes.SpawnRequest> Strongboxes, List<MapEssences.DetailedMonolithRequest> Monoliths) Plan(
         Player player, DeepwaterRun run, Action<string> log)
     {
         var layout = player.Layout;
@@ -294,7 +294,7 @@ internal static class DeepwaterLoot
         var taken = new List<(int X, int Y)>();
         var things = new List<Thing>();
         var strongboxes = new List<MapStrongboxes.SpawnRequest>();
-        var monoliths = new List<MapEssences.MonolithRequest>();
+        var monoliths = new List<MapEssences.DetailedMonolithRequest>();
         var notes = new List<string>();
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
 
@@ -413,7 +413,7 @@ internal static class DeepwaterLoot
                     if (DeepwaterMonsters.PickVariety(cell.BiomeArea, run.Level, random) is not { } varietyId) break;
                     if (Spot(layout, cell, start, taken, ThingsApart, 3, random) is not { } at) continue;
                     taken.Add(at);
-                    monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods)
+                    monoliths.Add(new MapEssences.DetailedMonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods)
                     {
                         SpawnEffects = cellExtraMods?.Effects.Ids,
                         SpawnAreaStats = cellExtraMods?.SpawnAreaStats,

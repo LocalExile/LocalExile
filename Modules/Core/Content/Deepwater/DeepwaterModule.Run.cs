@@ -64,7 +64,7 @@ public sealed partial class DeepwaterModule
         DeepwaterRun? run;
         (int X, int Y) firstAt = default;
         List<MapStrongboxes.SpawnRequest>? pendingStrongboxes = null;
-        List<MapEssences.MonolithRequest>? pendingMonoliths = null;
+        List<MapEssences.DetailedMonolithRequest>? pendingMonoliths = null;
         lock (_runs)
         {
             if (!_runs.TryGetValue(instance, out run))
@@ -137,7 +137,7 @@ public sealed partial class DeepwaterModule
             if (pendingStrongboxes is { Count: > 0 })
                 await MapStrongboxes.SpawnAt(player, pendingStrongboxes, new Random(unchecked((int)(player.Seed ^ 0x44575342))));
             if (pendingMonoliths is { Count: > 0 })
-                await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
+                await MapEssences.SpawnDetailedMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
             // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
             var run0 = run;
             run.After(0, async ticking =>
