@@ -33,6 +33,7 @@ public static partial class Game
     {
         monster.ActiveArea?.AssertOwner();
         if (monster.Parts is not { } parts) return;
+        List<(GameArea Area, uint Id)>? retire = null;
         lock (parts)
         {
             parts.Reset();
@@ -42,12 +43,14 @@ public static partial class Game
                     monster.RemoveTemporaryStats($"part_break:{part.Slot}");
                 if (part.SeveredPropObjectId is uint id && PartPropAreas.TryGetValue(part, out var area))
                 {
-                    RetirePartProp(area, id);
+                    (retire ??= []).Add((area, id));
                     PartPropAreas.Remove(part);
                 }
                 part.SeveredPropObjectId = null;
             }
         }
+        if (retire is not null)
+            foreach (var (area, id) in retire) RetirePartProp(area, id);
     }
 
     static void RetirePartProp(GameArea area, uint id)
@@ -140,15 +143,27 @@ public static partial class Game
             created = await SendMonsterUpdate(player, area, instance, id, async viewer =>
             {
                 bool unframed = !viewer.Connection.WorldOutput.Started && !viewer.Connection.LockstepClient;
-                // A predictive batch can run its gate after this call returns without admission.
-                bool abandoned = false;
-                bool sent = await SendWorldCreate(viewer, id,
-                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                if (unframed) direct ??= [];
+                bool deferred = false;
+                byte[]? Create()
+                {
+                    // A batched copy may only join a prop still registered by another successful send.
+                    if (deferred)
+                    {
+                        lock (table.Gate)
+                        {
+                            if (!table.Props.ContainsKey(id)) return null;
+                            direct!.Add(new(viewer));
+                        }
+                    }
+                    return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob);
+                }
+                bool sent = await SendWorldCreate(viewer, id, Create,
                     log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-                    still: () => !abandoned && !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
+                    still: () => !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
                     wake: true, awaitBirth: false);
-                abandoned = !sent;
-                if (sent && unframed) (direct ??= []).Add(new(viewer));
+                deferred = unframed && !sent;
+                if (sent && unframed) direct!.Add(new(viewer));
                 return sent;
             });
         }

@@ -13,7 +13,7 @@ public static partial class Game
             return IsLiveAreaViewer(owner, area, instance) && await send(owner);
 
         var peers = instance?.PlayersSnapshot ?? [];
-        bool admitted = false, shared = false;
+        bool admitted = false, shared = false, incomplete = false;
         Exception? failure = null;
         InvalidOperationException? rejected = null;
         for (int i = -1; i < peers.Length; i++)
@@ -24,7 +24,11 @@ public static partial class Game
             if (framed && shared) continue;
             try
             {
-                if (!await send(viewer)) continue;
+                if (!await send(viewer))
+                {
+                    if (!framed && IsLiveAreaViewer(viewer, area, instance)) incomplete = true;
+                    continue;
+                }
                 admitted = true;
                 shared |= framed;
             }
@@ -40,7 +44,7 @@ public static partial class Game
         }
         if (rejected is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(rejected);
         if ((!admitted || requireAll) && failure is not null) throw failure;
-        return admitted;
+        return admitted && !(requireAll && incomplete);
     }
 
     /// <summary>Resolves a live player still attached to <paramref name="area"/> (preferring <paramref name="preferred"/>,
