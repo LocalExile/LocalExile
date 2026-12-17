@@ -1477,6 +1477,7 @@ public static partial class Game
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
                     if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
+                    InitMonsterAegisLocked(player, id, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
@@ -1738,6 +1739,7 @@ public static partial class Game
             body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
             GameHooks.RunMonsterSpawned(player, id, body);
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
+            InitMonsterAegisLocked(player, id, body);
             RegisterMonsterAuraCarrier(player.Area, body);
             RegisterForScheduler(player.Area, id, body, now);
             if (wakeAndAggro)

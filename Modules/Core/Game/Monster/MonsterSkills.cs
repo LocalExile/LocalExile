@@ -354,6 +354,7 @@ public static partial class MonsterSkills
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
+        && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
         && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))

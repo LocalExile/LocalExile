@@ -1009,8 +1009,8 @@ public static partial class Game
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage <= 0 || ApplyMonsterHitLocked(player, target, damage, allyAt: at,
-                cull: MinionIgniteKillRule(playerStats, target, now)) is not { } hit) continue;
+            if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
+                cull: MinionIgniteKillRule(playerStats, target, now), singleType: DamageType.Fire) is not { } hit) continue;
             if (hit.StageStarts)
             {
                 CommitBossStage(player, targetId, target, now);
