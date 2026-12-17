@@ -29,6 +29,7 @@ public sealed class PlayerElementalAilments
         public int IgniteDamageIncreasedPct { get; init; }
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
+        public int FreezeAsThoughDamagePlusPct { get; init; }
         public int ChillEffectPlusPct { get; init; }
         public int ChillDurationPlusPct { get; init; }
         public int ShockDurationPlusPct { get; init; }
@@ -600,6 +601,7 @@ public sealed class PlayerElementalAilments
             int freezeChance = wasChilled ? ActorScale.Saturate((long)settings.FreezeChance + Source(Stat.AdditionalChanceToFreezeChilledEnemiesPct))
                 : settings.FreezeChance;
             if (wasChilled) freeze *= Math.Max(0, 1 + Source(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
+            freeze *= Math.Max(0, 1 + settings.FreezeAsThoughDamagePlusPct / 100d);
             freeze *= AsThough(MonsterElementalAilments.Kind.Freeze);
             if (!settings.NeverFreeze && (forcedNonDamaging && Source(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
                 || RandomRolls.Chance(freezeChance, 100, random)))

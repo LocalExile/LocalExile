@@ -8,6 +8,8 @@ public static partial class Game
     static MonsterHitOutcome? CommitMonsterMeleeContact(Player player, uint id, SpawnedMonster monster,
         MonsterAttack attack, double now, (int X, int Y) here, (int X, int Y)? aim, ushort sequence)
     {
+        if (attack.Effect == MercenaryGlacialHammer)
+            attack = MercenaryGlacialHammerContact(player, monster, attack, now);
         var from = monster.Walk.Position(now);
         var outcome = CommitMonsterHitLocked(player, id, monster, attack, now, here, from, checkRange: true, sequence: sequence);
         if (attack.Effect == MercenaryVaalMoltenStrikeEffect && attack.Projectile is null)
