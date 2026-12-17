@@ -499,13 +499,22 @@ static class HeistRewards
     }
 
     public static List<(uint Id, WorldItemObject Item, string Log)> PlaceChest(Player p, HeistContractPlan plan,
-        string kind, int x, int y, int? rewardRoom)
+        string kind, int x, int y, int? rewardRoom, string? chestType = null)
     {
         if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         // Stage the complete roll before publishing. Disconnecting after the
         // first item cannot leave a consumed chest with only part of its loot.
         var instance = p.Instance;
         var loot = ChestLoot(p, plan, kind, rewardRoom, AreaRng(p));
+        // The chest's loot goes through GameEvents.ChestDrops (kind "chest", the chest's type id), as other containers' does.
+        if (chestType is { Length: > 0 })
+        {
+            var catalog = ItemsFor(p);
+            var drops = loot.Where(item => catalog.ByHash(item.TypeHash) is not null)
+                .Select(item => new ItemDrops.Drop(item, catalog.ByHash(item.TypeHash)!)).ToList();
+            GameEvents.RunChestDrops(p, "chest", chestType, drops);
+            loot = [.. drops.Select(drop => drop.Item), .. loot.Where(item => catalog.ByHash(item.TypeHash) is null)];
+        }
         var pending = new List<(uint Id, WorldItemObject Item, string Log)>(loot.Count);
         foreach (var item in loot)
         {

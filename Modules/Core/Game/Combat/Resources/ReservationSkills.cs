@@ -413,9 +413,10 @@ public static partial class Game
                     continue;
                 }
                 // Before the hit is applied: its stun can give it Culling Strike.
-                StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false,
                         spell: false, critical, playerStats, skill.Stats, localStunReduction: 0, weaponClass: "")
-                    : tempest ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true,
+                    : tempest ? OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true,
                         critical, playerStats, skill.Stats) : null;
                 if (stun is { } rolledStun)
                 {
@@ -424,8 +425,9 @@ public static partial class Game
                 }
                 var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
                 Action? onAccepted = counterLeech is { } sources && damage > 0
-                    ? () => LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell, now, takenRules),
-                        damage, sources, id, critical)
+                    ? () => LeechOnHitTargetLocked(player, m,
+                        MonsterArcticPacket(MonsterTakenComponents(m, mitigated, spell, now, takenRules), arctic),
+                        MonsterArcticInt(damage, arctic), sources, id, critical)
                     : null;
                 if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
                         critical: critical, onAccepted: onAccepted, breakdown: mitigated) is not { } hit) continue;
@@ -443,13 +445,14 @@ public static partial class Game
                     if (ElementalOverloadCritLocked(player, aura.SkillId, aura.EffectId, playerStats, critical) is { } overload)
                         player.Minions.OutputQueue.Add(new(overload, "Elemental Overload from " + aura.Name, WorldId: player.Id));
                 }
-                ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage, critical, now, playerStats,
+                ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(mitigated, arctic),
+                    MonsterArcticInt(damage, arctic), critical, now, playerStats,
                     skill.Stats, takenRules, spell, secondary: !spell);
                 if (tempest)
                 {
                     ArcaneSurgeOnSpellHitLocked(player, playerStats, m);
                     player.RecentEvents.RecordCriticalOutcome(now, critical);
-                    CrueltyOnHitLocked(player, aura.SkillId, damage, lifeBefore, m.MaxLife, skill.Stats, now);
+                    CrueltyOnHitLocked(player, aura.SkillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skill.Stats, now);
                     PhantasmsOnHitLocked(player, m, aura.SkillId, now, AreaRng(player), skill: skill.Stats);
                     ChargesOnHit(player, m, critical, spell: true, skill.Effect, skill.Level, skill.Quality,
                         melee: false, primary: id == target, skillStats: skill.Stats);

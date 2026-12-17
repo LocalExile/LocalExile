@@ -2,6 +2,7 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    const int MercenaryVaalFlameblastEffect = 3109;
     public const string VaalFlameblastEffect = "VaalFlameblast";
     const int VaalFlameblastBaseRadius = 45;
     const int VaalFlameblastStagesPerBlast = 3;
@@ -90,6 +91,57 @@ public static partial class Game
                     });
             });
             return true;
+        }
+
+        internal void ReleaseMercenaryVaalFlameblast(uint id, SpawnedMonster source, MonsterAttack attack,
+            (int X, int Y) aim, ushort sequence, double stageSeconds)
+        {
+            var own = GolemData.Skill(SkillsFor(Player), MercenaryVaalFlameblastEffect, source.Level).Stats;
+            var area = Player.Area;
+            var lifetime = CombatLifetime;
+            double areaScale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
+            bool Current() => Active && ReferenceEquals(CombatLifetime, lifetime) && ReferenceEquals(Player.Area, area)
+                && MonsterAreaAlive(area, id, source) && source.Hostile;
+            long spacing = Math.Max(1, ProjectileRuntime.Time(Math.Max(TickSeconds, stageSeconds)));
+            System.Diagnostics.Debug.Assert(own.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage) < 0);
+            ScheduleVaalFlameblastStages(aim, spacing, 0, Current, own.GetValueOrDefault, own, (stacks, radius) =>
+            {
+                var (_, hit, ailment) = FlameblastRelease(own, stacks);
+                var explosion = attack with { Damage = attack.Damage.Scale(hit),
+                    DamagingAilmentFactor = attack.DamagingAilmentFactor * (hit > 0 ? ailment / hit : 1) };
+                var peers = AreaPlayers(Player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
+                    explosion, aim, radius * areaScale, sequence, current: Current))));
+            }, areaScale);
+        }
+
+        void ScheduleVaalFlameblastStages((int X, int Y) aim, long spacing, int starting, Func<bool> current,
+            Func<uint, int> area, IReadOnlyDictionary<uint, int> own, Action<int, int> hit, double artScale = 1)
+        {
+            long start = Runtime.Now;
+            long previous = start;
+            for (int stacks = VaalFlameblastStagesPerBlast; stacks <= VaalFlameblastMaximumStages;
+                stacks += VaalFlameblastStagesPerBlast)
+            {
+                int stage = stacks;
+                int radius = SkillArea.Radius(Math.Max(0,
+                    VaalFlameblastBaseRadius + stage * own.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage)),
+                    area, spell: true);
+                long due = start + Math.Max(0, stage - starting) * spacing;
+                if (due > previous)
+                {
+                    long duration = due - previous;
+                    ScheduleContact(previous, current,
+                        () => Effect(aim.X, aim.Y, VaalFlameblastMarker, duration, radius * artScale));
+                }
+                previous = due;
+                ScheduleContact(due, current, () =>
+                {
+                    string art = stage == VaalFlameblastMaximumStages ? VaalFlameblastGreater : VaalFlameblastLesser;
+                    Effect(aim.X, aim.Y, art, ProjectileRuntime.Time(.3), radius * artScale);
+                    if (radius > 0) hit(stage, radius);
+                });
+            }
         }
     }
 }
