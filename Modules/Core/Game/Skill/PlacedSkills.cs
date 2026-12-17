@@ -2313,7 +2313,7 @@ public static partial class Game
             ? GolemStat(placed.Own, Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
         int flameSurgeNewIgnite = effect == "FlameSurgeAltX"
             ? GolemStat(placed.Own, Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
-        bool targetedSpell = spatialSpell || fireTrap || hexblast || arcSplit is not null || shockNova is not null
+        bool targetedSpell = spatialSpell || fireTrap || effect is "IceTrap" or "IceTrapAltX" || hexblast || arcSplit is not null || shockNova is not null
             || cascade is not null || ruinSession is not null;
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
             || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
