@@ -842,7 +842,10 @@ public static partial class Game
                         && !AilmentMarked(m, owner.Id, AilmentType.Chill, own: true, now))
                         foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance))
                             if (source == owner.Id) m.SetSourceValue(owner.Id, IgnitedOrChilledResistance, value);
-                    m.MarkSource(owner.Id, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], spread.Until);
+                    double ownUntil = spread.Until;
+                    foreach (var (source, mark) in origin.SourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite]))
+                        if (source == owner.Id) ownUntil = Math.Min(ownUntil, mark);
+                    m.MarkSource(owner.Id, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], ownUntil);
                 }
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)
