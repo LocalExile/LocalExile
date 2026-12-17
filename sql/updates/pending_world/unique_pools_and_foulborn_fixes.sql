@@ -16,29 +16,6 @@ WITH options(grp, ord, mod) AS (VALUES
 INSERT OR IGNORE INTO unique_item_roll_options (name, base_type, grp, ord, mod)
 SELECT 'Cinderswallow Urn', 'Metadata/Items/Flasks/FlaskUtility14', grp, ord, mod FROM options;
 
--- Rotmother's Mutiny: Amulet13 (Pearlescent Amulet) already grants AllResistancesImplicitAmulet1 as its base implicit,
--- so remove the duplicate explicit copy and replace the fixed Lightning chaos-res mod with its 1-of-3 element roll group.
-DELETE FROM unique_item_mods
-WHERE name = 'Rotmother''s Mutiny' AND base_type = 'Metadata/Items/Amulets/Amulet13'
-  AND implicit = 0
-  AND mod IN ('AllResistancesImplicitAmulet1', 'UniqueAmuletChaosResistancePerLightningResistance');
-
-UPDATE unique_item_mods
-SET ord = ord - 1
-WHERE name = 'Rotmother''s Mutiny' AND base_type = 'Metadata/Items/Amulets/Amulet13'
-  AND implicit = 0 AND ord > 0;
-
-INSERT OR IGNORE INTO unique_item_roll_groups (name, base_type, grp, count, section) VALUES
-    ('Rotmother''s Mutiny', 'Metadata/Items/Amulets/Amulet13', 0, 1, 5);
-
-WITH options(grp, ord, mod) AS (VALUES
-    (0, 0, 'UniqueAmuletChaosResistancePerColdResistance'),
-    (0, 1, 'UniqueAmuletChaosResistancePerFireResistance'),
-    (0, 2, 'UniqueAmuletChaosResistancePerLightningResistance')
-)
-INSERT OR IGNORE INTO unique_item_roll_options (name, base_type, grp, ord, mod)
-SELECT 'Rotmother''s Mutiny', 'Metadata/Items/Amulets/Amulet13', grp, ord, mod FROM options;
-
 -- Dissolution of the Flesh: remove the bogus Prismatic Jewel duplicate (only Crimson Jewel / JewelStr exists in retail),
 -- and point Azyran's Reward divination card at JewelStr.
 UPDATE divination_reward_members
