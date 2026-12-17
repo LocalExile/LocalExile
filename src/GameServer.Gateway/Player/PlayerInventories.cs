@@ -1498,6 +1498,7 @@ public sealed partial class PlayerInventories
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
+            Interlocked.Increment(ref _mutations);
             if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
             result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
         }
