@@ -289,6 +289,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int FrenzyChargeOnHitPct { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }
     public int FrenzyAttackSpeedPerCharge { get; init; }
+    public int FrenzyMoreAttackDamagePerCharge { get; init; }
+    public int FrenzyMoreAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeKnockedBackDuringAction { get; init; }

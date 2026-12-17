@@ -1112,6 +1112,8 @@ public static partial class Game
                 ? NativeMonsterStat(nativeStats, Stat.PhysicalDamagePlusPctPerFrenzyCharge) : 0,
             FrenzyAttackSpeedPerCharge = effect == BossKits.VaultHunterFrenzyEffect
                 ? NativeMonsterStat(nativeStats, Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) : 0,
+            FrenzyMoreAttackDamagePerCharge = NativeMonsterStat(nativeStats, Stat.FrenzySkillAttackDamagePlusPctFinalPerFrenzyCharge),
+            FrenzyMoreAttackSpeedPerCharge = NativeMonsterStat(nativeStats, Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge),
             AlwaysStuns = NativeMonsterStat(nativeStats, Stat.AlwaysStun) != 0,
             CannotBeStunnedDuringAction = NativeMonsterStat(nativeStats, Stat.SkillCannotBeStunned) != 0
                 || NativeMonsterStat(nativeStats, Stat.BaseCannotBeStunned) != 0,
@@ -6767,17 +6769,24 @@ public static partial class Game
         int frenzy = MonsterChargesOf(m).Frenzy;
         int bonus = effective - baseline
             + frenzy * attack.FrenzyAttackSpeedPerCharge + extra;
+        seconds /= Math.Max(.01, 1 + attack.FrenzyMoreAttackSpeedPerCharge * (double)frenzy / 100);
         return bonus == 0 ? seconds
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
     }
 
     internal static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
     {
-        if (attack.FrenzyPhysicalDamagePerCharge == 0 || MonsterChargesOf(monster).Frenzy is not (> 0 and var charges))
+        if ((attack.FrenzyPhysicalDamagePerCharge == 0 && attack.FrenzyMoreAttackDamagePerCharge == 0)
+            || MonsterChargesOf(monster).Frenzy is not (> 0 and var charges))
             return attack;
-        // Vault Hunter's Frenzy starts with physical weapon damage. Its converted and extra damage share that source.
-        double baseline = Math.Max(1, 100d + monster.Mods.Effects[Stat.DamagePlusPct] + monster.Mods.Effects[Stat.PhysicalDamagePlusPct]);
-        return attack with { Damage = attack.Damage.Scale((baseline + charges * attack.FrenzyPhysicalDamagePerCharge) / baseline) };
+        double factor = Math.Max(0, 1 + attack.FrenzyMoreAttackDamagePerCharge * (double)charges / 100);
+        if (attack.FrenzyPhysicalDamagePerCharge != 0)
+        {
+            // Vault Hunter's converted and extra damage share the same physical weapon source.
+            double baseline = Math.Max(1, 100d + monster.Mods.Effects[Stat.DamagePlusPct] + monster.Mods.Effects[Stat.PhysicalDamagePlusPct]);
+            factor *= (baseline + charges * attack.FrenzyPhysicalDamagePerCharge) / baseline;
+        }
+        return attack with { Damage = attack.Damage.Scale(factor) };
     }
 
     // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md §6) again when
