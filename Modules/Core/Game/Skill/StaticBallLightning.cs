@@ -2,6 +2,8 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    internal const int MercenaryStaticBallEffect = 2457;
+
     public sealed partial class ProjectileSession
     {
         const string StaticBallLightningArt = "Metadata/Effects/Spells/lightning_orb/lightning_orb_orb.ao";
@@ -15,6 +17,25 @@ public static partial class Game
                 if (Active && current())
                     ReleaseStaticBall(device.Effect, device.Own, device.At, current,
                         (at, radius, now) => placement.Apply(Player, at, radius, now));
+            });
+        }
+
+        internal void ReleaseMercenaryStaticBall(uint id, SpawnedMonster monster, MonsterAttack attack, (int X, int Y) at)
+        {
+            var stats = GolemData.Skill(SkillsFor(Player), MercenaryStaticBallEffect, monster.Level).Stats;
+            long gap = BallLightningHitGap(stats.GetValueOrDefault(Stat.BallLightningTimeBetweenHitsMs),
+                stats.GetValueOrDefault(Stat.BallLightningProjectileSpeedAndHitFrequencyPlusPctFinal));
+            double radius = attack.AreaRadius * monster.Effects.AreaScaleFactor;
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, id, monster)
+                && monster.Hostile;
+            System.Diagnostics.Debug.Assert(gap > 0 && radius > 0);
+            ReleaseStaticBall(new(gap, (int)radius), at, Current, (centre, _, _) =>
+            {
+                ushort sequence = monster.NextSequence();
+                var peers = AreaPlayers(Player).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, monster, attack,
+                    centre, radius, sequence, coverage: target => MeleeArcSight(peer, centre, target), current: Current))));
             });
         }
 

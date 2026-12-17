@@ -99,6 +99,8 @@ public static partial class MonsterSkills
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
+        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
+        if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)

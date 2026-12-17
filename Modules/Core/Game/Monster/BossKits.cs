@@ -1322,6 +1322,9 @@ public static class BossKits
         if (effect == MercenaryBaneEffect)
             return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = null,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true) };
+        if (effect == MercenaryStaticBallEffect)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false, CannotStun = Get(Stat.CannotStun) != 0,
+                AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("BallLightningAltY", Get), Get, spell: true) };
         if (effect == MercenaryBladeVortexEffect)
         {
             double radius = SkillArea.Radius(MercenaryBladeVortexBaseRadius, Get, spell: true);

@@ -3823,6 +3823,13 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect == MercenaryStaticBallEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseMercenaryStaticBall(id, m, a, areaAim);
+            return false;
+        }
         if (MonsterStormOrb(a.Effect))
         {
             using (ProjectileMutation(player))
