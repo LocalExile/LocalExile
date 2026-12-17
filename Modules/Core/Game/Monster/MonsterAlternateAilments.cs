@@ -200,6 +200,13 @@ public static partial class Game
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
         Random random, uint source = 0) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false, source: source);
 
+    internal static bool AlternateWhenHitPossible(SpawnedMonster m)
+    {
+        foreach (var ailment in AlternateAilments)
+            if (ailment.WhenHit is uint whenHit && m.Effects[whenHit] > 0) return true;
+        return false;
+    }
+
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
         Random random, bool attack, uint source = 0)
@@ -254,9 +261,15 @@ public static partial class Game
         AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false, source: source);
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack, uint source = 0) =>
-        m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,
-            attacker, name => m.Effects[name], random, attack, source);
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack, uint source = 0,
+        Func<uint, int>? targetLookup = null)
+    {
+        if (m.EntranceGrace) return [];
+        var target = targetLookup;
+        if (target is null) target = name => m.Effects[name];
+        return AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,
+            attacker, target, random, attack, source);
+    }
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
     /// the ailment's set effect (10%, +2%, 6%) through the effect modifiers, up to its cap, for 4 s.</summary>

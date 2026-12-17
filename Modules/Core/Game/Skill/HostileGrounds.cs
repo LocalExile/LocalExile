@@ -44,8 +44,10 @@ public static partial class Game
         {
             if (holders.Count == 0 && !player.OnBurningGround && !player.InCausticCloud
                 && !HasGroundContact(player, GroundContactSource.MonsterSkill) && !IsPlayerInHostileSmoke(player)) continue;
+            bool wasBurning = player.OnBurningGround;
             player.OnBurningGround = false;
             player.InCausticCloud = false;
+            if (wasBurning) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
             MarkPlayerStats(player, PlayerStatStep.Sources);
             if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) continue;
@@ -664,6 +666,7 @@ public static partial class Game
             bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
+            if (burningChanged) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
             SetPlayerInHostileSmoke(player, inSmoke);

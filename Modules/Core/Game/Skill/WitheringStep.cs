@@ -96,6 +96,7 @@ public static partial class Game
         HoldSkillCooldownLocked(player, skillId, gem.Effect, now, out state.CooldownKey, out state.CooldownVersion);
 
         player.WitheringStepPhasingUntil = player.ElusiveUntil;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         var activeSkill = SkillsFor(player).ActionHash(gem.Effect) is ushort action ? (skillId, action) : ((ushort, ushort)?)null;
         player.Area.Buffs.Set(player.Id, new(WitheringStepBuffRow, player.Id, skillId, ActiveSkill: activeSkill));
         ApplyWitheringStepWitherLocked(player, state, now, playerStats);
@@ -181,6 +182,7 @@ public static partial class Game
         state.Active = false;
         state.WitheredTargets.Clear();
         player.WitheringStepPhasingUntil = 0;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.Phasing);
         player.Area.Buffs.Clear(player.Id, WitheringStepBuffRow, player.Id);
         if (clearElusive || ElusiveOf(player).FromWitheringStep && ElusiveOf(player).Effect(ResourceEffectsTime(player)) <= 0)
             ClearElusiveLocked(player);

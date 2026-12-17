@@ -389,7 +389,7 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
-            player.PaidChannel = null;
+            ClearPaidChannel(player);
         }
         player.ChannelMovement = default;
         EndShieldChargeIfInterrupted(player);
@@ -691,11 +691,14 @@ public static partial class Game
             petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
                 || NoManaCostFor(player, Read(Stat.NoManaCost))
             || CriticalOnLowLife(player, playerStats)
-                ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
+                ? 0 : PetrifiedBloodLifeCost(player, lifeBasis);
         }
         if (nativeLife > 0 && BloodCharges.Uses(Own))
+        {
+            int bloodCharges = SkillDynamic.RecordInt(SkillDynamicKey.BloodCharges, player.BloodCharges);
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
-                * BloodCharges.More(Own(BloodCharges.CostPerCharge), player.BloodCharges)));
+                * BloodCharges.More(Own(BloodCharges.CostPerCharge), bloodCharges)));
+        }
         if (focusedPercent != 100)
             nativeLife = ActorScale.Saturate((long)nativeLife * focusedPercent / 100);
         life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);
@@ -870,7 +873,8 @@ public static partial class Game
     {
         var own = skillId == 0 ? new Dictionary<uint, int>() : SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
-        var merged = MergeSkillStats(playerStats, own);
+        var merged = new SkillStatMap(playerStats, BuildScopeOf(player)?.CurrentTracker);
+        MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
         return SpellTiming(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault, merged.GetValueOrDefault);
     }
 
@@ -1148,6 +1152,7 @@ public static partial class Game
     {
         if (player.RighteousFire is not { } rf || expected is not null && !ReferenceEquals(rf, expected)) return null;
         player.RighteousFire = null;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
         var buffs = player.Area.Buffs;
         buffs.Clear(player.Id, RighteousFireBuffRow, player.Id);
         buffs.Clear(player.Id, RighteousFireAuraBuffRow, player.Id);
@@ -1283,6 +1288,7 @@ public static partial class Game
                     Instance = player.Instance,
                 };
                 player.RighteousFire = state;
+                SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
                 SetRighteousFireSupportProfileLocked(player, state, supported.Stats);
                 player.Minions.StatRevision++;
                 // The initial create/wake/receipt are immutable originals captured in the same admission mutation. A

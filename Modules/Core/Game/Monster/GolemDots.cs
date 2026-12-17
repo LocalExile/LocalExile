@@ -72,6 +72,17 @@ public static partial class Game
     static double MonsterElementalReductionFactor(SpawnedMonster m, double now) =>
         (100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d;
 
+    static double MonsterElementalReductionFactor(SpawnedMonster m, double now, MonsterDefenseDerived derived)
+    {
+        int reduction = derived.ElementalReductionPct;
+        if (derived.ElementalReductionChaosHalf)
+        {
+            var chaos = CompanionHitResistance(m, DamageType.Chaos, now);
+            reduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
+        }
+        return (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
+    }
+
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
         MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
 

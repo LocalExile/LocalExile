@@ -16,7 +16,8 @@ public static partial class Game
         public HashSet<uint> Protected { get; } = [];
     }
 
-    static readonly RuleTable<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
+    static readonly Store<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
+    static volatile bool AnyMonsterCastShield;
 
     static bool InsideMonsterCastShield((int X, int Y) at, (int X, int Y) centre, int radius)
     {
@@ -36,6 +37,7 @@ public static partial class Game
     {
         if (!CanShareMonsterAura(source, friendly) || seconds <= 0 || radius <= 0) return;
         var shields = MonsterCastShields.GetValue(area, _ => []);
+        AnyMonsterCastShield = true;
         if (shields.TryGetValue(id, out var current) && ReferenceEquals(current.Source, source))
         {
             current.Until = now + seconds;
@@ -121,11 +123,21 @@ public static partial class Game
             else Remove(area);
         }
         foreach (var (monster, state) in MonsterAuraStates)
+        {
             if (state.BannerArea is { } area)
             {
                 void Remove(GameArea world) => ClearEmpireBanner(world, monster, state);
                 if (area.Driven && !area.Owned) area.Defer(Remove);
                 else Remove(area);
             }
+            uint spiderId = monster.ObjectId;
+            if (state.Spider is not null && monster.ActiveArea is { } spiderArea && spiderId != 0)
+            {
+                void Remove(GameArea world) => world.Buffs.Clear(spiderId, MonsterSpiderAspectBuff, spiderId);
+                if (spiderArea.Driven && !spiderArea.Owned) spiderArea.Defer(Remove);
+                else Remove(spiderArea);
+            }
+            state.Spider = null;
+        }
     }
 }

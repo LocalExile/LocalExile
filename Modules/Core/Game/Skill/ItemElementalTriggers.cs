@@ -165,6 +165,8 @@ public static partial class Game
         foreach (var (player, _) in ItemShockedGrounds) ClearItemShockedGrounds(player);
     }
 
+    internal static bool ItemElementalOnHitPossible(Player player) => HasWornItemElementalOnHit(player);
+
     static bool HasWornItemElementalOnHit(Player player)
     {
         var worn = AllWornGrantedSkillsOf(player);

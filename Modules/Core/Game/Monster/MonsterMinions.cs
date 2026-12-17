@@ -12,6 +12,10 @@ using GameServer.Core.World;
 /// </summary>
 public static partial class Game
 {
+    internal const int MercenaryDoubleStrike = 9566;
+    const int MercenaryDoubleVariety = 3617;
+    const int DoubleMeleeEffect = 406;
+
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
     internal const int ParasiteTreeSummonEffect = 884;
@@ -33,6 +37,20 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == MercenaryDoubleStrike)
+        {
+            var doubleStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(doubleStats, Stat.NumberOfMonstersToSummon);
+            int duration = NativeMonsterStat(doubleStats, Stat.BaseSkillEffectDuration);
+            int limit = NativeMonsterStat(doubleStats, Stat.MaximumNumberOfSummonedDoubles);
+            return count > 0 && duration > 0 && limit > 0 && Monsters.Find(MercenaryDoubleVariety) is { Supported: true }
+                ? new(MercenaryDoubleVariety, count, 0, NoRewards: true,
+                    catalog.CastTimeMs(effect) / 1000d, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                { Lifetime = duration / 1000d, Limit = limit, KeepsAttack = true }
+                : null;
+        }
+        if (effect == MercenarySummonHolyRelic)
+            return MercenaryHolyRelicSummon(catalog, effect, level);
         if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie)
             return MercenaryZombieSummon(catalog, effect, level);
         if (effect == ParasiteTreeSummonEffect)
@@ -276,11 +294,15 @@ public static partial class Game
             : catalog.IsSpell(effect) ? 3 : Get(Stat.IsRangedAttackTotem) != 0 ? 2 : -1;
         if (!TotemSkins.TryGetValue((key, skin), out int body) || Monsters.Find(body.ToString()) is not { Supported: true }) return null;
         double seconds = Get(Stat.BaseTotemDuration) / 1000.0 * Math.Max(0, 100 + Get(Stat.TotemDurationPlusPct)) / 100;
-        return new(body, Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation)), 0, true, catalog.CastTimeMs(effect) / 1000.0,
+        int ring = effect == MercenaryRingBallista && Get(Stat.TotemFireInFormation) != 0
+            ? Get(Stat.ActiveSkillSummonXTotemsInRingOverride) : 0;
+        int count = ring > 0 ? ring : Math.Max(1, Get(Stat.NumberOfTotemsSummonedInFormation));
+        return new(body, count, 0, true, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
-            Limit = MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
+            Limit = ring > 0 ? ring : MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
             Lifetime = seconds > 0 ? seconds : double.PositiveInfinity,
+            AtTarget = ring > 0,
             Effect = effect,
             FillTotemFormation = Get(Stat.SummonYourMaximumNumberOfTotemsInFormation) != 0,
             ParentActivationRange = Math.Max(0, Get(Stat.AncestorTotemParentActiviationRange)),

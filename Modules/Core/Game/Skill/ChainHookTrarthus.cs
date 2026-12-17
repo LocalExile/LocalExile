@@ -45,6 +45,8 @@ public static partial class Game
     internal sealed record TrarthusLink(uint TargetId, SpawnedMonster Target, TrarthusStrike? Strike,
         CompanionTrarthusStrike? Companion = null);
 
+    const int TrarthusSnapBaseRadius = 15;
+
     static bool IsTrarthusChainHook(string? effectId) => effectId is "ChainHookAltY" or "ChainHookAltMercenary";
 
     static void AttachTrarthusLocked(Player player,
@@ -66,7 +68,7 @@ public static partial class Game
 
         var attack = CaptureAreaAttack(player, gem.Id, source, hand, weapon, offCritical, damageMore, damageMore, "chain snap");
         // ChainStrike variation 2 skips the forward sweep and uses only the scaled inner area at the anchor.
-        int radius = (int)Math.Floor(SkillArea.Radius(15,
+        int radius = (int)Math.Floor(SkillArea.Radius(TrarthusSnapBaseRadius,
             key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 : StatValue(key), spell: false) * radiusMore);
         var strike = new TrarthusStrike(gem, attack, critical, radius, length,
             StatValue(Stat.ChainHookAttachmentRageToGainPerHit), BuffRows.Find("chain_strike_attachment_buff"),

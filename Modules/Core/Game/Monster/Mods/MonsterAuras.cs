@@ -26,6 +26,8 @@ public static partial class Game
     // AltarHinderAuraRadius is an ESTIMATE: the client data gives the -40% movement stat but no radius.
     const double HinderAuraRadius = 30.0, AltarHinderAuraRadius = 28.0;
     const int HinderAuraMovementPct = -30;
+    internal const int MercenarySpiderAspect = 9401;
+    const ushort MonsterSpiderAspectBuff = 1042, MonsterSpiderWebBuff = 1043;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
     const int EmpireBannerVariety = 4874;
@@ -90,6 +92,7 @@ public static partial class Game
         Executioner = 1 << 21,     // Executioner's Presence: nearby players cannot recover Life or ES above 50%
         AltarHinder = 1 << 22,
         EmpireBanner = 1 << 23,
+        Spider = 1 << 24,
     }
 
     sealed class MonsterAuraState
@@ -105,6 +108,63 @@ public static partial class Game
         public (double Start, double End, int PerMinute)? Rejuvenation;
         public double NextConsecrateAt;
         public double? ConsecrateAt;
+        public MonsterSpiderAura? Spider;
+    }
+
+    sealed record MonsterSpiderAura(double Radius, double Interval, double Duration, int MaxWebs,
+        IReadOnlyDictionary<uint, int> WebStats)
+    {
+        public double NextPulse;
+    }
+
+    internal static bool MonsterSpiderAspectActive(SpawnedMonster source) =>
+        MonsterAuraStates.TryGetValue(source, out var state) && state.Spider is not null;
+
+    internal static void StartMonsterSpiderAspectLocked(Player player, uint id, SpawnedMonster source, ushort skill,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (!source.Hostile || !MonsterPresent(player, id, source) || MonsterSpiderAspectActive(source)) return;
+        int Caster(uint key) => source.Effects[key];
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)Own(key) + Caster(key));
+        int interval = Get(Stat.SpiderAspectWebIntervalMsOverride);
+        if (interval <= 0) interval = Get(Stat.SpiderAspectWebIntervalMs);
+        int maximum = Get(Stat.SpiderAspectMaxWebCount) + Get(Stat.AspectOfTheSpiderWebCountPlus);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => Caster(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.SpiderAspectDebuffDurationPlusPct) : 0), Own);
+        int taken = (int)Math.Round(Get(Stat.BaseDamageTakenPlusPct)
+            * Math.Max(0, 1 + Get(Stat.AspectOfTheSpiderDebuffEffectPlusPct) / 100d));
+        if (interval <= 0 || maximum <= 0 || taken <= 0 || duration <= 0) return;
+
+        double radius = SkillArea.Radius(SpiderSimulationRadius,
+            key => key == Stat.BaseSkillAreaOfEffectPlusPct ? Get(key) + Get(Stat.SpiderAspectSkillAreaOfEffectPlusPct) : Get(key),
+            spell: true);
+        if (radius <= 0) return;
+        var state = MonsterAuraStates.GetOrCreateValue(source);
+        state.Spider = new(radius, Math.Max(.05, interval / 1000d), duration, maximum,
+            new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = taken })
+        {
+            NextPulse = AreaTime(player) + Math.Max(.05, interval / 1000d),
+        };
+        player.Area.Buffs.Set(id, new(MonsterSpiderAspectBuff, id, skill));
+    }
+
+    static void PulseMonsterSpiderWebsLocked(GameArea area, Player[] players, uint id, SpawnedMonster source,
+        (int X, int Y) at, double now)
+    {
+        if (!MonsterAuraStates.TryGetValue(source, out var state) || state.Spider is not { } spider
+            || spider.NextPulse > now) return;
+        spider.NextPulse += (1 + Math.Floor((now - spider.NextPulse) / spider.Interval)) * spider.Interval;
+        foreach (var target in players)
+        {
+            if (!source.CanFight(target) || target.Closed || target.LeavingArea || target.PlayerLife == 0
+                || InGracePeriod(target) || Dist(at, target.Walk.Position(now)) > spider.Radius) continue;
+            _ = AreaFrames.Start(() => ReferenceEquals(target.Area, area)
+                && MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(target))
+                ? ApplyPlayerDebuff(target, MonsterSpiderWebBuff, id, spider.WebStats,
+                    spider.Duration, holder: null, endsOnDeath: true, stackLimit: spider.MaxWebs)
+                : Task.FromResult(false));
+        }
     }
 
     sealed class AreaTemporalCounter
@@ -139,7 +199,8 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
-    static readonly RuleTable<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static readonly Store<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static volatile bool AnyTemporalShields;
     static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
@@ -260,7 +321,7 @@ public static partial class Game
         if ((flags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
         {
             state.HasTemporalShield = true;
-            AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+            AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
         }
     }
 
@@ -269,9 +330,9 @@ public static partial class Game
     public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt,
         bool hitContact = true)
     {
-        bool temporal = AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
+        bool temporal = AnyTemporalShields && AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
         Dictionary<uint, MonsterCastShield>? shields = null;
-        bool cast = hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
+        bool cast = AnyMonsterCastShield && hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
         if (!temporal && !cast) return false;
         int radius = m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius];
         double now = AreaTime(player);
@@ -333,7 +394,7 @@ public static partial class Game
                 if ((flags & MonsterAuraFlags.Temporal) != 0 && !created.HasTemporalShield)
                 {
                     created.HasTemporalShield = true;
-                    AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                    AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
                 }
             }
             else
@@ -343,6 +404,7 @@ public static partial class Game
 
             // Altars may grant their aura after the monster's original carrier flags were cached.
             if (AltarHinderPct(m) < 0) flags |= MonsterAuraFlags.AltarHinder;
+            if (st?.Spider is not null && !m.WorldHidden) flags |= MonsterAuraFlags.Spider;
             if (flags != MonsterAuraFlags.None)
                 (carriers ??= []).Add((id, m, m.Walk.Position(now), flags));
         }
@@ -446,8 +508,12 @@ public static partial class Game
         // 3. Apply/release player-affecting auras (Hinder, Temporal Bubble, Mana Siphoner).
         if (carriers is not null)
             foreach (var carrier in carriers)
+            {
                 if ((carrier.Flags & MonsterAuraFlags.Recovery) != 0)
                     StepRejuvenationPulseLocked(area, players, living, carrier.Id, carrier.Monster, carrier.At, now);
+                if ((carrier.Flags & MonsterAuraFlags.Spider) != 0)
+                    PulseMonsterSpiderWebsLocked(area, players, carrier.Id, carrier.Monster, carrier.At, now);
+            }
         for (int p = 0; p < players.Length; p++)
         {
             var player = players[p];
@@ -471,7 +537,7 @@ public static partial class Game
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.AltarHinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
                         | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard
-                        | MonsterAuraFlags.Executioner)) == 0) continue;
+                        | MonsterAuraFlags.Executioner | MonsterAuraFlags.Spider)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if ((carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius
@@ -480,6 +546,14 @@ public static partial class Game
                     if ((carrier.Flags & MonsterAuraFlags.AltarHinder) != 0 && d2 <= AltarHinderAuraRadius * AltarHinderAuraRadius
                         && AltarHinderPct(carrier.Monster) is int altarHinder && altarHinder < hinderPct)
                         (hinderCaster, hinderPct) = (carrier.Id, altarHinder);
+                    if ((carrier.Flags & MonsterAuraFlags.Spider) != 0 && carrier.Monster.CanFight(player)
+                        && MonsterAuraStates.TryGetValue(carrier.Monster, out var auraState) && auraState.Spider is { } spider
+                        && d2 <= spider.Radius * spider.Radius && HasPlayerDebuff(player, MonsterSpiderWebBuff))
+                    {
+                        int spiderHinder = (int)Math.Round(HinderAuraMovementPct * Math.Max(0,
+                            1 + PlayerStat(player, Stat.HinderEffectOnSelfPlusPct) / 100d));
+                        if (spiderHinder < hinderPct) (hinderCaster, hinderPct) = (carrier.Id, spiderHinder);
+                    }
                     if (smotheredCaster == 0 && (carrier.Flags & MonsterAuraFlags.Smothered) != 0
                         && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
                         && d2 <= (double)smothered.Radius * smothered.Radius)
@@ -971,7 +1045,7 @@ public static partial class Game
             if ((state.CarrierFlags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
             {
                 state.HasTemporalShield = true;
-                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
             }
         }
         if (radius > 0)
@@ -981,7 +1055,7 @@ public static partial class Game
             if (!state.HasEncounterShield)
             {
                 state.HasEncounterShield = true;
-                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++;
+                AreaTemporalShieldCounts.GetValue(area, _ => new AreaTemporalCounter()).Count++; AnyTemporalShields = true;
             }
         }
         else
@@ -1004,6 +1078,11 @@ public static partial class Game
             ClearCastShield(area, m.ObjectId, shield);
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
         if (state.BannerArea is not null) ClearEmpireBanner(area, m, state);
+        if (state.Spider is not null)
+        {
+            state.Spider = null;
+            area.Buffs.Clear(m.ObjectId, MonsterSpiderAspectBuff, m.ObjectId);
+        }
         if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
             sources.Remove(m);
         if (state.HasTemporalShield)

@@ -45,10 +45,10 @@ public static partial class Game
             Budget = new() { Milliseconds = Timing.TickMilliseconds };
         }
     }
-    static readonly RuleTable<GameArea, AreaAiRuntime> AreaRuntimes = new();
+    static readonly Store<GameArea, AreaAiRuntime> AreaRuntimes = new();
     // One scheduler and one executor per area.
-    static readonly RuleTable<GameArea, AreaAiScheduler> AreaSchedulers = new();
-    static readonly RuleTable<GameArea, IntentExecutor> AreaExecutors = new();
+    static readonly Store<GameArea, AreaAiScheduler> AreaSchedulers = new();
+    static readonly Store<GameArea, IntentExecutor> AreaExecutors = new();
 
     internal static AreaAiScheduler SchedulerFor(GameArea area) =>
         AreaSchedulers.GetValue(area, static a => new AreaAiScheduler(a));

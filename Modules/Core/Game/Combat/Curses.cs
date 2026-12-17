@@ -653,7 +653,7 @@ public static partial class Game
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
         bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false,
-        bool secondaryHit = false)
+        bool secondaryHit = false, SocketedHitHex[]? capturedHitHexes = null)
     {
         bool secondary = player.Reservations.Secondary;
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
@@ -671,7 +671,7 @@ public static partial class Game
                     hitStats.GetValueOrDefault(Stat.CurseOnMeleeStrikeHitLevelFlammabilityIgnoringCurseLimit),
                     now, hitStats, ignoresLimit: true);
         }
-        if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
+        if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random, capturedHitHexes);
         bool markOnHit = !secondary && !secondaryHit && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
@@ -711,13 +711,16 @@ public static partial class Game
                 {
                     player.Frames.Area?.Life.Resend(player);
                     if (player.ProjectileRuntime is { Active: true } runtime)
-                        runtime.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
+                        EnqueueSkillCost(runtime, player, lifeCost, "Mark on Hit cost");
                 }
                 player.SkillReadyAt[markKey] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
                 release();
             }
         }
     }
+
+    static void EnqueueSkillCost(ProjectileSession runtime, Player player, uint life, string label) =>
+        runtime.Enqueue(() => SendSkillCost(player, life, label));
 
     internal static double MarkOnHitCooldownSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {

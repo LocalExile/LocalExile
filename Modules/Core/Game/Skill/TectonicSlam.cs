@@ -2,7 +2,14 @@ public static partial class Game
 {
     sealed class TectonicCadence
     {
-        public int Slams;
+        int slams;
+
+        public bool Advance()
+        {
+            if (++slams < 3) return false;
+            slams = 0;
+            return true;
+        }
     }
 
     static readonly RuleTable<GemSourceLifetimes.SourceLifetime, TectonicCadence> TectonicCadences = new();
@@ -33,11 +40,7 @@ public static partial class Game
         }
 
         var cadence = TectonicCadences.GetValue(source, _ => new());
-        if (++cadence.Slams == 3)
-        {
-            cadence.Slams = 0;
-            if (removable > 0) charges.Spend(endurance, 1, now);
-        }
+        if (cadence.Advance() && removable > 0) charges.Spend(endurance, 1, now);
         int heldArea = ActorScale.Saturate((long)get(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge) * held);
         chance += held * get(Stat.TectonicSlamSideCrackAdditionalChancePctPerEnduranceCharge);
         return (1, SkillArea.RadiusMultiplier(heldArea), chance, false);
