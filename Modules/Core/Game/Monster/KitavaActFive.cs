@@ -189,9 +189,11 @@ static class KitavaActFive
     internal sealed class Fight
     {
         internal readonly SemaphoreSlim Gate = new(1);
+        readonly GameArea area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> rescued = [];
+        readonly HashSet<Player> frozen = [];
         readonly List<Hit> hits = [];
         readonly List<Patch> patches = [];
         readonly List<Visual> visuals = [];
@@ -217,6 +219,7 @@ static class KitavaActFive
         // 0 emerge, 1 first body, 2 change form, 3 second body, 4 expose, 5 heart, 6 recover, 7 enrage, 8 beam, 9 rescue, 10 complete, 11 second body exits.
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
+            area = c.Area;
             id = objectId; body = monster; var (x, y) = monster.Walk.Position(AreaTime(c));
             anchor = FixedAnchor(c) ?? new("force:mapboss", x, y);
             var sign = c.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == Sign);
@@ -358,7 +361,7 @@ static class KitavaActFive
             if (beamId != 0 && now >= beamUntil) await EndSignBeam();
             if (stage == 10)
             {
-                foreach (var p in Present.Where(p => !rescued.Contains(p) && !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(c, p, now);
                 return;
             }
             if (!initialized)
@@ -458,7 +461,7 @@ static class KitavaActFive
             if (stage == 9 && now >= deadline)
             {
                 stage = 10; c.Instance.SetState(Flag("Complete"));
-                foreach (var p in Present.Where(p => !rescued.Contains(p) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(c, p, now);
                 return;
             }
             if (stage is not (1 or 3)) return;
@@ -623,7 +626,7 @@ static class KitavaActFive
             await CampaignBossHelpers.RetireMonsters(c, adds);
             adds.Clear();
         }
-        async Task Finish(Player p, double now)
+        async Task Finish(Player runner, Player p, double now)
         {
             if (!rescued.Add(p)) return;
             await Leaving(p);
@@ -634,8 +637,14 @@ static class KitavaActFive
             var to = p.Layout.Near((point.X, point.Y));
             var targetArea = p.Area;
             var (fadeAt, lockDuration) = PickupTiming(p);
-            bool Current() => CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
-            if (p.ChannelSkill != 0) ChannelReleased(p, Math.Max(now, ProjectileWorldTime(p)));
+            bool Current() => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
+            ushort channelSeq = 0;
+            (int X, int Y)? dashLanding = null;
+            if (p.ChannelSkill != 0)
+            {
+                channelSeq = p.ChannelSkillSequence;
+                dashLanding = EndChannel(p, Math.Max(now, ProjectileWorldTime(p)));
+            }
             (int X, int Y) at;
             using (ProjectileMutation(p))
             {
@@ -644,12 +653,16 @@ static class KitavaActFive
                 p.HeldMove = null;
                 p.LockstepCastWindow = null;
                 p.LockstepHold.Clear();
-                p.LockstepSkill.Clear(finishChannel: true);
+                p.LockstepSkill.Clear();
+                p.LockstepChannelAimPending = false;
                 p.LockstepUse = null;
                 at = p.Walk.Cancel(now);
                 p.Walk.BlockMovementUntil(now + lockDuration, now);
                 p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + lockDuration);
             }
+            if (channelSeq != 0 && p.Connection.LockstepClient)
+                await SendWorldRecord(p, p.Id, ChannelFinishedRecord(p, channelSeq, dashLanding),
+                    $"[Kitava A5] 0x01ae channel 0x{channelSeq:x4} ended before SinPickup", still: Current);
             ushort sequence = p.Connection.LockstepClient ? NextLockstepSequence(p) : p.NextActionSequence();
             // SinPickup belongs to the player actor (Character.ot), including each party member in the arena.
             await SendWorldRecords(p, p.Id, () => [
@@ -657,13 +670,21 @@ static class KitavaActFive
                 InstanceProtocol.ActionEnded(p.Id)], "[Kitava A5] SinPickup", still: Current);
             _ = AreaFrames.Start(async () =>
             {
+                // Rebind output guard and update state to the rescued player so a departing runner cannot abort or freeze them.
+                var sender = runner;
+                if (!ContinueMonsterAction(ref sender, p)) return;
                 try
                 {
                     await AreaDelay(p, fadeAt);
                     if (!Current()) return;
-                    await Send(p, InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Kitava A5 Sin rescue");
+                    lock (frozen)
+                    {
+                        if (stopped) return;
+                        frozen.Add(p);
+                    }
                     try
                     {
+                        await Send(p, InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Kitava A5 Sin rescue");
                         await Send(p, InstanceProtocol.FadeMove(p.Id, to.X, to.Y, RescueFadeSeconds, fade: true, altClear: true),
                             $"0x00cb fade through Kitava A5 Sin rescue to ({to.X}, {to.Y}), {RescueFadeSeconds} s (altClear)");
                         await AreaDelay(p, RescueTeleportDelay);
@@ -676,7 +697,9 @@ static class KitavaActFive
                     }
                     finally
                     {
-                        if (!p.Closed && !p.LeavingArea)
+                        bool wasFrozen;
+                        lock (frozen) wasFrozen = frozen.Remove(p);
+                        if (wasFrozen && !p.Closed && !p.LeavingArea)
                             await Send(p, InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Kitava A5 Sin rescue");
                     }
                 }
@@ -858,7 +881,25 @@ static class KitavaActFive
         }
         public void Stop()
         {
-            stopped = true;
+            Player[] stillFrozen;
+            lock (frozen)
+            {
+                stopped = true;
+                stillFrozen = frozen.Count > 0 ? [.. frozen] : [];
+                frozen.Clear();
+            }
+            if (stillFrozen.Length > 0)
+            {
+                void ReleaseFrozen(GameArea unloadArea)
+                {
+                    foreach (var member in stillFrozen)
+                        if (!member.Closed && !member.LeavingArea && ReferenceEquals(member.Area, unloadArea))
+                            _ = PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                                "0x00bb unfreeze actions on Kitava A5 unload");
+                }
+                if (area.Driven && !area.Owned) area.Defer(ReleaseFrozen);
+                else ReleaseFrozen(area);
+            }
             foreach (var p in Present.ToArray()) _ = Leaving(p);
             // The effects go once, for every client (the area's records).
             if (Present.FirstOrDefault() is { } any)
