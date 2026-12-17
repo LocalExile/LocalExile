@@ -420,7 +420,8 @@ public sealed partial class MercenaryModule
             {
                 Name = displayName,
                 Team = MercenaryWire.AlliedTeam,
-                IsMinion = true,
+                // Town/hideout waiting mercenaries must stay selectable for dialogue/loadout (client 0x140166320 and
+                // 0x1415e08f0 reject mouse targeting and hide interaction labels when Positioned+0x1e0 bit 15 is set).
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
                 HasDialogue = true,

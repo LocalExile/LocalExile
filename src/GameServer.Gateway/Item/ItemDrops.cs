@@ -1773,7 +1773,11 @@ public sealed class ItemDrops
     /// preserving mutually-exclusive fragment pools (with Area IIQ scaling for T17 Nightmare bosses) and non-overlapping
     /// entries from <c>drop_boss_items</c>.</summary>
     public IReadOnlyList<Drop> BossDrops(string bossId, int monsterLevel, Random random, bool isUber,
-        DropDataProvider.Snapshot? snapshot = null, double fragmentQuantityFactor = 1.0)
+        DropDataProvider.Snapshot? snapshot = null, double fragmentQuantityFactor = 1.0) =>
+        BossDrops(bossId, monsterLevel, random, isUber, snapshot, fragmentQuantityFactor, 1.0);
+
+    public IReadOnlyList<Drop> BossDrops(string bossId, int monsterLevel, Random random, bool isUber,
+        DropDataProvider.Snapshot? snapshot, double fragmentQuantityFactor, double areaQuantityFactor)
     {
         var data = snapshot ?? _dropDataProvider.Current;
         if (data.Bosses.TryGetValue(bossId, out var boss) && !boss.Enabled) return [];
@@ -1847,11 +1851,31 @@ public sealed class ItemDrops
                 }
             }
 
+            double? fragmentRoll = null;
             for (int i = 0; i < poolRows.Count; i++)
             {
                 var row = poolRows[i];
                 if (!row.Enabled || row.WeightOrChance <= 0) continue;
                 if (row.UberOnly && !isUber) continue;
+                if (isUber && row.PoolGroup == "independent" && ForbiddenJewels.Is(row.ItemId)) continue;
+                if (row.PoolGroup == "optional_fragment")
+                {
+                    fragmentRoll ??= random.NextDouble();
+                    fragmentRoll -= row.WeightOrChance;
+                    if (fragmentRoll < 0)
+                    {
+                        if (MaterializeBossRow(row, dropLevel, random, isUber) is { } fragment) result.Add(fragment);
+                        fragmentRoll = double.PositiveInfinity;
+                    }
+                    continue;
+                }
+                if (row.PoolGroup == "area_quantity")
+                {
+                    int count = RollExactCount(row.WeightOrChance * areaQuantityFactor, random);
+                    for (int copy = 0; copy < count; copy++)
+                        if (MaterializeBossRow(row, uniqueItemLevel, random, isUber) is { } scaled) result.Add(scaled);
+                    continue;
+                }
                 if (row.PoolGroup is not ("independent" or "guaranteed_currency" or "uber_independent")) continue;
                 if (row.WeightOrChance < 1.0 && random.NextDouble() >= row.WeightOrChance) continue;
                 if (MaterializeBossRow(row, uniqueItemLevel, random, isUber) is { } extra)
@@ -1938,6 +1962,9 @@ public sealed class ItemDrops
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
                 || catalog.ByHash(item.TypeHash) is not { } type) return null;
             item = UniqueCatalog.WithUniqueSockets(item, type, catalog, rng, naturalDropSockets: true);
+            if (definition.Name == "The Eternal Struggle" && rolls?.EternalStruggleImplicits(item, type,
+                row.BossId == "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_", rng) is { } eldritch)
+                item = eldritch;
             return new Drop(item with { Identified = false }, type);
         }
         if (catalog.Find(row.ItemId) is not { Supported: true } baseType) return null;

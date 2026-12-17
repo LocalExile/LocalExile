@@ -209,6 +209,8 @@ public static partial class Game
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        var gravebindRecipient = GravebindPartyRecipient(player, id, position, now);
+        bool personalKill = playerKill && gravebindRecipient is null;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
@@ -228,7 +230,7 @@ public static partial class Game
         // A soul only moves on some kills: an unchanged balance must not take a gate turn through the presentation.
         if (VaalSoulsUnpresented(player))
             session.World(player.Id, () => VaalSoulPresentation(player), "Vaal souls after projectile kill");
-        if (playerKill && monster.Hostile)
+        if (personalKill && monster.Hostile)
         {
             IndexExistingHitMarksLocked(player);
             if (HitMarkedMonsters.TryGetValue(monster, out _))
@@ -246,7 +248,7 @@ public static partial class Game
             if (effects != null)
                 foreach (var effect in effects) session.World(player.Id, effect);
         }
-        if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
+        if (personalKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);
         if (shattered)
@@ -277,8 +279,8 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares, now);
-        if (playerKill)
+        ShareKill(player, id, monster, variety, position, partyShares, now, gravebindRecipient);
+        if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);
             if (MapDeathMarkDuration(player, monster) is > 0 and var markMs)
@@ -311,7 +313,7 @@ public static partial class Game
             if (MayExplodeOnKill(player, monster, explosionEquipment, explosionStats, killSkill))
                 session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, explosionEquipment, killSkill));
         }
-        else if (IsTotemKill(monster)
+        else if (gravebindRecipient is null && IsTotemKill(monster)
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
             session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, totemOnly: true));
         SoulEaterSoul(player, id, position);
@@ -322,8 +324,13 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
         var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
-        foreach (var run in GameEvents.Kill.For(player)) run(kill);
-        foreach (var send in kill.Afterwards) session.EnqueueLater(send);
+        if (gravebindRecipient is null)
+        {
+            foreach (var run in GameEvents.Kill.For(player)) run(kill);
+            foreach (var send in kill.Afterwards) session.EnqueueLater(send);
+        }
+        else if (playerKill && skillStats is null)
+            TakeAcceptedKillSkill(player);
         uint xp = 0, gemXp = 0;
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(position, player.Walk.Position(now)) <= ExperienceRange)
             (xp, gemXp) = ComputeKillExperience(player, monster, variety, modMonster, PartyExperienceShareOf(partyShares, player));

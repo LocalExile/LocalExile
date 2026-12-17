@@ -500,7 +500,7 @@ public static partial class Game
     public static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false)
     {
-        if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)

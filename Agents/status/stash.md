@@ -119,6 +119,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
   and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
+- **Delirium map row and Eldritch page:** the delirium tab's 60 map cells (`DeliriousMapsSlots`) take maps with Delirium
+  Orb layers, and the fragment tab's Eldritch page (`PrimordialBosses`, 72 cells from slot 510) takes the four
+  invitations, each in the first free cell; items placed there show after relog (live 2026-12-17).
+  Dropping and Ctrl + click into them are not checked live.
 - Currency paid from the stash (vendors, benches) comes after the inventory, from the leftmost tab in slot order.
   Not checked live.
 

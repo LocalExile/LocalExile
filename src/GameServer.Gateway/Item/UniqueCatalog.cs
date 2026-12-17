@@ -439,6 +439,21 @@ public sealed partial class UniqueCatalog
             mods.AddRange(Rolled(definition, hidden, ModSection.Hidden, random));
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
+        if (definition.Name == "Rational Doctrine")
+        {
+            var pool = items.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal)
+                && m.Id.Contains("Jewel", StringComparison.Ordinal) && !m.Id.Contains("AbyssJewel", StringComparison.Ordinal)
+                && m.Level <= item.ItemLevel && m.Stats.Count > 0).ToList();
+            mods.RemoveAll(m => m.Section == ModSection.Implicit);
+            for (int i = 0; i < 3; i++)
+            {
+                if (pool.Count == 0) return null;
+                var chosen = pool[random.Next(pool.Count)];
+                mods.Add(chosen.Roll(ModSection.Implicit, random));
+                pool.RemoveAll(m => m.Stats.Any(s => chosen.Stats.Any(value => value.Id == s.Id)));
+            }
+            item = item with { Synthesised = true };
+        }
         // A radius jewel's tree circle and Radius line are client-drawn from local_jewel_effect_base_radius, which some
         // conversion jewels (The Light of Meaning, The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
         // unique_item_mods rows. Gate on an active conversion effect and an exact fixed mod range so retired threshold

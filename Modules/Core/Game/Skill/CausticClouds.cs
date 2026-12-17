@@ -7,7 +7,7 @@ public static partial class Game
 {
     public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
     {
-        if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
@@ -44,7 +44,7 @@ public static partial class Game
         bool mine = false, bool trap = false, bool totem = false, bool playerCaster = true)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
+        if (basePerMin <= 0 || DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
@@ -142,7 +142,7 @@ public static partial class Game
             public bool Desecrated { get; init; }
             public int TarSlow { get; set; }
             public int OilSlow { get; set; }
-            public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
+            public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Dps > 0 ? [] : null;
 
             public long End { get; set; } = End;
             public double StartRadius { get; init; }
@@ -518,12 +518,12 @@ public static partial class Game
 
             public void Consider(DamageGround ground, long from, long to)
             {
-                if (ground.Contacts is { } contacts && ground.Loot is { } loot)
+                if (ground.Contacts is { } contacts)
                 {
-                    // Entering the patch starts a new effect on this monster. A continuous exposure keeps its age.
                     long start = contacts.TryGetValue(Monster, out var contact) && contact.Through == from ? contact.Start : from;
                     contacts[Monster] = (start, to);
-                    Loot = DegenLootSource.Earliest(Loot, new(start / (double)ProjectileRuntime.QuantaPerSecond, loot));
+                    if (ground.Loot is { } loot)
+                        Loot = DegenLootSource.Earliest(Loot, new(start / (double)ProjectileRuntime.QuantaPerSecond, loot));
                 }
                 switch (ground.Type)
                 {
@@ -568,6 +568,24 @@ public static partial class Game
             double at = to / (double)ProjectileRuntime.QuantaPerSecond;
             double seconds = (to - from) / (double)ProjectileRuntime.QuantaPerSecond;
             var exposures = new SortedDictionary<uint, GroundExposure>();
+            var siphoningTargets = new Dictionary<DamageGround, List<KeyValuePair<uint, SpawnedMonster>>>();
+            var claimed = new HashSet<(Player Owner, uint Target)>();
+            for (int index = state.Grounds.Count - 1; index >= 0; index--)
+            {
+                var field = state.Grounds[index];
+                if (field.Siphoning is null || !ActiveDamageGround(field) || from < field.Start || from >= field.End) continue;
+                var targets = SelectSiphoningTargets(area, field, at);
+                var owner = field.Source.Player;
+                if (targets.Any(target => claimed.Contains((owner, target.Key))))
+                {
+                    state.Grounds.RemoveAt(index);
+                    field.Registered = false;
+                    RemoveDamageGround(area, field);
+                    continue;
+                }
+                foreach (var target in targets) claimed.Add((owner, target.Key));
+                siphoningTargets.Add(field, targets);
+            }
             foreach (var ground in state.Grounds)
             {
                 if (ground.TarSlow > 0 || ground.OilSlow > 0 || !ActiveDamageGround(ground) || from < ground.Start) continue;
@@ -593,7 +611,8 @@ public static partial class Game
                                 (float)seconds, InstanceProtocol.FollowTerrain));
                     }
                 }
-                var linked = ground.Siphoning is not null ? SiphoningTargets(area, ground, at) : null;
+                var linked = siphoningTargets.GetValueOrDefault(ground);
+                if (linked is not null) ApplySiphoningTargets(area, ground, at, linked);
                 double chillLeft = (ground.End - to) / (double)ProjectileRuntime.QuantaPerSecond;
                 if (linked is null) chillLeft = Math.Min(.2, chillLeft);
                 double radius = GroundRadiusAt(ground, to);
@@ -629,14 +648,8 @@ public static partial class Game
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
-                        if (applied is { } effect)
-                        {
-                            if (ground.Chilled.Add(monster) && !ground.Proxy && ground.Siphoning is null)
-                                RecoverLifeOnNewChillLocked(ground.Source.Player, monster, effect);
-                            ground.Source.Player.RecentEvents.Record(StatConditions.ChilledEnemy, at);
-                            RecordGlacialCageAuraChill(monster, owner, ground.ChillSource, at, effect.Until,
-                                chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
-                        }
+                        if (applied is not null)
+                            ground.Chilled.Add(monster);
                         else
                         {
                             ground.Chilled.Remove(monster);
@@ -663,11 +676,19 @@ public static partial class Game
             {
                 var monster = exposure.Monster;
                 var carry = state.Remainders.GetOrCreateValue(monster);
+                DamageGround? winner = null;
+                long firstContact = long.MaxValue;
                 int Accrue(DamageGround? ground, ref double fraction)
                 {
                     if (ground is null) return 0;
-                    double total = fraction + seconds * ground.Dps
-                        * MonsterDotTakenOver(monster, ground.Type, at - seconds, at, at);
+                    double applied = seconds * ground.Dps * MonsterDotTakenOver(monster, ground.Type, at - seconds, at, at);
+                    long contact = ground.Contacts?[monster].Start ?? from;
+                    if (applied > 0 && contact < firstContact)
+                    {
+                        winner = ground;
+                        firstContact = contact;
+                    }
+                    double total = fraction + applied;
                     double whole = Math.Floor(total);
                     fraction = total - whole;
                     return (int)Math.Clamp(whole, 0, int.MaxValue);
@@ -682,17 +703,13 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
+                StoreBrineRotLocked(monster, damage);
                 uint lifeBefore = monster.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
                 if (lifeDamage <= 0 && !GameEvents.MonsterDamageOverTime.Any) continue;
-                int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
-                var source = (siphoning > Math.Max(groundDamage, Math.Max(wallPrimary, wallSecondary)) ? exposure.Siphoning
-                    : wallSecondary >= wallPrimary && wallSecondary > groundDamage ? exposure.WallSecondary
-                    : wallPrimary > groundDamage ? exposure.WallPrimary
-                    : desecrated > Math.Max(Math.Max(physical, fire), Math.Max(cold, chaos)) ? exposure.Desecrated
-                    : physical > Math.Max(fire, Math.Max(cold, chaos)) ? exposure.Physical
-                    : fire >= cold && fire >= chaos ? exposure.Fire : cold >= chaos ? exposure.Cold : exposure.Chaos)!.Source;
+                if (winner is null) continue;
+                var source = winner.Source;
                 var player = source.Player;
                 if (lifeDamage <= 0)
                 {
@@ -716,7 +733,12 @@ public static partial class Game
                     monster.LastHitBy = player;
                     CleanupDeadMonsterLocked(area, id, monster);
                     CollectVaalSoulAtDeathLocked(player, monster);
-                    source.Enqueue(() => DotKilled(player, id, monster));
+                    if (winner.Siphoning is not null)
+                    {
+                        OwnedKillLocked(monster, life);
+                        source.Enqueue(() => MonsterKilled(player, id, monster, byMinion: true, byHit: false));
+                    }
+                    else source.Enqueue(() => DotKilled(player, id, monster));
                 }
                 else if (!player.Connection.LockstepClient)
                     source.World(id, InstanceProtocol.LifeUpdate(id, life));

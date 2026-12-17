@@ -1879,7 +1879,7 @@ public static partial class Game
         int Get(uint key) => merged.GetValueOrDefault(key);
         int Own(string name) => BrandStat(gem.Stats, name);
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
-        if (!(baseDps > 0) || DamageStats.Prohibited(DamageType.Cold, Get)) return 0;
+        if (!(baseDps > 0) || DamageStats.ProhibitedOverTime(DamageType.Cold, Get)) return 0;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)

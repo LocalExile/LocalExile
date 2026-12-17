@@ -453,10 +453,11 @@ public static partial class Game
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
             if (state.EffectId == VaalReapEffect)
-                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now, firstUse: context.Repeat == 0);
+                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius,
+                    state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1), now, firstUse: context.Repeat == 0);
             if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
                 && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
-                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
+                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From, state.PaidVaal.PactDamageMore);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
             if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
                 && player.ActionInterruptionGeneration == state.InterruptionGeneration)
@@ -571,7 +572,8 @@ public static partial class Game
             if (context.StrikeIndex == 0 && overlay.RetainedAttack is null)
             {
                 if (IsColdSnap(state.EffectId))
-                    ProjectilesFor(player).PlaceColdSnapGround(gem, state.Centre, state.AdmittedGem, state.DamageMore);
+                    ProjectilesFor(player).PlaceColdSnapGround(gem, state.Centre, state.AdmittedGem,
+                        state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1));
                 else if (!context.Immediate && IsVortexGround(state.EffectId))
                     ProjectilesFor(player).PlaceVortexGround(state.Centre, gem.Effect, state.AdmittedGem.Stats,
                         state.DamageMore * GhorrDotMore(player, skillId));
@@ -600,7 +602,7 @@ public static partial class Game
                 if (state.EffectId == VaalVolcanicFissureEffect
                     && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
-                    state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
+                    state.DamageMore * state.HitAndAilmentMore, state.DamageMore * state.HitAndAilmentMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, state.OffCritical, state.OwnSlam, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);

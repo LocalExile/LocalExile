@@ -72,7 +72,7 @@ static partial class Game
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (DamageStats.Prohibited(DamageType.Chaos, Get)) perSecond = 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) perSecond = 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
             + Get(Stat.DamageOverTimePlusPctWithSpells);

@@ -67,7 +67,7 @@ public static partial class Game
     }
 
     sealed record RepeatingMirageRequest(ushort AttackSkillId, SupportedGem AttackGem,
-        SupportedGem SourceGem, (int X, int Y) At, int Epoch, bool VaalDouble = false);
+        SupportedGem SourceGem, (int X, int Y) At, int Epoch, bool VaalDouble = false, double DamageMore = 1);
 
     sealed class MirageWarriorState(int epoch, object? rules)
     {
@@ -372,12 +372,12 @@ public static partial class Game
         return true;
     }
 
-    static void QueueVaalDoubleLocked(Player player, ushort skillId, SupportedGem gem, (int X, int Y) at)
+    static void QueueVaalDoubleLocked(Player player, ushort skillId, SupportedGem gem, (int X, int Y) at, double damageMore)
     {
         var state = MirageWarriorStateOfLocked(player);
         int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.NumberOfMonstersToSummon), 0, 8);
         for (int i = 0; i < count; i++)
-            state.PendingMirages.Add(new(skillId, gem, gem, at, player.ProjectileEpoch, VaalDouble: true));
+            state.PendingMirages.Add(new(skillId, gem, gem, at, player.ProjectileEpoch, VaalDouble: true, damageMore));
     }
 
     static async Task DrainRepeatingMirages(Player player, double now)
@@ -414,7 +414,7 @@ public static partial class Game
             if (!req.VaalDouble) duration = Math.Max(.5, duration);
             if (duration <= 0) continue;
             int dmgPct = Own(Stat.SkillUsedByMirageWarriorDamagePlusPctFinal);
-            double damageFactor = req.VaalDouble ? 1 : Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
+            double damageFactor = req.VaalDouble ? req.DamageMore : Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
             double speedFactor = req.VaalDouble ? Math.Max(.01, 1 + Own(Stat.DoublesHaveMovementSpeedPlusPct) / 100d)
                 : MirageWarriorBaseSpeedFactor;
             var movement = new MonsterMovement { SpeedFactor = speedFactor, ThroughBodies = true };

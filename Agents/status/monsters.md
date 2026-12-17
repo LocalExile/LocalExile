@@ -208,14 +208,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
-- Dominus (Upper Sceptre of God): both forms fight to the end without a client crash (live 2026-11-05).
-  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and no generic-AI
-  `DominusChillingBond` totem is raised: #1952); a far boss is created asleep and woken when the player comes near.
-  Chilling Bond raises 3 totems for 10 s. Players between linked totems take cold damage over time and slow down.
-  Totems retire on expiry, phase change or module reload. The native bond cast crashes the client, so the beams
-  remain invisible. The 16 s recast, formation and beam width are estimates.
-  Code: `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`, `DominusEncounter`.
-  Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
+- Dominus (Upper Sceptre of God): full client-native controller (`DominusEncounter`) drives balcony staging
+  (`Pope.ot` states 1–6, `jump_down`, `DominusDeathTeleport` into `Dominusdemon`), rooftop environments (114–118),
+  `TowerSpawnerLoop`/`TowerSpawnerPortals`, visible `BeamEffectObject` Chilling Bond beams (`MiscBeams[17]`),
+  `DominusLightningSlam`, `DominusLightningSouls`, `DominusDash` shocked ground, `DominusMark` + suicide adds,
+  and P2 `DominusBloodRain` + `DominusBloodRainShield` (safe radius 34, Corrupted Blood cleanse/protections),
+  `DominusDemonCleave`, 5-ball `DominusDemonProjectile`, `DominusDemonCharge`, and `DominusGrab`
+  (live Predictive + Lockstep). Rooftop guardians also run native Ice Cyclone chilled ground, Wilhelm burning
+  Leap Slam + 5-ball Dragon Fireball, Kali tentacle barrage combos, and Orcus Smoke Mine.
+  Code: `DominusEncounter`, `MonsterSkills`, `MonsterCombos`, `MonsterCandidateCues`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 - Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
@@ -302,7 +303,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   20 levels above their owner.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
-  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
+  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
+  they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its

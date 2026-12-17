@@ -49,6 +49,7 @@ public static partial class Game
     {
         public bool EndsOnDeath { get; init; }
         internal double ExpiryRate { get; init; } = 1;
+        internal int Count { get; init; } = 1;
         internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
         internal IReadOnlyDictionary<uint, int>? RawHinderStats { get; init; }
         internal int CurseCasterIncreased { get; init; }
@@ -91,6 +92,24 @@ public static partial class Game
         double seconds, int count, bool endsOnDeath = false) =>
         count <= 0 ? Task.CompletedTask
             : ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath, stackCount: count);
+
+    /// <summary>A timed debuff shown as one buff with a count: each application adds one to the count, up to the row's
+    /// limit, and starts the time again. <paramref name="each"/> is what one of them gives.</summary>
+    internal static Task AddCountedPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> each,
+        double seconds)
+    {
+        int count = 1;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+        {
+            double now = AreaTime(player);
+            foreach (var debuff in set.Active)
+                if (debuff.Row == row && debuff.Holder is null && debuff.Until > now) count = Math.Max(count, debuff.Count + 1);
+        }
+        count = Math.Min(count, Math.Max(1, BuffRows.Of(row)?.Limit ?? 1));
+        return ApplyPlayerDebuff(player, row, caster,
+            each.ToDictionary(pair => pair.Key, pair => ActorScale.Saturate((long)pair.Value * count)), seconds, null,
+            displayStacks: (ushort)count);
+    }
 
     /// <summary>A debuff kept until <see cref="ReleasePlayerDebuff"/> with the same holder (a ground's, while the player
     /// stands in it). Holding the same row with the same stats again changes nothing.</summary>
@@ -573,6 +592,7 @@ public static partial class Game
             {
                 EndsOnDeath = cancelOnDeath,
                 ExpiryRate = expiryRate,
+                Count = displayStacks ?? stacks ?? 1,
                 RawCurseStats = rawCurseStats,
                 RawHinderStats = row == HinderedBuffRow ? stats : null,
                 CurseCasterIncreased = casterIncreased,

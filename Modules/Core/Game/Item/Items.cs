@@ -2976,7 +2976,7 @@ public static partial class Game
             {
                 if (CurrencyEffects.Mirror(target.Item, RollsFor(player)) is not { } copy || items.Items(PlayerInventories.Cursor).Count > 0)
                 {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (unidentified / corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
                     return;
                 }
                 if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name, null, copy) is not { Held: { } held }) return;
@@ -3028,12 +3028,8 @@ public static partial class Game
 
             async Task<Item?> RollCurrency()
             {
-                if (foreseeing) return CurrencyResult(player, target.Item, used.Item, random);
-                foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
-                {
-                    if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
-                        () => { paidCraft = run(player, target.Item, used.Item.TypeHash, random); }) && paidCraft is not null) break;
-                }
+                paidCraft = PreparePaidCraft(player, target.Item, used.Item.TypeHash, random);
+                if (foreseeing && paidCraft is null) return CurrencyResult(player, target.Item, used.Item, random);
                 var crafted = paidCraft?.Result ?? await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random);
                 if (crafted is null) return CurrencyResult(player, target.Item, used.Item, random);
                 // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
@@ -3056,6 +3052,7 @@ public static partial class Game
             return;
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
+            && type?.Id is not (CurrencyEffects.OrbOfChance or CurrencyEffects.JewellersOrb or CurrencyEffects.OrbOfFusing or CurrencyEffects.ChromaticOrb)
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
             && foresightReq.TargetInventoryId == use.TargetInventoryId && foresightReq.InventoryId == use.InventoryId
             && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
@@ -3341,23 +3338,25 @@ public static partial class Game
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified
     // target with 0x4bc. The actions that do take one are identify, the quality orbs (the Hellscape ones included),
     // transmute_to_* (Transmutation, Alchemy, Chance), reroll_implicit_mod (Blessed), reroll_variable_defences (Sacred),
-    // the flask enchant orbs, duplicate (Mirror), Eldritch Ichors/Embers, and the map chisels.
+    // the flask enchant orbs, Eldritch Ichors/Embers, and the map chisels. duplicate (Mirror) checks Identified in its
+    // own validator 0x1421f3080.
     static readonly HashSet<string> RefusesUnidentifiedTarget =
     [
         "add_deepwater_hazard_belt_mod", "add_deepwater_tattoo_enchant", "add_eldritch_implicit_amulet",
         "add_influence_mod_to_rare", "add_mod_and_corrupt_rare_abyss_jewel", "add_mod_to_magic", "add_mod_to_rare",
         "add_mod_to_rare_eldritch", "add_mod_to_rare_hellscape", "add_pantheon_aspect", "conflict_orb",
         "consume_zana_influence_upgrade_mods", "convert_to_normal", "corrupt_item", "delve_currency_reroll",
-        "fracture_random_mod", "hinekoras_lock", "incursion_corrupt", "inital_imprint", "legion_cocoon_unique",
-        "mutated_add_mod_to_magic", "mutated_add_mod_to_rare", "mutated_upgrade_magic_to_rare", "remove_random_mod",
-        "remove_random_mod_eldritch", "replace_rare_mod_veiled", "reroll", "reroll_cluster_type_enchant_mod_action",
-        "reroll_deepwater_chart", "reroll_magic", "reroll_map_type", "reroll_mod_values",
-        "reroll_mod_values_outside_ranges_hellscape", "reroll_rare_eldritch", "reroll_rare_hellscape",
-        "reroll_rare_infamous", "reroll_rare_veiled", "reroll_single_attribute_modifier", "reroll_socket_colours",
-        "reroll_socket_colours_hellscape", "reroll_socket_links", "reroll_socket_links_hellscape",
-        "reroll_socket_numbers", "reroll_socket_numbers_hellscape", "reroll_unique", "special_corrupt_item",
-        "split_to_single_explicit", "transfer_item_influence", "upgrade_influence_mod", "upgrade_magic_to_rare",
-        "upgrade_map_tier", "upgrade_mod_tier_hellscape", "upgrade_to_unique_hellscape", "use_essence", "use_high_essence",
+        "duplicate", "fracture_random_mod", "hinekoras_lock", "incursion_corrupt", "inital_imprint",
+        "legion_cocoon_unique", "mutated_add_mod_to_magic", "mutated_add_mod_to_rare", "mutated_upgrade_magic_to_rare",
+        "remove_random_mod", "remove_random_mod_eldritch", "replace_rare_mod_veiled", "reroll",
+        "reroll_cluster_type_enchant_mod_action", "reroll_deepwater_chart", "reroll_magic", "reroll_map_type",
+        "reroll_mod_values", "reroll_mod_values_outside_ranges_hellscape", "reroll_rare_eldritch",
+        "reroll_rare_hellscape", "reroll_rare_infamous", "reroll_rare_veiled", "reroll_single_attribute_modifier",
+        "reroll_socket_colours", "reroll_socket_colours_hellscape", "reroll_socket_links",
+        "reroll_socket_links_hellscape", "reroll_socket_numbers", "reroll_socket_numbers_hellscape", "reroll_unique",
+        "special_corrupt_item", "split_to_single_explicit", "transfer_item_influence", "upgrade_influence_mod",
+        "upgrade_magic_to_rare", "upgrade_map_tier", "upgrade_mod_tier_hellscape", "upgrade_to_unique_hellscape",
+        "use_essence", "use_high_essence",
     ];
 
     // A refused currency use, as retail sends it (3.30 capture, 2026-12-10): S→C 0x18 BackendErrors FailedToApplyCurrency

@@ -704,6 +704,7 @@ public sealed partial class PlayerInventories
         {
             if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return false; }
             if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return false; }
+            if (sockets.All(s => s.Gem is not null)) { why = "a filled Resonator cannot be changed"; return false; }
             for (int i = 0; i < sockets.Count; i++)
                 if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
                 { why = "cannot socket identical Fossils into the same Resonator"; return false; }
@@ -827,6 +828,7 @@ public sealed partial class PlayerInventories
         { why = "no gem in that socket"; return false; }
         gem = found;
         var sockets = item.Item.Sockets.ToList();
+        if (sockets[socket].Colour == SocketColour.Delve && sockets.All(s => s.Gem is not null)) { why = "a filled Resonator cannot be changed"; return false; }
         sockets[socket] = sockets[socket] with { Gem = null };
         changed = item with { Item = item.Item with { Sockets = sockets } };
         return true;

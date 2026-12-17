@@ -83,7 +83,7 @@ static partial class Game
 
     // A release, replacement or interruption ends the hold at the action time. The old payment
     // worker can still be asleep when the player starts another channel.
-    static void SetChannelSkill(Player player, ushort skill, double at)
+    internal static void SetChannelSkill(Player player, ushort skill, double at)
     {
         if (player.OrbRuntime is { Channelling: true } orb && orb.SkillId != skill && double.IsFinite(orb.FocusChannelStartedAt))
         {

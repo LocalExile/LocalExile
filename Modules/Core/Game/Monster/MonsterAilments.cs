@@ -154,7 +154,7 @@ public static partial class Game
 
     static double FreezeDamageTakenPct(SpawnedMonster monster, double now)
     {
-        if (!AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var history)) return 0;
+        if (!double.IsFinite(now) || !AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var history)) return 0;
         double total = 0;
         foreach (var by in history.Entries) total += by.Pct(now);
         return Math.Min(FreezeDamageTakenCap, total);

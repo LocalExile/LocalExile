@@ -299,8 +299,8 @@ ceilings), spawns rune daemons/hazards, and grants Tribute (`S→C 0x167`).
 `u8 totalAltars`, `u8 completedAltars` (`buyCost=0xffff` = hidden placeholder `HiddenItem*Ritual`, `originalCost=0xffff` = not
 deferrable; `flag` 0 normal / 1 deferred / 2 warning / 3 final warning). `S→C 0x007b` kind `0x38` opens `RitualRewardWindow`
 bound to a Manager-1 shop inventory (`0x620`, `flags=0x60`); Manager-0 row 57 (`RitualSavedRewards1`, `invId=58`) mirrors the
-league-isolated persisted deferred items (`PersonalStashOf(player)` `ModuleData["ritual.deferred"]`) for the client's 50-item
-defer cap (`0x14032049e`). `QuestFlags` row 2020 (`IsMapOwner`) is granted to the instance owner via `GameEvents.AreaQuestFlags`
+per-character persisted deferred items (`CharacterSaves.ModuleData` under `ritual.deferred` in `CharacterData`) for the
+client's 50-item defer cap (`0x14032049e`). `QuestFlags` row 2020 (`IsMapOwner`) is granted to the instance owner via `GameEvents.AreaQuestFlags`
 and flushed in `Placed` after `AreaPopulated`. Client actions: `C→S 0x0169`
 (open), `0x0168` (reroll, base cost from `RitualBalancePerLevel.__col13`), `0x0283` (buy/claim, 18 B), `0x0284` (defer, 6 B,
 min area level 47).
@@ -333,10 +333,12 @@ clears `is_encounter_mercenary`, `0x01c1` adds `kitava_heart_damage_taken` (3.29
 or item/currency claims. The rulesets 161 and 162 are added by 0x1f when the mercenary is placed or a player enters.
 Wild and allied actors carry rolled skills at `0x8080 + 0x400 * i` (slot stride from 3.30 capture) with no support
 records and their support stats inline (`EncounterGrantedEffect` wild, `GrantedEffect` allied); wild creates use
-`AnimationSeed = id & 0xffff`. Allied creates carry BaseData owner links `0x9cfcf040` (`owner`) and `0x797100de`
-(`mercenary_owner`), the `Is Minion` team bit (`0x8000` on 3.29 player team `0`), full `ClientStats` (level,
+`AnimationSeed = id & 0xffff`. Allied combat creates carry BaseData owner links `0x9cfcf040` (`owner`) and `0x797100de`
+(`mercenary_owner`) and the `Is Minion` team bit (`0x8000` on 3.29 player team `0`), plus full `ClientStats` (level,
 weapon/damage/attribute stats, pools, ES recharge via `EnergyShield`, resistances, `cannot_die`, `is_player_minion`,
-`is_hired_mercenary`) and `0x2909` Move; `AreaStats.SetAll` zeroes departed gear/aura keys on refresh. 3.30's `0x0292`
+`is_hired_mercenary`) and `0x2909` Move. Waiting town/hideout roster mercenaries omit the `Is Minion` bit so the client's
+`0x140166320` mouse picking and `0x1415e08f0` NPC interaction labels work; active followers keep it. `AreaStats.SetAll`
+zeroes departed gear/aura keys on refresh. 3.30's `0x0292`
 skill-tags packet is not ported: 3.29 `0x0285` is CallFunction and 3.29 `0x0292` reads only two bytes, while the client
 derives ActiveSkillTypes from the granted effect. Hired followers fight alongside the player, share auras and update
 gear/stats live. Remaining gaps: verifying the 6 s duel-buff damage curve, rolled-slot parity against a 3.29 capture,
@@ -365,6 +367,44 @@ The Mirror's fog speed, population, depth scaling and reward rates remain estima
 Neuroses uses the existing boss kits and places both bosses in the first spawned group. Found maps draw 1–5 layers and
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
+
+Touch modifiers (Mods rows 22734 to 22737) sit on a few of the map's own monsters in the fog. In five recorded areas
+15 of 2045 Normal and 15 of 256 Magic monsters had one, always the same kind within an area, and no Rare, Unique or
+fog-spawned monster did. Such a monster shows buff row 390 with visual 1310. Its unblocked hit adds one to the player's
+debuff (BuffDefinitions 1496 to 1499, at most ten, three seconds), which goes when the encounter ends. The debuff
+itself was not recorded: its time comes from the 3.10.0c notes.
+
+Vengeful Blast (Mods row 22742, the light is visual 1306) was in two of those five areas, there on 16 of 837 Normal and
+7 of 103 Magic monsters, never beside a Touch. The death creates `AfflictionFlameblastOnDeathDaemon` on the spot in the
+same frame. Six frames of 33 ms later it uses `AfflictionOnDeathFlameblast` on its own cell, carries
+`charged_blast_counter` from 1 to 10 (4.5 frames a stage), bursts once 49 frames after the use and is gone 12 frames
+after that (18 recorded blasts, all alike). The burst hit totems and minions too. The radius is the skill's own:
+Flameblast's 20 less its 20%.
+
+Vengeful Grip (Mods row 22744, the light is visual 1305) was in four of the five areas, there on 4 of 1426 Normal and 7 of
+191 Magic monsters. The death creates `AfflictionAnomalyOnDeathDaemon_` and, in the same frame on the same cell, a ground
+object with GroundEffects row 163 (TemporalAnomaly, art variation 2), 4.0 seconds left and a scale of 1.449, which is 20
+cells for that art. Whoever stands in it has buff row 1033 until they leave it or it ends (the player, minions and totems
+in 7 recorded grounds). The slow is the stat `action_speed_-%` of `AfflictionTemporalAnomaly`, 25 at level 1 and 75 at
+level 83. The daemon uses no skill.
+
+Vengeful Bones (Mods row 22733, the light is visual 1309) was in one of the five areas, there on 7 of 331 Normal and 2 of
+78 Magic monsters. The death creates `AfflictionCascadeDaemon` in the same frame. One frame later it uses its third skill
+(0x4002, `EASAfflictionCascadeDaemon`) with the player as the target. 29 frames after that the first S->C 0x1ce of its first
+skill (0x4000, `AfflictionCascade`, whose art is `spikes.ao`) comes on its own cell, then five more, each 10 frames and 12.5
+cells on in a straight line; 11 frames after the last the daemon is gone. That is GeometryTrigger Id 158, the variation of
+its second skill `AfflictionTriggerCascade`: `__col3` 6 eruptions in `__col4` 2000 ms over `__col7` 75 cells. The line points
+at the player's cell at the first eruption, not at the use (within 6 degrees). The radius is `__col6` 12 of GeometryAttack
+Id 425: the player was hit at 10.0 and 12.4 cells and missed from 16.0 up, totems were hit up to 14.9 cells from the cell
+they were created on.
+
+Vengeful Pack (Mods row 22745) and Vengeful Gang (22746, both with the Touch's light, visual 1310) were in all five areas, on
+8 of 2045 Normal and 2 of 256 Magic monsters, Pack about four times as often as Gang. The death creates
+`AfflictionSummonDemonPackOnDeathDaemon_` (Pack) or `AfflictionSummonDemonPackOnDeathDaemonMagic` (Gang) in the same frame. One
+frame later the daemon uses its nova (0x4003) and one of its three summoning skills (0x4000 to 0x4002), both by 0x1ce, five
+Normal (Pack) or Magic (Gang) demons are created 3 to 13 cells away, and it is gone. Which demons come is the skill's
+`alternate_minion`, for the daemons and for the fog's pods alike (41 summons): 473 brought AfflictionMinion6_ and 1 (38 : 7),
+482 brought 2 and 5_ (23 : 4), 483 brought 4 and 3 (37 : 5), 481 brought 6_ and 4 (42 : 36).
 
 ## Buried Sentinels
 
