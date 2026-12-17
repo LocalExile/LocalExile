@@ -1203,13 +1203,13 @@ public sealed class SkillCatalog
         return result;
     }
 
-    static int? ReadVariantCount(ClientRow row)
+    static int? ReadVariantCount(ClientRow row, int? statCount)
     {
         try
         {
             if (row.Get("Stat") is { } value)
             {
-                if (value is not long stat || stat is < 0 or > int.MaxValue) return 0;
+                if (value is not long stat || stat is < 0 or > int.MaxValue || stat >= statCount) return 0;
                 if (stat != Stat.SkillArtVariation - 1L) return null;
             }
             return row.Texts("Variants").Length is > 0 and var length ? length : null;
@@ -1230,6 +1230,7 @@ public sealed class SkillCatalog
         Dictionary<(string, int), List<(string, int, int)>> directory = [];
         if (!ClientTables.Has("SkillArtVariations"))
             return new(byEffect, byActive, projectileArt, artIds, directory, variantCounts);
+        int? statCount = ClientTables.TableOrNull("Stats")?.Count;
         bool hasProjectiles = ClientTables.Has("ProjectilesArtVariations") && ClientTables.Has("Projectiles");
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations"))
@@ -1238,7 +1239,7 @@ public sealed class SkillCatalog
             int[] activeSkills = ReadSkillArtLinks(r, "ActiveSkill");
             int[] slots = hasProjectiles ? ReadSkillArtLinks(r, "ProjectileArt") : [];
             projectileArt.Add(slots);
-            variantCounts.Add(ReadVariantCount(r));
+            variantCounts.Add(ReadVariantCount(r, statCount));
             foreach (int e in effects.Distinct()) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
             foreach (int a in activeSkills.Distinct()) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
             index++;
