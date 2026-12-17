@@ -30,7 +30,12 @@ public static partial class Game
 
     public static decimal RawFortificationDamage(DamagePacket rolled, bool critical, int multiplier)
     {
-        decimal total = rolled.Components.Sum(c => (decimal)c.Range.Min);
+        decimal total = 0;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            var range = rolled[type];
+            if (!range.IsZero) total += (decimal)range.Min;
+        }
         return Math.Max(0, total) * (critical ? Math.Max(0, multiplier) / 100m : 1m);
     }
 

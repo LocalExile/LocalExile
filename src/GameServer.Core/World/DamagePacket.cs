@@ -97,7 +97,7 @@ public readonly record struct DamageConversionPath(DamageType Type, DamageTypeHi
 /// </summary>
 public sealed class DamagePacket
 {
-    private readonly DamageRange[] _ranges;
+    private readonly DamageRange _r0, _r1, _r2, _r3, _r4;
     // Five physical-origin shares, followed when present by the pending chaos gain and its physical-origin share.
     private readonly DamageRange[]? _physicalOrigin;
     private readonly ChaosElementalShare _elementalChaos;
@@ -121,17 +121,59 @@ public sealed class DamagePacket
     const int PendingChaosSlot = 5;
     const int PendingPhysicalSlot = 6;
 
+    // Five ranges kept inline: every hit path scales/selects/adds packets and a heap range array per operation
+    // dominated the sweep's allocations.
+    struct Ranges5
+    {
+        public DamageRange R0, R1, R2, R3, R4;
+
+        public DamageRange this[int index]
+        {
+            get => index switch
+            {
+                0 => R0,
+                1 => R1,
+                2 => R2,
+                3 => R3,
+                _ => R4,
+            };
+            set
+            {
+                switch (index)
+                {
+                    case 0: R0 = value; break;
+                    case 1: R1 = value; break;
+                    case 2: R2 = value; break;
+                    case 3: R3 = value; break;
+                    default: R4 = value; break;
+                }
+            }
+        }
+
+        public static Ranges5 FromArray(DamageRange[] ranges) => new()
+        {
+            R0 = ranges[0], R1 = ranges[1], R2 = ranges[2], R3 = ranges[3], R4 = ranges[4],
+        };
+
+    }
+
+    Ranges5 AsRanges() => new() { R0 = _r0, R1 = _r1, R2 = _r2, R3 = _r3, R4 = _r4 };
+
     public static DamagePacket Empty { get; } = new(new DamageRange[5]);
 
     internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null)
-        : this(ranges, physicalOrigin, default) { }
+        : this(Ranges5.FromArray(ranges), physicalOrigin, default) { }
 
-    DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin, ChaosElementalShare elementalChaos,
-        ChaosElementalShare pendingElementalChaos = default) =>
-        (_ranges, _physicalOrigin, _elementalChaos, _pendingElementalChaos) =
-        (ranges, physicalOrigin, elementalChaos, pendingElementalChaos);
+    DamagePacket(Ranges5 ranges, DamageRange[]? physicalOrigin, ChaosElementalShare elementalChaos,
+        ChaosElementalShare pendingElementalChaos = default)
+    {
+        _r0 = ranges.R0; _r1 = ranges.R1; _r2 = ranges.R2; _r3 = ranges.R3; _r4 = ranges.R4;
+        _physicalOrigin = physicalOrigin;
+        _elementalChaos = elementalChaos;
+        _pendingElementalChaos = pendingElementalChaos;
+    }
 
-    static DamagePacket With(DamageRange[] ranges, DamageRange[]? physicalOrigin, DamageRange pendingChaosGain,
+    static DamagePacket With(Ranges5 ranges, DamageRange[]? physicalOrigin, DamageRange pendingChaosGain,
         DamageRange pendingPhysical, ChaosElementalShare elementalChaos, ChaosElementalShare pendingElementalChaos)
     {
         if (pendingChaosGain.IsZero)
@@ -161,7 +203,7 @@ public sealed class DamagePacket
         static DamageRange Difference(DamageRange after, DamageRange before) =>
             new DamageRange(after.Min - before.Min, after.Max - before.Max).Normalized.NonNegative;
         int i = Index(DamageType.Chaos);
-        return With(_ranges, _physicalOrigin, Difference(fullGain._ranges[i], _ranges[i]),
+        return With(AsRanges(), _physicalOrigin, Difference(fullGain._r4, _r4),
             Difference(fullGain._physicalOrigin?[i] ?? default, _physicalOrigin?[i] ?? default), _elementalChaos,
             new(Difference(fullGain._elementalChaos.Total, _elementalChaos.Total),
                 Difference(fullGain._elementalChaos.FromPhysical, _elementalChaos.FromPhysical)));
@@ -175,8 +217,8 @@ public sealed class DamagePacket
         int i = Index(DamageType.Chaos);
         var physical = new DamageRange[PendingChaosSlot];
         Array.Copy(_physicalOrigin!, physical, physical.Length);
-        if (percent <= 0) return new(_ranges, physical, _elementalChaos);
-        var ranges = (DamageRange[])_ranges.Clone();
+        var ranges = AsRanges();
+        if (percent <= 0) return new(ranges, physical, _elementalChaos);
         double share = percent / 100.0;
         ranges[i] = ranges[i].Add(pending.Scale(share));
         if (_physicalOrigin is { Length: > PendingPhysicalSlot } origin)
@@ -192,7 +234,7 @@ public sealed class DamagePacket
         if (pending.IsZero || percent <= 0) return this;
         int i = Index(DamageType.Chaos);
         double share = percent / 100.0;
-        var ranges = (DamageRange[])_ranges.Clone();
+        var ranges = AsRanges();
         ranges[i] = ranges[i].Add(pending.Scale(share));
         var extra = (DamageRange[])_physicalOrigin!.Clone();
         if (extra.Length > PendingPhysicalSlot)
@@ -204,9 +246,9 @@ public sealed class DamagePacket
 
     public static DamagePacket Of(DamageType type, DamageRange range)
     {
-        var ranges = new DamageRange[5];
+        var ranges = default(Ranges5);
         ranges[Index(type)] = range.Normalized.NonNegative;
-        return new DamagePacket(ranges);
+        return new DamagePacket(ranges, null, default);
     }
 
     public static DamagePacket Of(DamageType type, double min, double max) =>
@@ -215,47 +257,24 @@ public sealed class DamagePacket
     public static DamagePacket Of(DamageType type, int min, int max) =>
         Of(type, new DamageRange(min, max));
 
-    public DamageRange this[DamageType type] => _ranges[Index(type)];
-
-    public double MinTotal
+    public DamageRange this[DamageType type] => Index(type) switch
     {
-        get
-        {
-            double sum = 0;
-            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Min;
-            return sum;
-        }
-    }
+        0 => _r0,
+        1 => _r1,
+        2 => _r2,
+        3 => _r3,
+        _ => _r4,
+    };
 
-    public double MaxTotal
-    {
-        get
-        {
-            double sum = 0;
-            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Max;
-            return sum;
-        }
-    }
+    public double MinTotal => _r0.Min + _r1.Min + _r2.Min + _r3.Min + _r4.Min;
 
-    public double AverageTotal
-    {
-        get
-        {
-            double sum = 0;
-            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Average;
-            return sum;
-        }
-    }
+    public double MaxTotal => _r0.Max + _r1.Max + _r2.Max + _r3.Max + _r4.Max;
 
-    public bool IsZero
-    {
-        get
-        {
-            for (int i = 0; i < _ranges.Length; i++)
-                if (!_ranges[i].IsZero) return false;
-            return PendingChaosGain.IsZero;
-        }
-    }
+    public double AverageTotal =>
+        _r0.Average + _r1.Average + _r2.Average + _r3.Average + _r4.Average;
+
+    public bool IsZero =>
+        _r0.IsZero && _r1.IsZero && _r2.IsZero && _r3.IsZero && _r4.IsZero && PendingChaosGain.IsZero;
 
     /// <summary>The non-zero components, in the game's conversion order.</summary>
     public IEnumerable<(DamageType Type, DamageRange Range)> Components
@@ -269,9 +288,11 @@ public sealed class DamagePacket
 
     public DamagePacket Add(DamagePacket other)
     {
-        var ranges = new DamageRange[5];
-        for (int i = 0; i < ranges.Length; i++)
-            ranges[i] = _ranges[i].Add(other._ranges[i]);
+        var ranges = new Ranges5
+        {
+            R0 = _r0.Add(other._r0), R1 = _r1.Add(other._r1), R2 = _r2.Add(other._r2),
+            R3 = _r3.Add(other._r3), R4 = _r4.Add(other._r4),
+        };
         var elemental = _elementalChaos.Add(other._elementalChaos);
         var pending = _pendingElementalChaos.Add(other._pendingElementalChaos);
         if (_physicalOrigin is not { } left || other._physicalOrigin is not { } right)
@@ -292,7 +313,7 @@ public sealed class DamagePacket
     public DamagePacket Add(DamageType type, DamageRange range, bool physicalOrigin, bool elementalOrigin)
     {
         range = range.Normalized.NonNegative;
-        var ranges = (DamageRange[])_ranges.Clone();
+        var ranges = AsRanges();
         int i = Index(type);
         ranges[i] = ranges[i].Add(range);
         var elemental = type == DamageType.Chaos && elementalOrigin
@@ -307,8 +328,11 @@ public sealed class DamagePacket
     public DamagePacket Scale(double factor)
     {
         if (factor <= 0) return Empty;
-        var ranges = new DamageRange[5];
-        for (int i = 0; i < ranges.Length; i++) ranges[i] = _ranges[i].Scale(factor);
+        var ranges = new Ranges5
+        {
+            R0 = _r0.Scale(factor), R1 = _r1.Scale(factor), R2 = _r2.Scale(factor),
+            R3 = _r3.Scale(factor), R4 = _r4.Scale(factor),
+        };
         var elemental = _elementalChaos.Scale(factor);
         if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, elemental);
         var scaled = new DamageRange[physical.Length];
@@ -321,12 +345,12 @@ public sealed class DamagePacket
     public DamagePacket ScalePhysicalOrigin(DamageRange factors)
     {
         if (_physicalOrigin is not { } physical || factors == new DamageRange(1, 1)) return this;
-        var ranges = new DamageRange[5];
+        var ranges = AsRanges();
         double minChange = Math.Max(0, factors.Min) - 1, maxChange = Math.Max(0, factors.Max) - 1;
         DamageRange ScaleShare(DamageRange total, DamageRange share) => new DamageRange(
             total.Min + share.Min * minChange, total.Max + share.Max * maxChange).Normalized.NonNegative;
-        for (int i = 0; i < ranges.Length; i++)
-            ranges[i] = ScaleShare(_ranges[i], physical[i]);
+        for (int i = 0; i < 5; i++)
+            ranges[i] = ScaleShare(ranges[i], physical[i]);
         var pending = PendingChaosGain;
         if (physical.Length > PendingPhysicalSlot)
             pending = ScaleShare(pending, physical[PendingPhysicalSlot]);
@@ -341,17 +365,55 @@ public sealed class DamagePacket
 
     public DamagePacket Select(Func<DamageType, DamageRange, DamageRange> change)
     {
-        var ranges = new DamageRange[5];
-        for (int i = 0; i < ranges.Length; i++)
-            ranges[i] = change((DamageType)i, _ranges[i]).Normalized.NonNegative;
+        var ranges = AsRanges();
+        for (int i = 0; i < 5; i++)
+            ranges[i] = change((DamageType)i, ranges[i]).Normalized.NonNegative;
         int chaos = Index(DamageType.Chaos);
-        var elemental = _elementalChaos.Rescale(_ranges[chaos], ranges[chaos]);
+        var elemental = _elementalChaos.Rescale(_r4, ranges[chaos]);
         if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, elemental);
         var scaled = new DamageRange[physical.Length];
-        for (int i = 0; i < ranges.Length; i++)
-            scaled[i] = RescaleShare(physical[i], _ranges[i], ranges[i]);
+        for (int i = 0; i < 5; i++)
+            scaled[i] = RescaleShare(physical[i], this[(DamageType)i], ranges[i]);
         if (scaled.Length > PendingChaosSlot && !physical[PendingChaosSlot].IsZero)
             scaled[PendingChaosSlot] = change(DamageType.Chaos, physical[PendingChaosSlot]).Normalized.NonNegative;
+        if (scaled.Length > PendingPhysicalSlot)
+            scaled[PendingPhysicalSlot] = RescaleShare(physical[PendingPhysicalSlot], physical[PendingChaosSlot], scaled[PendingChaosSlot]);
+        var pending = scaled.Length > PendingChaosSlot
+            ? _pendingElementalChaos.Rescale(physical[PendingChaosSlot], scaled[PendingChaosSlot]) : default;
+        return new DamagePacket(ranges, scaled, elemental, pending);
+    }
+
+    /// <summary>Like <see cref="Select"/>, with each of the five damage-type ranges already computed by the caller and
+    /// <paramref name="pendingChaosChanged"/> the change applied to a non-zero pending chaos slot. Applies the same
+    /// normalization and physical-origin/elemental-origin rescaling without a per-call delegate and closure, reading
+    /// the caller's array without modifying it.</summary>
+    public DamagePacket SelectRanges(DamageRange[] ranges, DamageRange pendingChaosChanged)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        return SelectRanges(ranges.AsSpan(), pendingChaosChanged);
+    }
+
+    /// <summary>Allocation-free <see cref="SelectRanges(DamageRange[], DamageRange)"/> for internal callers; the input
+    /// span is not modified.</summary>
+    public DamagePacket SelectRanges(ReadOnlySpan<DamageRange> ranges, DamageRange pendingChaosChanged)
+    {
+        if (ranges.Length < 5)
+            throw new ArgumentException("At least five damage ranges are required.", nameof(ranges));
+        var normalized = default(Ranges5);
+        for (int i = 0; i < 5; i++) normalized[i] = ranges[i].Normalized.NonNegative;
+        return SelectRangesNormalized(normalized, pendingChaosChanged);
+    }
+
+    DamagePacket SelectRangesNormalized(Ranges5 ranges, DamageRange pendingChaosChanged)
+    {
+        int chaos = Index(DamageType.Chaos);
+        var elemental = _elementalChaos.Rescale(_r4, ranges[chaos]);
+        if (_physicalOrigin is not { } physical) return new DamagePacket(ranges, null, elemental);
+        var scaled = new DamageRange[physical.Length];
+        for (int i = 0; i < 5; i++)
+            scaled[i] = RescaleShare(physical[i], this[(DamageType)i], ranges[i]);
+        if (scaled.Length > PendingChaosSlot && !physical[PendingChaosSlot].IsZero)
+            scaled[PendingChaosSlot] = pendingChaosChanged.Normalized.NonNegative;
         if (scaled.Length > PendingPhysicalSlot)
             scaled[PendingPhysicalSlot] = RescaleShare(physical[PendingPhysicalSlot], physical[PendingChaosSlot], scaled[PendingChaosSlot]);
         var pending = scaled.Length > PendingChaosSlot
@@ -371,7 +433,8 @@ public sealed class DamagePacket
                 .Normalized.NonNegative;
 
         int chaos = Index(DamageType.Chaos);
-        packet._ranges[chaos] = Adjust(packet._ranges[chaos], _elementalChaos.Total, factor);
+        var ranges = packet.AsRanges();
+        ranges[chaos] = Adjust(ranges[chaos], _elementalChaos.Total, factor);
         if (packet._physicalOrigin is { } physical)
         {
             physical[chaos] = Adjust(physical[chaos], _elementalChaos.FromPhysical, factor);
@@ -380,12 +443,12 @@ public sealed class DamagePacket
             if (physical.Length > PendingPhysicalSlot)
                 physical[PendingPhysicalSlot] = Adjust(physical[PendingPhysicalSlot], _pendingElementalChaos.FromPhysical, factor);
         }
-        return new DamagePacket(packet._ranges, packet._physicalOrigin, _elementalChaos.Scale(factor),
+        return new DamagePacket(ranges, packet._physicalOrigin, _elementalChaos.Scale(factor),
             _pendingElementalChaos.Scale(factor));
     }
 
     public DamagePacket Round() =>
-        Select((_, range) => range.Round());
+        Select(static (_, range) => range.Round());
 
     public DamagePacket Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, null, 0);
 
@@ -425,11 +488,11 @@ public sealed class DamagePacket
     // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
     DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls, bool unexciting = false)
     {
-        var ranges = new DamageRange[5];
+        var ranges = default(Ranges5);
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
-        for (int i = 0; i < ranges.Length; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var range = _ranges[i];
+            var range = this[(DamageType)i];
             int count = i switch
             {
                 (int)DamageType.Physical => physicalRolls,
@@ -446,9 +509,9 @@ public sealed class DamagePacket
             double portion = Math.Clamp(physical.Min + (physical.Max - physical.Min) * position, 0, roll);
             physicalOrigin[i] = new(portion, portion);
         }
-        if (_elementalChaos.Total.IsZero) return new DamagePacket(ranges, physicalOrigin);
+        if (_elementalChaos.Total.IsZero) return new DamagePacket(ranges, physicalOrigin, default);
         int chaos = Index(DamageType.Chaos);
-        var original = _ranges[chaos];
+        var original = _r4;
         double rollChaos = ranges[chaos].Min;
         double chaosPosition = original.Max > original.Min
             ? Math.Clamp((rollChaos - original.Min) / (original.Max - original.Min), 0, 1) : 0;
@@ -772,9 +835,9 @@ public sealed class DamageConversion
     /// </summary>
     public IReadOnlyList<DamageConversionPath> Trace(DamagePacket packet)
     {
-        var incoming = new DamageRange[5, 32];
+        Span<DamageRange> incoming = stackalloc DamageRange[5 * 32];
         foreach (var (type, range) in packet.Components)
-            incoming[(int)type, (int)DamageTypes.HistoryOf(type)] = range;
+            incoming[(int)type * 32 + (int)DamageTypes.HistoryOf(type)] = range;
 
         var result = new List<DamageConversionPath>(31);
         int from = 0;
@@ -783,7 +846,7 @@ public sealed class DamageConversion
             var converted = NormalizedConversions(from, out double kept);
             for (int history = 1; history < 32; history++)
             {
-                var range = incoming[from, history];
+                var range = incoming[from * 32 + history];
                 if (range.IsZero) continue;
                 var remaining = range.Scale(kept);
                 if (!remaining.IsZero) result.Add(new(type, (DamageTypeHistory)history, remaining));
@@ -792,11 +855,11 @@ public sealed class DamageConversion
                 {
                     int nextHistory = history | (int)DamageTypes.HistoryOf((DamageType)to);
                     if (converted[to] != 0)
-                        incoming[to, nextHistory] = incoming[to, nextHistory].Add(
+                        incoming[to * 32 + nextHistory] = incoming[to * 32 + nextHistory].Add(
                             new(range.Min * converted[to] / 100.0, range.Max * converted[to] / 100.0));
                     double gained = ProjectedGainPercent(from, to) / 100.0;
                     if (gained != 0)
-                        incoming[to, nextHistory] = incoming[to, nextHistory].Add(
+                        incoming[to * 32 + nextHistory] = incoming[to * 32 + nextHistory].Add(
                             new(range.Min * gained, range.Max * gained));
                 }
             }

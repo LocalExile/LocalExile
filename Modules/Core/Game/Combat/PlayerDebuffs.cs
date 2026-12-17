@@ -71,7 +71,7 @@ public static partial class Game
         public double SiphonUntil = double.NegativeInfinity;
     }
 
-    static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
+    static readonly Store<Player, PlayerDebuffSet> DebuffsOf = new();
 
     // GroundEffectTypes.Ice and Lightning inflict their ailments through held debuffs.
     internal const ushort ChilledGroundBuff = 168, ShockedGroundBuff = 232;
@@ -306,7 +306,7 @@ public static partial class Game
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.ObjectId == 0) return;
-        int chance = target.Effects[Stat.CurseWhenHitPctSilence];
+        int chance = target.Effects.CurseWhenHitPctSilenceValue;
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         _ = AddPlayerDebuff(player, SilencePlayerBuffRow, target.ObjectId, SilencePlayerDebuffStats, 3);
     }

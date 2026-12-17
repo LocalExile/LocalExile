@@ -29,7 +29,8 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterEsState> MonsterEsStates = new();
-    static readonly RuleTable<GameArea, AreaMonsterEsCounter> AreaMonsterEsCounts = new();
+    static readonly Store<GameArea, AreaMonsterEsCounter> AreaMonsterEsCounts = new();
+    static volatile bool AnyMonsterEsState;
 
     sealed class KosisBeamState
     {
@@ -64,7 +65,7 @@ public static partial class Game
     }
 
     static bool HasAreaMonsterEs(GameArea area) =>
-        AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0;
+        AnyMonsterEsState && AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0;
 
     static bool MonsterEsEnabled => SystemSettings.Default.MonsterEsEnabled;
     static bool MonsterSpeciesModsEnabled => SystemSettings.Default.MonsterSpeciesModsEnabled;
@@ -99,6 +100,7 @@ public static partial class Game
     public static void InitMonsterEnergyShield(GameArea area, SpawnedMonster m, uint maxEs)
     {
         if (maxEs == 0) return;
+        AnyMonsterEsState = true;
         var state = MonsterEsStates.GetValue(m, _ => new MonsterEsState());
         if (!state.Counted)
         {
@@ -122,6 +124,7 @@ public static partial class Game
         uint oldMax = had ? state!.Max : 0;
         if (oldMax == newMax) return;
         if (!had && newMax == 0) return;
+        AnyMonsterEsState = true;
         state ??= MonsterEsStates.GetValue(m, _ => new MonsterEsState());
         if (newMax > 0 && !state.Counted)
         {
@@ -155,11 +158,11 @@ public static partial class Game
 
     /// <summary>True if the monster currently has a positive Energy Shield pool.</summary>
     public static bool HasMonsterEnergyShield(SpawnedMonster m) =>
-        MonsterEsStates.TryGetValue(m, out var s) && s.Max > 0;
+        AnyMonsterEsState && MonsterEsStates.TryGetValue(m, out var s) && s.Max > 0;
 
     /// <summary>Current and maximum Energy Shield of <paramref name="m"/> (0, 0 when it has none).</summary>
     public static (uint Current, uint Max) MonsterEnergyShieldOf(SpawnedMonster m) =>
-        MonsterEsStates.TryGetValue(m, out var s) ? (s.Current, s.Max) : (0u, 0u);
+        AnyMonsterEsState && MonsterEsStates.TryGetValue(m, out var s) ? (s.Current, s.Max) : (0u, 0u);
 
     /// <summary>Absorbs non-chaos hit or DoT damage into the monster's Energy Shield before Life, interrupts ES recharge,
     /// publishes the updated ES pool via S→C 0x1b1 (pool 2), and returns the remaining damage to apply to Life.</summary>
@@ -397,6 +400,10 @@ public static partial class Game
         ClearExtinguishedLocked(area, id, m);
         ClearNearbyLifeReservationOnDeathLocked(area, id, m);
         ClearMaledictionOnDeathLocked(area, id, m);
+        MonsterSkills.ClearMercenaryAllyGuard(area, m);
+        CleanupMercenaryOfferingsOnDeath(area, id, m);
+        ClearHostileVenomGyre(area, id, m);
+        KillHostileFlameLinkCasterLocked(area, m);
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;

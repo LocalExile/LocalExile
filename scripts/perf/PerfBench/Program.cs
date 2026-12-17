@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -13,11 +14,12 @@ using League = GameServer.Core.Accounts.League;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight|lockstep>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
 // a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
 // planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
-// loops, one player's stat builds while poison and movement flip, and a many-skill character's Smite fight. One scenario per process
+// loops, one player's stat builds while poison and movement flip, a many-skill character's Smite fight, and server-side
+// lockstep request->frame latency under an idle and a many-skill stat-changing fight load. One scenario per process
 // (catalogues load once per process). Results go to stdout and as JSON lines to artifacts/perf/bench.jsonl
 // (Game_PERF_LABEL names the run). The level generation needs the client in Client/ (either layout) and Node (Tools/ooz), as the
 // Gateway's own. Not a test: it waits on real time and measures this machine.
@@ -58,10 +60,11 @@ static class PerfBenchMain
                 case "poolflips": PerfBench.Poolflips_stat_builds(); break;
                 case "skills": PerfBench.Player_skill_builds(); break;
                 case "fight": await PerfBench.Many_skill_fight(); break;
+                case "lockstep": await PerfBench.Lockstep_responsiveness(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|lockstep|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -161,7 +164,7 @@ static class PerfBench
             Connection = { PlayerSent = true, Session = new("perf", wire.Stream, wire.Ciphers) },
             Instance = new()
         };
-        Program.ConnectionMetrics.Add(new ConnectionCiphers(new byte[64], false), player.Connection.Performance);
+        Program.ConnectionMetrics.Add(wire.Ciphers, player.Connection.Performance);
         if (saved is { } character)
         {
             Game.LoadProgress(player, character.Level);
@@ -929,6 +932,988 @@ static class PerfBench
         Record("pause", "frames a second after the resume", FramesIn(1), "");
         player.Closed = true;
         await area;
+    }
+
+    // A lockstep client's requests under the real area-frame driver: (a) an idle player in an otherwise empty Coast and
+    // (b) the many-skill, frequent-stat-change character of Many_skill_fight (gear, Smite/Unholy Trinity and a stat
+    // source flipping every 37 frames) under the same requests. The injector sends real C2S lockstep packets on the
+    // 33 ms frame grid at fixed, varied offsets across frame boundaries: 0x18e move and ground skill (Incinerate
+    // channel), 0x192 held target/aim updates at the client's ~72 ms cadence, 0x195 releases, 0x18f object use
+    // (interaction 0x0266 and a default attack on a far target), a queued Move (extra u8 3) while the attack swings,
+    // and 0x1b ticks every 3 frames. Program.Outgoing fires from Written when a packet is recorded into the frame
+    // buffer, before encryption and the socket write, so the latencies below are request read to record assembly
+    // (server input wait, handler and frame-end work), excluding client transport and socket write completion.
+    // Game_PERF_SECONDS (default 8) sets the frames per phase (rounded to 60-frame periods, ~1.98 s) and Game_PERF_WARMUP
+    // (default 2) the quiet warm-up before requests; Game_PERF_LOCKSTEP_PROBE=1 prints the slowest area systems to stderr.
+    // Counts follow the fixed 60-frame script, so a missing response is visible as a leftover request count. The active
+    // window's clock, trace recording and frame denominator stop together at the last injected request; the post-active
+    // sampling, probe stop and pending-response drain are timed from that boundary and reported as drain ms.
+    public static async Task Lockstep_responsiveness()
+    {
+        _ = ConsoleLog.Value;
+        HncSender.UseMaskForTests(new byte[64]);
+        double seconds = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_SECONDS"), out var s) ? s : 8;
+        double warmup = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_WARMUP"), out var w) ? w : 2;
+        int periods = Math.Max(1, (int)Math.Round(seconds * 1000 / Program.FrameMs / 60));
+        int frames = periods * 60;
+        foreach (bool fight in new[] { false, true })
+        {
+            using var phase = new LockstepPhase(fight ? "fight" : "idle", fight);
+            await phase.Run(frames, warmup);
+        }
+    }
+
+    enum LockstepKind { MoveClick, FreshClick, MoveHeld, QueuedMove, GroundSkill, ObjectUse, AttackUse, ChannelAim, ChannelEnd, Release, Tick, Count }
+
+    sealed class LockstepSeries
+    {
+        public readonly List<double> Response = new(512);
+        public readonly List<double> FrameEnd = new(512);
+        public readonly List<double> ResponseFrameEnd = new(512);
+    }
+
+    sealed class LockstepTrace
+    {
+        public readonly object Gate = new();
+        public bool Active;
+        bool framesRecording;
+        readonly Player player;
+        readonly ushort channelSkillId;
+        readonly LockstepSeries[] series = Enumerable.Range(0, (int)LockstepKind.Count).Select(_ => new LockstepSeries()).ToArray();
+        readonly Queue<long>[] pendingResponse = Enumerable.Range(0, (int)LockstepKind.Count).Select(_ => new Queue<long>()).ToArray();
+        readonly Queue<(long ReadAt, LockstepKind Kind)> pendingMoves = new();
+        readonly Queue<(long ReadAt, LockstepKind Kind)> pendingFrameEnd = new();
+        readonly Queue<(long ReadAt, LockstepKind Kind)> pendingResponseFrameEnd = new();
+        readonly Queue<long> pendingResponseWrites = new();
+        readonly Queue<long> pendingTicks = new();
+        readonly long[] requestedByKind = new long[(int)LockstepKind.Count];
+        readonly long[] respondedByKind = new long[(int)LockstepKind.Count];
+        readonly long[] unmatchedByKind = new long[(int)LockstepKind.Count];
+        public readonly List<double> MoveHeldEchoTicks = new(512);
+        public readonly List<double> FrameIntervals = new(512);
+        public readonly List<double> FrameMsgs = new(512);
+        public readonly List<double> FrameBytes = new(512);
+        public readonly List<double> ServerDelays = new(512);
+        public readonly List<double> PongFrameEnd = new(512);
+        public readonly List<double> AllRequestFrameEnd = new(512);
+        public readonly List<double> ResponseToFrameEnd = new(512);
+        public readonly List<double> Teleport = new(512);
+        public long FrameEnds, TickSends, TickPongs, CoalescedPongs, UnmatchedResponses, SupersededRequests,
+            InitialChannelAims, MoveReissues, TeleportCount, OtherTeleportCount;
+        long lastFrameEndTicks, lastRequestTicks, frameMsgs, frameBytes;
+        long activeFirstFrame = -1, activeLastFrame = -1;
+        bool moveHeldActive;
+
+        public LockstepTrace(Player player, ushort channelSkillId) { this.player = player; this.channelSkillId = channelSkillId; }
+
+        // Toggles active recording and captures the frame counter under the same gate so the trace window and the
+        // frame-budget/active-frame denominator share one boundary.
+        public long StartActiveWindow()
+        {
+            lock (Gate)
+            {
+                Active = true;
+                framesRecording = true;
+                activeFirstFrame = activeLastFrame = -1;
+                return player.Frames.Frame;
+            }
+        }
+
+        // Freezes frame/budget metrics at the active-window end while OnOutgoing keeps matching pending responses for
+        // the drain. Response latencies still complete, so request/response counts stay valid; frame counts and frame
+        // load stop at the active cutoff.
+        public long EndActiveWindow()
+        {
+            lock (Gate)
+            {
+                framesRecording = false;
+                return player.Frames.Frame;
+            }
+        }
+
+        public void Reset()
+        {
+            lock (Gate)
+            {
+                Active = false;
+                framesRecording = false;
+                foreach (var s in series) { s.Response.Clear(); s.FrameEnd.Clear(); s.ResponseFrameEnd.Clear(); }
+                foreach (var q in pendingResponse) q.Clear();
+                pendingMoves.Clear(); pendingResponseWrites.Clear();
+                pendingFrameEnd.Clear(); pendingResponseFrameEnd.Clear(); pendingTicks.Clear();
+                Array.Clear(requestedByKind); Array.Clear(respondedByKind); Array.Clear(unmatchedByKind);
+                MoveHeldEchoTicks.Clear();
+                FrameIntervals.Clear(); FrameMsgs.Clear(); FrameBytes.Clear();
+                ServerDelays.Clear(); PongFrameEnd.Clear();
+                AllRequestFrameEnd.Clear(); ResponseToFrameEnd.Clear(); Teleport.Clear();
+                FrameEnds = TickSends = TickPongs = CoalescedPongs = UnmatchedResponses = SupersededRequests = InitialChannelAims = MoveReissues = TeleportCount = OtherTeleportCount = 0;
+                lastFrameEndTicks = lastRequestTicks = frameMsgs = frameBytes = 0;
+                activeFirstFrame = activeLastFrame = -1;
+                moveHeldActive = false;
+            }
+        }
+
+        public bool HasPending
+        {
+            get
+            {
+                lock (Gate)
+                    return pendingFrameEnd.Count > 0 || pendingResponseFrameEnd.Count > 0 || pendingTicks.Count > 0
+                        || pendingResponseWrites.Count > 0 || pendingMoves.Count > 0 || pendingResponse.Any(q => q.Count > 0);
+            }
+        }
+
+        public int Leftover(LockstepKind kind)
+        {
+            lock (Gate)
+            {
+                if (kind is LockstepKind.MoveClick or LockstepKind.FreshClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove)
+                    return pendingMoves.Count(p => p.Kind == kind);
+                return pendingResponse[(int)kind].Count;
+            }
+        }
+
+        public void RequestSent(LockstepKind kind, long readAt)
+        {
+            lock (Gate)
+            {
+                lastRequestTicks = readAt;
+                requestedByKind[(int)kind]++;
+                moveHeldActive = kind == LockstepKind.MoveHeld;
+                pendingFrameEnd.Enqueue((readAt, kind));
+                if (kind is LockstepKind.MoveClick or LockstepKind.FreshClick or LockstepKind.MoveHeld or LockstepKind.QueuedMove)
+                    pendingMoves.Enqueue((readAt, kind));
+                else if (kind != LockstepKind.Release) pendingResponse[(int)kind].Enqueue(readAt);
+            }
+        }
+
+        public void TickSent(long readAt)
+        {
+            lock (Gate) { TickSends++; pendingTicks.Enqueue(readAt); }
+        }
+
+        public void OnOutgoing(Player sender, byte[] bytes)
+        {
+            if (!ReferenceEquals(sender, player) || bytes.Length < 2) return;
+            long now = Stopwatch.GetTimestamp();
+            ushort id = (ushort)(bytes[0] << 8 | bytes[1]);
+            lock (Gate)
+            {
+                if (!Active) return;
+                if (id != InstanceProtocol.FrameEndId && framesRecording)
+                {
+                    frameMsgs++;
+                    frameBytes += bytes.Length;
+                }
+                switch (id)
+                {
+                    case InstanceProtocol.ActionStartedId:
+                        if (bytes.Length < 18 || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != player.Id) break;
+                        {
+                            ushort flags = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12));
+                            ushort skill = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(bytes.Length - 4));
+                            if (skill == 0x2909) MatchLatestMove(now);
+                            else if (skill == channelSkillId) MatchLatest(LockstepKind.GroundSkill, now);
+                            else if (skill == 0x0266 && (flags & 0x80) != 0) MatchLatest(LockstepKind.ObjectUse, now);
+                            else if (skill == SkillCatalog.FirstSkillId && (flags & 0x80) != 0)
+                                MatchLatest(LockstepKind.AttackUse, now);
+                        }
+                        break;
+                    case InstanceProtocol.ActionTargetId:
+                        if (bytes.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != player.Id) break;
+                        MatchLatest(LockstepKind.ChannelAim, now);
+                        break;
+                    case 0x01ae:
+                        if (bytes.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != player.Id) break;
+                        MatchLatest(LockstepKind.ChannelEnd, now);
+                        break;
+                    case InstanceProtocol.TeleportId:
+                        if (bytes.Length < 6) break;
+                        TeleportCount++;
+                        if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) == player.Id)
+                        {
+                            if (lastRequestTicks != 0) Teleport.Add(Ms(lastRequestTicks, now));
+                        }
+                        else OtherTeleportCount++;
+                        break;
+                    case 0x001c:
+                        TickPongs++;
+                        if (framesRecording)
+                        {
+                            if (bytes.Length >= 4) ServerDelays.Add(BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2)));
+                            if (lastFrameEndTicks != 0) PongFrameEnd.Add(Ms(lastFrameEndTicks, now));
+                        }
+                        if (pendingTicks.Count > 1) CoalescedPongs++;
+                        while (pendingTicks.TryDequeue(out long tickAt))
+                            series[(int)LockstepKind.Tick].Response.Add(Ms(tickAt, now));
+                        break;
+                    case InstanceProtocol.FrameEndId:
+                        if (framesRecording)
+                        {
+                            long frameNumber = player.Frames.Frame;
+                            if (activeFirstFrame < 0) activeFirstFrame = frameNumber;
+                            activeLastFrame = frameNumber;
+                            if (lastFrameEndTicks != 0) FrameIntervals.Add(Ms(lastFrameEndTicks, now));
+                            lastFrameEndTicks = now;
+                            FrameMsgs.Add(frameMsgs);
+                            FrameBytes.Add(frameBytes);
+                            frameMsgs = frameBytes = 0;
+                            FrameEnds++;
+                            while (pendingFrameEnd.TryDequeue(out var fe))
+                            {
+                                double ms = Ms(fe.ReadAt, now);
+                                series[(int)fe.Kind].FrameEnd.Add(ms);
+                                AllRequestFrameEnd.Add(ms);
+                            }
+                            while (pendingResponseFrameEnd.TryDequeue(out var rf))
+                                series[(int)rf.Kind].ResponseFrameEnd.Add(Ms(rf.ReadAt, now));
+                            while (pendingResponseWrites.TryDequeue(out long writeAt))
+                                ResponseToFrameEnd.Add(Ms(writeAt, now));
+                        }
+                        else
+                        {
+                            // Drain tail: clear frame-end waits without adding drain frames to active-window metrics.
+                            while (pendingFrameEnd.TryDequeue(out _)) { }
+                            pendingResponseFrameEnd.Clear();
+                            pendingResponseWrites.Clear();
+                        }
+                        break;
+                }
+            }
+        }
+
+        // A frame starts only the newest held target/click; older requests arriving in the same frame are superseded.
+        // Matching a response to the newest pending request keeps a coalesced stall from charging an old request's wait
+        // to the action the client actually got.
+        void MatchLatest(LockstepKind kind, long now)
+        {
+            var q = pendingResponse[(int)kind];
+            if (q.Count == 0)
+            {
+                // A channel sends its initial aim from its start, without a client 0x192 (SkillCastPipeline).
+                if (kind == LockstepKind.ChannelAim) InitialChannelAims++;
+                else { UnmatchedResponses++; unmatchedByKind[(int)kind]++; }
+                return;
+            }
+            long latest = 0;
+            int n = q.Count;
+            while (q.TryDequeue(out long at)) latest = at;
+            SupersededRequests += n - 1;
+            respondedByKind[(int)kind]++;
+            series[(int)kind].Response.Add(Ms(latest, now));
+            if (framesRecording)
+            {
+                pendingResponseFrameEnd.Enqueue((latest, kind));
+                pendingResponseWrites.Enqueue(now);
+            }
+        }
+
+        void MatchLatestMove(long now)
+        {
+            // The server's own continuation/reissue of a held walk (GGG sends those too).
+            if (pendingMoves.Count == 0)
+            {
+                MoveReissues++;
+                if (moveHeldActive) MoveHeldEchoTicks.Add(now);
+                return;
+            }
+            (long ReadAt, LockstepKind Kind) latest = default;
+            int n = pendingMoves.Count;
+            while (pendingMoves.TryDequeue(out var at)) latest = at;
+            SupersededRequests += n - 1;
+            respondedByKind[(int)latest.Kind]++;
+            series[(int)latest.Kind].Response.Add(Ms(latest.ReadAt, now));
+            if (latest.Kind == LockstepKind.MoveHeld) MoveHeldEchoTicks.Add(now);
+            if (framesRecording)
+            {
+                pendingResponseFrameEnd.Enqueue((latest.ReadAt, latest.Kind));
+                pendingResponseWrites.Enqueue(now);
+            }
+        }
+
+        // Frame-budget coordinates of the active trace window: OnOutgoing sees the frame end before BeginStep
+        // increments AreaFrames.Frame, and BeginBudget records that frame's budget entry one number later.
+        public (long First, long Last) ActiveBudgetFrameSpan()
+        {
+            lock (Gate) return (activeFirstFrame < 0 ? -1 : activeFirstFrame + 1,
+                activeLastFrame < 0 ? -1 : activeLastFrame + 1);
+        }
+
+        public (long[] Requested, long[] Responded, long[] Unmatched) KindCounts()
+        {
+            lock (Gate) return ([.. requestedByKind], [.. respondedByKind], [.. unmatchedByKind]);
+        }
+
+        static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
+
+        public (double[] Response, double[] FrameEnd, double[] ResponseFrameEnd) Snapshot(LockstepKind kind)
+        {
+            lock (Gate)
+            {
+                var s = series[(int)kind];
+                return ([.. s.Response], [.. s.FrameEnd], [.. s.ResponseFrameEnd]);
+            }
+        }
+
+        public (double[] Intervals, double[] AllFrameEnd, double[] Teleport, long FrameEnds, long TickSends, long TickPongs,
+            long CoalescedPongs, long Unmatched, double TickPongP50) SnapshotAll()
+        {
+            lock (Gate)
+            {
+                var tick = series[(int)LockstepKind.Tick].Response;
+                double p50 = 0;
+                if (tick.Count > 0) { var sorted = tick.Order().ToArray(); p50 = Percentile(sorted, .5); }
+                return ([.. FrameIntervals], [.. AllRequestFrameEnd], [.. Teleport], FrameEnds, TickSends, TickPongs,
+                    CoalescedPongs, UnmatchedResponses, p50);
+            }
+        }
+
+        public double[] TickLatencies()
+        {
+            lock (Gate) return [.. series[(int)LockstepKind.Tick].Response];
+        }
+
+        public (double[] Msgs, double[] Bytes) FrameLoad()
+        {
+            lock (Gate) return ([.. FrameMsgs], [.. FrameBytes]);
+        }
+
+        public (double[] Delays, double[] PongFrameEnd) PongFields()
+        {
+            lock (Gate) return ([.. ServerDelays], [.. PongFrameEnd]);
+        }
+
+        public static double Percentile(double[] sorted, double p)
+        {
+            if (sorted.Length == 0) return 0;
+            int at = (int)Math.Ceiling(p * sorted.Length) - 1;
+            return sorted[Math.Clamp(at, 0, sorted.Length - 1)];
+        }
+    }
+
+    sealed class LockstepPhase : IDisposable
+    {
+        readonly string phase;
+        readonly bool fightLoad;
+        readonly Wire wire;
+        readonly AreaLayout layout;
+        readonly Player player;
+        readonly ClientInbox inbox;
+        readonly CancellationTokenSource reading = new();
+        readonly CancellationTokenSource loadStop = new();
+        readonly LockstepTrace trace;
+        readonly List<IDisposable> subscriptions = [];
+        readonly ushort channelSkillId;
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) smite;
+        uint farTargetId, nearTargetId, attackTargetId;
+        bool flipped;
+        DamageType element = DamageType.Physical;
+        double entryReadyMs, entryPeakTotalMs, entryPeakStepMs;
+
+        public LockstepPhase(string phase, bool fightLoad)
+        {
+            this.phase = phase;
+            this.fightLoad = fightLoad;
+            wire = new Wire();
+            layout = AreaLayouts.For(AreaTransitionCatalog.HashOf("1_1_2")!.Value, 1);
+            player = Player(layout, 1, wire);
+            player.Connection.LockstepClient = true;
+            player.Connection.Session.Hnc = new HncSender(new byte[64]);
+            inbox = new ClientInbox(player.Connection.Performance);
+            player.Connection.Inbox = inbox;
+            player.Immune = true;
+            player.AiEnabled = false;
+            player.LeagueModule = new(new League("perflockstep", "Standard", false, false), new HashSet<string>(["Game"]));
+            player.Character.Experience = CharacterStats.ExperienceFor(94);
+            player.Pools = new(94, 100_000_000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000);
+            player.PlayerLife = player.Pools.Life;
+            player.PlayerMana = player.Pools.Mana;
+            if (fightLoad) SetupManySkillGear(); else SetupIdleGear();
+            var effects = Game.GemSkillEffects(player);
+            // A stationary channel: Incinerate pulses without moving or chasing a target, so the idle phase stays idle
+            // while 0x192 still exercises the S->C 0x1ad channel-aim answer.
+            var channel = effects.FirstOrDefault(g => (Program.Skills.EffectId(g.Effect) ?? g.Name ?? "").Contains("Incinerate", StringComparison.OrdinalIgnoreCase));
+            if (channel.Name is null) throw new InvalidOperationException("the lockstep character has no Incinerate skill");
+            channelSkillId = channel.Id;
+            if (fightLoad)
+            {
+                smite = effects.Single(g => Program.Skills.EffectId(g.Effect) == "Smite");
+                var skills = Game.PlayerSkills(player);
+                if (skills.Count < 20) throw new InvalidOperationException($"the lockstep fight character has {skills.Count} skills");
+                Game.RecordPlayerSkills(player, skills);
+                player.ClientSkillIds = [.. skills.Select(s => s.Id)];
+            }
+            trace = new LockstepTrace(player, channelSkillId);
+        }
+
+        void SetupIdleGear()
+        {
+            var items = Game.ItemsFor(player);
+            var found = items.FindGem("Incinerate") ?? throw new InvalidOperationException("no Incinerate gem");
+            var gem = items.Gem(found.Type)!;
+            var created = ItemCatalog.Create(found.Type) with { GemVariant = found.Variant.Index, GemExperience = gem.ExperienceFor(20) };
+            var robe = items.Find("Simple Robe") ?? throw new InvalidOperationException("no Simple Robe");
+            var inventories = Game.ItemsOf(player);
+            uint robeId = inventories.NewItemId();
+            inventories.Put(PlayerInventories.BodyArmour, new InventoryItem(robeId, 0, 0,
+                ItemCatalog.Create(robe) with { Sockets = [new ItemSocket(SocketColour.White, created)] }));
+            subscriptions.Add(GameEvents.RequirementExemptions.Add("Game", p => ReferenceEquals(p, player) ? [robeId] : []));
+        }
+
+        void SetupManySkillGear()
+        {
+            var inventories = Game.ItemsOf(player);
+            subscriptions.Add(GameEvents.RequirementExemptions.Add("Game", p =>
+                ReferenceEquals(p, player) ? [.. inventories.EquipmentSnapshot().Select(e => e.Item.Id)] : []));
+            subscriptions.Add(GameEvents.PlayerStatSources.Add("Game", (p, before) =>
+            {
+                if (!ReferenceEquals(p, player)) return before;
+                var result = new Dictionary<uint, int>(before) { [Stat.GlobalAlwaysHit] = 1, [Stat.GlobalCannotCrit] = 1 };
+                if (flipped) result[Stat.GainAFrenzyChargeEveryXSecondsWhileMoving] = 3;
+                return result;
+            }));
+            subscriptions.Add(GameEvents.OutgoingDamage.Add("Game", (owner, _, _, rolled) =>
+                ReferenceEquals(owner, player) ? DamagePacket.Of(element, 100, 100) : rolled));
+            ItemSocket Socket(string gemName)
+            {
+                var gem = Program.Items.FindGem(gemName) ?? throw new InvalidOperationException("no gem " + gemName);
+                return new(SocketColour.White, ItemCatalog.Create(gem.Type, random: new Random(478)) with
+                    { GemVariant = gem.Variant.Index, GemExperience = Program.Items.Gem(gem.Type)!.ExperienceFor(20) });
+            }
+            foreach (var (slot, item, linked, gems) in new (byte, string, bool, string[])[]
+            {
+                (PlayerInventories.Weapon1, "Rusted Sword", true, ["Leap Slam", "Faster Attacks Support", "Lifetap Support"]),
+                (PlayerInventories.Offhand1, "Rusted Sword", false, ["Vaal Grace", "Determination", "Anger"]),
+                (PlayerInventories.BodyArmour, "Plate Vest", true, ["Smite", "Unholy Trinity Support", "Multistrike Support",
+                    "Elemental Damage with Attacks Support", "Added Lightning Damage Support", "Fortify Support"]),
+                (PlayerInventories.Helmet, "Iron Hat", false, ["Vaal Haste", "Vaal Arc", "Vaal Fireball", "Vitality", "Incinerate"]),
+                (PlayerInventories.Gloves, "Iron Gauntlets", false, ["Vaal Molten Shell", "Flame Dash", "Frostblink", "Dash"]),
+                (PlayerInventories.Boots, "Iron Greaves", false, ["Vaal Cold Snap", "Clarity", "Herald of Thunder", "Purity of Elements"]),
+            })
+                inventories.Add(slot, 0, 0, ItemCatalog.Create(Program.Items.Find(item) ?? throw new InvalidOperationException("no " + item),
+                    random: new Random(340 + slot)) with
+                {
+                    Sockets = [.. gems.Select(Socket)],
+                    Links = linked ? [(byte)gems.Length] : [.. Enumerable.Repeat((byte)1, gems.Length)],
+                });
+        }
+
+        public async Task Run(int frameCount, double warmupSeconds)
+        {
+            Task? area = null;
+            try
+            {
+                var monsterKind = Game.Monsters.Find("Metadata/Monsters/Zombies/ZombieBite")
+                    ?? Game.Packs.For("1_1_2")!.Scattered.SelectMany(p => p.Pack.Entries)
+                        .Select(e => Game.Monsters.Find(e.Variety.ToString())).OfType<MonsterCatalog.Variety>()
+                        .First(v => v.Supported && Game.Emerges.Kind(v, MonsterRarity.Normal) == EmergeKind.None);
+                var (px, py) = (layout.SpawnX, layout.SpawnY);
+                (int X, int Y)? far = null;
+                foreach (int r in Enumerable.Range(55, 26).Concat(Enumerable.Range(36, 15)))
+                {
+                    if (far is not null) break;
+                    foreach (var (dx, dy) in new[] { (-r, 0), (0, -r), (r, 0), (0, r), (-r, -r), (r, r), (r, -r), (-r, r) })
+                    {
+                        int x = px + dx, y = py + dy;
+                        if (layout.WalkableFor(x, y, 2) && layout.WalkableFor(x, y, 0)) { far = (x, y); break; }
+                    }
+                }
+                if (far is null) throw new InvalidOperationException("no far walkable cell for the lockstep object-use target");
+                farTargetId = await Game.SpawnMonster(player, monsterKind, 5, MonsterRarity.Normal, far.Value.X, far.Value.Y,
+                    friendly: true, log: false, ownedMaximumLife: 1_000_000_000);
+                if (farTargetId == 0) throw new InvalidOperationException("the far lockstep target did not spawn");
+                // A hostile target far outside Incinerate's 76-cell reach: an in-place default attack on it gives the
+                // queued-move request a swing to wait behind without ever landing a hit or adding combat load.
+                (int X, int Y)? ranged = null;
+                foreach (int r in Enumerable.Range(85, 60))
+                {
+                    if (ranged is not null) break;
+                    foreach (var (dx, dy) in new[] { (-r, 0), (r, 0), (0, -r), (0, r) })
+                    {
+                        int x = px + dx, y = py + dy;
+                        if (layout.WalkableFor(x, y, 2)) { ranged = (x, y); break; }
+                    }
+                }
+                if (ranged is null) throw new InvalidOperationException("no far walkable cell for the lockstep queued-attack target");
+                attackTargetId = await Game.SpawnMonster(player, monsterKind, 5, MonsterRarity.Normal, ranged.Value.X, ranged.Value.Y,
+                    log: false, ownedMaximumLife: 1_000_000_000);
+                if (attackTargetId == 0) throw new InvalidOperationException("the lockstep queued-attack target did not spawn");
+                if (fightLoad)
+                {
+                    (int X, int Y)? near = null;
+                    for (int r = 2; r <= 8 && near is null; r++)
+                        foreach (var (dx, dy) in new[] { (-r, 0), (0, -r), (r, 0), (0, r) })
+                        {
+                            int x = px + dx, y = py + dy;
+                            if (layout.WalkableFor(x, y, 2)) { near = (x, y); break; }
+                        }
+                    if (near is null) throw new InvalidOperationException("no near walkable cell for the lockstep Smite target");
+                    nearTargetId = await Game.SpawnMonster(player, monsterKind, 5, MonsterRarity.Normal, near.Value.X, near.Value.Y,
+                        log: false, ownedMaximumLife: 1_000_000_000);
+                    if (nearTargetId == 0) throw new InvalidOperationException("the near lockstep Smite target did not spawn");
+                }
+
+                var entryClock = Stopwatch.StartNew();
+                player.Frames.Attach(player, inbox, reading);
+                area = StartArea(player);
+                var wait = Stopwatch.StartNew();
+                while (!player.Frames.Running || player.Frames.WaitingFirstFrame(player) || player.Frames.Frame < 2)
+                {
+                    if (wait.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("the lockstep area frames did not start");
+                    await Task.Delay(5);
+                }
+                entryReadyMs = entryClock.Elapsed.TotalMilliseconds;
+                var entryBudgets = player.Frames.Budget().Where(b => b.Frame <= 2).ToArray();
+                if (entryBudgets.Length > 0)
+                {
+                    entryPeakTotalMs = entryBudgets.Max(b => b.TotalMs);
+                    entryPeakStepMs = entryBudgets.Max(b => b.StepMs);
+                }
+                if (fightLoad)
+                {
+                    await player.Frames.Run(() =>
+                    {
+                        var session = Game.ProjectilesFor(player);
+                        _ = RunFightLoad(session);
+                        return Task.CompletedTask;
+                    });
+                }
+                if (warmupSeconds > 0)
+                {
+                    int warmFrames = Math.Max(60, ((int)Math.Round(warmupSeconds * 1000 / Program.FrameMs) / 60) * 60);
+                    trace.Reset();
+                    await Task.Run(() => Inject(warmFrames));
+                    await Task.Delay(150);
+                    trace.Reset();
+                }
+                player.Connection.Performance.Reset();
+
+                Program.Outgoing = trace.OnOutgoing;
+                long allocatedBefore = Allocated();
+                int gen0Before = GC.CollectionCount(0), gen2Before = GC.CollectionCount(2);
+                using var self = Process.GetCurrentProcess();
+                self.Refresh();
+                var cpuBefore = self.TotalProcessorTime;
+                player.Frames.BeginBudgetRecording();
+                long frameBefore;
+                Stopwatch clock;
+                lock (trace.Gate)
+                {
+                    frameBefore = trace.StartActiveWindow();
+                    clock = Stopwatch.StartNew();
+                }
+                Dictionary<string, double>? systemMax = null;
+                string systemParts = "";
+                using var probeStop = new CancellationTokenSource();
+                var probeTask = Environment.GetEnvironmentVariable("Game_PERF_LOCKSTEP_PROBE") == "1"
+                    ? Task.Run(async () =>
+                    {
+                        systemMax = new();
+                        while (!probeStop.IsCancellationRequested)
+                        {
+                            if (player.Frames.Area is { } a)
+                            {
+                                foreach (var s in a.Systems.All)
+                                    if (s.LastMs > systemMax.GetValueOrDefault(s.Name)) systemMax[s.Name] = s.LastMs;
+                                if (a.LastStepMs >= systemMax.GetValueOrDefault("_step")) { systemMax["_step"] = a.LastStepMs; systemParts = a.LastStepParts; }
+                            }
+                            await Task.Delay(5);
+                        }
+                    })
+                    : null;
+                await Task.Run(() => Inject(frameCount));
+                // Snapshot the end counters before stopping the active clock/window so CPU/allocation/GC numerators
+                // cover the same active interval as elapsed, never the post-active drain gap.
+                int gen0End = GC.CollectionCount(0), gen2End = GC.CollectionCount(2);
+                self.Refresh();
+                double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+                long allocated = Allocated() - allocatedBefore;
+                // The measured active window ends with the last injected request, before waiting for the final
+                // responses to drain. The clock, trace recording and frame counters stop at the same gate boundary.
+                double elapsed;
+                long frameActiveEnd, activeEndTicks;
+                lock (trace.Gate)
+                {
+                    elapsed = clock.Elapsed.TotalSeconds;
+                    frameActiveEnd = trace.EndActiveWindow();
+                    activeEndTicks = Stopwatch.GetTimestamp();
+                }
+                int gen0Delta = gen0End - gen0Before, gen2Delta = gen2End - gen2Before;
+                // Drain (stopping/printing the probe and pending responses) is accounted from the active window's end,
+                // so no interval between windows is dropped.
+                probeStop.Cancel();
+                var probeDrain = Stopwatch.StartNew();
+                if (probeTask is not null)
+                {
+                    await probeTask;
+                    var max = systemMax!;
+                    Console.Error.WriteLine($"[lockstep-probe] {phase} step={max.GetValueOrDefault("_step"):0.00} parts={systemParts}");
+                    foreach (var (name, ms) in max.OrderByDescending(p => p.Value).Take(12))
+                        Console.Error.WriteLine($"[lockstep-probe] {phase} {name}={ms:0.00} ms");
+                }
+                double probeDrainMs = probeDrain.Elapsed.TotalMilliseconds;
+                while (trace.HasPending && Stopwatch.GetElapsedTime(activeEndTicks).TotalMilliseconds < 1000) await Task.Delay(2);
+                // The last active frame end's budget entry is finalized on the next area step; keep drain timing
+                // bounded while waiting for that entry so the budget count matches the trace's active frames.
+                var (firstBudgetFrame, lastBudgetFrame) = trace.ActiveBudgetFrameSpan();
+                if (lastBudgetFrame >= 0)
+                {
+                    var budgetWait = Stopwatch.StartNew();
+                    while (!player.Frames.BudgetRecordedThrough(lastBudgetFrame) && budgetWait.ElapsedMilliseconds < 250)
+                        await Task.Delay(1);
+                }
+                double drainMs = Stopwatch.GetElapsedTime(activeEndTicks).TotalMilliseconds;
+                lock (trace.Gate) trace.Active = false;
+                Program.Outgoing = null;
+                loadStop.Cancel();
+                var measuredBudgets = player.Frames.EndBudgetRecording();
+
+                Report(frameBefore, frameActiveEnd, elapsed, cpuMs, allocated, gen0Delta, gen2Delta, drainMs, probeDrainMs, measuredBudgets);
+            }
+            finally
+            {
+                Program.Outgoing = null;
+                loadStop.Cancel();
+                reading.Cancel();
+                player.Closed = true;
+                inbox.Complete();
+                inbox.DiscardPending();
+                player.Frames.EndBudgetRecording();
+                player.Frames.Detach(player);
+                if (area is not null) await area;
+            }
+        }
+
+        async Task RunFightLoad(Game.ProjectileSession session)
+        {
+            var stop = loadStop.Token;
+            int frame = 0;
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    await player.Frames.Wait(player, PlayerUpdateRole.Tour, 33, stop);
+                    frame++;
+                    if (frame % 37 == 30)
+                    {
+                        flipped = !flipped;
+                        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                    }
+                    if (frame % 100 is 3 or 19)
+                    {
+                        element = frame % 100 == 3 ? DamageType.Physical : DamageType.Lightning;
+                        double now = Game.AreaTime(player);
+                        using (Game.ProjectileMutation(player, advance: false))
+                            session.AdvanceTo(ProjectileRuntime.Time(now));
+                        var at = player.Walk.Position(now);
+                        var target = player.Area.Monsters.GetValueOrDefault(nearTargetId);
+                        var aim = target?.Walk.Position(now) ?? at;
+                        Game.ReleaseSmite(player, session, smite.Id, smite, at, aim, nearTargetId,
+                            new SkillCriticalRoll(0), 0, 0, default);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (Exception ex) { Console.WriteLine($"[perfbench] lockstep fight load failed: {ex}"); }
+        }
+
+        // Sends the fixed 60-frame script at offsets from the 33 ms frame grid. A request sent after boundary i is handled
+        // at boundary i+1, so its response normally rides that frame's 0x2b7; offsets from 2.5 to 31 ms sample the wait.
+        void Inject(int frameCount)
+        {
+            double[] offsets = [2.5, 7.0, 12.0, 17.5, 23.0, 28.0, 31.0];
+            double frameSeconds = Program.FrameMs / 1000d;
+            double clock = player.Clock.Elapsed.TotalSeconds;
+            long baseFrame = (long)Math.Ceiling((clock + 0.05) / frameSeconds);
+            byte[][] moveClicks = new[] { (8, 0), (-8, 0), (0, 8), (0, -8) }
+                .Select(d => new LoginWriter().U16(0x018e).U32((uint)d.Item1).U32((uint)d.Item2)
+                    .U16(0x2909).U16(0x0400).U8(0).ToArray()).ToArray();
+            byte[][] moveUpdates = new[] { (8, 0), (-8, 0), (0, 8), (0, -8) }
+                .Select(d => new LoginWriter().U16(0x0192).U32((uint)d.Item1).U32((uint)d.Item2).ToArray()).ToArray();
+            byte[][] aimUpdates = new[] { (12, 3), (14, 5), (10, 7), (16, 2), (8, 6) }
+                .Select(d => new LoginWriter().U16(0x0192).U32((uint)d.Item1).U32((uint)d.Item2).ToArray()).ToArray();
+            byte[] ground = new LoginWriter().U16(0x018e).U32(12).U32(3).U16(channelSkillId).U16(0x0401).U8(0).ToArray();
+            byte[] release = [0x01, 0x95];
+            // Interaction skill 0x266 on an existing friendly far object: the frame pass answers 0x1ab immediately
+            // without a walk-up or combat, keeping the request mix free of damage/stat side effects in the idle phase.
+            byte[] objectUse = new LoginWriter().U16(0x018f).U32(farTargetId).U16(0x0266).U16(0x0400).U8(0).ToArray();
+            // Attack in place on a far hostile target (no hit), then a client-queued Move (extra u8=3, no 0x400 press bit)
+            // sent later in the swing: the queued Move's 0x1ab waits for the swing's cut-in (LockstepPlayerFree).
+            byte[] attackUse = new LoginWriter().U16(0x018f).U32(attackTargetId).U16(SkillCatalog.FirstSkillId).U16(0x0401).U8(0).ToArray();
+            byte[] queuedMove = new LoginWriter().U16(0x018e).U32(8).U32(0).U16(0x2909).U16(0x0008).U8(3).ToArray();
+            byte[] tick = [0x00, 0x1b, 0, 0, 0, 0, 0];
+            for (int i = 0; i < frameCount; i++)
+            {
+                double boundary = (baseFrame + i) * frameSeconds;
+                int m = i % 60;
+                int reqKind = -1;
+                byte[]? packet = null;
+                ushort packetId = 0;
+                switch (m)
+                {
+                    case 0: reqKind = (int)LockstepKind.GroundSkill; packetId = 0x018e; packet = ground; break;
+                    case 4: case 6:
+                        reqKind = (int)LockstepKind.ChannelAim; packetId = 0x0192; packet = aimUpdates[(m / 2 - 2) % aimUpdates.Length]; break;
+                    case 8: reqKind = (int)LockstepKind.ChannelEnd; packetId = 0x0195; packet = release; break;
+                    case 9: reqKind = (int)LockstepKind.MoveClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 0) % moveClicks.Length]; break;
+                    // A held Move at the real client's ~72 ms cadence: 72 ms = 2 frames + 6 ms, wrapping at m=22
+                    // (offset 28 -> next 1 ms) so the phase crosses frame boundaries as a real client's does.
+                    case 11: case 13: case 15: case 17: case 19: case 22:
+                        reqKind = (int)LockstepKind.MoveHeld; packetId = 0x0192; packet = moveUpdates[(i / 60 + m) % moveUpdates.Length]; break;
+                    case 24: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
+                    case 25: reqKind = (int)LockstepKind.ObjectUse; packetId = 0x018f; packet = objectUse; break;
+                    case 26: reqKind = (int)LockstepKind.MoveClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 1) % moveClicks.Length]; break;
+                    // A fresh click one frame after the Move at m=26 started: it must bypass the 2-frame held-Move tick.
+                    case 27: reqKind = (int)LockstepKind.FreshClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 3) % moveClicks.Length]; break;
+                    case 28: reqKind = (int)LockstepKind.ObjectUse; packetId = 0x018f; packet = objectUse; break;
+                    case 29: reqKind = (int)LockstepKind.MoveClick; packetId = 0x018e; packet = moveClicks[(i / 60 + 2) % moveClicks.Length]; break;
+                    case 30: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
+                    case 31: reqKind = (int)LockstepKind.ObjectUse; packetId = 0x018f; packet = objectUse; break;
+                    case 32: reqKind = (int)LockstepKind.AttackUse; packetId = 0x018f; packet = attackUse; break;
+                    case 43: reqKind = (int)LockstepKind.QueuedMove; packetId = 0x018e; packet = queuedMove; break;
+                    case 45: reqKind = (int)LockstepKind.Release; packetId = 0x0195; packet = release; break;
+                }
+                double reqOffset = offsets[(i * 5 + m) % offsets.Length] / 1000.0;
+                if (m is 11 or 13 or 15 or 17 or 19) reqOffset = (4 + ((m - 11) / 2) * 6) / 1000.0;
+                else if (m == 22) reqOffset = 0.001;
+                else if (m is 24 or 30 or 45) reqOffset = 0.007;
+                bool tickNow = i % 3 == 0;
+                double tickOffset = offsets[(i * 3 + 2) % offsets.Length] / 1000.0;
+                if (tickNow && Math.Abs(tickOffset - reqOffset) < 0.0005) tickOffset = Math.Min(0.032, reqOffset + 0.0015);
+                bool tickFirst = tickNow && tickOffset < reqOffset;
+                if (tickNow && tickFirst) { SendTick(boundary + tickOffset, tick); tickNow = false; }
+                if (packet is not null)
+                {
+                    WaitUntil(boundary + reqOffset);
+                    long readAt = Stopwatch.GetTimestamp();
+                    trace.RequestSent((LockstepKind)reqKind, readAt);
+                    player.Connection.Session.Packets.Received(packetId, packet);
+                    player.Connection.NotePacket(player.Connection.Remote, packetId);
+                    inbox.Post([(packetId, packet)], [], readAt);
+                }
+                if (tickNow) SendTick(boundary + tickOffset, tick);
+            }
+        }
+
+        void SendTick(double target, byte[] tick)
+        {
+            WaitUntil(target);
+            long readAt = Stopwatch.GetTimestamp();
+            trace.TickSent(readAt);
+            var ticks = inbox.Post([(0x001b, tick)], [], readAt);
+            foreach (var _ in ticks)
+                if (player.Connection.WorldOutput.Started && !player.Paused && player.Connection.LockstepClient)
+                    inbox.QueueFrameTick(readAt);
+        }
+
+        void WaitUntil(double target)
+        {
+            while (true)
+            {
+                double remaining = target - player.Clock.Elapsed.TotalSeconds;
+                if (remaining <= 0) return;
+                if (remaining > 0.002) Thread.Sleep(1);
+                else Thread.SpinWait(64);
+            }
+        }
+
+        void Report(long frameBefore, long frameActiveEnd, double elapsed, double cpuMs, long allocated, int gen0Delta, int gen2Delta,
+            double drainMs, double probeDrainMs, AreaFrames.FrameBudget[] measuredBudgets)
+        {
+            string prefix = phase;
+            Record("lockstep", $"{prefix} entry ready ms", entryReadyMs, "ms");
+            Record("lockstep", $"{prefix} entry first frames peak total ms", entryPeakTotalMs, "ms");
+            Record("lockstep", $"{prefix} entry first frames peak step ms", entryPeakStepMs, "ms");
+            var (intervals, allFrameEnd, teleport, frameEnds, tickSends, tickPongs, coalesced, unmatched, _) = trace.SnapshotAll();
+            Record("lockstep", $"{prefix} frames ended", frameEnds, "");
+            if (intervals.Length > 0)
+            {
+                var sorted = intervals.Order().ToArray();
+                double span = sorted.Sum() / 1000.0;
+                Record("lockstep", $"{prefix} frames per second", sorted.Length / Math.Max(1e-9, span), "/s");
+                RecordDistribution(prefix, "frame interval", sorted);
+                Record("lockstep", $"{prefix} frames over 40 ms", sorted.Count(v => v > 40), "");
+                Record("lockstep", $"{prefix} frames over 66 ms", sorted.Count(v => v > 66), "");
+            }
+            var (frameMsgs, frameBytes) = trace.FrameLoad();
+            if (frameMsgs.Length > 0)
+            {
+                Record("lockstep", $"{prefix} frame msgs per frame mean", frameMsgs.Average(), "");
+                RecordDistribution(prefix, "frame msgs", frameMsgs.Order().ToArray(), "");
+                Record("lockstep", $"{prefix} frame bytes per frame mean", frameBytes.Average(), "B");
+                RecordDistribution(prefix, "frame bytes", frameBytes.Order().ToArray(), "B");
+            }
+            foreach (LockstepKind kind in Enum.GetValues<LockstepKind>())
+            {
+                if (kind == LockstepKind.Count) continue;
+                var (response, frameEnd, responseFrameEnd) = trace.Snapshot(kind);
+                string name = kind switch
+                {
+                    LockstepKind.MoveClick => "0x18e move click -> 0x1ab",
+                    LockstepKind.FreshClick => "0x18e fresh click -> 0x1ab",
+                    LockstepKind.MoveHeld => "0x192 held move -> 0x1ab",
+                    LockstepKind.QueuedMove => "0x18e queued move -> 0x1ab",
+                    LockstepKind.GroundSkill => "0x18e ground skill -> 0x1ab",
+                    LockstepKind.ObjectUse => "0x18f object use -> 0x1ab",
+                    LockstepKind.AttackUse => "0x18f attack use -> 0x1ab",
+                    LockstepKind.ChannelAim => "0x192 held skill/aim -> 0x1ad",
+                    LockstepKind.ChannelEnd => "0x195 channel release -> 0x1ae",
+                    LockstepKind.Release => "0x195 release",
+                    _ => null!,
+                };
+                if (kind == LockstepKind.Tick) continue;
+                if (name is not null)
+                {
+                    Record("lockstep", $"{prefix} {name} count", response.Length, "");
+                    if (response.Length > 0) RecordDistribution(prefix, name, response.Order().ToArray());
+                    if (responseFrameEnd.Length > 0) RecordDistribution(prefix, name + " frame end", responseFrameEnd.Order().ToArray());
+                }
+                if (kind != LockstepKind.Release)
+                {
+                    int left = trace.Leftover(kind);
+                    if (left > 0) Record("lockstep", $"{prefix} {kind} pending responses", left, "");
+                }
+                if (frameEnd.Length > 0 && kind != LockstepKind.Release)
+                    RecordDistribution(prefix, $"{kind} request -> next frame end", frameEnd.Order().ToArray());
+            }
+            var tickLatencies = trace.TickLatencies();
+            Record("lockstep", $"{prefix} 0x1b ticks sent", tickSends, "");
+            Record("lockstep", $"{prefix} 0x1c pongs", tickPongs, "");
+            Record("lockstep", $"{prefix} coalesced 0x1c pongs", coalesced, "");
+            if (tickLatencies.Length > 0) RecordDistribution(prefix, "0x1b tick -> 0x1c", tickLatencies.Order().ToArray());
+            var (serverDelays, pongFrameEnd) = trace.PongFields();
+            if (serverDelays.Length > 0)
+            {
+                RecordDistribution(prefix, "0x1c serverDelay", serverDelays.Order().ToArray());
+                var pongSame = pongFrameEnd.Order().ToArray();
+                Record("lockstep", $"{prefix} 0x1c pong with frame end <=1 ms", pongSame.Count(v => v <= 1.0) * 100.0 / pongSame.Length, "%");
+                RecordDistribution(prefix, "0x1c pong -> frame end", pongSame);
+            }
+            lock (trace.Gate)
+            {
+                var held = trace.MoveHeldEchoTicks;
+                if (held.Count > 1)
+                {
+                    var gaps = new List<double>(held.Count);
+                    for (int i = 1; i < held.Count; i++)
+                    {
+                        double gap = (held[i] - held[i - 1]) * 1000.0 / Stopwatch.Frequency;
+                        if (gap is > 20 and < 200) gaps.Add(gap);   // within one hold, not across periods
+                    }
+                    if (gaps.Count > 0)
+                    {
+                        var sortedGaps = gaps.Order().ToArray();
+                        Record("lockstep", $"{prefix} held move echo interval count", sortedGaps.Length, "");
+                        RecordDist("lockstep", prefix, "held move echo interval", sortedGaps, "ms");
+                    }
+                }
+            }
+            Record("lockstep", $"{prefix} initial channel aims", trace.InitialChannelAims, "");
+            Record("lockstep", $"{prefix} held move reissues", trace.MoveReissues, "");
+            Record("lockstep", $"{prefix} 0x1b7 teleports observed", teleport.Length, "");
+            if (teleport.Length > 0) RecordDistribution(prefix, "0x1b7 after request", teleport.Order().ToArray());
+            if (allFrameEnd.Length > 0) RecordDistribution(prefix, "all requests -> next frame end", allFrameEnd.Order().ToArray());
+            if (unmatched > 0) Record("lockstep", $"{prefix} unmatched S2C responses", unmatched, "");
+            var (requestedCounts, respondedCounts, unmatchedCounts) = trace.KindCounts();
+            for (LockstepKind kind = 0; kind < LockstepKind.Count; kind++)
+            {
+                if (requestedCounts[(int)kind] == 0 && respondedCounts[(int)kind] == 0 && unmatchedCounts[(int)kind] == 0) continue;
+                Record("lockstep", $"{prefix} {kind} requests sent", requestedCounts[(int)kind], "");
+                Record("lockstep", $"{prefix} {kind} responses matched", respondedCounts[(int)kind], "");
+                if (unmatchedCounts[(int)kind] > 0)
+                    Record("lockstep", $"{prefix} {kind} responses without request", unmatchedCounts[(int)kind], "");
+            }
+            lock (trace.Gate)
+            {
+                if (trace.ResponseToFrameEnd.Count > 0)
+                {
+                    var same = trace.ResponseToFrameEnd.Order().ToArray();
+                    Record("lockstep", $"{prefix} echo recorded with frame end <=1 ms", same.Count(v => v <= 1.0) * 100.0 / same.Length, "%");
+                    RecordDist("lockstep", prefix, "echo record -> frame end", same, "ms");
+                }
+            }
+            Record("lockstep", $"{prefix} superseded lockstep requests", trace.SupersededRequests, "");
+
+            var input = player.Connection.Performance.Read(LatencyPhase.InputQueue);
+            var handler = player.Connection.Performance.Read(LatencyPhase.Handler);
+            Record("lockstep", $"{prefix} input queue max ms", input.MaximumMilliseconds, "ms");
+            Record("lockstep", $"{prefix} input queue avg ms", input.Count == 0 ? 0 : input.TotalMilliseconds / input.Count, "ms");
+            Record("lockstep", $"{prefix} handler max ms", handler.MaximumMilliseconds, "ms");
+            Record("lockstep", $"{prefix} handler avg ms", handler.Count == 0 ? 0 : handler.TotalMilliseconds / handler.Count, "ms");
+            Record("lockstep", $"{prefix} handled batches", handler.Count, "");
+            Record("lockstep", $"{prefix} attack cut-in ms",
+                Game.LockstepAttackCutIn(player, SkillCatalog.FirstSkillId, 0) * 1000.0, "ms");
+            var lockstepResponse = player.Connection.Performance.Read(LatencyPhase.LockstepResponse);
+            if (lockstepResponse.Count > 0)
+            {
+                Record("lockstep", $"{prefix} LockstepResponse telemetry count", lockstepResponse.Count, "");
+                Record("lockstep", $"{prefix} LockstepResponse telemetry avg ms", lockstepResponse.TotalMilliseconds / lockstepResponse.Count, "ms");
+                Record("lockstep", $"{prefix} LockstepResponse telemetry max ms", lockstepResponse.MaximumMilliseconds, "ms");
+            }
+            var (firstBudgetFrame, lastBudgetFrame) = trace.ActiveBudgetFrameSpan();
+            long activeFrames = firstBudgetFrame >= 0
+                ? Math.Max(0, lastBudgetFrame - firstBudgetFrame + 1)
+                : Math.Max(0, frameActiveEnd - frameBefore);
+            Record("lockstep", $"{prefix} active window seconds", elapsed, "s");
+            Record("lockstep", $"{prefix} active window frames", activeFrames, "");
+            Record("lockstep", $"{prefix} drain ms", drainMs, "ms");
+            Record("lockstep", $"{prefix} drain probe/log ms", probeDrainMs, "ms");
+            Record("lockstep", $"{prefix} allocated KB per frame", allocated / 1024.0 / Math.Max(1, activeFrames), "KB");
+            Record("lockstep", $"{prefix} allocated MB per second", allocated / 1048576.0 / Math.Max(1e-9, elapsed), "MB/s");
+            Record("lockstep", $"{prefix} process CPU ms per second", cpuMs / Math.Max(1e-9, elapsed), "ms/s");
+            Record("lockstep", $"{prefix} gen0 GCs", gen0Delta, "");
+            Record("lockstep", $"{prefix} gen2 GCs", gen2Delta, "");
+
+            var budgets = measuredBudgets.Where(b => firstBudgetFrame >= 0
+                ? b.Frame >= firstBudgetFrame && b.Frame <= lastBudgetFrame
+                : b.Frame > frameBefore && b.Frame <= frameActiveEnd).ToArray();
+            if (budgets.Length > 0)
+            {
+                Record("lockstep", $"{prefix} frame budget frames", budgets.Length, "");
+                RecordDist("lockstep", prefix, "frame total", budgets.Select(b => b.TotalMs).Order().ToArray(), "ms");
+                RecordDist("lockstep", prefix, "frame step", budgets.Select(b => b.StepMs).Order().ToArray(), "ms");
+                RecordDist("lockstep", prefix, "frame input", budgets.Select(b => b.InputMs).Order().ToArray(), "ms");
+                RecordDist("lockstep", prefix, "frame write", budgets.Select(b => b.WriteMs).Order().ToArray(), "ms");
+                RecordDist("lockstep", prefix, "frame settle", budgets.Select(b => b.SettleMs).Order().ToArray(), "ms");
+                Record("lockstep", $"{prefix} frames with spilled pump work", budgets.Count(b => b.Spilled > 0), "");
+                Record("lockstep", $"{prefix} frames with unsettled loops", budgets.Count(b => b.Unsettled > 0), "");
+                for (int r = 0; r < Enum.GetValues<PlayerUpdateRole>().Length; r++)
+                {
+                    int role = r;
+                    double avg = budgets.Average(b => b.RoleMs[role]);
+                    double peak = budgets.Max(b => b.RoleMs[role]);
+                    if (peak <= 0) continue;
+                    Record("lockstep", $"{prefix} loop {(PlayerUpdateRole)role} ms avg", avg, "ms");
+                    Record("lockstep", $"{prefix} loop {(PlayerUpdateRole)role} ms peak", peak, "ms");
+                }
+            }
+        }
+
+        void RecordDistribution(string prefix, string name, double[] sorted, string unit = "ms")
+        {
+            if (sorted.Length == 0) return;
+            RecordDist("lockstep", prefix, name, sorted, unit);
+        }
+
+        static void RecordDist(string scenario, string prefix, string name, double[] sorted, string unit)
+        {
+            if (sorted.Length == 0) return;
+            Record(scenario, $"{prefix} {name} p50", LockstepTrace.Percentile(sorted, .50), unit);
+            Record(scenario, $"{prefix} {name} p90", LockstepTrace.Percentile(sorted, .90), unit);
+            Record(scenario, $"{prefix} {name} p95", LockstepTrace.Percentile(sorted, .95), unit);
+            Record(scenario, $"{prefix} {name} p99", LockstepTrace.Percentile(sorted, .99), unit);
+            Record(scenario, $"{prefix} {name} p99.9", LockstepTrace.Percentile(sorted, .999), unit);
+            Record(scenario, $"{prefix} {name} max", sorted[^1], unit);
+        }
+
+        public void Dispose()
+        {
+            Program.Outgoing = null;
+            foreach (var sub in subscriptions) sub.Dispose();
+            reading.Dispose();
+            loadStop.Dispose();
+            wire.Dispose();
+        }
     }
 
     // The planner alone, single-threaded, over the same crowd: one decision pass per AI step (no sends).

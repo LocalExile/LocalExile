@@ -23,8 +23,13 @@ public static partial class Game
             RemoveReservationFighterLocked(player, fighter, AreaTime(player));
     }
 
-    static AuraCatalog.Aura? ReservationAura(Player player, string effect) =>
-        player.PlayerLife > 0 && !InTown(player) ? player.Auras.Values.FirstOrDefault(a => a.EffectId == effect) : null;
+    static AuraCatalog.Aura? ReservationAura(Player player, string effect)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || player.Auras.Count == 0) return null;
+        foreach (var aura in player.Auras.Values)
+            if (aura.EffectId == effect) return aura;
+        return null;
+    }
 
     static int ReservationStat(Player player, AuraCatalog.Aura aura, uint name) => name is var key
         ? SkillsFor(player).EffectStats(aura.Effect, aura.Level, aura.Quality).FirstOrDefault(p => p.Item1 == key).Item2 : 0;
@@ -71,7 +76,7 @@ public static partial class Game
 
     static void ReservationHitLocked(Player player, SpawnedMonster target)
     {
-        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
         {
             var playerStats = CharacterPlayerStats(player);
             if (RandomRolls.Chance(GolemStat(playerStats, Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy), 100, AreaRng(player)))

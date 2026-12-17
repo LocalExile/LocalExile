@@ -718,6 +718,14 @@ public static partial class Game
                 Count = 1, EndArea = new("Abyssal Walker death impact", walkerGeometry.Int("__col6") * effects.AreaScaleFactor),
             };
         }
+        bool venomGyre = nativeEffect == MercenaryVenomGyre;
+        if (venomGyre)
+            profile = profile with
+            {
+                Returns = SkillStat(Stat.ProjectilesReturn) != 0,
+                PierceAllOnReturn = SkillStat(Stat.ReturningProjectilesAlwaysPierce) != 0,
+                ReturnOvershoot = 0,
+            };
         if (pitSpear)
             profile = profile with { DirectDamage = true, LobbedEnemyContacts = true, StopOnEnemy = true, EndArea = null };
         if (fungoidImpact is { AreaRadius: > 0 })
@@ -782,7 +790,7 @@ public static partial class Game
         var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
             ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance) : null;
         var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
-            { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
+            { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || venomGyre ? owner : null,
                 ReturnPoint = spectralTrap ? origin : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
@@ -800,6 +808,9 @@ public static partial class Game
                         LancingSteelHits = steelHits,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         RemainingChainDamagePercent = SkillStat(Stat.CobraLashHitAndAilmentDamagePlusPctFinalForEachRemainingChain),
+                        HostileVenomGyre = venomGyre
+                            ? HostileVenomGyreCapture.From(player, nativeEffect, SkillStat, key => effects[key])
+                            : null,
                         OnEnd = chaoticBurst is not null ? chaoticBurst : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
@@ -1253,7 +1264,7 @@ public static partial class Game
             var damage = shot.Attack.Damage;
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
-            double multiplier = shot.LancingSteelHits is null ? contact.Multiplier : shot.ContactMultiplier(contact);
+            double multiplier = shot.ContactMultiplier(contact);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
@@ -1533,13 +1544,16 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public double PriorDistance { get; init; }
     public HashSet<uint>? CobraParticipants { get; init; }
     public int RemainingChainDamagePercent { get; init; }
+    internal Game.HostileVenomGyreCapture? HostileVenomGyre { get; init; }
     public int LightningArrowTargets { get; init; }
     public double LightningArrowRadius { get; init; }
     internal static double CloseRangeFactor(int penaltyPct, double distance) =>
         1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
 
     public double ContactMultiplier(ProjectileDamage contact) =>
-        ContactMultiplierAt(contact.Multiplier * Math.Max(0, 1 + RemainingChainDamagePercent * (double)contact.Projectile.ChainsRemaining / 100), PriorDistance + contact.Projectile.Distance)
+        ContactMultiplierAt(contact.Multiplier * Math.Max(0, 1 + RemainingChainDamagePercent * (double)contact.Projectile.ChainsRemaining / 100),
+            PriorDistance + contact.Projectile.Distance)
+        * (contact.Phase > 0 && HostileVenomGyre is { } venom ? venom.ReturnMore : 1)
         * (LancingSteelHits is { } steel && steel.Targets.Contains(contact.Target) ? steel.RepeatMultiplier : 1);
 
     public double ContactMultiplierAt(double baseMultiplier, double distance)

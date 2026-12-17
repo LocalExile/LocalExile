@@ -111,7 +111,11 @@ public sealed class KillOnslaught
 public static partial class Game
 {
     public static readonly Store<Player, KillOnslaught> KillOnslaughts = new();
-    public static KillOnslaught KillOnslaughtOf(Player player) => KillOnslaughts.GetValue(player, _ => new());
+    public static KillOnslaught KillOnslaughtOf(Player player)
+    {
+        if (KillOnslaughts.TryGetValue(player, out var onslaught)) return onslaught;
+        return KillOnslaughts.GetValue(player, static _ => new());
+    }
 
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)

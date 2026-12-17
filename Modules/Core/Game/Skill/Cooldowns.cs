@@ -94,6 +94,7 @@ public static partial class Game
             || !state.DeferUseRecovery(ticket.UseVersion, payment.StartedAt)) return;
         int key = CooldownKey(player, payment.Effect, payment.Skill);
         player.PaidChannel = payment with { DeferredCooldown = (key, ticket.UseVersion, state) };
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.PaidChannel);
         if (player.ProjectileRuntime is { Active: true } session)
             session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
@@ -224,7 +225,8 @@ public static partial class Game
         }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
-        if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
+        if (skills.EffectId(effect) == MadnessEffect
+            && SkillDynamic.RecordBool(SkillDynamicKey.MadnessActive, MadnessActiveLocked(player)))
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);

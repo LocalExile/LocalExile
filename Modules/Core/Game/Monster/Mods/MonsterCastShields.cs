@@ -16,7 +16,8 @@ public static partial class Game
         public HashSet<uint> Protected { get; } = [];
     }
 
-    static readonly RuleTable<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
+    static readonly Store<GameArea, Dictionary<uint, MonsterCastShield>> MonsterCastShields = new();
+    static volatile bool AnyMonsterCastShield;
 
     static bool InsideMonsterCastShield((int X, int Y) at, (int X, int Y) centre, int radius)
     {
@@ -36,6 +37,7 @@ public static partial class Game
     {
         if (!CanShareMonsterAura(source, friendly) || seconds <= 0 || radius <= 0) return;
         var shields = MonsterCastShields.GetValue(area, _ => []);
+        AnyMonsterCastShield = true;
         if (shields.TryGetValue(id, out var current) && ReferenceEquals(current.Source, source))
         {
             current.Until = now + seconds;
@@ -137,5 +139,18 @@ public static partial class Game
             }
             state.Spider = null;
         }
+        foreach (var (area, grounds) in MonsterConsecratedGrounds)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var ground in grounds)
+                    if (ground.Visual != 0)
+                        world.Delta.RemoveSharedObject(ground.Visual, InstanceProtocol.RemoveObject(ground.Visual));
+                grounds.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MonsterConsecratedGrounds.Clear();
     }
 }

@@ -73,9 +73,12 @@ public static partial class Game
         if (now < timers.FlaskReady) return;
         timers.FlaskReady = now + 3;
         int charges = mark.Stats.GetValueOrDefault(stat);
+        EnqueueAlchemistFlaskCharges(player, charges);
+    }
+
+    static void EnqueueAlchemistFlaskCharges(Player player, int charges) =>
         ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
             : GainFlaskCharges(player, (_, _) => charges, "Alchemist's Mark"));
-    }
 
     static void NonUniqueFlaskChargeOnHitLocked(Player player, SpawnedMonster target,
         IReadOnlyDictionary<uint, int>? playerStats, double now)
@@ -92,9 +95,12 @@ public static partial class Game
         }
         if (now < state.ReadyAt) return;
         state.ReadyAt = now + 1;
+        EnqueueNonUniqueFlaskCharges(player, charges);
+    }
+
+    static void EnqueueNonUniqueFlaskCharges(Player player, int charges) =>
         ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
             : GainFlaskCharges(player, (_, _) => charges, "non-unique hit"));
-    }
 
     static void MercenaryAlchemistGroundOnAilmentLocked(Player player, uint sourceId, DamageType type, double now,
         IReadOnlyDictionary<uint, int> victimStats)

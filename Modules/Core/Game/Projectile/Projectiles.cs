@@ -1967,6 +1967,8 @@ public static partial class Game
                 }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
+                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is HostileProjectileOffense { HostileVenomGyre: not null } hostileBlade)
+                    CatchHostileVenomGyre(p.Use, hostileBlade);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
                     LandUnearth(corpse, (x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.ParentId == 0
@@ -2474,6 +2476,26 @@ public static partial class Game
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
     // change, so the pump cannot read the replacement as past movement.
     public static IDisposable ProjectileMutation(Player player, bool advance = true, string? phase = null) => new ProjectileMutationScope(player, advance, phase);
+    // Allocation-free form for the hot per-victim loop; the public entry keeps returning IDisposable for mods.
+    internal static ProjectileMutationFastScope ProjectileMutationFast(Player player, bool advance = true) => new(player, advance);
+    internal ref struct ProjectileMutationFastScope
+    {
+        readonly System.Threading.Lock gate;
+        public ProjectileMutationFastScope(Player player, bool advance)
+        {
+            gate = LevelUpdatesFor(player).Gate;
+            gate.Enter();
+            try
+            {
+                player.Area.AssertOwner();
+                if (advance && !player.Paused && player.ProjectileRuntime is { Active: true } session)
+                    session.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))));
+                if (ChargeSessions.TryGetValue(player, out var charges)) charges.SettleDegeneration(ResourceEffectsTime(player));
+            }
+            catch { gate.Exit(); throw; }
+        }
+        public void Dispose() => gate.Exit();
+    }
     public static double ProjectileWorldTime(Player player) => player.ProjectileRuntime is { Active: true } session
         ? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond : AreaTime(player);
 

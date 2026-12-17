@@ -128,6 +128,14 @@ static partial class Game
 
     static int CurrentTraumaCount(Player player, double now) => CurrentTrauma(player, now)?.Expiries.Count ?? 0;
 
+    internal static double? TraumaNextExpiryAt(Player player, double now)
+    {
+        if (!TraumaStates.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area)
+            || state.Epoch != player.IncomingHitEpoch) return null;
+        ExpireTrauma(player, state, now);
+        return state.Expiries.TryPeek(out _, out double expires) && expires > now ? expires : null;
+    }
+
     static void AddTraumaStats(Player player, Dictionary<uint, int> stats)
     {
         if (!TraumaStates.TryGetValue(player, out _)) return;
@@ -140,6 +148,7 @@ static partial class Game
         if (!TraumaStates.TryGetValue(player, out var state)) return;
         TraumaStates.Remove(player);
         state.Expiries.Clear();
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.TraumaStacks);
         state.Area.Buffs.Clear(player.Id, TraumaBuffRow, player.Id);
         if (!PublishByFrame(player, PlayerStatChange.Sources)) PresentStats(player);
     }
@@ -167,6 +176,7 @@ static partial class Game
         int count = trauma.Expiries.Count;
         if (Own(Stat.LoseAllTraumaAtXTrauma) is int resetAt and > 0 && count >= resetAt)
             trauma.Expiries.Clear();
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.TraumaStacks);
         ShowTrauma(player, trauma, now);
         var session = scheduledSession ?? ProjectilesFor(player);
         session.Runtime.Schedule(ProjectileRuntime.Time(expiry), () =>
@@ -174,7 +184,7 @@ static partial class Game
             if (session.Active && player.IncomingHitEpoch == trauma.Epoch
                 && TraumaStates.TryGetValue(player, out var current) && ReferenceEquals(current, trauma))
             {
-                ExpireTrauma(trauma.Expiries, expiry);
+                ExpireTrauma(player, trauma, expiry);
                 ShowTrauma(player, trauma, expiry);
             }
         });
@@ -296,8 +306,15 @@ static partial class Game
     {
         if (!TraumaStates.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area)
             || state.Epoch != player.IncomingHitEpoch) return null;
-        ExpireTrauma(state.Expiries, now);
+        ExpireTrauma(player, state, now);
         return state;
+    }
+
+    static void ExpireTrauma(Player player, TraumaState state, double now)
+    {
+        int before = state.Expiries.Count;
+        ExpireTrauma(state.Expiries, now);
+        if (state.Expiries.Count != before) SkillDynamic.MarkChanged(player, SkillDynamicKey.TraumaStacks);
     }
 
     static void ExpireTrauma(PriorityQueue<double, double> expiries, double now)
