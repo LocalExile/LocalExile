@@ -20,7 +20,7 @@ public static class SkillArtBase
     /// <summary>A worn effect takes precedence over a contributed skill stat. Without a worn effect, a nonzero stat
     /// keeps its original meaning as a final index, except Holy Sweep where it remains an offset.
     /// Arc validates that index against its known range; Ground Slam and Sunder reject known missing art.
-    /// Zero bases retain the supplied value:
+    /// Zero bases without a known bound retain the supplied value:
     /// the named variant lists are not bounds on existing cosmetic and stat mappings. For positive bases,
     /// invalid offsets normally keep the skill's own art. An authored base outside its known range falls back to zero.
     /// Xoph Molten Shell and Tul Tornado retain their authored animated art with no offset and otherwise use the offset directly.</summary>
@@ -32,6 +32,8 @@ public static class SkillArtBase
 
     static bool IsSunder(string? id) => id is "Sunder" or "SunderAltX" or "SunderAltY" or "SunderRoyale";
 
+    static bool IsFirestorm(string? id) => id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
+
     // Blood lacks Ground Slam's ancestral impact and cluster rows. Sunder names 2–4 UNUSED.
     static bool Reserved(string? id, long art) => id switch
     {
@@ -40,30 +42,53 @@ public static class SkillArtBase
         _ => false,
     };
 
+    // A longer local names list cannot add slots to the shipped client. Firestorm also uses its lite list.
+    static (int Base, int Count) ShippedArt(string? id) => id switch
+    {
+        "GroundSlam" or "GroundSlamAltX" or "GroundSlamAltY" or "VaalGroundSlam" => (0, 11),
+        "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling" => (3, 10),
+        _ when IsFirestorm(id) => (30, 41),
+        "LeapSlam" or "LeapSlamAltX" or "LeapSlamAltY" or "LeapSlamHardMode" or "LeapSlamRoyale" => (19, 40),
+        _ when IsSunder(id) => (5, 7),
+        _ => default,
+    };
+
+    static int Fallback(string? id, int value)
+    {
+        int limit = ShippedArt(id).Count;
+        return Reserved(id, value) || limit > 0 && (value < 0 || value >= limit) ? 0 : value;
+    }
+
     static int? Resolve(SkillCatalog skills, int effectRow, int offset, bool proxy = false, bool contributed = false)
     {
         string? id = skills.EffectId(effectRow);
         bool sweep = id is "Sweep" or "SweepAltX" or "SweepAltY";
         bool arc = id is "Arc" or "ArcAltX" or "ArcAltY" or "VaalArc";
         bool sunder = IsSunder(id);
-        bool firestorm = id is "Firestorm" or "VaalFirestorm" or "FirestormAltX" or "FirestormAltY" or "FirestormRoyale";
-        bool iceSpear = id is "IceSpear" or "IceSpearAltX" or "IceSpearAltY" or "IceSpearRoyale" or "IceSpearGemling";
-        int own = skills.AuthoredArtVariation(effectRow) ?? id switch
-        {
-            _ when iceSpear => 3,
-            "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova" => 4,
-            "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX" => 1,
-            _ when sunder => 5,
-            _ when firestorm => 30,
-            _ => 0,
-        };
+        int? authored = skills.AuthoredArtVariation(effectRow);
+        // These actions have no shipped names list. Only the known skin offsets are supported.
+        if (id is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova")
+            return contributed ? (offset is 1 or 2 or 4 or 5 or 6 ? offset : 4)
+                : (authored is null or 4 && offset is -3 or -2 or 1 or 2 ? 4 + offset : 4);
+        if (id is "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX")
+            return contributed ? (offset is 1 or 2 ? offset : 1)
+                : (authored is null or 1 && offset == 1 ? 2 : 1);
+        var shipped = ShippedArt(id);
+        int own = authored ?? shipped.Base;
         // The animated slots contain these authored variants even though the names lists omit them.
         if (id == "GraftSkillXophMoltenShell" && own == 8 || id == "GraftSkillTulTornado" && own == 2)
             return proxy ? null : offset == 0 ? own : offset;
         int? count = skills.ArtVariantCount(effectRow);
         if (Reserved(id, own)) own = sunder && (count is null or > 5) ? 5 : 0;
-        // The shipped ice_spear list has ten slots, with the player base at 3.
-        if (iceSpear && count is null && own >= 10) own = 3;
+        if (shipped.Count > 0)
+        {
+            if (own == 0) return proxy ? null : Fallback(id, offset);
+            if (count is null && IsFirestorm(id))
+                return shipped.Base;
+            if (own >= shipped.Count) return proxy ? null : shipped.Base;
+            if (count is null || count > shipped.Count) count = shipped.Count;
+            if (count <= own) return own;
+        }
         // Keep the shipped safe ranges if the local index is cut short or the base is missing.
         if (sweep)
         {
@@ -72,7 +97,7 @@ public static class SkillArtBase
         }
         else if (arc)
         {
-            if (count is null or < 14) count = 14;
+            count = 14;
             if (own <= 0 || own >= count) own = 10;
             if (contributed) return offset >= 0 && offset < count ? offset : own;
         }
@@ -81,23 +106,8 @@ public static class SkillArtBase
             // simple_nova_spell names only Default; its animated slot actually supplies 0–2.
             return own is 1 or 2 ? own : id == "BitingBraidNova" ? 2 : 1;
         }
-        else if (own == 30 && count <= 30 && firestorm)
-            count = null;
         if (count is null)
-        {
-            // These actions have no SkillArtVariations row. Only the shipped bases and skin offsets are known.
-            return id switch
-            {
-                "IceNova" or "IceNovaAltX" or "IceNovaAltY" or "IceNovaTriggered" or "IceNovaRoyale" or "VaalIceNova" =>
-                    contributed ? (offset is 1 or 2 or 4 or 5 or 6 ? offset : 4)
-                        : (own == 4 && offset is -3 or -2 or 1 or 2 ? 4 + offset : 4),
-                "Stormbind" or "StormbindAltX" or "StormbindAltY" or "RuneBlast" or "RuneBlastAltX" =>
-                    contributed ? (offset is 1 or 2 ? offset : 1)
-                        : (own == 1 && offset == 1 ? 2 : 1),
-                _ when firestorm && own > 0 => proxy ? null : 30,
-                _ => proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own,
-            };
-        }
+            return proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own;
         if (own == 0) return proxy ? null : Reserved(id, offset) ? 0 : offset;
         if (contributed && !sweep)
         {
@@ -118,7 +128,7 @@ public static class SkillArtBase
     public static int ProxyVariation(SkillCatalog skills, int effectRow, int resolved, int original)
     {
         if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0)
-            return Reserved(skills.EffectId(effectRow), original) ? 0 : original;
+            return Fallback(skills.EffectId(effectRow), original);
         // Check the candidate through the same range and sparse-slot rules used for a worn offset.
         return resolved >= 0 && Resolve(skills, effectRow, resolved - own, proxy: true) == resolved ? resolved : own;
     }
