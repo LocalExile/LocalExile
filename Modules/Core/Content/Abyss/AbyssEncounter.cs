@@ -107,6 +107,7 @@ public sealed partial class AbyssEncounter
         [JsonIgnore] internal readonly ConcurrentQueue<HostKill> HostKills = new();
         public bool Final = true;
         public uint Crystal, DepthEntrance;
+        public bool CrystalShattered;
         [JsonIgnore] public bool DepthGatePublished;
         public ulong DepthInstance;
         public string DepthArea = "AbyssLeagueBoss";
@@ -469,14 +470,19 @@ public sealed partial class AbyssEncounter
     {
         if (!Current(player)) return;
         await EnterDepthReturn(player);
-        foreach (var state in AllOf(player))
+        var pits = AllOf(player);
+        foreach (var state in pits)
         {
         await state.Gate.WaitAsync();
         try
         {
             await Sync(player, state);
             if (state.DepthEntrance != 0) await ShowDepthEntrance(player, state);
-            if (state.Crystal != 0 && !player.Area.Objects.Has(state.Crystal)) await AbyssScarabs.ShowCrystal(player, state.Crystal, state.PitCell);
+            if (state.Crystal != 0)
+            {
+                if (!player.Area.Objects.Has(state.Crystal))
+                    await AbyssScarabs.ShowCrystal(player, state.Crystal, state.PitCell, state.CrystalShattered);
+            }
         }
         finally { state.Gate.Release(); }
         }
@@ -1220,8 +1226,18 @@ public sealed partial class AbyssEncounter
         && (state.Final || state.Plan.Chest == AbyssTables.LesserScarabChest
             || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
 
-    static async Task Success(Player player, State state)
+    async Task ShatterCrystal(Player player, State pit)
     {
+        await AbyssScarabs.ShatterCrystal(player, pit.Crystal, pit.PitCell);
+        pit.CrystalShattered = true;
+        Save(player, pit);
+    }
+
+    async Task Success(Player player, State state)
+    {
+        if (state.Final)
+            foreach (var pit in AllOf(player))
+                if (pit.Crystal != 0 && !pit.CrystalShattered) await ShatterCrystal(player, pit);
         if (!state.Final && !HasTrove(state))
         {
             state.PitState = AbyssTables.PitDoneState;
