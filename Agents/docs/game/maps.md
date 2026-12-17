@@ -225,6 +225,8 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
   Its label shows the owner's saved price and remaining reopens after each payment, even when a guest enters first.
   The first of five opens costs 250 Gold. Each subsequent open costs 6 to 12 times as much as the last.
   Rewards include Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem.
+  A Vaal Orb corrupts the box, so its rewards can drop corrupted. A Divine Orb breaks its price (`???`): no Gold opens
+  it then, Lockpick still does. Both last for the instance (estimated for the Divine Orb).
   Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
   on failure. A success (estimated 50% chance) draws once from the paid reward pool.
 - Manor Foyer offers the owner one gold purchase through Cadiro's native panel. Closing it keeps the same offer.
