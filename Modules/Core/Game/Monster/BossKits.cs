@@ -227,7 +227,7 @@ public static class BossKits
             || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills unless it has a scripted travel action.
-            || (catalog.IsMovement(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
+            || (catalog.IsMovement(effect) && !IsMercenaryArrowClone(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
                 && !TowerLevitation(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && effect != MercenarySmite && !(auraAttacks && catalog.IsAttack(effect))) return false;
@@ -239,7 +239,7 @@ public static class BossKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (hydraTeleport) return true;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
-        if (MonsterSkills.IsFleshrendRaise(effect)) return true;
+        if (MonsterSkills.IsFleshrendRaise(effect) || IsMercenaryArrowClone(effect)) return true;
         if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect)
             || TowerProjectiles(variety, effect) || TowerWallHook(variety, effect) || TowerLevitation(variety, effect)
             || variety.Row == TowerPair.Bazur && effect == 6710
@@ -967,6 +967,8 @@ public static class BossKits
                 continue;
             }
             var built = AttackFor(player, variety, level, effect, id);
+            // Clone arrows spawn their archer at impact, after the projectile chooses the landing cell.
+            if (IsMercenaryArrowClone(effect)) built = built with { Summon = null };
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default
             // attack makes of it (Vickas Giantbone's Ethereal Knives totem).
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
@@ -1776,7 +1778,13 @@ public static class BossKits
             return attack with { Ranged = true, Damage = damage, Projectile = vaalShot, Ground = null,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, vaalShot) };
         }
-        if (effect == AntalieIceShot && catalog.Projectile("Metadata/Projectiles/IceArrow") is { } iceArrow)
+        if (IsMercenaryArrowClone(effect) && catalog.Projectile(OrdinaryRangedAttack.Arrow) is { } cloneArrow)
+            return attack with
+            {
+                Ranged = true, Damage = DamagePacket.Empty, Range = Math.Max(45, attack.Range),
+                Projectile = new(cloneArrow.Id, cloneArrow.Speed, Lobbed: true, 1),
+            };
+        if (IsHostileIceShot(effect) && catalog.Projectile("Metadata/Projectiles/IceArrow") is { } iceArrow)
         {
             var iceShot = new SkillCatalog.MonsterProjectileInfo(iceArrow.Id, iceArrow.Speed, false,
                 catalog.ProjectileContactCells(iceArrow.Id) ?? 1)

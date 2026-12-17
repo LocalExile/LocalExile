@@ -104,6 +104,8 @@ public static partial class Game
                 : player.Companion is { } comp && comp.EntityId == targetId && CompanionAliveInArea(player, comp)
                     ? comp.Monster.Walk.Position(now) : player.Walk.Position(now)
             : player.Walk.Position(now)));
+        if (a.Effect is int cloneEffect && IsMercenaryArrowClone(cloneEffect))
+            return MercenaryCloneArrowFlight(session, id, m, a, projectile, cloneEffect, from, aim, action, sequence);
         // A barrage follow-up aimed at where its target stands now turns the monster to it through the session outbox.
         if (TurnToShot && turn && orderedAim is null && releasedFrom is null && (aim - from).Length >= 1)
             session.World(id, GameServer.Core.Protocol.Instance.InstanceProtocol.Orientation(id,

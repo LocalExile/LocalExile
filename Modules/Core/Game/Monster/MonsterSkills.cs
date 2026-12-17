@@ -109,6 +109,9 @@ public static partial class MonsterSkills
             return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
+        if (IsMercenaryArrowClone(effect)) return null;
+        if (effect == MercenaryCallOfSteel) return MonsterSkillShape.Self;
+        if (effect is MercenarySpiderAspect or MercenaryFrostShield) return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (effect is 6193 or 6824) return MonsterSkillShape.Self;

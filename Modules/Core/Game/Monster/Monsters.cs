@@ -3129,7 +3129,7 @@ public static partial class Game
             summonAim = parasiteTree ?? playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (sharedContact || RetainsMonsterProjectileAim(SkillsFor(player), a))
+            if (sharedContact || IsMercenaryArrowClone(a.Effect) || RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -3363,6 +3363,15 @@ public static partial class Game
         if (rayTotem)
         {
             await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
+            return false;
+        }
+        if (IsMercenaryArrowClone(a.Effect) && a.Projectile is { } cloneArrow)
+        {
+            double delay = .4 * seconds;
+            double release = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
+            LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
+            return false;
+        }
         if (a.Effect == MercenaryBladefallEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
