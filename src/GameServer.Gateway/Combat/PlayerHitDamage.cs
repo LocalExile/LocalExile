@@ -236,7 +236,8 @@ public static class PlayerHitDamage
                         [range.Min, range.Max, additional.MaximumMore.Percent]);
                 range = range with { Max = max };
             }
-            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0);
+            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0,
+                (path.History & DamageTypeHistory.Elemental) != 0);
         }
         bool hasFinalOverrides = Quantities.HasOverrides;
         double FinalMoreFactor(int pct)

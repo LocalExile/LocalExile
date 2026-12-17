@@ -571,6 +571,8 @@ public static partial class Game
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));
         }
+        else if (IsBrandsurgeEffect(effect))
+            await ReleaseBrandsurge(player, id, gem, aim, current);
         else if (TriggerBrandSpell(player, gem.Effect))
             await ResolveCastBrand(player, id, skill, aim, recoveryGeneration: null, current);
     }

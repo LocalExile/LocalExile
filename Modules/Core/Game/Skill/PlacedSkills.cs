@@ -1577,6 +1577,7 @@ public static partial class Game
             || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
         bool storm = IsStormCall(effect) || IsFallingStorm(player, placed.Effect);
         bool brand = TriggerBrandSpell(player, placed.Effect);
+        bool brandsurge = IsBrandsurgeEffect(effect);
         bool frostBomb = FrostBombEffect(effect);
         bool stormOrb = OrbOfStormsEffect(effect);
         bool voidSphere = VoidSphereEffect(effect);
@@ -1618,7 +1619,7 @@ public static partial class Game
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand
+            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand || brandsurge
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall
@@ -1842,6 +1843,12 @@ public static partial class Game
                 session.SchedulePlacedDetonateDead(new(placed, releaseMore), Current);
             else if (volatileDead)
                 session.SchedulePlacedVolatileDead(new(placed, releaseMore), Current);
+            else if (brandsurge)
+            {
+                if (Current())
+                    ApplyBrandsurgeLocked(player, placed.Skill, AreaGem(gem) ?? gem, placed.At, placed.Id, aim, now,
+                        bytes, new(placed, releaseMore));
+            }
             else if (brand)
                 ResolveCastBrandLocked(player, placed.Skill, payload.Effect, placed.At, recoveryGeneration: null,
                     Current, bytes, new(placed, releaseMore), AreaGem(gem));
@@ -2002,7 +2009,7 @@ public static partial class Game
         // These releases require their current linked source; stale placements must not deal generic area damage.
         if (!currentSkill || (placed.Source is { } gemLifetime && !player.GemSourceLifetimes.IsCurrent(gemLifetime))) return;
         if (arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance
-            || manabond || zone || darkBargain || cremation || affliction || flameSurge)
+            || manabond || brandsurge || zone || darkBargain || cremation || affliction || flameSurge)
             return;
         // A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down as the player's own does, around the nearest
         // enemy within 60 cells or on the trap or mine itself, instead of one area hit with nothing drawn.
@@ -2599,11 +2606,12 @@ public static partial class Game
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
                         ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;
+                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
                     bool enemyForCharges = placed.Mine
                         ? GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) == 0
                             && player.Area.MonstersNear(releasePlaced.At, 60).Any(m => ArcProxyTarget(player, m.Key, m.Value)
                                 && Dist(m.Value.Walk.Position(now), releasePlaced.At) <= 60)
-                        : nearby;
+                        : triggeredByEnemy;
                     // Scheduling, an unarmed mine, a retired placement and a Skitterbot's detonation are not a
                     // player detonation. Record only this accepted player-chain trigger, even without a hit target.
                     bool chainDetonation = placed.Mine && !skitter;
@@ -2636,7 +2644,6 @@ public static partial class Game
                             }
                     }
                     var ownerStats = placed.Mine ? null : PlayerStatValues(player);
-                    bool triggeredByEnemy = nearby && !skitter && !chainTriggered && !expired;
                     if (triggeredByEnemy && ownerStats is not null)
                     {
                         if (ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0

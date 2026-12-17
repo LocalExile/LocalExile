@@ -53,7 +53,7 @@ public static partial class Game
                     int radius = SkillRadius(Player, VaalBlightWaveRadii[wave], own, spell: true, source.Effect, caster);
                     if (radius <= 0) continue;
                     int waveRadius = radius;
-                    var cast = new BlightCast(Player, dps, maximum, Spreads: false);
+                    var cast = new BlightCast(Player, dps, maximum, Spreads: false, ShieldedEnemyChaosMore(key => Own(key) + Caster(key)));
                     long due = first + ProjectileRuntime.Time(wave * VaalBlightWaveGap);
                     ScheduleContact(due, WavesCurrent,
                         () => ReleaseVaalBlightWave(origin, waveRadius, cast, duration, hinder, slow, chaosTaken, regeneration, hindered, Get));
@@ -78,7 +78,7 @@ public static partial class Game
                 var state = BlightOn(Player.Area, id, monster, now);
                 state.Accrue(monster, now);
                 double rate = Math.Max(.25, monster.RecipientDebuffRate);
-                state.Add(new(cast, now + duration / rate));
+                state.Add(new(cast, now + duration / rate), monster);
                 if (hinder > 0 && slow > 0 && hindered.Add(monster)
                     && monster.Effects[Stat.ImmuneToHinder] == 0 && monster.Effects[Stat.YouCannotBeHindered] == 0)
                 {

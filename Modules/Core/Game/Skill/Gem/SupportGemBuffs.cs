@@ -75,7 +75,8 @@ public static partial class Game
             {
                 var caster = CharacterPlayerStats(player);
                 return SkillDurationModifiers.Seconds((int)Math.Round(seconds * 1000),
-                    caster.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
+                    caster.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff)
+                / RecipientEffectTime.Rate(1, caster.GetValueOrDefault);
             });
             if (Lifetap.Supported(own)) PresentLifeSpent(player, player.Id, player.Lifetap.Spent);
             if (prior != player.Lifetap.Until) MarkPlayerStats(player, PlayerStatStep.Recovery);

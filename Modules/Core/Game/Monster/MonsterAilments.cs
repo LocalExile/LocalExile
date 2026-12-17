@@ -1177,9 +1177,9 @@ public static partial class Game
                 UniqueEffectsOnHit(player, m, playerStats, chance, critical, now, random);
         }
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
+        if (playerHit && playerAilmentOwned) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         if (playerHit)
         {
-            RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
             if (m.Hostile)
                 for (int i = 0; i < alternate.Count; i++)
                     player.RecentEvents.Record(alternate[i].A.Kind switch
@@ -1270,7 +1270,7 @@ public static partial class Game
                     m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
                 if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
-                player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+                if (ownHit ?? playerHit) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
                 if (newlyShattered && owned && m.Hostile
                     && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
                     CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
@@ -1284,6 +1284,8 @@ public static partial class Game
             && player.FlaskEffects.CategoriesAt(now).Life)
             AddMonsterVineLocked(MonsterVines, m, now, vineLimit);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
+        if (!secondaryHit && !spell && (defaultWeaponAttack || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)))
+            chanceToTaunt += (long)Player(Stat.AttacksChanceToTauntOnHitPct) + Skill(Stat.AttacksChanceToTauntOnHitPct);
         if (projectileDamage)
             chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable

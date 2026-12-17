@@ -64,7 +64,7 @@ public static partial class Game
         if (!session.Active) return;
         double now = Math.Max(at, ProjectileWorldTime(player));
         int key = CooldownKey(player, child.Effect, child.Id);
-        var state = CooldownStateLocked(player, key, cooldown, now);
+        var state = new TriggeredCooldownUse(player, child.Effect, child.Id, CooldownStateLocked(player, key, cooldown, now));
         if (!state.Ready || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
         var spell = SupportedSkill(player, child.Id);

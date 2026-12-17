@@ -118,6 +118,8 @@ public sealed class SummonedMinions
         Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease)
     {
         public bool AlsoAffectsOwner { get; init; }
+        public double OwnerUntil { get; init; } = Until;
+        public bool OwnerExpired, MinionsExpired;
     }
     public readonly List<Offering> Offerings = [];
     public Dictionary<uint, int> PlayerOfferingStats = [];
