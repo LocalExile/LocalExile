@@ -2627,7 +2627,7 @@ public static partial class Game
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
-        return dps * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
+        return dps
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)), lifetap: false);
@@ -3423,9 +3423,4 @@ public static partial class Game
         if (player.PeerTemplate is { WashedUp: true })
             CharacterSaves.ChangeTutorial(CharacterName(player), tutorial => tutorial with { WakeUpShown = true });
     }
-    static double SummonedTotemDamageMore(Func<uint, int> get) =>
-        get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0
-            ? Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100d)
-            : 1;
-
 }

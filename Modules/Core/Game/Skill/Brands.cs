@@ -1898,8 +1898,6 @@ public static partial class Game
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         int inspirationMore = gem.Stats.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
         more *= 1 + Math.Max(0, inspirationMore) * (double)player.SupportGems.InspirationCharges / 100;
-        if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
-            more *= Math.Max(0, 1 + berserkerMore / 100.0);
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)

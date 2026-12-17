@@ -27,6 +27,7 @@ public static partial class Game
         Stat.SupportEfficacySpellDamagePlusPctFinal,
         Stat.SupportEfficacyDamageOverTimePlusPctFinal,
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal,
+        Stat.SupportStormBarrierDamagePlusPctFinal,
     ];
 
     static bool IsSearingBond(Player player, int effect) =>
