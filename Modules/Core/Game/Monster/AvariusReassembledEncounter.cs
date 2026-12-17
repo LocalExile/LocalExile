@@ -120,8 +120,8 @@ internal sealed class AvariusReassembledEncounter : IEncounter
 
         (int X, int Y) arenaCenter;
         uint bossId;
-        bool initialized, inStatuePhase, cleaned, stopped;
-        double nextSpecial, nextBulletHell;
+        bool initialized, inStatuePhase, cleaned, stopped, bossSeen;
+        double nextSpecial, nextBulletHell, statuePhaseEndsAt;
         int rotation;
         BulletHellNova? activeNova;
 
@@ -149,7 +149,12 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             await StepDelayedAttacks(runner, now);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == AvariusWickerman);
-            if (entry.Value is not { } boss) return;
+            if (entry.Value is not { } boss)
+            {
+                if (bossSeen && !cleaned) await Cleanup(runner);
+                return;
+            }
+            bossSeen = true;
             bool rebound = bossId != entry.Key;
             bossId = entry.Key;
 
@@ -163,6 +168,7 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             SyncSavedPhases(runner.Instance, boss, PhaseKey, PhaseThresholds);
             var phases = boss.LifePhases!;
             var pos = boss.Walk.Position(now);
+            await EnsureBossBar(runner, bossId, boss);
 
             if (!initialized || rebound)
             {
@@ -177,19 +183,29 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 {
                     if (!phases.Active) phases.Begin(0, 1);
                     SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+                    if (statuePhaseEndsAt == 0) statuePhaseEndsAt = now + 60.0;
                     if (!activeGuardians.Any(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g)))
                         await SpawnGuardianPair(runner, bossId, boss.Level, Math.Min(1, phases.Completed), now);
                 }
                 Console.WriteLine($"[gateway] Avarius, Reassembled controller synced for 0x{bossId:x} (statue phases done={phases.Completed}/2)");
             }
 
-            // Active invulnerable statue phase: wait until both animated corrupted guardians are defeated.
+            // Active invulnerable statue phase: wait until both animated corrupted guardians are defeated, with a
+            // watchdog so stuck/unreachable guardians cannot hold the boss invulnerable forever.
             if (inStatuePhase || phases.Active)
             {
+                if (statuePhaseEndsAt == 0) statuePhaseEndsAt = now + 60.0;
                 bool guardiansAlive = activeGuardians.Any(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g));
-                if (guardiansAlive) return;
+                if (guardiansAlive && now < statuePhaseEndsAt) return;
+                if (guardiansAlive)
+                {
+                    await RetireMonsters(runner, activeGuardians
+                        .Where(gid => runner.Area.Monsters.TryGetValue(gid, out var g) && Alive(g)).ToArray());
+                    Console.WriteLine("[gateway] Avarius, Reassembled: corrupted guardian timeout; clearing statue phase");
+                }
 
                 inStatuePhase = false;
+                statuePhaseEndsAt = 0;
                 activeGuardians.Clear();
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
                 MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
@@ -203,19 +219,14 @@ internal sealed class AvariusReassembledEncounter : IEncounter
             if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null) return;
+            // Active bullet-hell nova updates before the target gate.
+            await StepBulletHell(runner, now);
 
-            await EnsureBossBar(runner, bossId, boss);
-            boss.Target = target;
-            boss.Aggro = true;
-            boss.EntranceGrace = false;
-            MarkStarted(runner.Instance, PhaseKey);
-
-            // Trigger [66, 33] statue phases.
+            // Trigger [66, 33] statue phases before the target gate.
             if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
             {
                 inStatuePhase = true;
+                statuePhaseEndsAt = now + 60.0;
                 activeNova = null;
                 attacks.Clear();
                 SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
@@ -226,7 +237,12 @@ internal sealed class AvariusReassembledEncounter : IEncounter
                 return;
             }
 
-            await StepBulletHell(runner, now);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
+            boss.Aggro = true;
+            boss.EntranceGrace = false;
+            MarkStarted(runner.Instance, PhaseKey);
 
             if (activeNova is not null || now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
                 return;

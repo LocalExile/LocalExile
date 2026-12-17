@@ -48,7 +48,7 @@ public sealed partial class RyslathaEncounter : IEncounter
     public async Task Step(Player runner, double now)
     {
         if (!Current(runner)) return;
-        fight ??= HasBoss(runner) ? new Fight(this) : null;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
         if (fight is null) return;
         await fight.Step(runner, now);
     }
@@ -89,8 +89,11 @@ public sealed partial class RyslathaEncounter : IEncounter
     sealed record ChaosPool((int X, int Y) At, double Ends, double Radius);
     sealed record VolatileEgg(uint Id, (int X, int Y) At, double DetonateAt);
 
-    sealed class Fight(RyslathaEncounter encounter)
+    sealed class Fight
     {
+        readonly RyslathaEncounter encounter;
+        readonly GameArea area;
+        readonly InstanceWorld world;
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ChaosPool> pools = [];
@@ -99,11 +102,27 @@ public sealed partial class RyslathaEncounter : IEncounter
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
         uint bossId;
-        bool initialized, cleaned;
+        bool initialized, cleaned, bossSeen;
         bool Stopped;
         double nextChaseAt, nextSlideAt, nextEggAt, nextBreathAt;
 
-        public void StopAndClear() => Stopped = true;
+        public Fight(RyslathaEncounter encounter, Player owner)
+        {
+            this.encounter = encounter;
+            area = owner.Area;
+            world = owner.Instance.World;
+        }
+
+        public void StopAndClear()
+        {
+            Stopped = true;
+            RetireMonsters(area, world, eggs.Select(e => e.Id));
+            eggs.Clear();
+            if (effects.Count > 0) ArenaHazards.RetireObjects(area, [.. effects.Select(f => f.Id)]);
+            effects.Clear();
+            hits.Clear();
+            pools.Clear();
+        }
 
         public async Task Step(Player runner, double now)
         {
@@ -113,21 +132,19 @@ public sealed partial class RyslathaEncounter : IEncounter
             pools.RemoveAll(p => now >= p.Ends);
 
             var bossEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Boss);
-            if (bossEntry.Value is null) return;
+            if (bossEntry.Value is null)
+            {
+                // The boss body can be shattered/removed before Cleanup runs.
+                if (bossSeen && !cleaned) await Cleanup(runner);
+                return;
+            }
+            bossSeen = true;
             var boss = bossEntry.Value;
             bossId = bossEntry.Key;
 
             if (!Alive(boss))
             {
                 if (!cleaned) await Cleanup(runner);
-                return;
-            }
-
-            var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
-            if (target is null)
-            {
-                encounter.ResetExposures();
                 return;
             }
 
@@ -144,12 +161,16 @@ public sealed partial class RyslathaEncounter : IEncounter
             }
             else
             {
-                boss.Target = target;
                 await EnsureBossBar(runner, bossId, boss);
             }
 
             await StepEggs(runner, boss, now);
             await StepChaosGround(runner, boss, now);
+
+            var pos = boss.Walk.Position(now);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
 
             if (!CanAct(boss, now)) return;
 

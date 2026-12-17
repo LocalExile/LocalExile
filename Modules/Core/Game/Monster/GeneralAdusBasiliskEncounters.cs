@@ -366,7 +366,11 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
         async Task StepAdus(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == GeneralAdus);
-            if (entry.Value is not { } boss) return;
+            if (entry.Value is not { } boss)
+            {
+                if (adusId != 0 && !adusCleaned) await CleanupAdus(runner);
+                return;
+            }
             uint bossId = entry.Key;
             adusId = bossId;
 
@@ -380,17 +384,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
 
             if (!Alive(boss))
             {
-                if (!adusCleaned)
-                {
-                    adusCleaned = true;
-                    adusGatesLocked = false;
-                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
-                    boss.RemoveTemporaryStats("adus_supercharged");
-                    runner.Area.Buffs.Clear(bossId, SuperchargedBuff, bossId);
-                    bursts.Clear();
-                    await ClearAllEffects(runner, effects);
-                    Console.WriteLine("[gateway] General Adus defeated; Refinery gates unlocked and conduits cleared");
-                }
+                if (!adusCleaned) await CleanupAdus(runner);
                 return;
             }
 
@@ -401,29 +395,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             var pos = boss.Walk.Position(now);
             adusHomePos ??= pos;
             var arenaPos = adusHomePos.Value;
-            var target = NearestArenaTarget(runner, pos, arenaPos, Gates, now,
-                maxRange: adusGatesLocked ? 160 : 110, awakeId: bossId);
-            if (target is null)
-            {
-                if (adusGatesLocked)
-                {
-                    adusGatesLocked = false;
-                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
-                }
-                return;
-            }
-
-            if (!adusGatesLocked)
-            {
-                adusGatesLocked = true;
-                foreach (var g in Gates) await SetGateLocked(runner, g, true);
-            }
-
             await EnsureBossBar(runner, bossId, boss);
-            boss.Target = target;
-            boss.Aggro = true;
-            boss.EntranceGrace = false;
-            MarkStarted(runner.Instance, "GeneralAdus");
 
             if (!adusInitialized)
             {
@@ -463,6 +435,32 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
                     bursts.Add(new(now + 1.4, boss.ActionGeneration, bossId, boss, shockAtk, cSpot, 11, ShockNovaArt));
                 }
             }
+
+            var target = NearestArenaTarget(runner, pos, arenaPos, Gates, now,
+                maxRange: adusGatesLocked ? 160 : 110, awakeId: bossId)
+                // Gate geometry can be missing or fail the projection; fall back to a proximity target near the arena.
+                ?? NearestArenaTarget(runner, pos, arenaPos, [], now,
+                    maxRange: adusGatesLocked ? 160 : 110, awakeId: bossId);
+            if (target is null)
+            {
+                if (adusGatesLocked)
+                {
+                    adusGatesLocked = false;
+                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
+                }
+                return;
+            }
+
+            if (!adusGatesLocked)
+            {
+                adusGatesLocked = true;
+                foreach (var g in Gates) await SetGateLocked(runner, g, true);
+            }
+
+            boss.Target = target;
+            boss.Aggro = true;
+            boss.EntranceGrace = false;
+            MarkStarted(runner.Instance, "GeneralAdus");
 
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
@@ -513,6 +511,22 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             }
         }
 
+        async Task CleanupAdus(Player runner)
+        {
+            adusCleaned = true;
+            adusGatesLocked = false;
+            foreach (var g in Gates) await SetGateLocked(runner, g, false);
+            if (adusId != 0 && gameArea.Monsters.TryGetValue(adusId, out var adus))
+            {
+                adus.RemoveTemporaryStats("adus_supercharged");
+                adus.RebuildStats();
+                gameArea.Buffs.Clear(adusId, SuperchargedBuff, adusId);
+            }
+            bursts.Clear();
+            await ClearAllEffects(runner, effects);
+            Console.WriteLine("[gateway] General Adus defeated; Refinery gates unlocked and conduits cleared");
+        }
+
         // ---- The Basilisk (2_9_6 Boiling Lake) ----
 
         async Task StepBasilisk(Player runner, double now)
@@ -522,26 +536,17 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             await StepFlameBreath(runner, now);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Basilisk);
-            if (entry.Value is not { } boss) return;
+            if (entry.Value is not { } boss)
+            {
+                if (basiliskId != 0 && !basiliskCleaned) await CleanupBasilisk(runner);
+                return;
+            }
             uint bossId = entry.Key;
             basiliskId = bossId;
 
             if (!Alive(boss))
             {
-                if (!basiliskCleaned)
-                {
-                    basiliskCleaned = true;
-                    activeBreath = null;
-                    gazes.Clear();
-                    acidPools.Clear();
-                    bursts.Clear();
-                    await RetireMonsters(runner, adds);
-                    adds.Clear();
-                    foreach (var p in ActivePlayers(runner))
-                        await ReleasePlayerDebuffs(p);
-                    await ClearAllEffects(runner, effects);
-                    Console.WriteLine("[gateway] The Basilisk defeated; acid pools and petrified guards cleared");
-                }
+                if (!basiliskCleaned) await CleanupBasilisk(runner);
                 return;
             }
 
@@ -549,14 +554,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             SyncSavedPhases(runner.Instance, boss, "Basilisk", [70, 35]);
             var phases = boss.LifePhases!;
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
-            if (target is null) return;
-
             await EnsureBossBar(runner, bossId, boss);
-            boss.Target = target;
-            boss.Aggro = true;
-            boss.EntranceGrace = false;
-            MarkStarted(runner.Instance, "Basilisk");
 
             if (!basiliskInitialized)
             {
@@ -566,7 +564,7 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
                 nextSpitAt = now + 3.0;
             }
 
-            // Awaken petrified bandit guards at 70% and 35% HP.
+            // Awaken petrified bandit guards at 70% and 35% HP even if the target is out of range.
             if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
             {
                 int idx = phases.Completed;
@@ -576,6 +574,14 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             }
 
             await StepAcidPools(runner, bossId, boss, now);
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            if (target is null) return;
+
+            boss.Target = target;
+            boss.Aggro = true;
+            boss.EntranceGrace = false;
+            MarkStarted(runner.Instance, "Basilisk");
 
             if (activeBreath is not null || now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
                 return;
@@ -634,6 +640,21 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
             {
                 await Chase(runner, bossId, boss, aim, now, "Basilisk");
             }
+        }
+
+        async Task CleanupBasilisk(Player runner)
+        {
+            basiliskCleaned = true;
+            activeBreath = null;
+            gazes.Clear();
+            acidPools.Clear();
+            bursts.Clear();
+            await RetireMonsters(runner, adds);
+            adds.Clear();
+            foreach (var p in ActivePlayers(runner))
+                await ReleasePlayerDebuffs(p);
+            await ClearAllEffects(runner, effects);
+            Console.WriteLine("[gateway] The Basilisk defeated; acid pools and petrified guards cleared");
         }
 
         async Task AwakenPetrifiedGuards(Player runner, uint bossId, byte level, (int X, int Y) center, double now)

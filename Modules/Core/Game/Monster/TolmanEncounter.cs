@@ -37,6 +37,15 @@ internal sealed class TolmanEncounter : IEncounter
     const string KilledFlag = "a8q6-KilledBoss";
     const string PhaseKey = "TolmanResurrection";
 
+    // Verified GrantedEffects rows in client.db: Melee[406] is on ZombieBossTolman_[1226];
+    // the special rows come from the TolmanDelayedBlastDaemon/TolmanDesecrateDaemon/TolmanDetonateDeadDaemon
+    // varieties and are bound onto the awakened boss so the client receives native casts.
+    const int MeleeEffect = 406;
+    const int DelayedBlastEffect = 2730;   // TolmanDelayedBlast
+    const int DesecrateEffect = 3280;      // TolmanDesecrate
+    const int CreepingFireEffect = 5988;   // TolmanCorpseExplode
+    static readonly int[] BossEffects = [MeleeEffect, DelayedBlastEffect, DesecrateEffect, CreepingFireEffect];
+
     const string DesecrateArt = "Metadata/Effects/Spells/desecrate/center.ao";
     const string CorpseBlastArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
     const string ChaosBlastArt = "Metadata/Effects/Spells/detonate_dead_v2/chaos/blast_scalable.ao";
@@ -116,8 +125,8 @@ internal sealed class TolmanEncounter : IEncounter
 
         uint tolmanId;
         int stage; // 0 = waiting for Ankh hand-in, 1..3 = waves, 4 = Tolman active, 5 = complete
-        bool tolmanSpawned, cleaned, stopped;
-        double nextChaseAt, nextBlastAt, nextDesecrateAt, nextCreepingFireAt, waveSafetyAt;
+        bool tolmanBound, cleaned, stopped;
+        double nextChaseAt, nextBlastAt, nextDesecrateAt, nextCreepingFireAt, waveSafetyAt, nextTolmanAwakenAt;
 
         public Fight(TolmanEncounter encounter, Player owner)
         {
@@ -173,8 +182,17 @@ internal sealed class TolmanEncounter : IEncounter
                 return;
             }
 
-            var site = bossSpawnerSpot ?? clarissaSpot ?? (tolman is not null ? tolman.Walk.Position(now) : (0, 0));
-            if (site == (0, 0)) return;
+            (int X, int Y) site;
+            if (bossSpawnerSpot is { } bossSpot) site = bossSpot;
+            else if (clarissaSpot is { } clarissa) site = clarissa;
+            else if (tolman is not null) site = tolman.Walk.Position(now);
+            else
+            {
+                var anchor = ActivePlayers(runner).FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused)
+                    ?? ActivePlayers(runner).FirstOrDefault();
+                if (anchor is null) return;
+                site = anchor.Walk.Position(now);
+            }
 
             var players = ActivePlayers(runner);
             byte areaLevel = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 57, 1, 100);
@@ -220,13 +238,14 @@ internal sealed class TolmanEncounter : IEncounter
             }
 
             // Stage 4: Tolman active combat
-            if (tolman is null && !tolmanSpawned)
+            if (tolman is null)
             {
-                await AwakenTolman(runner, null, areaLevel, site, now);
+                // Never complete the encounter without a live boss; retry a failed spawn on a cooldown.
+                if (now >= nextTolmanAwakenAt) await AwakenTolman(runner, null, areaLevel, site, now);
                 return;
             }
 
-            if (tolman is null || !Alive(tolman))
+            if (!Alive(tolman))
             {
                 await CompleteEncounter(runner);
                 return;
@@ -238,16 +257,20 @@ internal sealed class TolmanEncounter : IEncounter
             if (tolman.WorldHidden)
                 await Combat.SetWorldHidden(runner, tolmanId, tolman, false);
             tolman.EntranceGrace = false;
+            if (!tolmanBound)
+            {
+                tolmanBound = true;
+                await BindEffects(runner, tolmanId, tolman, BossEffects);
+            }
+            await EnsureBossBar(runner, tolmanId, tolman);
+            await StepHazardGround(runner, tolman, now);
 
             var pos = tolman.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: tolmanId);
-            if (target is null)
-            {
-                encounter.ResetExposures();
-                return;
-            }
+            if (target is null) return;
             tolman.Target = target;
-            await StepHazardGround(runner, tolman, now);
+
+            if (!CanAct(tolman, now)) return;
 
             var aim = target.Walk.Position(now);
 
@@ -255,6 +278,8 @@ internal sealed class TolmanEncounter : IEncounter
             if (now >= nextBlastAt)
             {
                 nextBlastAt = now + 5.5;
+                await CastAction(runner, tolmanId, tolman, DelayedBlastEffect, aim,
+                    CastSeconds(runner, DelayedBlastEffect), now, "[Tolman] Delayed Blast");
                 var rng = Rng;
                 var atk = HybridAttack(tolman, DamageType.Fire, 0.45, 0.95, 11, spell: true);
                 for (int i = 0; i < 3; i++)
@@ -263,6 +288,7 @@ internal sealed class TolmanEncounter : IEncounter
                     await SpawnTimedEffect(runner, effects, drop, DesecrateArt, now + 1.35 + i * 0.2, scale: 1.05f);
                     hits.Add(new(now + 1.3 + i * 0.2, tolmanId, tolman, drop, 10.5, atk, null, CorpseBlastArt, 1.15f));
                 }
+                return;
             }
 
             // TolmanDesecrateDaemon — caustic desecrate patches
@@ -272,8 +298,11 @@ internal sealed class TolmanEncounter : IEncounter
                 var spot = desecrateSpawners.Count > 0 && Rng.Next(2) == 0
                     ? desecrateSpawners[Rng.Next(desecrateSpawners.Count)]
                     : WalkableNear(runner, aim);
+                await CastAction(runner, tolmanId, tolman, DesecrateEffect, spot,
+                    CastSeconds(runner, DesecrateEffect), now, "[Tolman] Desecrate");
                 await SpawnTimedEffect(runner, effects, spot, DesecrateArt, now + 8.5, scale: 1.25f);
                 zones.Add(new(spot, now + 8.5, 11.0, DamageType.Chaos));
+                return;
             }
 
             // TolmanDetonateDeadDaemon — Creeping Fire crawling ground fire & corpse explosion
@@ -281,6 +310,11 @@ internal sealed class TolmanEncounter : IEncounter
             {
                 nextCreepingFireAt = now + 6.5;
                 double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
+                var firstSpot = WalkableNear(runner, (
+                    (int)Math.Round(pos.X + Math.Cos(angle) * 10),
+                    (int)Math.Round(pos.Y + Math.Sin(angle) * 10)));
+                await CastAction(runner, tolmanId, tolman, CreepingFireEffect, firstSpot,
+                    CastSeconds(runner, CreepingFireEffect), now, "[Tolman] Creeping Fire");
                 var atk = ElementalSpellAttack(tolman, DamageType.Fire, 1.1, 10.5);
                 for (int s = 1; s <= 3; s++)
                 {
@@ -291,10 +325,16 @@ internal sealed class TolmanEncounter : IEncounter
                     zones.Add(new(spot, now + 5.5, 8.0, DamageType.Fire));
                     hits.Add(new(now + 0.7 + s * 0.35, tolmanId, tolman, spot, 10, atk, null, ChaosBlastArt, 1.05f));
                 }
+                return;
             }
 
-            if (CanAct(tolman, now))
-                nextChaseAt = await StepChaseOrMelee(runner, tolmanId, tolman, target, now, nextChaseAt, hits, meleeScale: 1.15);
+            nextChaseAt = await StepChaseOrMelee(runner, tolmanId, tolman, target, now, nextChaseAt, hits, meleeScale: 1.15);
+        }
+
+        static double CastSeconds(Player runner, int effect)
+        {
+            double ms = Game.SkillsFor(runner).CastTimeMs(effect);
+            return Math.Max(0.5, (ms > 0 ? ms / 1000d : 1.0) + runner.LockstepActionTail);
         }
 
         async Task SpawnWave(Player runner, int wave, byte level, (int X, int Y) center, double now)
@@ -321,7 +361,7 @@ internal sealed class TolmanEncounter : IEncounter
 
         async Task AwakenTolman(Player runner, SpawnedMonster? existing, byte level, (int X, int Y) site, double now)
         {
-            tolmanSpawned = true;
+            bool awakened = false;
             if (existing is not null && Alive(existing))
             {
                 existing.EntranceGrace = false;
@@ -329,6 +369,7 @@ internal sealed class TolmanEncounter : IEncounter
                 SetInvulnerable(runner, tolmanId, existing, false, CannotBeDamagedBuff);
                 await Combat.SetWorldHidden(runner, tolmanId, existing, false);
                 await SpawnTimedEffect(runner, effects, existing.Walk.Position(now), ChaosBlastArt, now + 1.5, scale: 1.3f);
+                awakened = true;
             }
             else if (Game.Monsters.Find(Boss) is { Supported: true, Id: Boss } bossVar)
             {
@@ -336,8 +377,19 @@ internal sealed class TolmanEncounter : IEncounter
                 tolmanId = await Game.SpawnMonster(runner, bossVar, level, MonsterRarity.Unique, spot.X, spot.Y,
                     instanceOwned: true, owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; },
                     ownedCurrent: () => !stopped && !cleaned);
-                await SpawnTimedEffect(runner, effects, spot, ChaosBlastArt, now + 1.5, scale: 1.3f);
+                if (tolmanId != 0)
+                {
+                    await SpawnTimedEffect(runner, effects, spot, ChaosBlastArt, now + 1.5, scale: 1.3f);
+                    awakened = true;
+                }
             }
+            if (!awakened)
+            {
+                nextTolmanAwakenAt = now + 2.5;
+                Console.WriteLine($"[gateway] Tolman awakening failed at {site}; retrying");
+                return;
+            }
+            nextTolmanAwakenAt = 0;
             nextBlastAt = now + 2.5;
             nextDesecrateAt = now + 4.0;
             nextCreepingFireAt = now + 5.5;
