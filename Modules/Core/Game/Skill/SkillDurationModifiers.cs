@@ -69,6 +69,10 @@ public static class SkillDurationModifiers
 public static partial class Game
 {
     // The duration kinds a gem skill's types give it (SkillDurationModifiers.Kinds): Warcry, Vaal and Buff.
+    static SkillDurationModifiers.Kinds BowDurationKind(Player player, int effect) =>
+        ArrowsForSkill(effect) || SkillsFor(player).WeaponRestrictions(effect).Contains(BowClassRow)
+            ? SkillDurationModifiers.Kinds.Bow : SkillDurationModifiers.Kinds.None;
+
     public static SkillDurationModifiers.Kinds DurationKinds(Player player, int effect)
     {
         var skills = SkillsFor(player);
