@@ -33,6 +33,9 @@ public sealed class AbyssModule : IModule
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.TransferFailed.Add(id, _encounter.ReconcileDepthGates);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
+        GameEvents.PlayerEntered.Add(id, AbyssPinnacle.Entered);
+        GameEvents.ObjectUse.Add(id, AbyssPinnacle.OnUse);
+        GameEvents.Packet(AbyssPinnacle.ObjectTaskAction).Add(id, AbyssPinnacle.OnTask);
         GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteAbysses && _encounter.AllCompleted(player));

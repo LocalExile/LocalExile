@@ -537,6 +537,13 @@ public static partial class Game
                     spawns.Add(new AreaPopulation.Spawn(v.Row, p.X, p.Y, spawner ? MonsterRarity.Rare : MonsterRarity.Normal, "trial room"));
                 else notes.Add($"trial room {room.Path.Split('/')[^1]}: {p.Name} at ({p.X}, {p.Y}) cannot be created");
             }
+        // The Lightless Hollow holds its WorldAreas boss until the four eyes are socketed in Zorath's skull.
+        if (layout.Id == "AbyssLeagueBoss3" && Monsters.Find("Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss") is { } zorath)
+        {
+            if (spawns.FirstOrDefault(s => s.Variety == zorath.Row) is { } dormant)
+                laterForms[zorath.Row] = (dormant.X, dormant.Y);
+            spawns.RemoveAll(s => s.Variety == zorath.Row);
+        }
         return new(layout, questFlags, area, spawns, notes, laterForms, watch.Elapsed.TotalMilliseconds);
     }
 
