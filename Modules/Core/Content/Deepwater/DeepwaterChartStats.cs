@@ -38,6 +38,8 @@ public readonly record struct DeepwaterCellRules(
         DropCorrupted: false, FracturedChancePct: 0, MaxQualityFlaskChancePct: 0,
         RingToUniquePct: 0, AmuletToUniquePct: 0, BeltToUniquePct: 0);
 
+    public bool MinimumMagic { get; init; }
+
     public bool HasTransforms =>
         EquipToGoldPct > 0 || CurrencyToStackedDecks || NoEquipment || NoFlask
         || DropCorrupted || FracturedChancePct > 0 || MaxQualityFlaskChancePct > 0
@@ -50,7 +52,7 @@ public readonly record struct DeepwaterCellRules(
 
     public bool Any =>
         ExpFactor != 1.0 || SulphurFoundPct != 0 || FreeLanterns || MagicExtraMods > 0
-        || RareTrappedInEssence || RareDropSulphur || HasDropHooks;
+        || MinimumMagic || RareTrappedInEssence || RareDropSulphur || HasDropHooks;
 }
 
 /// <summary>Parses Domain 39 (Chart) and Domain 40 (Voyage Border) stats into precomputed per-cell
@@ -160,7 +162,10 @@ public static class DeepwaterChartStats
             MaxQualityFlaskChancePct: maxQualityFlaskPct,
             RingToUniquePct: ringUniquePct,
             AmuletToUniquePct: amuletUniquePct,
-            BeltToUniquePct: beltUniquePct);
+            BeltToUniquePct: beltUniquePct)
+        {
+            MinimumMagic = effective.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0,
+        };
     }
 
     /// <summary>Builds the per-cell rules array for a planned run (returns null when no cell has any active rule,
