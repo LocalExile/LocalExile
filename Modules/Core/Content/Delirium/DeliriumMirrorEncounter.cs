@@ -112,6 +112,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Stalkers { get; set; }
         /// <summary>Whether Spatial Distortion is among them.</summary>
         public bool? Distortions { get; set; }
+        /// <summary>Whether Banishing Flame is among them.</summary>
+        public bool? Flames { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }

@@ -442,6 +442,16 @@ cannot be destroyed or consumed (the official one goes with the pack); a player 
 begins to cast is replaced by the nearest other eligible player; and the official daemon's second 0x1ce of a third skill
 on a non-monster object is not sent.
 
+Banishing Flame (Mods row 22729, the light is visual 1311) was in two of the five areas, there on 5 of 1003 Normal and
+Magic monsters. `AfflictionSkillDaemonFireSnap` uses its fourth skill, 0x4003
+(`EmptyActionSpellAfflictionSkillDaemonFire`, which has the cooldown). 29 frames later a 0x1cf of 0x4000 goes to the
+target's cell of the use (clip 2, .95 s, "contact") and in the same frame the 0x1ce of 0x4001 to the spot: 20 to 25
+cells from that cell in any direction (GeometryTrigger 160), not on the line to it. The apparition,
+`AfflictionSkillDaemonMonsterFireSnap_`, was not recorded; the server gives it Spatial Distortion's times. Its
+`AfflictionFireDemonBeam` has the contact of `firesnap_01` at 1.829 of 3 s, 7 cells ahead, and `fire_beam.ao` then
+hits at .1, .25, .4, .5, .6, .7, .8 and .9 s in a rectangle of 60 by 15 cells. Whether one target takes all eight hits
+is not known.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
