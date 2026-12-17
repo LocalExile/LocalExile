@@ -481,8 +481,11 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterEncounters.Drops(roll);
             DeepwaterBuffs.Drops(module, roll);
         });
-        // A warcry or the caster mastery opens a cleared encounter chest (3.29.1).
-        GameEvents.ChestsOpened.Add(id, (player, at, radius) => DeepwaterEncounters.OpenNear(module, player, at, radius));
+        GameEvents.ChestsOpened.Add(id, async (player, at, radius) =>
+        {
+            if (RunOf(player) is { } run) await DeepwaterLoot.OpenNear(module, player, run, at, radius);
+            await DeepwaterEncounters.OpenNear(module, player, at, radius);
+        });
         // Sovereign below-deck stash click-swap (returns false so Game.OpenStash/OpenGuildStash opens it natively);
         // the run's chests, interactables, capsules, ArenaTeleporter & VelkaDescensionObject; encounters; deck; rowboat.
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>

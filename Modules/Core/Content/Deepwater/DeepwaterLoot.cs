@@ -706,7 +706,7 @@ internal static class DeepwaterLoot
         if (!run.InLight((thing.X, thing.Y), now))
         {
             // ClientStrings 8447 DeepwaterErrorCannotInteractWhileDrowning; no message that shows it is known: refused quietly.
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} at ({thing.X}, {thing.Y}) refused: not within Lanternlight");
+            module.Log($"{modPlayer.Character} Allflame {thing.Kind} 0x{thing.Id:x} at ({thing.X}, {thing.Y}) refused: not within Lanternlight");
             await EndAction(player);
             return true;
         }
@@ -723,58 +723,76 @@ internal static class DeepwaterLoot
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea || run.Failed
                 || !run.InLight((thing.X, thing.Y), arrivedAt)
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(arrivedAt), (thing.X, thing.Y), reach)) return true;
-            lock (run.Gate)
-            {
-                if (thing.Done) return true;
-                thing.Done = true;
-            }
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
-            if (!info.Components.Contains("Chest"))
-            {
-                await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
-                await Reward(module, player, run, thing);
-                return true;
-            }
-            // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
-            // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
-            // gets the old id already opened, which the swap replaces as for everyone else.
-            // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
-            // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
-            var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-            await global::Game.SendToAreaMembers(Members(player), async member =>
-            {
-                await SendStates(member, thing);
-                if (open is { } clip)
-                    await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
-                        $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
-            });
-            string opener = CharacterName(player);
-            async Task Opened(Player ticking)
-            {
-                uint was;
-                lock (run.Gate)
-                {
-                    was = thing.Id;
-                    thing.Id = ticking.TakeObjectId();
-                }
-                var members = Members(ticking).ToList();
-                foreach (var member in members) member.RemoveBlocker(was);
-                await global::Game.SendToAreaMembers(members, async member =>
-                {
-                    await global::Game.SendWorldRemoval(PlayerOf(member), was);
-                    await Create(member, thing, thing.Id);
-                });
-                if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
-                    foreach (var member in members)
-                        member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
-                // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
-                if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
-            }
-            if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
-            else await Opened(player);
+            await Open(module, player, run, thing, info, arrivedAt);
         }
         finally { await EndAction(player, action); }
         return true;
+    }
+
+    internal static async Task OpenNear(IModuleContext module, Player player, DeepwaterRun run, (int X, int Y) at, int radius)
+    {
+        Thing[] nearby;
+        lock (run.Gate)
+            nearby = [.. run.Things.Where(t => t.Kind == Kind.SunkenLoot && t.Id != 0 && !t.Done
+                && Near(at, (t.X, t.Y), radius))];
+        foreach (var thing in nearby)
+            if (Info(thing.Type) is { } info)
+                await Open(module, player, run, thing, info, AreaTime(player));
+    }
+
+    static async Task Open(IModuleContext module, Player player, DeepwaterRun run, Thing thing, QuestObjectTypes.Info info, double arrivedAt)
+    {
+        lock (run.Gate)
+        {
+            if (thing.Done || run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended
+                || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !run.InLight((thing.X, thing.Y), arrivedAt)) return;
+            thing.Done = true;
+        }
+        module.Log($"{CharacterName(player)} Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
+        if (!info.Components.Contains("Chest"))
+        {
+            await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
+            await Reward(module, player, run, thing);
+            return;
+        }
+        // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
+        // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
+        // gets the old id already opened, which the swap replaces as for everyone else.
+        // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
+        // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
+        var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
+        await global::Game.SendToAreaMembers(Members(player), async member =>
+        {
+            await SendStates(member, thing);
+            if (open is { } clip)
+                await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
+                    $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
+        });
+        string opener = CharacterName(player);
+        async Task Opened(Player ticking)
+        {
+            uint was;
+            lock (run.Gate)
+            {
+                was = thing.Id;
+                thing.Id = ticking.TakeObjectId();
+            }
+            var members = Members(ticking).ToList();
+            foreach (var member in members) member.RemoveBlocker(was);
+            await global::Game.SendToAreaMembers(members, async member =>
+            {
+                await global::Game.SendWorldRemoval(PlayerOf(member), was);
+                await Create(member, thing, thing.Id);
+            });
+            if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
+                foreach (var member in members)
+                    member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
+            // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
+            if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
+        }
+        if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
+        else await Opened(player);
     }
 
     /// <summary>Ends the player's interaction (0x1ad), after a refusal or a use.</summary>
