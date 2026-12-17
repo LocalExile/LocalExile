@@ -3939,6 +3939,13 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect == MercenaryVoltaxicBurstEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    EncounterProjectiles(player).ReleaseMercenaryVoltaxicBurst(id, m, a, seq);
+            return false;
+        }
         if (a.Effect == MercenaryFrostBombEffect)
         {
             using (ProjectileMutation(player))
