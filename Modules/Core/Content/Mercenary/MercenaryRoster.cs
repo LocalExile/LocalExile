@@ -161,6 +161,7 @@ public sealed partial class MercenaryModule
     /// mercenary area expiration, spawns reserved NPCs in Town/Hideout, or spawns active companion in combat areas.</summary>
     async Task EnterRoster(Player player)
     {
+        withdrawnMercenaries.Remove(player);
         bool townOrHideout = IsTownOrHideout(player);
         bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
 

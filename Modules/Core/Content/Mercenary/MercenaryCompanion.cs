@@ -385,6 +385,8 @@ public sealed partial class MercenaryModule
         if (IsTownOrHideout(player)) return;
         if (EffectiveInvitedKey(player, roster) is not byte key) return;
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return;
+        if (merc.IsPermanent && withdrawnMercenaries.TryGetValue(player, out var withdrawn)
+            && withdrawn.TryGetValue(key, out int seed) && seed == merc.Seed) return;
         if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) return;
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
         if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
@@ -7134,6 +7136,8 @@ public sealed partial class MercenaryModule
         if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
 
         byte key = comp.Mercenary.Key;
+        if (comp.Mercenary.IsPermanent)
+            withdrawnMercenaries.GetOrCreateValue(player)[key] = comp.Mercenary.Seed;
         MutateRoster(player, r =>
         {
             if (r.Slots.TryGetValue(key, out var rec))
