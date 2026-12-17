@@ -108,6 +108,46 @@ static partial class Game
         return result;
     }
 
+    internal const int MercenaryColdElementalHit = 291;
+
+    static ElementalHitAilments ElementalHitAilmentsOn(Player player, double now)
+    {
+        var result = ElementalHitAilments.None;
+        if (player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0) result |= ElementalHitAilments.Ignite;
+        if (player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0) result |= ElementalHitAilments.Chill;
+        if (player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0) result |= ElementalHitAilments.Freeze;
+        if (player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0) result |= ElementalHitAilments.Shock;
+        if (player.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0) result |= ElementalHitAilments.Scorch;
+        if (player.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0) result |= ElementalHitAilments.Brittle;
+        if (player.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0) result |= ElementalHitAilments.Sap;
+        return result;
+    }
+
+    static DamagePacket MercenaryElementalHitDamage(DamagePacket damage, IReadOnlyDictionary<uint, int>? stats,
+        ElementalHitAilments ailments) => damage.Scale(ElementalHitDamageMore(
+            NativeMonsterStat(stats, Stat.ElementalHitDamagePlusPctFinalPerEnemyElementalAilment), ailments));
+
+    static void ReleaseMercenaryElementalHit(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        uint victim, (int X, int Y) at, ushort sequence, IReadOnlyDictionary<uint, int>? stats, ElementalHitAilments ailments)
+    {
+        int Get(uint stat) => NativeMonsterStat(stats, stat);
+        int radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false);
+        if (Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0)
+            radius = ElementalHitRadius(radius, 1, ailments);
+        double reach = radius * source.Effects.AreaScaleFactor;
+        if (reach <= 0) return;
+        var world = player.Area;
+        var peers = AreaPlayers(player).Where(peer => source.CanFight(peer)).ToArray();
+        var burst = attack with { AreaRadius = reach };
+        var struck = new HashSet<uint> { victim };
+        SendAfter(player, 0, async () =>
+        {
+            foreach (var peer in peers)
+                await MonsterPeerAreaHit(peer, world, id, source, burst, at, reach, sequence, hitOnce: struck,
+                    current: () => MonsterPresent(peer, id, source));
+        });
+    }
+
     static int ElementalHitRadius(int radius, int element, ElementalHitAilments ailments)
     {
         var associated = element switch

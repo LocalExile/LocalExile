@@ -5747,6 +5747,10 @@ public static partial class Game
         var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
             nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now));
         if (!damageSuppressed) baseDamage = ApplyEnemyAttackResources(player.Area, id, m, a, baseDamage, now);
+        bool coldElementalHit = !damageSuppressed && a.Effect == MercenaryColdElementalHit;
+        var elementalAilments = coldElementalHit ? ElementalHitAilmentsOn(player, now) : ElementalHitAilments.None;
+        var elementalStats = coldElementalHit ? NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, m.Level) : null;
+        if (coldElementalHit) baseDamage = MercenaryElementalHitDamage(baseDamage, elementalStats, elementalAilments);
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
             baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround
@@ -6014,6 +6018,10 @@ public static partial class Game
             m.HitPlayerAt = now;
             MonsterAttackHits.GetOrCreateValue(m)[player] = now;
             if (!baseHit.IsZero) ApplyMercenaryStrikeContact(player, id, m, a, player.Id, here, now, sequence);
+            if (coldElementalHit && a.AreaRadius <= 0 && !baseHit.IsZero)
+                ReleaseMercenaryElementalHit(player, id, m, a, player.Id, here, sequence, elementalStats, elementalAilments);
+            if (a.Effect == MercenaryPestilentStrike && !baseHit.IsZero)
+                MarkMercenaryPestilentVictim(player, player, player.Id, RecipientEffectTime.Rate(1, StatOf), id, m, now);
         }
         if (StatOf(Stat.BaseElementalDamageHeals) != 0)
         {

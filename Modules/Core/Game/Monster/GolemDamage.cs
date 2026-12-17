@@ -707,6 +707,7 @@ public static partial class Game
                 return false;
         }
         if (actorSource && !reflectedPhysical)
+        {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
             if (attack.Effect == MercenaryPestilentStrike && !attack.Damage.IsZero)
                 MarkMercenaryPestilentVictim(player, m, g.Id, m.RecipientDebuffRate, attacker, source, now);
@@ -717,6 +718,16 @@ public static partial class Game
                 - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
+        if (!reflectedPhysical && actorSource && attack.Effect == MercenaryColdElementalHit && !attack.Damage.IsZero
+            && !MonsterDamageSuppressed(source, now))
+        {
+            var ailments = ElementalHitAilmentsOn(m, now);
+            var skillStats = NativeMonsterSkillStats(SkillsFor(player), MercenaryColdElementalHit, source.Level);
+            attack = attack with { Damage = MercenaryElementalHitDamage(attack.Damage, skillStats, ailments) };
+            if (!area && attack.AreaRadius <= 0)
+                ReleaseMercenaryElementalHit(player, attacker, source, attack, g.Id, m.Walk.Position(now),
+                    MonsterActionSequence, skillStats, ailments);
+        }
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m, hitChance,
                 RollHitAgainstAlly(player, source, attack, m, random, now, g), random, now, CriticalReduction, out critical)

@@ -1293,6 +1293,22 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect == MercenaryColdElementalHit)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
+        if (IsMercenaryBarrage(effect))
+        {
+            var shot = catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? ArtShot(catalog, effect, level);
+            if (shot is null && catalog.Projectile(OrdinaryRangedAttack.Wand) is { } wand)
+                shot = new(wand.Id, wand.Speed, false, catalog.ProjectileContactCells(wand.Id) ?? 2);
+            if (shot is null) return null;
+            shot = shot with
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles),
+                SpreadRadians = Get(Stat.NoBarrageProjectileSpread) == 0 ? Math.PI / 6 : 0,
+            };
+            return attack with { Ranged = true, Range = Math.Max(45, attack.Range), Projectile = shot, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+        }
         if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
         {
             var missile = new SkillCatalog.MonsterProjectileInfo(arrowRow.Id, arrowRow.Speed, false,
