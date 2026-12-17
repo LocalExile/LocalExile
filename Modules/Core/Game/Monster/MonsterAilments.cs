@@ -212,7 +212,7 @@ public static partial class Game
 
     static bool AilmentInflictedBy(SpawnedMonster monster, uint source, AilmentType type, double now) =>
         type >= AilmentType.Scorch ? monster.RuleAilments.ActiveFrom(AlternateAilmentKey(type), source, now)
-            : monster.SourceMarked(source, InflictedKeys[(int)type], now) && AilmentOn(monster, type, now);
+            : AilmentMarked(monster, source, type, own: false, now) && AilmentOn(monster, type, now);
 
     static int AlternateAilmentKey(AilmentType type) => (int)AlternateKind.Scorch + (int)type - (int)AilmentType.Scorch;
 
@@ -226,6 +226,18 @@ public static partial class Game
     // The player's own ignite, chill, freeze or shock, by AilmentType, while they keep a value for it: InflictedKeys
     // also hold an ally's ailment for them, which their "Enemies Ignited/Chilled/Shocked/Frozen by you" lines ignore.
     static readonly string[] OwnInflictedKeys = ["own_ignite", "own_chill", "own_freeze", "own_shock"];
+    // The same marks for an ignite, chill, freeze or shock another monster's proliferated to it, kept apart: the copy
+    // keeps its source's clock, so a curse retiming this monster's own ailments (RetimeAilmentMarksLocked) leaves them.
+    static readonly string[] SpreadInflictedKeys = ["spread_ignite", "spread_chill", "spread_freeze", "spread_shock"];
+    static readonly string[] SpreadOwnInflictedKeys =
+        ["spread_own_ignite", "spread_own_chill", "spread_own_freeze", "spread_own_shock"];
+
+    /// <summary>Whether <paramref name="source"/>'s ailment of <paramref name="type"/>, only their own one when
+    /// <paramref name="own"/>, still marks the monster, directly or through a proliferated copy.</summary>
+    static bool AilmentMarked(SpawnedMonster m, uint source, AilmentType type, bool own, double now) =>
+        m.SourceMarked(source, (own ? OwnInflictedKeys : InflictedKeys)[(int)type], now)
+        || type <= AilmentType.Shock
+            && m.SourceMarked(source, (own ? SpreadOwnInflictedKeys : SpreadInflictedKeys)[(int)type], now);
 
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
         InflictedLocked(player, m, type, until, countAsInflicted: true, playerStats: null);
@@ -333,8 +345,8 @@ public static partial class Game
         if (!ignited && !chilled) return 0;
         int weakestResistance = 0;
         foreach (var (source, value) in target.SourceValues(IgnitedOrChilledResistance))
-            if (ignited && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Ignite], now)
-                || chilled && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Chill], now))
+            if (ignited && AilmentMarked(target, source, AilmentType.Ignite, own: true, now)
+                || chilled && AilmentMarked(target, source, AilmentType.Chill, own: true, now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
     }
@@ -348,8 +360,8 @@ public static partial class Game
         if (!shocked && !frozen) return 0;
         int strongest = 0;
         foreach (var (source, value) in target.SourceValues(ShockedOrFrozenElementalTaken))
-            if (shocked && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Shock], now)
-                || frozen && target.SourceMarked(source, OwnInflictedKeys[(int)AilmentType.Freeze], now))
+            if (shocked && AilmentMarked(target, source, AilmentType.Shock, own: true, now)
+                || frozen && AilmentMarked(target, source, AilmentType.Freeze, own: true, now))
                 strongest = Math.Max(strongest, value);
         return strongest;
     }
@@ -520,24 +532,66 @@ public static partial class Game
     }
 
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
-    /// monster it reached, for no longer than the spread copy lasts. An inflicter whose own ailment it was passes their
-    /// value for it too while that own ailment still runs, unless their own ailment already left one there.</summary>
+    /// monster it reached as spread marks (SpreadInflictedKeys, cleared first: ClearSpreadMarks), for no longer than
+    /// the spread copy lasts. Only the source's direct marks pass on, as a copy never spreads again. An inflicter
+    /// whose own ailment it was passes their value for it too while that own ailment still runs, unless their own
+    /// ailment of the pair the value is for (ignite or chill, shock or freeze) runs on the reached monster, as an
+    /// ignite copy does.</summary>
     static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, AilmentType type, double until,
         double now)
     {
-        string key = InflictedKeys[(int)type];
-        foreach (var (source, mark) in from.SourceMarks(key).ToList()) to.MarkSource(source, key, Math.Min(mark, until));
+        string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
+        foreach (var (source, mark) in from.SourceMarks(key).ToList())
+            to.MarkSource(source, spread, Math.Min(mark, until));
         string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
             : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
         if (valueKey is null || !from.HasSourceValues || !from.HasSourceValue(valueKey)) return;
         string own = OwnInflictedKeys[(int)type];
+        var pair = type switch
+        {
+            AilmentType.Chill => AilmentType.Ignite,
+            AilmentType.Shock => AilmentType.Freeze,
+            _ => AilmentType.Shock,
+        };
         foreach (var (source, value) in from.SourceValues(valueKey))
             foreach (var (marked, mark) in from.SourceMarks(own))
                 if (marked == source && mark > now)
                 {
-                    to.MarkSource(source, own, Math.Min(mark, until));
-                    if (!to.HasSourceValue(source, valueKey)) to.SetSourceValue(source, valueKey, value);
+                    // The inflicter's own ailment of the pair on this monster keeps the value it brought.
+                    if (!AilmentMarked(to, source, type, own: true, now)
+                        && !AilmentMarked(to, source, pair, own: true, now))
+                        to.SetSourceValue(source, valueKey, value);
+                    to.MarkSource(source, SpreadOwnInflictedKeys[(int)type], Math.Min(mark, until));
                 }
+    }
+
+    /// <summary>A proliferated copy is set again on every AI tick, and so are its marks: the last tick's go first, so a
+    /// copy that ended, moved to another source or shortened with its source's clock takes its marks with it. A corpse
+    /// keeps the marks it died with until they run out, for the kill rewards read after the death.</summary>
+    static void ClearSpreadMarks(SpawnedMonster m, AilmentType type)
+    {
+        m.ClearSourceMarks(SpreadInflictedKeys[(int)type]);
+        m.ClearSourceMarks(SpreadOwnInflictedKeys[(int)type]);
+    }
+
+    static readonly AilmentType[] ElementalAilmentTypes = [AilmentType.Chill, AilmentType.Freeze, AilmentType.Shock];
+
+    /// <summary>When the rate the monster's ignites, or its chills, freezes and shocks, expire at changed (a curse,
+    /// Curses; Contagion's chill) from <paramref name="oldIgniteRate"/> or <paramref name="oldAilmentRate"/> to the
+    /// one they run at now, the marks of who inflicted them, the own ones too, move the same way, so they end with the
+    /// ailment. A proliferated copy's marks (SpreadInflictedKeys) stay, as the copy keeps its source's clock.</summary>
+    static void RetimeAilmentMarksLocked(SpawnedMonster m, double now, double oldIgniteRate, double oldAilmentRate)
+    {
+        RetimeMarksLocked(m, AilmentType.Ignite, now, oldIgniteRate, m.Ignites.ExpiryRate);
+        foreach (var type in ElementalAilmentTypes)
+            RetimeMarksLocked(m, type, now, oldAilmentRate, m.Ailments.ExpiryRate);
+    }
+
+    static void RetimeMarksLocked(SpawnedMonster m, AilmentType type, double now, double oldRate, double newRate)
+    {
+        if (oldRate == newRate) return;
+        m.RetimeSourceMarks(InflictedKeys[(int)type], now, oldRate, newRate);
+        m.RetimeSourceMarks(OwnInflictedKeys[(int)type], now, oldRate, newRate);
     }
 
     /// <summary>The shocks a kill of a monster by the player (its life reached 0 from a hit or Righteous Fire) inflicts.
@@ -587,7 +641,10 @@ public static partial class Game
             if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
-                InflictedLocked(player, other, AilmentType.Shock, shock.Until, countAsInflicted: true,
+                // Equivalent moves the shock's remaining time to this monster's expiry rate; its marks too.
+                double until = now + Math.Max(0, shock.Until - now) * killed.Ailments.ExpiryRate
+                    / other.Ailments.ExpiryRate;
+                InflictedLocked(player, other, AilmentType.Shock, until, countAsInflicted: true,
                     ownAilment: ownAilment);
                 if (playerKill) player.ProjectileRuntime?.GalvanicOnShock(other, now);
             }
@@ -726,6 +783,7 @@ public static partial class Game
                             coldTaken = ailment;
                 m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
                     coldTaken);
+                if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until, now);
             }
         }
@@ -771,18 +829,20 @@ public static partial class Game
             }
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
+            if (!m.Dead) ClearSpreadMarks(m, AilmentType.Ignite);
             if (best is { Owner: { } owner } spread)
             {
-                m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
+                m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
-                string own = OwnInflictedKeys[(int)AilmentType.Ignite];
                 if (player.Area.Monsters.GetValueOrDefault(from) is { } origin
-                    && origin.SourceMarked(owner.Id, own, now))
+                    && origin.SourceMarked(owner.Id, OwnInflictedKeys[(int)AilmentType.Ignite], now))
                 {
-                    if (!m.SourceMarked(owner.Id, own, now))
+                    // The owner's own ignite or chill on this monster keeps the value it brought.
+                    if (!AilmentMarked(m, owner.Id, AilmentType.Ignite, own: true, now)
+                        && !AilmentMarked(m, owner.Id, AilmentType.Chill, own: true, now))
                         foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance))
                             if (source == owner.Id) m.SetSourceValue(owner.Id, IgnitedOrChilledResistance, value);
-                    m.MarkSource(owner.Id, own, spread.Until);
+                    m.MarkSource(owner.Id, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 }
             }
             if (best is { PreventsWitherExpiry: true } witherSpread)

@@ -113,8 +113,9 @@ public static partial class Game
                 other.LastHitBy ??= player;
                 if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
                 else player.Area.ActiveIgniteMonsters.Add(mid);
-                InflictedLocked(player, other, AilmentType.Ignite, other.Ignites.Until, countAsInflicted: true,
-                    ownAilment: ownAilment);
+                // Marked for the ignite just added (the deadline Add gave it), not the latest of all of them.
+                InflictedLocked(player, other, AilmentType.Ignite, now + duration / other.Ignites.ExpiryRate,
+                    countAsInflicted: true, ownAilment: ownAilment);
                 ShowDotBuffLocked(player, mid, other.Ignites, IgnitedBuffRow, now);
                 ignited++;
             }

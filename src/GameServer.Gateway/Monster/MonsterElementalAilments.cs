@@ -49,6 +49,9 @@ public sealed class MonsterElementalAilments
     readonly List<Effect> effects = [];
     List<(object Owner, Kind Kind, double From, Func<double, bool> Current)>? expiryHolds;
     double expiryRate = 1;
+    /// <summary>The rate its chills, freezes and shocks expire at: 1, or the monster's debuff expiry rate (a curse such
+    /// as Temporal Chains), as MonsterIgnites.ExpiryRate.</summary>
+    public double ExpiryRate => expiryRate;
     int freezeBuildupStacks;
     double freezeBuildupUntil, shownFreezeBuildupUntil;
     int freezeBuildupDurationIncrease;

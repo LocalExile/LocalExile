@@ -80,7 +80,7 @@ public static partial class Game
         if (PlayerStat(player, Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0) m.Ignites.SetLastTakenAsChaos();
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
-        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
+        InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds / m.Ignites.ExpiryRate);
         if (m.Hostile)
         {
             if (PlayerStat(player, Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0)
@@ -400,7 +400,8 @@ public static partial class Game
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
         if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
-            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], now + settings.Seconds);
+            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite],
+                now + settings.Seconds / target.Ignites.ExpiryRate);
     }
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
@@ -433,8 +434,10 @@ public static partial class Game
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
         bool notChilledBefore = PreHitNotChilledLocked(target, now);
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds, countAsInflicted: true,
-            playerStats: playerStats, wasNotChilledBefore: notChilledBefore, ownAilment: ailmentOwned);
+        // The ignite lasts its duration over the monster's debuff expiry rate, and so do its marks (as bleeding's do).
+        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds / target.Ignites.ExpiryRate,
+            countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore,
+            ownAilment: ailmentOwned);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);

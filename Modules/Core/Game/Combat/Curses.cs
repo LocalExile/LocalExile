@@ -1285,8 +1285,10 @@ public static partial class Game
             if (rate != oldRate)
             {
                 SettleBleeding(m, now);
+                double oldIgniteRate = m.Ignites.ExpiryRate, oldAilmentRate = m.Ailments.ExpiryRate;
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
+                RetimeAilmentMarksLocked(m, now, oldIgniteRate, oldAilmentRate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
                 RetimePetrification(player.Area, id, m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);

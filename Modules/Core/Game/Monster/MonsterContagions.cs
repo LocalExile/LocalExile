@@ -153,7 +153,9 @@ static partial class Game
         effect.Apply(now, cast);
         if (cast.ChillStats is not { } stats || cast.Caster is not { } caster || cast.Seconds <= 0 || cast.DamagePerSecond <= 0)
             return;
+        double oldAilmentRate = monster.Ailments.ExpiryRate;
         monster.Ailments.SetExpiryRate(now, rate);
+        RetimeAilmentMarksLocked(monster, now, monster.Ignites.ExpiryRate, oldAilmentRate);
         var chill = monster.Ailments.ChillFromDebuff(cast.Seconds, now, stats.GetValueOrDefault, key => recipient[key]);
         if (chill is not null) InflictedLocked(caster, monster, chill, countAsInflicted: !cast.Proxy);
     }

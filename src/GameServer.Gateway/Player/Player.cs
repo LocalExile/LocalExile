@@ -909,6 +909,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (until > now)
                 sourceMarks[(source, key)] = RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate);
     }
+    /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
+    /// remove entries while it is enumerated, so no list of them is built first.</summary>
+    public void ClearSourceMarks(string key)
+    {
+        if (sourceMarks.Count == 0) return;
+        foreach (var entry in sourceMarks.Keys)
+            if (entry.Key == key) sourceMarks.Remove(entry);
+    }
     /// <summary>Removes every value and mark <paramref name="source"/> keeps on it (the source left the instance).</summary>
     public void ForgetSource(uint source)
     {
