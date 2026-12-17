@@ -2204,6 +2204,7 @@ public static partial class Game
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
                     double fortificationExpiryLife = expiredFortification > 0
+                        && RecoveryStat(Stat.YouHaveYourMaximumFortification) == 0
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
