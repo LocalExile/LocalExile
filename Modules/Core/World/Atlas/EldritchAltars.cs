@@ -816,6 +816,8 @@ public static class EldritchAltars
         if (bossCombatChanged)
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
+        await EldritchInfluence.SpawnAltarPack(player, ctx, (altar.X, altar.Y));
+
         byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
         byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
         var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();

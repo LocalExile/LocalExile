@@ -414,17 +414,7 @@ public static class EldritchInfluence
         if (layout.Walkable is not { } walkable) return;
 
         var mods = global::Game.MapModsOf(player);
-        int influencePackSizePct = mods?.Get(boss == PrimordialBoss.Tangle
-            ? Stat.MapTangleInfluencePackSizePlusPct
-            : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
-        influencePackSizePct += mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0;
         double mapPackSizeFactor = mods?.PackSizeFactor ?? 1.0;
-        double influencePackSizeFactor = mapPackSizeFactor * Math.Max(0.25, 1.0 + influencePackSizePct / 100.0);
-        int extraBossChancePct = mods?.Get(boss == PrimordialBoss.Tangle
-            ? Stat.MapTangleInfluencedPacksAdditionalTentacleMassChancePct
-            : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
-
-        // Place ~12 Eldritch packs spread across walkable cells away from spawn.
         const int basePackCount = 12;
         int packCount = Math.Clamp((int)Math.Round(basePackCount * Math.Min(2.0, Math.Max(0.75, mapPackSizeFactor))), 6, 20);
         var rng = new Random(HashCode.Combine(area.Seed, (int)boss, 0x454C4452));
@@ -433,66 +423,96 @@ public static class EldritchInfluence
         rng.Shuffle(shuffled);
         var packTypes = shuffled.Take(3).ToArray();
         byte monsterLevel = (byte)Math.Clamp(area.Level > 0 ? area.Level : (run.Area.Level > 0 ? run.Area.Level : 68), 1, 100);
+        ctx.MonsterLevel = monsterLevel;
+        ctx.PackTypes = packTypes;
 
-        int packIndex = 0;
         int totalSpawned = 0;
         (int X, int Y)? firstSpawned = null;
         foreach (var center in centers)
         {
-            packIndex++;
-            var pack = packPool[rng.Next(packPool.Count)];
-            int rawCount = rng.Next(pack.MinCount, pack.MaxCount + 1);
-            int memberCount = Math.Clamp((int)Math.Round(rawCount * influencePackSizeFactor), 2, 16);
-            var rarity = rng.Next(100) < 25 ? MonsterRarity.Magic : MonsterRarity.Normal;
-            int spawnedInPack = 0;
-
-            for (int m = 0; m < memberCount; m++)
+            int spawned = await SpawnInfluencePack(player, ctx, packTypes[rng.Next(packTypes.Length)],
+                monsterLevel, center, rng, bulk: true);
+            if (spawned > 0 && firstSpawned is null)
             {
-                int varRow = PickWeightedVariety(pack.Entries, rng);
-                var variety = global::Game.Monsters.Find(varRow.ToString());
-                if (variety is not { Supported: true }) continue;
-                var cell = layout.Near((center.X + rng.Next(-4, 5), center.Y + rng.Next(-4, 5)));
-                if (!walkable(cell.X, cell.Y) || layout.InFeatureArea(cell.X, cell.Y)) continue;
-                uint id = await global::Game.SpawnMonster(player, variety, monsterLevel, rarity, cell.X, cell.Y,
-                    alone: false, instanceOwned: true, bulk: true, log: false);
-                if (id != 0)
+                firstSpawned = center;
+                int chance = boss == PrimordialBoss.Tangle ? mods?.Get(Stat.MapTangleDoubleProgressChancePct) ?? 0 : 0;
+                if (chance > 0)
                 {
                     ctx.EldritchMonsters[id] = packIndex;
                     spawnedInPack++;
                     totalSpawned++;
                 }
             }
-
-            // Optional rare pack champion (Tentacle Mass / Flame Wraith) from BossMonster_MonsterVarietiesKeys.
-            if (pack.BossVarieties.Count > 0 && rng.Next(100) < (15 + extraBossChancePct))
-            {
-                int bossRow = pack.BossVarieties[rng.Next(pack.BossVarieties.Count)];
-                var bossVariety = global::Game.Monsters.Find(bossRow.ToString());
-                if (bossVariety is { Supported: true })
-                {
-                    var cell = layout.Near((center.X, center.Y));
-                    if (walkable(cell.X, cell.Y) && !layout.InFeatureArea(cell.X, cell.Y))
-                    {
-                        uint id = await global::Game.SpawnMonster(player, bossVariety, monsterLevel, MonsterRarity.Rare,
-                            cell.X, cell.Y, alone: false, instanceOwned: true, bulk: true, log: false);
-                        if (id != 0)
-                        {
-                            ctx.EldritchMonsters[id] = packIndex;
-                            spawnedInPack++;
-                            totalSpawned++;
-                        }
-                    }
-                }
-            }
-
-            if (spawnedInPack > 0)
-                ctx.PackRemaining[packIndex] = spawnedInPack;
+            totalSpawned += spawned;
         }
 
         if (firstSpawned is { } first)
             await EldritchAltars.TrySpawnFirstInfluenceAltar(player, ctx, first, rng);
         if (totalSpawned > 0)
             Console.WriteLine($"[atlas] {player.Layout.Id}: spawned {totalSpawned} {boss} Eldritch monster(s) across {ctx.PackRemaining.Count} pack(s)");
+    }
+
+    internal static async Task SpawnAltarPack(Player player, InstanceContext ctx, (int X, int Y) at)
+    {
+        var types = ctx.PackTypes;
+        if (types.Count == 0) return;
+        var rng = global::Game.AreaRng(player);
+        await SpawnInfluencePack(player, ctx, types[rng.Next(types.Count)], ctx.MonsterLevel, at, rng, bulk: false);
+    }
+
+    static async Task<int> SpawnInfluencePack(Player player, InstanceContext ctx, EldritchPack pack, byte level,
+        (int X, int Y) centre, Random rng, bool bulk)
+    {
+        var layout = player.Layout;
+        var world = player.Area;
+        var mods = global::Game.MapModsOf(player);
+        int influencePackSizePct = mods?.Get(ctx.Boss == PrimordialBoss.Tangle
+            ? Stat.MapTangleInfluencePackSizePlusPct : Stat.MapCleansingFireInfluencePackSizePlusPct) ?? 0;
+        influencePackSizePct += mods?.Get(Stat.MapInfluencePackSizePlusPct) ?? 0;
+        double sizeFactor = (mods?.PackSizeFactor ?? 1) * Math.Max(0.25, 1 + influencePackSizePct / 100d);
+        int memberCount = Math.Clamp((int)Math.Round(rng.Next(pack.MinCount, pack.MaxCount + 1) * sizeFactor), 2, 16);
+        var rarity = rng.Next(100) < 25 ? MonsterRarity.Magic : MonsterRarity.Normal;
+        int extraBossChancePct = mods?.Get(ctx.Boss == PrimordialBoss.Tangle
+            ? Stat.MapTangleInfluencedPacksAdditionalTentacleMassChancePct
+            : Stat.MapCleansingFireInfluencedPacksAdditionalFlameWraithChancePct) ?? 0;
+
+        int packIndex = Interlocked.Increment(ref ctx.LastPackIndex);
+        List<uint> spawned = [];
+        bool Current() => !player.Closed && (bulk || !player.LeavingArea) && ReferenceEquals(player.Area, world);
+        for (int i = 0; i < memberCount && Current(); i++)
+        {
+            int row = PickWeightedVariety(pack.Entries, rng);
+            await Spawn(row, rarity, (centre.X + rng.Next(-4, 5), centre.Y + rng.Next(-4, 5)));
+        }
+        if (Current() && pack.BossVarieties.Count > 0 && rng.Next(100) < (15 + extraBossChancePct))
+            await Spawn(pack.BossVarieties[rng.Next(pack.BossVarieties.Count)], MonsterRarity.Rare, centre);
+        if (spawned.Count == 0) return 0;
+
+        using (global::Game.ProjectileMutation(player, advance: false))
+        {
+            ctx.PackRemaining[packIndex] = spawned.Count;
+            IReadOnlyDictionary<uint, int>? combat = null;
+            lock (ctx.Gate)
+                if (ctx.ActiveMinionCombatStats.Count > 0) combat = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
+            foreach (uint id in spawned)
+            {
+                ctx.EldritchMonsters[id] = packIndex;
+                if (combat is not null && (world.Monsters.GetValueOrDefault(id) ?? world.DormantMonsters.GetValueOrDefault(id)) is { } monster)
+                    monster.SetTemporaryStats("eldritch.altar", combat);
+            }
+        }
+        return spawned.Count;
+
+        async Task Spawn(int row, MonsterRarity memberRarity, (int X, int Y) desired)
+        {
+            var variety = global::Game.Monsters.Find(row.ToString());
+            if (variety is not { Supported: true }) return;
+            var cell = layout.Near(desired);
+            if (layout.Walkable?.Invoke(cell.X, cell.Y) != true || layout.InFeatureArea(cell.X, cell.Y)) return;
+            uint id = await global::Game.SpawnMonster(player, variety, level, memberRarity, cell.X, cell.Y,
+                alone: false, instanceOwned: true, bulk: bulk, log: false, ownedAdmission: Current);
+            if (id != 0) spawned.Add(id);
+        }
     }
 
     static List<(int X, int Y)> PickPackCenters(AreaLayout layout, Func<int, int, bool> walkable,
