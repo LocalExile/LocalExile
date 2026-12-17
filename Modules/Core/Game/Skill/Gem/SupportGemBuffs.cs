@@ -169,6 +169,13 @@ public static partial class Game
         AddMomentumStats(player, stats);
         AddTraumaStats(player, stats);
         double now = AreaTime(player);
+        ExpireInspirationLocked(player.SupportGems, now);
+        if (player.SupportGems.InspirationCharges is > 0 and var inspirationCharges)
+        {
+            stats[Stat.CurrentRighteousCharges] = inspirationCharges;
+            if (player.SupportGems.InspirationUntil > now)
+                StatsChangeIn(player.SupportGems.InspirationUntil - now);
+        }
         var timedSurge = player.SupportGems.ArcaneSurgeAt(now);
         bool timed = timedSurge.Until > now;
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.CategoriesAt(now).Mana;

@@ -873,7 +873,18 @@ public static partial class Game
             if (!splitDualStrike) rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, snap.CriticalDoubleDamage, lightningLuck);
 
             var mainPen = snap.Penetration.ResolveTarget(blindedAtContact);
-            var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods, mainPen, at);
+            var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods, mainPen, at,
+                out double unholyMultiplier, out double elementalMultiplier);
+            double igniteResonance = elementalMultiplier * unholyMultiplier;
+            if (igniteResonance != 1 && (profile.Ignite.Max > 0 || profile.Ignite.CriticalMax > 0))
+                profile = profile with { Ignite = profile.Ignite.ScaleDamage(igniteResonance) };
+            if (unholyMultiplier != 1)
+            {
+                if (profile.Bleed.Max > 0 || profile.Bleed.CriticalMax > 0)
+                    profile = profile with { Bleed = profile.Bleed.ScaleDamage(unholyMultiplier) };
+                if (profile.Poison.Max > 0 || profile.Poison.CriticalMax > 0)
+                    profile = profile with { Poison = profile.Poison.ScaleDamage(unholyMultiplier) };
+            }
             rolled = splitDualStrike ? resonance.Packet : HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
             // Winter Burial splashes only the cold component after conversion. The direct hit retains every type.
             if (coldSplash)
@@ -1758,7 +1769,8 @@ public static partial class Game
 
         if (state.HolyHammers is { } hammers)
             _ = RunHolyHammers(player, skillId, gem, hammers, state.SkillStats, state.From, state.To, state.Radius,
-                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll, state.CryExerted == true);
+                state.HammerTargets!, state.DamageMore, context.Sequence, context.Repeat, state.CriticalRoll, state.CryExerted == true,
+                state.HitAndAilmentMore);
 
         if (state.OwnerContact && state.EffectId != VaalReapEffect && BloodCharges.Uses(state.SkillStat) && state.Snapshot is { } snap)
         {
