@@ -1643,7 +1643,8 @@ public sealed class DeliriumMirrorEncounter
     static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats, Random rng)
     {
         if (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0)
-            return BossVarieties.FirstOrDefault(b => !state.SpawnedBosses.Contains(b));
+            foreach (string variety in BossVarieties)
+                if (!state.SpawnedBosses.Contains("scarab:" + variety)) return "scarab:" + variety;
         if (state.IsDeliriousMap)
         {
             // Roll each eligible natural boss once, scaling the map depth by the Atlas modifier.
@@ -1720,7 +1721,7 @@ public sealed class DeliriumMirrorEncounter
             string? boss = null;
             if (allowBosses)
                 lock (state) boss = NextEligibleBossLocked(state, stats, rng);
-            var variety = boss is null ? pool[rng.Next(pool.Length)] : Monsters.Find(boss);
+            var variety = boss is null ? pool[rng.Next(pool.Length)] : Monsters.Find(boss.StartsWith("scarab:", StringComparison.Ordinal) ? boss[7..] : boss);
             if (variety is not { Supported: true }) break;
             variety = variety with { StateMachine = DeliriumModule.MonsterStates(variety.StateMachine), AggroRange = Math.Max(90, variety.AggroRange) };
             int roll = rng.Next(100);
