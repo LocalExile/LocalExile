@@ -1975,7 +1975,7 @@ public static partial class Game
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
             if (value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense mortar
-                && (p.Profile.Lobbed || mortar.Attack.Effect == ExpeditionOrbBurst)
+                && (p.Profile.Lobbed || mortar.Attack.Effect is ExpeditionOrbBurst or MercenaryFireballImpact)
                 && StagedMortar(mortar.Monster, mortar.Attack))
                 ShareStagedProjectile(this, p.Use, mortar, value);
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }

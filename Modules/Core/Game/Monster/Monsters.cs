@@ -3119,7 +3119,7 @@ public static partial class Game
             summonAim = parasiteTree ?? playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (sharedContact || RetainsMonsterProjectileAim(SkillsFor(player), a))
+            if (sharedContact || a.Effect == MercenaryFireballImpact || RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -3179,7 +3179,7 @@ public static partial class Game
             if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
             bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
-            uint? aimedObject = groundAim || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
+            uint? aimedObject = groundAim || a.Effect == MercenaryBurrow || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
             if (scytheDash)
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
@@ -4910,7 +4910,7 @@ public static partial class Game
 
     static async Task MonsterAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, int action, (int X, int Y) aim, double radius, ushort sequence,
-        (int X, int Y)? reaveFrom, (int X, int Y)? pathFrom = null)
+        (int X, int Y)? reaveFrom, (int X, int Y)? pathFrom = null, Func<(int X, int Y), bool>? coverage = null)
     {
         if (a.Damage.IsZero)
         {
@@ -4928,12 +4928,12 @@ public static partial class Game
             if (a.AreaHitsAllPlayers)
                 peers = AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray();
             return (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom,
-                includePeerAllies: !a.AreaHitsAllPlayers))?.HitPacket;
+                includePeerAllies: !a.AreaHitsAllPlayers, coverage: coverage))?.HitPacket;
         }, $"0x01af monster 0x{id:x} area hit on the player");
         if (!contacted) return;
         if (peers.Length != 0)
             await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, m, a, aim,
-                radius, sequence, pathFrom, reaveFrom)));
+                radius, sequence, pathFrom, reaveFrom, coverage: coverage)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (a.Effect == MinotaurSlamEffect && player.Layout.Id == MinotaurArea)
@@ -4965,7 +4965,7 @@ public static partial class Game
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
             aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers, coverage, contactLimit, targets, admitContact,
-            minionDamageFactor));
+            minionDamageFactor, onTargetHit));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -5126,7 +5126,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers, coverage: coverage, contactLimit: contactLimit, targets: targets, admitContact: admitContact, minionDamageFactor: minionDamageFactor))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers, coverage: coverage, contactLimit: contactLimit, targets: targets, admitContact: admitContact, minionDamageFactor: minionDamageFactor, onTargetHit: onTargetHit))?.HitPacket;
                     return bytes;
                 }
             });
@@ -5239,17 +5239,17 @@ public static partial class Game
             .Concat(player.Summons.Fighters.Values).ToArray())
             if (!golem.Monster.Dead && Touches(golem.Monster) && TryContact(golem.Id))
             {
-                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id, minion: true), now,
-                    area: true, reflectedPhysical: false, sequence: sequence);
+                allyHit |= RegisterHit(golem.Id, golem.Monster.Walk.Position(now), GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id, minion: true), now,
+                    area: true, reflectedPhysical: false, sequence: sequence));
             }
         if (DarkEffigies.TryGetValue(player, out var effigy) && Touches(effigy.Body) && TryContact(effigy.Id))
         {
-            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id, minion: true), now, sequence);
+            allyHit |= RegisterHit(effigy.Id, effigy.Body.Walk.Position(now), DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id, minion: true), now, sequence));
         }
         if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && Touches(comp.Monster) && TryContact(comp.EntityId))
         {
-            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId, minion: true), now,
-                area: true, sequence: sequence);
+            allyHit |= RegisterHit(comp.EntityId, comp.Monster.Walk.Position(now), CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId, minion: true), now,
+                area: true, sequence: sequence));
         }
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
@@ -5541,7 +5541,7 @@ public static partial class Game
         // indefinitely). A new counter starts after 3.33 s without an attack.
         int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, meleeHit,
             attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
-        if (attackHit && !a.GuaranteedAccuracy && !cannotEvade && a.Effect != MercenaryVaalMoltenStrikeEffect && EvadesLocked(player, hitChance, now))
+        if (attackHit && !a.GuaranteedAccuracy && !a.CannotBeEvaded && a.Effect != MercenaryVaalGroundSlamEffect && !cannotEvade && a.Effect != MercenaryVaalMoltenStrikeEffect && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) evaded: accuracy {monsterAccuracy} " +
@@ -5567,8 +5567,10 @@ public static partial class Game
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
         double surgeIgnite = !damageSuppressed && a.Effect == MercenaryFlameSurgeEffect
             ? player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) : 0;
-        var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
-            nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now));
+        var baseDamage = damageSuppressed ? DamagePacket.Empty : EnemySigilBonus(player, m, MonsterTemporaryHit(m, a, player.IncomingHitRandom,
+            nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now)), now);
+        if (!damageSuppressed && attackHit && !a.Damage.IsZero)
+            baseDamage = WithMercenaryRallyingDamage(player.Area, m, baseDamage, now);
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
             baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround
@@ -5635,10 +5637,10 @@ public static partial class Game
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: increasedCritical,
-            forceCritical: forceCritical, damageSuppressed: damageSuppressed);
+            criticalMore: Math.Max(0, 1 + NativeMonsterStat(fullLifeStrike, Stat.DualStrikeCriticalStrikeChancePlusPctFinalAgainstEnemiesOnFullLife) / 100d), forceCritical: forceCritical, damageSuppressed: damageSuppressed);
         // Retail PoE: monster attack crits against players run an independent evasion confirmation roll without
         // advancing evasion entropy; failed confirmation downgrades the critical strike to a normal hit.
-        if (monsterCritical && attackHit && !a.GuaranteedAccuracy && !cannotEvade && hitChance < 100
+        if (monsterCritical && attackHit && !a.GuaranteedAccuracy && !a.CannotBeEvaded && a.Effect != MercenaryVaalGroundSlamEffect && !cannotEvade && hitChance < 100
             && !GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.IncomingHitRandom))
         {
             rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out monsterCritical,
