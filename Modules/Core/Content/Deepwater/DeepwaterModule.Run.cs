@@ -164,6 +164,19 @@ public sealed partial class DeepwaterModule
             // The Maiden Voyage's tracker: a Chart or a Voyage from the deck, at its owner's first entry (G: the triggers, R1 §6).
             if (firstOwnerEntry && run.Plan is { } planned)
             {
+                if (planned.Voyage && planned.DiscardCollection)
+                {
+                    var items = ItemsOf(player);
+                    var removed = new List<uint>();
+                    Saves.Atomically(() =>
+                    {
+                        foreach (var item in items.Items(DeepwaterExtraction.CollectionRow).ToArray())
+                            if (items.Remove(DeepwaterExtraction.CollectionRow, item.Id) is not null) removed.Add(item.Id);
+                    });
+                    await SetQuestFlags(player, [DeepwaterConstants.StoredItems], on: false);
+                    if (removed.Count > 0)
+                        await SendRow(player, DeepwaterExtraction.CollectionRow, removed, [], "unclaimed collection discarded on Voyage start");
+                }
                 if (planned.Voyage) await SetQuestFlags(player, [DeepwaterConstants.VoyageExplore]);
                 else
                 {
