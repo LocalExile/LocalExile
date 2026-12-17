@@ -45,6 +45,7 @@ public static partial class Game
         RemoveMercenaryMoltenShellsOnUnload();
         RemoveMercenaryWitheringStepsOnUnload();
         RemoveMercenaryAbsolutionOnUnload();
+        RemoveMercenaryWarcriesOnUnload();
         RemoveEnemySigilsOnUnload();
         RemoveHostileVenomGyresOnUnload();
         foreach (var (area, placed) in MonsterMarkers)

@@ -4,7 +4,34 @@ public static partial class Game
 {
     internal const int MercenaryRallyingCry = 4827, MercenaryIntimidatingCry = 9377;
     sealed record MercenaryCryTaunt(SpawnedMonster Source, double Until);
+    sealed record MercenaryWarcryBuff(uint Entity, ushort Row, uint Source, double Until);
     static readonly RuleTable<SpawnedMonster, MercenaryCryTaunt> MercenaryCryTaunts = new();
+    static readonly RuleTable<GameArea, List<MercenaryWarcryBuff>> MercenaryWarcryBuffs = new();
+
+    static void RecordMercenaryWarcryBuff(GameArea area, uint entity, ushort row, uint source, double until, double now)
+    {
+        var list = MercenaryWarcryBuffs.GetOrCreateValue(area);
+        list.RemoveAll(buff => buff.Until <= now);
+        list.Add(new(entity, row, source, until));
+    }
+
+    internal static void RemoveMercenaryWarcriesOnUnload()
+    {
+        foreach (var (area, buffs) in MercenaryWarcryBuffs)
+        {
+            void Remove(GameArea world)
+            {
+                foreach (var buff in buffs)
+                    world.Buffs.Clear(buff.Entity, buff.Row, buff.Source);
+                buffs.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenaryWarcryBuffs.Clear();
+        MercenaryCryTaunts.Clear();
+        RallyingWeapons.Clear();
+    }
     static readonly IReadOnlyDictionary<uint, int> MercenaryIntimidated = new Dictionary<uint, int>
     {
         [Stat.IsIntimidated] = 1,
@@ -49,13 +76,19 @@ public static partial class Game
                     MercenaryCryTaunts.AddOrUpdate(monster, new(source, until));
                     area.Buffs.Set(target.Id, new(FlaskGrounds.TauntedBuffRow, id,
                         Values: TauntedBuffValues(id), U68: Buff.Seconds(tauntSeconds)));
+                    RecordMercenaryWarcryBuff(area, target.Id, FlaskGrounds.TauntedBuffRow, id, now + tauntSeconds, now);
                     if (intimidates) ApplyIntimidateLocked(monster, now, until, 0, Get);
                 }
                 else power++;
             }
 
-            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get);
-            int movement = Math.Clamp(power, 0, 30) / 5 * Get(Stat.IntimidatingCryMovementSpeedPlusPctPer5PowerUpToCap);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+                key => source.Effects[key], Get, SkillDurationModifiers.Kinds.Warcry)
+                * SkillDurationModifiers.CallToArmsMore(key => source.Effects[key]);
+            double effect = Math.Max(0, 1 + ((long)source.Effects[Stat.WarcryBuffEffectPlusPct]
+                + Get(Stat.SkillBuffEffectPlusPct)) / 100d);
+            int movement = (int)Math.Clamp(Math.Floor(Math.Clamp(power, 0, 30) / 5d)
+                * Get(Stat.IntimidatingCryMovementSpeedPlusPctPer5PowerUpToCap) * effect, 0, int.MaxValue);
             if (movement <= 0 || duration <= 0) return null;
             var gift = new CryGift(player.Instance.Presence, now + duration, movement);
             foreach (var (allyId, ally) in area.MonstersNear(origin, radius))
@@ -64,6 +97,7 @@ public static partial class Game
                     || !ally.CanFight(player) || Dist(origin, ally.Walk.Position(now)) > radius) continue;
                 MinionCryGifts.GetOrCreateValue(ally).Add(gift);
                 area.Buffs.Set(allyId, new(IntimidatingCryBuffRow, id, U68: Buff.Seconds(duration)));
+                RecordMercenaryWarcryBuff(area, allyId, IntimidatingCryBuffRow, id, now + duration, now);
             }
             return null;
         });
@@ -77,8 +111,12 @@ public static partial class Game
                     if (!ReferenceEquals(peer.Area, area) || remaining <= 0
                         || PlayerStatValues(peer).GetValueOrDefault(Stat.CannotBeTaunted) != 0) return;
                     await AddPlayerDebuff(peer, FlaskGrounds.TauntedBuffRow, id, tauntStats, remaining, endsOnDeath: true);
+                    RecordMercenaryWarcryBuff(area, peer.Id, FlaskGrounds.TauntedBuffRow, id, tauntUntil, AreaTime(peer));
                     if (intimidates)
+                    {
                         await AddPlayerDebuff(peer, IntimidatedBuffRow, id, MercenaryIntimidated, remaining, endsOnDeath: true);
+                        RecordMercenaryWarcryBuff(area, peer.Id, IntimidatedBuffRow, id, tauntUntil, AreaTime(peer));
+                    }
                 });
     }
 
@@ -109,7 +147,9 @@ public static partial class Game
         var catalog = SkillsFor(player);
         var own = GolemData.Skill(catalog, MercenaryRallyingCry, source.Level).Stats;
         int Get(uint key) => own.GetValueOrDefault(key);
-        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => source.Effects[key], Get);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            key => source.Effects[key], Get, SkillDurationModifiers.Kinds.Warcry)
+            * SkillDurationModifiers.CallToArmsMore(key => source.Effects[key]);
         if (seconds <= 0) return;
 
         var area = player.Area;
@@ -129,7 +169,12 @@ public static partial class Game
             .Sum(target => playerIds.Contains(target.Id) ? 5
                 : area.Monsters.TryGetValue(target.Id, out var monster) ? WarcryPower(monster.Rarity) : 1);
         int power = enemyPower + allies.Sum(entry => WarcryPower(entry.Value.Rarity));
-        double fraction = Math.Clamp(power, 0, 30) / 5 * Get(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower) / 100d;
+        double buffEffect = Math.Max(0, 1 + ((long)source.Effects[Stat.WarcryBuffEffectPlusPct]
+            + Get(Stat.SkillBuffEffectPlusPct)) / 100d);
+        double increased = (double)source.Effects[Stat.RallyingCryBuffEffectPlusPct]
+            + Get(Stat.RallyingCryBuffEffectPlusPct);
+        double fraction = Math.Clamp(power, 0, 30) / 5 * Get(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower)
+            * Math.Max(0, buffEffect + increased / 100d) / 100d;
         if (fraction <= 0) return;
         double ownMinionEffect = Math.Max(0, 1 + Get(Stat.RallyingCryBuffEffectOnMinionsPlusPctFinal) / 100d);
         foreach (var (allyId, ally) in allies)
@@ -137,7 +182,10 @@ public static partial class Game
             var values = RallyingCryDamage(weapon, fraction * (ally.SummonerId == id ? ownMinionEffect : 1));
             var gift = new WarcryGrant(area, RallyingCryBuffRow, id, now + seconds, values, values.Sum(value => (long)value.Value));
             if (gift.Strength > 0)
+            {
                 ReceiveWarcry(area, allyId, MinionWarcryGrants.GetOrCreateValue(ally), gift, now);
+                RecordMercenaryWarcryBuff(area, allyId, RallyingCryBuffRow, id, now + seconds, now);
+            }
         }
     }
 

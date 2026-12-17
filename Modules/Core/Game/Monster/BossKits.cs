@@ -1320,9 +1320,9 @@ public static class BossKits
                 ActionClasses.GroundAt.Landing);
             if (SkillGround(kind, spec, ActionClasses.GroundAt.Landing, Get, names, null, spell: true) is not { } ground)
                 return null;
-            // The mercenary set supplies duration and art. The shared Glimpse of Eternity action supplies the initial slow.
-            int glimpse = catalog.SameActionEffects(effect).FirstOrDefault(e => catalog.EffectId(e) == "GlimpseOfEternity", -1);
-            int slow = glimpse >= 0 ? GolemData.Skill(catalog, glimpse, 1).Stats.GetValueOrDefault(Stat.ActionSpeedMinusPct) : 40;
+            // The mercenary set supplies duration, art and initial slow.
+            int slow = Get(Stat.ActionSpeedMinusPct);
+            if (slow <= 0) slow = 25;
             return attack with
             {
                 Ranged = true, StationaryAttack = true, Projectile = null, AreaAtSelf = true,

@@ -57,29 +57,25 @@ public static partial class Game
 
     static void StartMonsterWarpTrap(Player player, MonsterPlacedObjects placed, MonsterPlacedObjects.Trap trap, MonsterWarpTrap warp, ushort sequence)
     {
-        using var mutation = ProjectileMutation(player);
         var area = player.Area;
-        var session = ProjectilesFor(player);
-        var runtime = session.Runtime;
-        bool Current() => session.Active && ReferenceEquals(player.Area, area)
+        var instance = player.Instance;
+        bool Current(Player peer) => CurrentGameWork && ReferenceEquals(peer.Area, area)
             && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
             && placed.Traps.GetValueOrDefault(trap.Id) is { Spent: true }
             && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
-        runtime.Schedule(runtime.Now + ProjectileRuntime.Time(warp.Delay), () =>
+        MonsterAreaAfter(player, area, warp.Delay, async () =>
         {
-            if (!Current() || !player.Layout.WalkableFor(warp.Destination.X, warp.Destination.Y, 0)
-                || player.Barrier.Contains(warp.Destination)) return;
-            session.World(trap.Id, InstanceProtocol.Teleport(trap.Id, warp.Destination.X, warp.Destination.Y),
+            if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+            if (!Current(view) || !view.Layout.WalkableFor(warp.Destination.X, warp.Destination.Y, 0)
+                || view.Barrier.Contains(warp.Destination)) return;
+            await SendWorldRecord(view, trap.Id, InstanceProtocol.Teleport(trap.Id, warp.Destination.X, warp.Destination.Y),
                 "mercenary Lightning Warp Trap");
-            var peers = AreaPlayers(player).ToArray();
+            var peers = AreaPlayersIn(instance, area);
             Task Hit((int X, int Y) at) => Task.WhenAll(peers.Select(peer =>
                 MonsterPeerAreaHit(peer, area, trap.Owner, trap.Monster, trap.Payload, at, warp.Radius,
-                    sequence, current: Current)));
-            session.Enqueue(async () =>
-            {
-                await Hit(trap.At);
-                await Hit(warp.Destination);
-            });
+                    sequence, current: () => Current(peer))));
+            await Hit(trap.At);
+            await Hit(warp.Destination);
         });
     }
 

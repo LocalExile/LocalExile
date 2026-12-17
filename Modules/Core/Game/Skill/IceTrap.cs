@@ -154,14 +154,8 @@ public static partial class Game
 
     static void StartMonsterIceTrap(Player player, MonsterPlacedObjects.Trap trap, IceTrapRunes runes, ushort sequence)
     {
-        using var mutation = ProjectileMutation(player);
         var area = player.Area;
-        var session = ProjectilesFor(player);
-        var runtime = session.Runtime;
-        long start = runtime.Now;
-        bool Current() => session.Active && ReferenceEquals(player.Area, area)
-            && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
-            && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+        var instance = player.Instance;
         float angle = IceTrapAngle(trap.Id);
         Schedule(0, [trap.At], runes.CentreRadius);
         Schedule(1, IceTrapRing(player, trap.At, angle, runes.Distance), runes.FirstRadius);
@@ -170,16 +164,18 @@ public static partial class Game
         void Schedule(int wave, IReadOnlyList<(int X, int Y)> points, int radius)
         {
             if (points.Count == 0 || radius <= 0) return;
-            runtime.Schedule(start + ProjectileRuntime.Time(wave * IceTrapRuneInterval), () =>
+            MonsterAreaAfter(player, area, wave * IceTrapRuneInterval, async () =>
             {
-                if (!Current()) return;
-                var peers = AreaPlayers(player).ToArray();
-                session.Enqueue(async () =>
-                {
-                    foreach (var point in points)
-                        await Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
-                            trap.Monster, trap.Payload, point, radius, sequence, current: Current)));
-                });
+                if (instance is null || AreaViewer(player, instance, area) is not { } view) return;
+                bool Current(Player peer) => CurrentGameWork && ReferenceEquals(peer.Area, area)
+                    && ReferenceEquals(area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
+                    && (!trap.Monster.Dead || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] == 0);
+                if (!Current(view)) return;
+                var peers = AreaPlayersIn(instance, area);
+                foreach (var point in points)
+                    foreach (var peer in peers)
+                        await MonsterPeerAreaHit(peer, area, trap.Owner, trap.Monster, trap.Payload, point, radius,
+                            sequence, current: () => Current(peer));
             });
         }
     }

@@ -1393,8 +1393,10 @@ public static partial class Game
         var visited = new HashSet<uint>(shot.CobraParticipants ?? []) { player.Id };
         double now = AreaTime(player);
         var next = AreaPlayers(player)
-            .Where(peer => !visited.Contains(peer.Id) && shot.Monster.CanFight(peer) && !peer.Paused
-                && peer.PlayerLife > 0 && !InGracePeriod(peer))
+            .Where(peer => !visited.Contains(peer.Id) && !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null
+                && peer.Connection.PlayerSent && peer.PlayerUpdatesState is PlayerUpdatesState
+                && ReferenceEquals(peer.Area, player.Area) && shot.Monster.CanFight(peer) && !peer.Paused
+                && peer.PlayerLife > 0 && !InGracePeriod(peer) && MonsterPresent(peer, shot.MonsterId, shot.Monster))
             .Select(peer => (Peer: peer, At: peer.Walk.Position(now)))
             .Select(target => (target.Peer, target.At, Distance: (ProjectileSession.Vector(target.At) - centre).Length))
             .Where(target => target.Distance <= projectile.Profile.ChainRange + LivingCollision.PlayerSize)
