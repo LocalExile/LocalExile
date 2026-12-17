@@ -1024,7 +1024,18 @@ public static partial class MemoryTears
             {
                 if (!PlayerActionCurrent(player, action) || tear.TearUsed || !IsMapOwnerForTear(player)
                     || NeedsIntro(player, tear) || player.PlayerLife == 0) return true;
-                if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
+                if (tear.Stage == 4)
+                {
+                    string line = PickWeightedMemoryLine(instance.AreaStats(() => global::Game.AreaLeagueStats(player)));
+                    if (!_typesById.TryGetValue(line, out var type) || type.CurrencyItemRow is not int row
+                        || ItemsFor(player).All.FirstOrDefault(t => t.Row == row && t.Supported) is not { } thread) return true;
+                    var at = player.Layout.Near((tear.TearX, tear.TearY));
+                    var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(thread));
+                    uint id = instance.Ground.Add(ground, player);
+                    tear.TearUsed = true;
+                    await global::Game.SendGroundItem(player, id, ground, $"Memory Tear drops {thread.Name}", justDropped: true);
+                }
+                else if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
                 if (Speakers.TryGetValue(player, out var speaker))
                     await SetWildPhase(player, speaker, WildPhase.Siphoning);
                 tear.TearUsed = true;
@@ -1097,13 +1108,14 @@ public static partial class MemoryTears
     {
         var data = WorldOf(PlayerOf(player)).AccountData;
         var currentNode = AtlasProgress.OfArea(player.Layout.Id);
-        string typeId = stage switch
+        string? typeId = stage switch
         {
             1 => "MemoryLineZana1Quest",
             2 => "MemoryLineZana2Quest",
             3 => "MemoryLineZana3Quest",
             _ => PickWeightedMemoryLine(player.Instance?.AreaStats(() => global::Game.AreaLeagueStats(player)) ?? global::Game.AtlasStats(player)),
         };
+        if (typeId is null) return null;
         var line = CreateLine(data, typeId, currentNode);
         if (line is null) return null;
         var lqfsToSet = new List<int> { LqfMemoryTearUsed };
