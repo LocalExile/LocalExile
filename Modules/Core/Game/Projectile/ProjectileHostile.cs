@@ -13,6 +13,8 @@ public static partial class Game
     internal const int MercenaryVaalBurningArrow = 3377;
     const string HostileVaalBurningArrowBlast = "Vaal Burning Arrow explosion";
     internal const int AntalieIceShot = 2275;
+    internal const int MercenaryVaalLightningArrow = 12345;
+    internal static bool IsMercenaryLightningArrow(int? effect) => effect is 1943 or 1944 or MercenaryVaalLightningArrow;
     internal const int IncursionWaterVortex = 4395;
     const int SpectreHydraForkArrow = 6185;
 
@@ -684,8 +686,9 @@ public static partial class Game
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
-        var releaseArea = player.Area;
-        return new ProjectileUse(profile, owner, owner, 2, origin, target)
+        var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
+            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence) : null;
+        var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 ReturnPoint = spectralTrap ? origin : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
@@ -727,6 +730,26 @@ public static partial class Game
                                         : Task.CompletedTask;
                                 }
                                 : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+        if (nativeEffect != MercenaryVaalLightningArrow) return use;
+        int redirects = SkillStat(Stat.VaalLightningArrowNumberOfRedirects);
+        bool replaceForkAndChain = SkillStat(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0;
+        System.Diagnostics.Debug.Assert(redirects == 9 && profile.Count >= 5 && profile.Pierce == -1);
+        var volley = use with
+        {
+            Profile = profile with
+            {
+                ZigZags = Math.Clamp(redirects + (replaceForkAndChain ? profile.Fork + profile.Chain : 0), 0, 64),
+                CannotFork = replaceForkAndChain,
+                CannotChain = replaceForkAndChain,
+                CannotSplit = SkillStat(Stat.ProjectilesCannotSplit) != 0,
+            },
+            Sequence = sequence,
+            ProjectileTargets = null,
+            CanEmit = () => MonsterActionCurrent(player, id, m, action),
+        };
+        double attackRemaining = m.BusyUntil - AreaTime(player);
+        return PrepareVaalLightningArrow(volley, attackRemaining > 0 ? attackRemaining : a.Seconds,
+            SkillStat(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct));
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =

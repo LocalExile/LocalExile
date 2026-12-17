@@ -3845,7 +3845,8 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = releaseContact ?? stanceContact ?? summonContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
-            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage && seqBarrage != MercenaryConflagrationEffect
+            if (a.Projectile is { Count: > 1 } barrageShot && a.Effect is int seqBarrage
+                && seqBarrage is not (MercenaryConflagrationEffect or MercenaryVaalLightningArrow)
                 && BossMoves.IsSequentialBarrage(SkillsFor(player), seqBarrage))
             {
                 var barrageStats = NativeMonsterSkillStats(SkillsFor(player), seqBarrage, m.Level);
