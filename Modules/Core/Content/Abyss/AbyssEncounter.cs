@@ -64,6 +64,7 @@ public sealed partial class AbyssEncounter
         public required int Closing;
         public required string Path;
         public bool Spawned;
+        public bool ExtraSoulSpawn;
     }
 
     public sealed record Plan((int X, int Y) PitLattice, string PitShape, int PitRotation, string Family, List<Arm> Arms,
@@ -633,34 +634,43 @@ public sealed partial class AbyssEncounter
 
     static void OnKill(State state, HostKill host)
     {
-        if (state.Stage != Stage.Arms) return;
-        var origin = new[] { host.At };
-        foreach (var arm in state.Arms)
+        if (state.Stage != Stage.Arms || state.ArmMonsters.Contains(host.Id)) return;
+        int armIndex = -1, firstOpenStep = 0;
+        double nearest = AbyssTables.InfluenceDistance;
+        for (int a = 0; a < state.Arms.Count; a++)
         {
-            bool startsArm = arm.StartedAt is null;
-            bool starts = startsArm && Within(origin, arm.Cells, AbyssTables.InfluenceDistance);
-            bool canInherit = host.Soul is not null && arm.HostSoul is null && !state.ArmMonsters.Contains(host.Id);
-            // An already-started arm can still be fed by a host kill near one of its open non-pit pieces.
-            bool feedsArm = canInherit && arm.Cells.Skip(1)
-                .Where((cell, i) => arm.Pieces[i + 1].State < AbyssTables.CrackClosing1)
-                .Any(cell => Within(origin, cell, AbyssTables.InfluenceDistance));
-            if (!feedsArm && !starts) continue;
-            // The host that starts an arm also gives it its soul even when the kill is only within range of cell 0
-            // (the pit-side piece is excluded from the feeding check above).
-            if (canInherit && (feedsArm || starts)) arm.HostSoul = host.Soul;
-            if (!startsArm)
+            var arm = state.Arms[a];
+            int last = arm.Pieces.FindLastIndex(piece => piece.State < AbyssTables.CrackClosing1);
+            // The pit-side piece can start an arm, but subsequent feeds need an open fissure.
+            int first = arm.StartedAt is null ? 0 : 1;
+            for (int i = last; i >= first; i--)
             {
-                state.Souls++;
-                break;
+                if (arm.Pieces[i].State >= AbyssTables.CrackClosing1) continue;
+                double distance = Distance(host.At, arm.Cells[i]);
+                if (distance > nearest) continue;
+                nearest = distance;
+                armIndex = a;
+                firstOpenStep = arm.Pieces.Count - 1 - last;
             }
-            arm.StartedAt = state.Now;
-            state.Souls++;
-            int extra = Math.Max(0, state.SoulIncrease) / 100 + (state.Random.Next(100) < Math.Max(0, state.SoulIncrease) % 100 ? 1 : 0);
-            int ai = state.Arms.IndexOf(arm);
-            var fed = state.Slots.Where(s => s.Arm == ai).ToArray();
-            for (int n = 0; n < extra; n++) foreach (var slot in fed) state.Slots.Add(new Slot { Arm = slot.Arm, Closing = slot.Closing, Path = slot.Path });
-            break;
         }
+        if (armIndex < 0) return;
+        state.Arms[armIndex].StartedAt ??= state.Now;
+        state.Arms[armIndex].HostSoul ??= host.Soul;
+        state.Souls++;
+        int percent = Math.Max(0, state.SoulIncrease);
+        if (percent == 0) return;
+        int extra = percent / 100;
+        if (percent % 100 != 0 && state.Random.Next(100) < percent % 100) extra++;
+        var baseSlots = state.Slots.Where(slot => slot.Arm == armIndex && !slot.ExtraSoulSpawn).ToArray();
+        for (int n = 0; n < extra; n++)
+            foreach (var slot in baseSlots)
+                state.Slots.Add(new Slot
+                {
+                    Arm = armIndex,
+                    Closing = Math.Max(slot.Closing, firstOpenStep),
+                    Path = slot.Path,
+                    ExtraSoulSpawn = true,
+                });
     }
 
     /// <summary>A click on the reward chest: walk up to it, open it only in reach with the action still current, and
