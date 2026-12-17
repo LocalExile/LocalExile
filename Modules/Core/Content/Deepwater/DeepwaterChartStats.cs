@@ -229,9 +229,10 @@ public static class DeepwaterChartStats
         DropContext? context)
     {
         if (drops.Count == 0 || !rules.HasTransforms) return;
+        bool monsterDrop = context is null || context.Value.Source == DropSourceMask.MonsterKill;
 
         // 1. No-equipment / no-flask filters first so removed items are not converted or mutated.
-        if (rules.NoEquipment || rules.NoFlask)
+        if (monsterDrop && (rules.NoEquipment || rules.NoFlask))
         {
             for (int i = drops.Count - 1; i >= 0; i--)
             {
@@ -246,18 +247,18 @@ public static class DeepwaterChartStats
         }
 
         // 2. Equipment → Gold conversion.
-        if (rules.EquipToGoldPct > 0 && catalog.Find(ItemDrops.GoldId) is { Supported: true } goldType)
+        if (monsterDrop && rules.EquipToGoldPct > 0 && catalog.Find(ItemDrops.GoldId) is { Supported: true } goldType)
         {
             for (int i = 0; i < drops.Count; i++)
             {
                 if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class)) continue;
                 if (rules.EquipToGoldPct < 100 && rng.Next(100) >= rules.EquipToGoldPct) continue;
-                drops[i] = global::Game.EquipmentGold(goldType, drops[i], monsterLevel, rng);
+                drops[i] = global::Game.EquipmentGold(goldType, drops[i], dropLevel, rng);
             }
         }
 
-        // 3. Dropped Currency → Stacked Decks (excluding Gold, Stacked Decks, Sulphur, and Deepwater items/Ducats).
-        if (rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
+        // 3. Basic currency dropped by monsters → Stacked Decks.
+        if (monsterDrop && rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
         {
             int maxStack = Math.Max(1, (int)deckType.MaxStack);
             int count = drops.Count;

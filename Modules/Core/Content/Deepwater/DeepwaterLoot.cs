@@ -963,6 +963,13 @@ internal static class DeepwaterLoot
             case Kind.TreasureAnchor:
             {
                 var drops = RollTreasureAnchorLoot(player, catalog, thing.Type, level);
+                if (run.CellRules is { } rules && (uint)thing.Cell < (uint)rules.Length && rules[thing.Cell].HasTransforms)
+                {
+                    var league = LeagueFor(player);
+                    var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+                    DeepwaterChartStats.ApplyDropTransforms(drops, catalog, DropsFor(player), in rules[thing.Cell],
+                        level, rng, inMap: level >= 68, context: context);
+                }
                 if (drops.Count > 0) await Drop(player, thing, ItemDrops.Stacked(drops));
                 break;
             }
