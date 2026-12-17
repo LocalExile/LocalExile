@@ -5,18 +5,34 @@ public static partial class Game
     static bool IsLiveAreaViewer(Player player, GameArea area, InstanceState? instance) =>
         !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && ReferenceEquals(player.Area, area);
 
+    // A shared monster, minion or companion the area runs is never private to an ambient quest view.
+    internal static bool IsSharedMonsterEntity(GameArea area, InstanceState? instance, uint objectId)
+    {
+        if (area.Monsters.ContainsKey(objectId) || area.DormantMonsters.ContainsKey(objectId)) return true;
+        if (instance?.World.MonsterOrigins.ContainsKey(objectId) == true) return true;
+        if (instance is not null)
+            foreach (var peer in instance.PlayersSnapshot)
+                if (peer.MinionOrigins.ContainsKey(objectId)) return true;
+        return false;
+    }
+
     // Direct recipients need separate writes. A shared frame needs only one successful admission.
     static async Task<bool> SendMonsterUpdate(Player preferred, GameArea area, InstanceState? instance, uint objectId,
         Func<Player, Task<bool>> send, bool requireAll = false)
     {
         // A private quest callback can still change an instance-wide monster's replay.
-        if (Program.ViewOf.Value is { } saved && instance?.World.MonsterOrigins.ContainsKey(objectId) == true)
+        if (Program.ViewOf.Value is { } saved && IsSharedMonsterEntity(area, instance, objectId))
         {
             Program.ViewOf.Value = null;
             try { return await SendMonsterUpdate(preferred, area, instance, objectId, send, requireAll); }
             finally { Program.ViewOf.Value = saved; }
         }
-        if ((Program.ViewOf.Value ?? area.Delta.ViewerOf(objectId, preferred)) is { } owner)
+        if (Program.ViewOf.Value is { } ambient)
+        {
+            // An owner that left no longer receives a private view: shared sends fall back to live peers.
+            if (IsLiveAreaViewer(ambient, area, instance)) return await send(ambient);
+        }
+        else if (area.Delta.ViewerOf(objectId, preferred) is { } owner)
             return IsLiveAreaViewer(owner, area, instance) && await send(owner);
 
         var peers = instance?.PlayersSnapshot ?? [];
@@ -100,11 +116,25 @@ public static partial class Game
         ChangeFlightAsync(player, id, monster, airborne, stance, !airborne || worldZ.HasValue, worldZ,
             meleeUntargetable, actionKey, log);
 
-    public static bool MonsterAttackCanReach(SpawnedMonster target, MonsterAttack attack) =>
-        MonsterFlight.IsMeleeReachable(target) || attack.Spell || attack.Secondary || attack.Ranged || attack.Projectile is not null;
+    /// <summary>Whether <paramref name="attack"/> is a ground melee attack (no spell, secondary, ranged or projectile
+    /// payload). Central predicate for reach checks and contact attribution.</summary>
+    public static bool MonsterAttackIsMelee(MonsterAttack attack) =>
+        !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null;
 
+    /// <summary>Whether <paramref name="attack"/> can reach <paramref name="target"/>: any melee-reachable target, or a
+    /// non-melee attack (spell, secondary, ranged or projectile).</summary>
+    public static bool MonsterAttackCanReach(SpawnedMonster target, MonsterAttack attack) =>
+        MonsterFlight.IsMeleeReachable(target) || !MonsterAttackIsMelee(attack);
+
+    /// <summary>Builds a height-preserving S→C <c>0x1b7</c> position correction for a monster, keeping any fixed
+    /// elevation. Encounter scripts that teleport a monster able to be elevated must use this helper instead of raw
+    /// <see cref="InstanceProtocol.Teleport"/> with <see cref="InstanceProtocol.FollowTerrainZ"/>; remaining content
+    /// encounter exceptions (for example Dominus, King in the Mists, Doedre, Maligaro, Sirus and Kitava scripts)
+    /// are known limits until swept.</summary>
     public static byte[] MonsterPositionCorrection(uint id, SpawnedMonster monster, (int X, int Y) at, uint orderKey = 0, float groundZ = InstanceProtocol.FollowTerrainZ)
     {
+        ArgumentNullException.ThrowIfNull(monster);
+        if (!float.IsFinite(groundZ)) throw new ArgumentOutOfRangeException(nameof(groundZ), groundZ, "Ground Z must be finite.");
         float? elevation;
         lock (monster.FlightGate) elevation = monster.FixedElevationZ;
         var height = MonsterFlight.ToFixedHeight(elevation);

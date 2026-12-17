@@ -1581,8 +1581,7 @@ public static partial class Game
     }
 
     static bool MinionAbilityCanReach(Player player, SpawnedMonster target, GolemState.Ability ability) =>
-        MonsterFlight.IsMeleeReachable(target) || ability.Projectile is not null || ability.Attack.Spell || ability.Attack.Secondary
-        || (ability.Attack.Ranged || ability.Attack.Projectile is not null) && !MinionMelee(player, ability);
+        MonsterFlight.IsMeleeReachable(target) || !MinionMelee(player, ability);
 
     public static bool GolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now)

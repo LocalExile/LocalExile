@@ -318,6 +318,33 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
 | `ModFxData.LoadJson` / `EffectRules.Register` / `RuleActions` (`Game`) | data-only `fx_rules.json` overlays (supporting `"always"` sources with optional `"key"`), custom rule kinds, and live rule actions (`summon`, `projectile` via `DamageAttackerLocked` and counter `rule_projectiles`, mercenary-safe `item` mutations, `area` modifiers, and `item_self`/`item_target`/`area` `stats` & `grant` layers) | league-scoped overlays and area/item/projectile rule state clean up on retire, leave, and mod unload |
 
+### Monsters: stance, elevation, reach and breakable parts
+
+Server-only monster actors expose public framework helpers on the Game module:
+
+| API | What it does |
+|---|---|
+| `Game.SetMonsterStanceAsync(player, id, monster, stance, actionKey, log)` | Sets the native Actor stance byte (`0x1b5`) and updates `MonsterOrigins`/`MinionOrigins` for late joiners. `actionKey` is metadata (`CustomStanceActionKey`) and is written only when the stance changes. |
+| `Game.SetMonsterElevationAsync(player, id, monster, worldZ, log)` | Sets fixed world-Z elevation (`0x1b7`, negative is above ground; `null` follows terrain). `MonsterPositionCorrection` builds height-preserving teleports. |
+| `Game.SetMonsterAirborneAsync(player, id, monster, airborne, stance, worldZ, meleeUntargetable, actionKey, log)` | Updates `IsAirborne`, `MeleeUntargetable`, stance and elevation together; use `meleeUntargetable` for low hover. |
+| `Game.MonsterStateMachine.TrySet(...)` | Updates shared StateMachine states (`0x2bc`) and keeps replay origins in sync. |
+| `Game.AttachMonsterParts(monster, definitions)`, `ResetMonsterParts(monster)`, `DamageMonsterPartAsync(...)` | Attach, fully reset (restores part-written state flags and retires bound visuals/props/stats), or damage breakable parts. `MonsterState.Reset()` only resets counters/broken flags. |
+| `Game.SpawnSeveredPartPropAsync(...)`, `RemoveSeveredPartPropAsync(...)` | Spawn/remove a severed prop (deferred to the area frame when the area is driven). |
+| `MonsterKitHooks.AddPart*Observer(...)` | Observe part damage/stagger/break events. |
+
+Facing convention: `SpawnedMonster.FacingRadians`, `SpawnFacingRadians`, `MonsterPartZone` relative angles and severed-prop
+`rotation` all use the native `Positioned`/client rotation `atan2(dx, -dy)`: 0 faces north (−Y), +π/2 faces east (+X),
+positive is clockwise. `MonsterPartZone.Front` is relative angle 0, `Back` ±π, `Left` −π/2, `Right` +π/2.
+
+Melee reach is flag-based (`MonsterFlight.IsMeleeReachable`, checking `WorldHidden` and `MeleeUntargetable`), not
+height-based; setting `IsAirborne` directly does not make a monster unreachable. Breakable parts reserve the
+`part_break:{slot}` temporary-stat key prefix (`MonsterPartDefinition.BreakStatPrefix`); mods must not write it.
+
+`ResetMonsterParts` must run in the area's frame when the area is driven. Remaining scripted encounter teleports that
+still call raw `InstanceProtocol.Teleport(..., FollowTerrainZ)` (Dominus, King in the Mists, Doedre, Maligaro, Sirus,
+Kitava and similar) do not preserve fixed elevation; route a monster's teleport through
+`Game.MonsterPositionCorrection(id, monster, at)` instead when enabling elevation on it.
+
 ### Merged client tables
 
 Gateway reads the LECE cache under `Client.Folder/Mods/.merged-cache` at startup. A dedicated server can use

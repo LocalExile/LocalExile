@@ -1,15 +1,18 @@
-/// <summary>Directional hit attribution zone relative to a monster's facing angle.</summary>
+/// <summary>Directional hit attribution zone relative to a monster's facing angle.
+/// Angles use the native <c>Positioned</c>/client rotation convention <c>atan2(dx, -dy)</c>: 0 faces north (−Y),
+/// +π/2 faces east (+X), and positive angles turn clockwise. The relative angle is the attacker direction minus the
+/// monster's facing, wrapped to [−π, π].</summary>
 public enum MonsterPartZone : byte
 {
     /// <summary>Matches any hit regardless of attacker direction.</summary>
     Any = 0,
-    /// <summary>Matches hits originating in front of the monster (angle delta near 0).</summary>
+    /// <summary>Matches hits originating in front of the monster (relative angle near 0).</summary>
     Front = 1,
-    /// <summary>Matches hits originating behind the monster (angle delta near ±π).</summary>
+    /// <summary>Matches hits originating behind the monster (relative angle near ±π).</summary>
     Back = 2,
-    /// <summary>Matches hits originating on the monster's left flank (angle delta near +π/2).</summary>
+    /// <summary>Matches hits originating on the monster's left flank (relative angle near −π/2).</summary>
     Left = 3,
-    /// <summary>Matches hits originating on the monster's right flank (angle delta near −π/2).</summary>
+    /// <summary>Matches hits originating on the monster's right flank (relative angle near +π/2).</summary>
     Right = 4,
 }
 
@@ -20,6 +23,13 @@ public sealed record MonsterPartDefinition
 {
     // A create has a u16 blob length. Reserve space for Positioned and Animated around the UTF-16 path.
     public const int MaxPropPathLength = (ushort.MaxValue - 128) / 2;
+
+    /// <summary>Reserved <see cref="SpawnedMonster.SetTemporaryStats"/> key prefix owned by breakable parts
+    /// (<c>part_break:{slot}</c>). Mods and encounters must not write keys starting with this prefix.</summary>
+    public const string BreakStatPrefix = "part_break:";
+
+    /// <summary>The temporary-stat source key used for a broken part's <see cref="MonsterPartDefinition.BreakStats"/>.</summary>
+    public static string BreakStatKey(int slot) => $"{BreakStatPrefix}{slot}";
 
     /// <summary>Unique part identifier within a monster (matched case-insensitively).</summary>
     public required string Id { get; init; }
@@ -54,7 +64,8 @@ public sealed record MonsterPartDefinition
     /// <summary>Value written to <see cref="StateMachineFlag"/> when this part breaks (default 1).</summary>
     public int StateMachineBrokenValue { get; init; } = 1;
 
-    /// <summary>Optional stat modifiers applied to the monster via <see cref="SpawnedMonster.SetTemporaryStats"/> when broken.</summary>
+    /// <summary>Optional stat modifiers applied to the monster via <see cref="SpawnedMonster.SetTemporaryStats"/> when broken.
+    /// Stored under the reserved <see cref="BreakStatPrefix"/> key namespace (<c>part_break:{slot}</c>).</summary>
     public IReadOnlyList<(uint StatKey, int Value)>? BreakStats { get; init; }
 
     /// <summary>Validates all numeric and string fields against host/mod safety invariants.</summary>
@@ -80,6 +91,10 @@ public sealed record MonsterPartDefinition
             throw new ArgumentOutOfRangeException(nameof(SeveredPropAoPath), "Prop path exceeds the create packet limit.");
         if (StateMachineFlag is not null && string.IsNullOrWhiteSpace(StateMachineFlag))
             throw new ArgumentException("StateMachineFlag cannot be empty or whitespace when specified.", nameof(StateMachineFlag));
+        if (SeveredPropAoPath is not null && SeveredPropAoPath.Any(char.IsControl))
+            throw new ArgumentException("SeveredPropAoPath cannot contain control characters.", nameof(SeveredPropAoPath));
+        if (StateMachineFlag is not null && StateMachineFlag.Any(char.IsControl))
+            throw new ArgumentException("StateMachineFlag cannot contain control characters.", nameof(StateMachineFlag));
     }
 }
 
@@ -109,6 +124,8 @@ public sealed class MonsterPartRuntime
     public int Slot { get; internal init; }
     public MonsterPartDefinition Definition { get; }
     public long DamageAccumulated { get; internal set; }
+    // Fractional part damage carries across hits so a small multiplier never rounds a hit to zero and discards it.
+    internal double damageAccumulatedExact;
     public int StaggerCount { get; internal set; }
     public bool IsBroken { get; internal set; }
     public bool IsSevered => IsBroken && Definition.Severable;
@@ -118,26 +135,37 @@ public sealed class MonsterPartRuntime
     public uint? AttachedVisualObjectId { get; private set; }
     WeakReference<byte[]>? visualCreate;
 
-    /// <summary>Bind the current effect create, so a recycled id cannot remove its replacement.</summary>
+    /// <summary>Bind the current effect create, so a recycled id cannot remove its replacement. Call after the create
+    /// has been admitted/recorded in the area (for example once <c>SendWorldCreate</c> succeeded or a create is in
+    /// <c>Area.Objects</c>).</summary>
     public bool BindAttachedVisual(GameArea area, uint id)
     {
         if (area.Objects.EffectCreate(id) is not { } create) return false;
-        visualCreate = new(create);
-        AttachedVisualObjectId = id;
+        lock (this)
+        {
+            visualCreate = new(create);
+            AttachedVisualObjectId = id;
+        }
         return true;
     }
 
     public uint? TakeAttachedVisual(GameArea area)
     {
-        var id = AttachedVisualObjectId;
-        AttachedVisualObjectId = null;
-        var binding = visualCreate;
-        visualCreate = null;
+        uint? id;
+        WeakReference<byte[]>? binding;
+        lock (this)
+        {
+            id = AttachedVisualObjectId;
+            AttachedVisualObjectId = null;
+            binding = visualCreate;
+            visualCreate = null;
+        }
         return id is uint key && binding is not null && binding.TryGetTarget(out var create)
             && ReferenceEquals(create, area.Objects.EffectCreate(key)) ? id : null;
     }
 
-    /// <summary>World object id of the severed-part prop spawned when this part broke, if any.</summary>
+    /// <summary>World object id of the severed-part prop spawned when this part broke, if any. Cleared when the prop is
+    /// retired, evicted or exploded, or by <c>Game.ResetMonsterParts</c>.</summary>
     public uint? SeveredPropObjectId { get; set; }
 }
 
@@ -159,7 +187,8 @@ public readonly record struct MonsterPartHitResult(
 public sealed class MonsterPartState
 {
     public const int MaxParts = 64;
-    public long Generation { get; private set; }
+    long generation;
+    public long Generation => Volatile.Read(ref generation);
     readonly Lock gate = new();
     readonly MonsterPartRuntime[] parts;
     readonly Dictionary<string, MonsterPartRuntime> byId;
@@ -223,6 +252,8 @@ public sealed class MonsterPartState
     /// <summary>
     /// Attributes a hit from <paramref name="attackerPos"/> against a monster at <paramref name="monsterPos"/> facing
     /// <paramref name="monsterFacingRadians"/> to all matching unbroken parts, returning every part that took damage.
+    /// <paramref name="monsterFacingRadians"/> uses the native <c>Positioned</c> rotation convention
+    /// <c>atan2(dx, -dy)</c> (0 faces −Y/north, +π/2 faces +X/east).
     /// </summary>
     public IReadOnlyList<MonsterPartHitResult> ApplyDirectionalDamage(int rawDamage, (int X, int Y) monsterPos,
         (int X, int Y) attackerPos, float monsterFacingRadians)
@@ -232,7 +263,7 @@ public sealed class MonsterPartState
         double dx = (double)attackerPos.X - monsterPos.X;
         double dy = (double)attackerPos.Y - monsterPos.Y;
         bool hasDirection = dx != 0d || dy != 0d;
-        float relAngle = hasDirection ? WrapAngle((float)Math.Atan2(dy, dx) - facing) : 0f;
+        float relAngle = hasDirection ? WrapAngle((float)Math.Atan2(dx, -dy) - facing) : 0f;
 
         List<MonsterPartHitResult>? results = null;
         lock (gate)
@@ -250,18 +281,21 @@ public sealed class MonsterPartState
         return results is not null ? results : [];
     }
 
-    /// <summary>Counters only. Use Game.ResetMonsterParts for attached parts to retire props and stat sources.</summary>
+    /// <summary>Resets part damage counters, stagger counts and the broken flag, and advances <see cref="Generation"/>
+    /// so pending hit/visual dispatches are discarded. It does not retire attached visuals or severed props, remove
+    /// break stat sources, or restore part-written state-machine flags; use <c>Game.ResetMonsterParts</c> for a full
+    /// reset of an attached monster.</summary>
     public void Reset()
     {
         lock (gate)
         {
-            Generation++;
+            Interlocked.Increment(ref generation);
             for (int i = 0; i < parts.Length; i++)
             {
                 parts[i].DamageAccumulated = 0;
+                parts[i].damageAccumulatedExact = 0;
                 parts[i].StaggerCount = 0;
                 parts[i].IsBroken = false;
-
             }
         }
     }
@@ -271,20 +305,24 @@ public sealed class MonsterPartState
         result = default;
         if (part.IsBroken || rawDamage <= 0) return false;
         double scaledRaw = rawDamage * part.Definition.DamageMultiplier;
-        if (scaledRaw <= 0d) return false;
-        int applied = scaledRaw >= int.MaxValue ? int.MaxValue : (int)Math.Round(scaledRaw);
-        if (applied <= 0) return false;
+        if (!(scaledRaw > 0d) || double.IsNaN(scaledRaw)) return false;
 
-        long prev = part.DamageAccumulated;
-        long next = prev <= long.MaxValue - applied ? prev + applied : long.MaxValue;
+        double prevExact = part.damageAccumulatedExact;
+        double nextExact = prevExact + scaledRaw;
+        if (!double.IsFinite(nextExact) || nextExact > long.MaxValue) nextExact = long.MaxValue;
+        long prev = (long)Math.Floor(prevExact);
+        long next = (long)Math.Floor(nextExact);
+        long delta = next - prev;
+        int applied = delta <= 0 ? 0 : delta >= int.MaxValue ? int.MaxValue : (int)delta;
+        part.damageAccumulatedExact = nextExact;
         part.DamageAccumulated = next;
 
         bool staggered = false;
         int staggerThreshold = part.Definition.StaggerThreshold;
         if (staggerThreshold > 0)
         {
-            long prevSteps = prev / staggerThreshold;
-            long nextSteps = next / staggerThreshold;
+            long prevSteps = (long)Math.Floor(prevExact / staggerThreshold);
+            long nextSteps = (long)Math.Floor(nextExact / staggerThreshold);
             if (nextSteps > prevSteps)
             {
                 staggered = true;
@@ -294,7 +332,7 @@ public sealed class MonsterPartState
         }
 
         bool justBroke = false;
-        if (next >= part.Definition.BreakThreshold)
+        if (nextExact >= part.Definition.BreakThreshold)
         {
             part.IsBroken = true;
             justBroke = true;
@@ -321,8 +359,8 @@ public sealed class MonsterPartState
         {
             MonsterPartZone.Front => 0f,
             MonsterPartZone.Back => MathF.PI,
-            MonsterPartZone.Left => MathF.PI * 0.5f,
-            MonsterPartZone.Right => -MathF.PI * 0.5f,
+            MonsterPartZone.Left => -MathF.PI * 0.5f,
+            MonsterPartZone.Right => MathF.PI * 0.5f,
             _ => float.NaN,
         };
         if (!float.IsFinite(center)) return false;

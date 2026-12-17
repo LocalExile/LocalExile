@@ -304,7 +304,7 @@ public static partial class Game
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
             || !ReferenceEquals(self, m) || !ValidMinionCombatTarget(player, t)
             || !player.Area.Monsters.TryGetValue(targetId, out var current) || !ReferenceEquals(current, t)) return null;
-        bool melee = !a.Spell && !a.Ranged && !a.Secondary;
+        bool melee = MonsterAttackIsMelee(a);
         if (melee && !projectileContact && !MonsterFlight.IsMeleeReachable(t)) return null;
         var at = m.Walk.Position(now);
         var targetAt = t.Walk.Position(now);
@@ -384,7 +384,7 @@ public static partial class Game
         if (supported is not null && beast is not null)
         {
             int bloodlust = GolemStat(beast.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
-            if (!a.Spell && !a.Secondary && !a.Ranged && bloodlust != 0 && t.Bleeds.IgnitedAt(now))
+            if (MonsterAttackIsMelee(a) && bloodlust != 0 && t.Bleeds.IgnitedAt(now))
                 offense = offense.ScalePhysicalOrigin(Math.Max(0, 1 + bloodlust / 100d));
             ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
             controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)

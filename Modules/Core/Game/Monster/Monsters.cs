@@ -1437,13 +1437,16 @@ public static partial class Game
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
             onRevived?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
+            SpawnedMonster? addedMonster = null;
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
+                addedMonster = added;
                 if (!friendly)
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
@@ -1462,10 +1465,18 @@ public static partial class Game
             }
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
-            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+            // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
+            var live = addedMonster ?? (player.Area.DormantMonsters.TryGetValue(id, out var dormant) ? dormant : made);
+            var originMonster = monster with
+            {
+                ActorStance = live.ActorStance,
+                FixedHeight = MonsterFlight.ToFixedHeight(live.FixedElevationZ),
+                StateMachine = live.States ?? monster.StateMachine,
+            };
+            if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
             else
             {
-                player.Instance.World.MonsterOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+                player.Instance.World.MonsterOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
                 if (soulPack is not null
                     && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
                     RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);

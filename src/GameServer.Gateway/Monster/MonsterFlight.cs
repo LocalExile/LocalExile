@@ -18,12 +18,17 @@ public static class MonsterFlight
 
     internal static Player OriginOwner(Player player, uint id, SpawnedMonster monster)
     {
+        Player owner = player;
         if (player.Instance is not null && (monster.OwnerId.HasValue || monster.IsAlliedCompanion))
             foreach (var peer in player.Instance.PlayersSnapshot)
                 if (peer.Instance == player.Instance && peer.Area == player.Area
                     && (monster.IsAlliedCompanion || peer.Id == monster.OwnerId) && peer.MinionOrigins.ContainsKey(id))
-                    return peer;
-        return player;
+                {
+                    owner = peer;
+                    break;
+                }
+        if (owner.MinionOrigins.ContainsKey(id)) monster.RememberOriginOwner(owner);
+        return owner;
     }
 
     /// <summary>Safe finite world-Z bounds so <see cref="BlobWriter.FixedHeight"/> never overflows <see cref="int"/> or
@@ -42,7 +47,11 @@ public static class MonsterFlight
         return BlobWriter.FixedHeight(clamped);
     }
 
-    /// <summary>Whether ground melee attacks can reach <paramref name="monster"/>.</summary>
+    /// <summary>Whether ground melee attacks can reach <paramref name="monster"/>. This is flag-based
+    /// (<see cref="SpawnedMonster.WorldHidden"/> and <see cref="SpawnedMonster.MeleeUntargetable"/>), not height-based:
+    /// setting <see cref="SpawnedMonster.IsAirborne"/> or a world-Z elevation alone does not make a monster melee-
+    /// unreachable. Use <c>Game.SetMonsterAirborneAsync</c> (which sets <c>MeleeUntargetable</c>, with an explicit
+    /// override for low hover) to control reach.</summary>
     public static bool IsMeleeReachable(SpawnedMonster monster)
     {
         ArgumentNullException.ThrowIfNull(monster);
@@ -52,7 +61,9 @@ public static class MonsterFlight
     /// <summary>
     /// Updates <paramref name="monster"/>'s native <c>.act</c> stance byte and builds the S→C <c>0x1b5</c> packet.
     /// Returns <c>false</c> with <c>packet = null</c> when both the monster and its origin record
-    /// already hold <paramref name="stance"/>.
+    /// already hold <paramref name="stance"/>. <paramref name="actionKey"/> is metadata
+    /// (<see cref="SpawnedMonster.CustomStanceActionKey"/>): it is written only when the stance actually changes, and
+    /// <c>null</c> leaves the existing key unchanged.
     /// </summary>
     public static bool TrySetStance(Player player, uint id, SpawnedMonster monster, byte stance, out byte[]? packet,
         string? actionKey = null)
@@ -64,7 +75,6 @@ public static class MonsterFlight
         {
             if (!IsCurrent(player, id, monster)) return false;
             var owner = OriginOwner(player, id, monster);
-            if (actionKey is not null) monster.CustomStanceActionKey = actionKey;
 
             var origins = player.Instance?.World.MonsterOrigins;
             bool originMatches = origins is null || !origins.TryGetValue(id, out var existingOrigin)
@@ -74,6 +84,7 @@ public static class MonsterFlight
             if (monster.ActorStance == stance && originMatches && minionMatches)
                 return false;
 
+            if (actionKey is not null) monster.CustomStanceActionKey = actionKey;
             monster.ActorStance = stance;
             if (origins is not null && origins.TryGetValue(id, out var origin))
                 origins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
@@ -88,14 +99,17 @@ public static class MonsterFlight
     /// <summary>
     /// Updates <paramref name="monster"/>'s fixed world-Z elevation (<c>null</c> restores terrain-following) and builds
     /// the S→C <c>0x1b7</c> teleport-in-place packet. Returns <c>false</c> with <c>packet = null</c> when unchanged.
+    /// <paramref name="now"/> is area clock seconds used to sample the monster's current cell; when omitted
+    /// (<see cref="double.NaN"/>) the current connection/area-frame clock is sampled instead of time 0.
     /// </summary>
     public static bool TrySetElevation(Player player, uint id, SpawnedMonster monster, float? worldZ, out byte[]? packet,
-        double now = 0)
+        double now = double.NaN)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(monster);
         packet = null;
 
+        if (double.IsNaN(now)) now = player.Frames.Now(player);
         if (!double.IsFinite(now)) throw new ArgumentOutOfRangeException(nameof(now));
         float? clamped = null;
         (int I, float F)? fixedHeight = null;

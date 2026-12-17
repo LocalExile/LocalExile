@@ -110,7 +110,7 @@ public static partial class Game
     }
 
     static bool MinionMelee(Player player, GolemState.Ability a) =>
-        !a.Attack.Spell && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
+        MonsterAttackIsMelee(a.Attack) && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
 
     static int MinionMeleeRepeats(Player player, GolemState.Golem fighter, GolemState.Ability ability, Func<uint, int> own)
     {

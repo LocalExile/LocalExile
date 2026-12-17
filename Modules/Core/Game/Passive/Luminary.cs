@@ -591,7 +591,7 @@ public static partial class Game
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
         int hitChance = 100;
         bool attackHit = !attack.Spell && !attack.Secondary;
-        bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
+        bool melee = attackHit && MonsterAttackIsMelee(attack) && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
         if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {

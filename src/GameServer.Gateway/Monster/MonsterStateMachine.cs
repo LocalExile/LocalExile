@@ -22,13 +22,25 @@ public static class MonsterStateMachine
     public static bool TrySet(Player player, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet) =>
         TrySetCore(player.Instance, player, id, monster, name, value, out packet);
 
-    /// <summary>Commit to the captured instance even when no viewer remains to receive the update.</summary>
+    /// <summary>Commit to the captured instance even when no viewer remains to receive the update. Requires the
+    /// monster to still occupy <paramref name="id"/> in its current area.</summary>
     public static bool TrySet(InstanceState? instance, Player? viewer, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
     {
         packet = null;
         if (viewer is not null && viewer.Instance != instance) return false;
-        var area = instance?.World.Area ?? viewer?.Area;
+        var area = viewer?.Area ?? instance?.World.Frames.Area ?? monster.Binding?.Area;
         if (area is null || monster.ObjectId != id || area.Monsters.GetValueOrDefault(id) != monster) return false;
+        return TrySetCore(instance, viewer, id, monster, name, value, out packet);
+    }
+
+    /// <summary>Commit a shared-state change even when the monster has already been removed from its area (for
+    /// example a part break dispatched after a lethal shatter/corpse removal). The caller is responsible for checking
+    /// that the removal/part generation still belongs to the same actor; no area-membership check is made here.</summary>
+    public static bool TrySetCommitted(InstanceState? instance, Player? viewer, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
+    {
+        packet = null;
+        if (monster.ObjectId != id) return false;
+        if (viewer is not null && viewer.Instance != instance) return false;
         return TrySetCore(instance, viewer, id, monster, name, value, out packet);
     }
 
@@ -89,9 +101,32 @@ public static class MonsterStateMachine
         monster.States = updated;
         if (instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
             origins[id] = origin with { Object = origin.Object with { StateMachine = updated } };
-        if (player is null || player.Instance != instance) return;
-        var owner = MonsterFlight.OriginOwner(player, id, monster);
-        if (owner.MinionOrigins.TryGetValue(id, out var minionOrigin))
-            owner.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { StateMachine = updated } };
+
+        // Private minions/companions live only in an owner's MinionOrigins. Update every known owner even when no
+        // viewer remains (the owner may have left the area/presence before the part break was dispatched).
+        void Apply(Player? owner)
+        {
+            if (owner is null) return;
+            if (owner.MinionOrigins.TryGetValue(id, out var minionOrigin))
+                owner.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { StateMachine = updated } };
+        }
+        Apply(monster.OriginOwner);
+        if (player is not null && player.Instance == instance)
+        {
+            var owner = MonsterFlight.OriginOwner(player, id, monster);
+            Apply(owner);
+            Apply(player);
+            if (owner.MinionOrigins.ContainsKey(id)) monster.RememberOriginOwner(owner);
+            else if (player.MinionOrigins.ContainsKey(id)) monster.RememberOriginOwner(player);
+        }
+        if (instance is not null)
+        {
+            foreach (var peer in instance.PlayersSnapshot)
+            {
+                if (ReferenceEquals(peer, player) || !peer.MinionOrigins.ContainsKey(id)) continue;
+                Apply(peer);
+                monster.RememberOriginOwner(peer);
+            }
+        }
     }
 }

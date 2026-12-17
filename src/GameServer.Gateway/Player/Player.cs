@@ -511,22 +511,34 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public Lock FlightGate => LazyInitializer.EnsureInitialized(ref flightGate);
     /// <summary>Current native <c>.act</c> stance byte (0 = default/ground, 1+ = alternate locomotion/hover/enrage stance).</summary>
     public byte ActorStance { get; set; }
-    /// <summary>Whether the monster is currently in an airborne/hovering combat phase.</summary>
+    /// <summary>Whether the monster is currently in an airborne/hovering combat phase. Mod-facing metadata: core
+    /// gameplay reads <see cref="MeleeUntargetable"/> for reach; use <c>Game.SetMonsterAirborneAsync</c> to set both.</summary>
     public bool IsAirborne { get; set; }
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
-    /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).</summary>
+    /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
+    /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ
     {
         get;
         set { if (value is null || float.IsFinite(value.Value)) field = value; }
     }
-    /// <summary>Optional custom stance action/animation key (e.g. <c>"Hover"</c>, <c>"Run"</c>) for encounter/mod drivers.</summary>
+    /// <summary>Optional custom stance action/animation key (e.g. <c>"Hover"</c>, <c>"Run"</c>) for encounter/mod drivers.
+    /// Metadata only (never read by core gameplay); updated by <c>MonsterFlight.TrySetStance</c> when a stance changes
+    /// or by <c>SetMonsterAirborneAsync</c> (cleared on landing).</summary>
     public string? CustomStanceActionKey { get; set; }
-    /// <summary>Override the walk heading for directional hits. Set null to resume tracking turns.</summary>
+    /// <summary>Override the walk heading for directional hits. Angles use the native <c>Positioned</c> rotation
+    /// convention <c>atan2(dx, -dy)</c>: 0 faces north (−Y), +π/2 faces east (+X). Set null to resume tracking turns.</summary>
     public float? FacingRadians { get; set; }
+    /// <summary>Spawn rotation in the same native <c>Positioned</c> convention as <see cref="FacingRadians"/>
+    /// (<c>atan2(dx, -dy)</c>: 0 faces north/−Y, +π/2 faces east/+X). Used until a walk or explicit turn establishes a heading.</summary>
     public float SpawnFacingRadians { get; init; }
+    /// <summary>Weak owner hint for player-owned minions/companions whose replay record lives in
+    /// <c>Player.MinionOrigins</c>, so viewerless state commits can still update the owner's replay.</summary>
+    WeakReference<Player>? originOwner;
+    public void RememberOriginOwner(Player owner) => originOwner = new WeakReference<Player>(owner);
+    public Player? OriginOwner => originOwner is not null && originOwner.TryGetTarget(out var owner) ? owner : null;
     /// <summary>Optional per-part hitbox/break state attached by encounter scripts or mods (<c>null</c> for ordinary monsters).</summary>
     public MonsterPartState? Parts { get; set; }
     /// <summary>The action it takes now. A boss with a kit of its own swaps this for the chosen skill of that kit each

@@ -1238,7 +1238,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// monsters (0x141e9f579). Defaults to 0 so unconfigured fixtures keep the legacy blob.</summary>
     public ushort AnimationSeed { get; init; }
 
-    /// <summary>Facing in radians (Positioned +0x29c); the create blobs of the Mystic Fetishes carry 5.236, 1.047 and 3.142.</summary>
+    /// <summary>Facing in radians (Positioned +0x29c), native <c>Positioned</c> convention <c>atan2(dx, -dy)</c>
+    /// (0 faces north/−Y, +π/2 faces east/+X); the create blobs of the Mystic Fetishes carry 5.236, 1.047 and 3.142.</summary>
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
     /// <summary>Optional fixed-height pair (<see cref="BlobWriter.FixedHeight"/>) for airborne/elevated monsters;
@@ -1584,7 +1585,8 @@ public sealed record ProjectileObject(string TypePath, int GridX, int GridY, flo
 public sealed record EffectObject(int GridX, int GridY, string AnimatedObject)
 {
     public const string TypePath = "Metadata/Effects/PermanentServerEffect";
-    /// <summary>World facing for effects whose mesh contains an oriented area or beam.</summary>
+    /// <summary>World facing for effects whose mesh contains an oriented area or beam, in the native <c>Positioned</c>
+    /// convention <c>atan2(dx, -dy)</c> (0 faces north/−Y, +π/2 faces east/+X).</summary>
     public float Rotation { get; init; }
     const string RootBone = "<root>";
     // The attachment's kind byte written after the bone (the native AttachedAnimatedObject reader 0x141e5f300).

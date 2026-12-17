@@ -124,7 +124,7 @@ public static partial class Game
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
-        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
+        bool melee = MonsterAttackIsMelee(attack);
         if (melee && !projectile && !MonsterFlight.IsMeleeReachable(target)) return false;
         var effects = hitEffects ?? source.Effects;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;

@@ -1001,10 +1001,10 @@ public static partial class Game
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
                         .WithHand(playerStats, AttackHand.Main),
                     m, playerStats, ownPenetration, contactAt, AreaRng(player));
-                var parts = m.Invulnerable ? null : m.Parts;
+                var partHit = m.Invulnerable || directDamage <= 0 ? null : CaptureMonsterPartHit(player, m);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
-                if (parts is not null && directDamage > 0)
-                    ProcessMonsterPartHitLocked(player, m, parts, directDamage, m.Walk.Position(contactAt), player.Walk.Position(contactAt), contactAt);
+                if (partHit is { } capturedPartHit)
+                    ProcessMonsterPartHitLocked(player, m, capturedPartHit, directDamage, m.Walk.Position(contactAt), player.Walk.Position(contactAt), contactAt);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
@@ -4714,7 +4714,8 @@ public static partial class Game
         var hitStats = cullPlayer ?? playerStats;
         if (hitContact && !dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
-        var monsterParts = hitContact && !dot && !reflected && !m.Invulnerable ? m.Parts : null;
+        var partHit = hitContact && !dot && !reflected && !m.Invulnerable && damage > totalImpaleBonus
+            ? CaptureMonsterPartHit(player, m) : null;
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
             : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
@@ -4741,8 +4742,8 @@ public static partial class Game
         }
         if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
-        if (monsterParts is not null && damage > totalImpaleBonus)
-            ProcessMonsterPartHitLocked(player, m, monsterParts, damage - totalImpaleBonus, m.Walk.Position(hitNow),
+        if (partHit is { } capturedPartHit)
+            ProcessMonsterPartHitLocked(player, m, capturedPartHit, damage - totalImpaleBonus, m.Walk.Position(hitNow),
                 partOrigin ?? allyAt ?? player.Walk.Position(hitNow), hitNow);
         if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))

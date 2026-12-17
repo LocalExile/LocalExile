@@ -545,8 +545,7 @@ public static partial class Game
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
         int hitChance = 100;
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
-        bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
-            && attack.Projectile is null;
+        bool meleeThornsContact = !reflectedPhysical && MonsterAttackIsMelee(attack);
         int Evasion()
         {
             int evasion = GolemEvasion(m.Level, m, key => effects[key], now);
