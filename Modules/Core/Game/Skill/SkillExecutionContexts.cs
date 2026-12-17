@@ -162,7 +162,7 @@ public static partial class Game
             || IsFallingStorm(player, effect) || CremationEffect(effectId)
             || DetonateDeadEffect(effectId) || VolatileDeadEffect(effectId)
             || CurseCatalog.All.ContainsKey(effectId) || IsContagionEffect(effectId)
-            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId)
+            || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId) || IsBrandsurge(player, effect)
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect)
             || effectId is WitherEffect or ForceWallEffect or FlameWallEffect or FrostShieldEffect or SigilOfPowerEffect
                 or CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
@@ -221,7 +221,6 @@ public static partial class Game
         }
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
-        if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return "this clone arrow skill has no spell-totem executor";
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
@@ -254,7 +253,6 @@ public static partial class Game
             return "This Vaal minion skill has no executor for the linked proxy";
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
-        if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
         if (id is "VaalFlameblast" or VaalBlightEffect) return $"this Vaal skill has no {kind} executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return $"this clone arrow skill has no {kind} executor";
@@ -281,7 +279,7 @@ public static partial class Game
             || IsDesecrateEffect(id) || IsOfferingEffect(id)
             || CurseCatalog.All.ContainsKey(id) || IsContagionEffect(id)
             || IsAfflictionEffect(id) || IsDarkBargain(player, effect) || id == TrarthanBargain
-            || TriggerBrandSpell(player, effect)
+            || TriggerBrandSpell(player, effect) || IsBrandsurge(player, effect)
             || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
             || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)

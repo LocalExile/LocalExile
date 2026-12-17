@@ -43,7 +43,7 @@ static partial class Game
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
+        if (!(perSecond > 0) || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return null;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
@@ -58,7 +58,12 @@ static partial class Game
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
         }
-        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
+        if (fromTotem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= TotemDamageMorePerAllowance(player, effect, own, CharacterPlayerStats(player),
+                Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
+        }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
@@ -340,7 +345,8 @@ static partial class Game
                                 CreditSiphonRegenerationLocked(player, cast.Caster, earned);
                                 regeneration += earned;
                             }
-                        });
+                        }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
+                    ? RavenousDealtFactor(caster, m) : 1);
                 ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {

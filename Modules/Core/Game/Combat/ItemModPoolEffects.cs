@@ -161,7 +161,11 @@ public static partial class Game
 
     /// <summary>Kalandra reflected negative mods: extra fire, flat added attack, and per-frenzy cold damage on incoming enemy hits.</summary>
     internal static DamagePacket ApplyKalandraIncomingDamageMods(DamagePacket hitDamage,
-        IReadOnlyDictionary<uint, int> stats, bool attackHit, Player player)
+        IReadOnlyDictionary<uint, int> stats, bool attackHit, Player player) =>
+        ApplyIncomingDamageMods(hitDamage, stats, attackHit, player, stats.GetValueOrDefault(Stat.CurrentFrenzyCharges));
+
+    static DamagePacket ApplyIncomingDamageMods(DamagePacket hitDamage,
+        IReadOnlyDictionary<uint, int> stats, bool attackHit, Player player, int frenzy)
     {
         void Add(DamageType type, uint minStat, uint maxStat)
         {
@@ -185,7 +189,6 @@ public static partial class Game
         if (extraFirePct > 0 && hitDamage[DamageType.Physical].Max > 0)
             hitDamage = hitDamage.Add(DamageType.Fire, hitDamage[DamageType.Physical].Scale(extraFirePct / 100d));
 
-        int frenzy = stats.GetValueOrDefault(Stat.CurrentFrenzyCharges);
         if (frenzy > 0 && stats.GetValueOrDefault(Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge) is int max and > 0)
         {
             var league = LeagueFor(player);

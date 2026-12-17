@@ -47,7 +47,7 @@ public static partial class Game
             _ => null
         };
 
-    static void ReleaseSpectreChargeRoarLocked(Player player, (int X, int Y) at, ChargeType type,
+    static void ReleaseSpectreChargeRoarLocked(Player player, GolemState.Golem source, (int X, int Y) at, ChargeType type,
         GolemState.Ability ability, double now)
     {
         int amount = type switch
@@ -57,16 +57,20 @@ public static partial class Game
             _ => 1,
         };
         if (amount <= 0) return;
-        GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id), includeOwner: true);
+        bool sharesWithMinions = type != ChargeType.Endurance || source.Monster.Variety?.Row is not (10283 or 10284);
+        GrantMinionChargeLocked(player, source, type, amount, now);
+        GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id),
+            includeOwner: true, exceptFighter: source.Id, includeMinions: sharesWithMinions);
     }
 
     public static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
-        ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0)
+        ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0, bool includeMinions = true)
     {
         void Grant(Player recipient, (int X, int Y) playerAt, double recipientTime)
         {
             if ((includeOwner || !ReferenceEquals(player, recipient)) && recipient.PlayerLife > 0 && Dist(at, playerAt) <= radius)
                 ChargesOf(recipient).Enqueue(grant);
+            if (!includeMinions) return;
             foreach (var fighter in UtilityFighters(recipient))
                 if (fighter.Id != exceptFighter && GolemCurrent(recipient, fighter)
                     && Dist(at, fighter.Monster.Walk.Position(recipientTime)) <= radius)

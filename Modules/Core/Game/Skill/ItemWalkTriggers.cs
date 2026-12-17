@@ -349,6 +349,7 @@ public static partial class Game
                 extraFireFlat: 0, baseRadius: 24, extraPhysicalMin: physMin, extraPhysicalMax: physMax))
             return false;
 
+        duration /= RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         var state = ShieldShatterStates.GetOrCreateValue(player);
         state.ShatteredUntil = now + duration;
         state.AddedSpellMinPhysical = (int)Math.Clamp(

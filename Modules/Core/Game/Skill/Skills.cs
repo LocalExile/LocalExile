@@ -2416,6 +2416,7 @@ public static partial class Game
             player.PetrifiedBlood.Suspend();
             CharacterSaves.SetPetrifiedBlood(CharacterName(player), false);
         }
+        player.ProjectileRuntime?.RetireCremationGeysers(gone);
         ClearCooldownTriggersLocked(player, gone);
         ClearInstantBuffSkillsLocked(player, gone);
         foreach (ushort goneId in gone)

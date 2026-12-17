@@ -78,8 +78,9 @@ public static partial class Game
         uint id, SpawnedMonster target, double now, bool beastCompanion = false)
     {
         var effects = fighter.Monster.Effects;
-        int basis = effects[DecayOnHit] + GolemStat(ability.Stats, DecayOnHit);
-        if (basis <= 0 || DamageStats.Prohibited(DamageType.Chaos, key => effects[key])) return;
+        int Get(uint key) => ActorScale.Saturate((long)effects[key] + GolemStat(ability.Stats, key));
+        int basis = Get(DecayOnHit);
+        if (basis <= 0 || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return;
         // The beast contact carries temporary combat inputs and does not own the minion lifecycle.
         var (_, supportedDps, _) = beastCompanion
             ? MinionHazardDamage(player, fighter, now, basis, area: false, ownerStats: CharacterPlayerStats(player))
@@ -114,7 +115,8 @@ public static partial class Game
         int basis = effects[DecayOnHit];
         if (basis <= 0 || blocked || player.Immune || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)
             || playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
-        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0);
+        double dps = effects.OverTime(basis, DamageType.Chaos, MonsterOnLowLife(monster) ? effects[Stat.DamagePlusPctWhenOnLowLife] : 0)
+            * monster.Ailments.ChillDamageDealtFactor(now);
         var state = Decays.GetValue(player, _ => new());
         RetimeDecay(player, state, now, playerStats);
         if (!state.Damage.Add(now, dps, MonsterDecaySeconds)) return;

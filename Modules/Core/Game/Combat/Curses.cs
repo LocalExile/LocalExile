@@ -1293,6 +1293,7 @@ public static partial class Game
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
+                RetimeMinionTaunt(player, id, m, now, oldRate, rate);
                 m.IntimidatedUntil = RecipientEffectTime.RetimedDeadline(m.IntimidatedUntil, now, oldRate, rate);
                 RetimeContactDebuffs(player, id, m, now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);

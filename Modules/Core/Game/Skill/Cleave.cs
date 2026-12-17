@@ -97,7 +97,8 @@ public static partial class Game
         double now = area.Time;
         int execMs = skill.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration);
         if (execMs <= 0) execMs = 20000;
-        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault);
+        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault)
+            / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         if (execSec > 0)
         {
             int aoeMore = skill.GetValueOrDefault(VaalCleaveExecutionerAoeStat);

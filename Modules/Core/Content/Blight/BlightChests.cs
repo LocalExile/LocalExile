@@ -481,7 +481,8 @@ public static class BlightChests
     /// <summary>Rolls items for an opened Blight chest (supports Lucky double-rolls, GigaChest kill scaling,
     /// Salvaged Tower ranks, Oil Tier Upgrades, Blooming Blight-ravaged maps, Oil Extractors, and Blight Uniques).</summary>
     public static List<Item> RollChestItems(Player player, string rewardId, int level, Random rng,
-        bool lucky = false, bool uberBlighted = false, bool giga = false, int gigaKills = 0, int salvagedRank = 0)
+        bool lucky = false, bool uberBlighted = false, bool giga = false, int gigaKills = 0, int salvagedRank = 0,
+        bool blighted = false)
     {
         var areaStats = BlightEncounter.AreaStats(player);
         int rollsCount = 1 + Math.Max(0, areaStats.GetValueOrDefault(Stat.MapBlightChestsRepeatDropsCount));
@@ -495,6 +496,7 @@ public static class BlightChests
             rollsCount = Math.Clamp(salvagedRank, 1, 4);
         }
 
+        bool corrupted = MapRunOf(player)?.Mods.Corrupted == true;
         var total = new List<Item>();
         for (int r = 0; r < rollsCount; r++)
         {
@@ -502,10 +504,10 @@ public static class BlightChests
             string passReward = giga && r % 2 == 1
                 ? PickAnyCategory(rng)
                 : rewardId;
-            var first = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, rng);
+            var first = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, blighted, corrupted, rng);
             if (lucky)
             {
-                var second = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, rng);
+                var second = RollSingleChestPass(player, passReward, level, areaStats, uberBlighted, blighted, corrupted, rng);
                 total.AddRange(ScoreLoot(second, player) > ScoreLoot(first, player) ? second : first);
             }
             else total.AddRange(first);
@@ -538,7 +540,7 @@ public static class BlightChests
     }
 
     static List<Item> RollSingleChestPass(Player player, string rewardId, int level,
-        IReadOnlyDictionary<uint, int> areaStats, bool uberBlighted, Random rng)
+        IReadOnlyDictionary<uint, int> areaStats, bool uberBlighted, bool blighted, bool corrupted, Random rng)
     {
         var items = new List<Item>();
         var catalog = ItemsFor(player);
@@ -559,7 +561,7 @@ public static class BlightChests
                 int tierUpChance = areaStats.GetValueOrDefault(Stat.MapBlightOilsChanceToDropATierHigherPct);
                 int oilRolls = rng.Next((int)LootConstants.Get("blight.chest.oil_rolls_min", 1), (int)LootConstants.Get("blight.chest.oil_rolls_max", 3) + 1) + (uberBlighted ? (int)LootConstants.Get("blight.chest.oil_rolls_ravaged_bonus", 2) : 0) + (oilBonusPct > 0 && rng.Next(100) < oilBonusPct ? 1 : 0);
                 for (int i = 0; i < oilRolls; i++)
-                    if (RollOil(catalog, level, rng, tierUpChance, uberBlighted) is { } oil) items.Add(oil);
+                    if (RollOil(catalog, level, rng, tierUpChance, uberBlighted, blighted, corrupted) is { } oil) items.Add(oil);
 
                 // Oil Extractor chance (map_blight_oil_chests_drop_oil_extractor_chance_% + small natural chance in maps).
                 int extractorChance = (level >= 68 ? (int)LootConstants.Get("blight.chest.oil_extractor_chance_pct", 4) : 0) + areaStats.GetValueOrDefault(Stat.MapBlightOilChestsDropOilExtractorChancePct);
@@ -572,6 +574,11 @@ public static class BlightChests
                 if (level >= 68 && rng.Next(100) < Math.Clamp(blightedMapChance, (int)LootConstants.Get("blight.chest.blighted_map_chance_min_pct", 5), (int)LootConstants.Get("blight.chest.blighted_map_chance_max_pct", 95))
                     && RollBlightedMap(player, level, areaStats, uberBlighted, rng) is { } bmap)
                     items.Add(bmap);
+
+                // shortcut: estimated 1% reward roll until retail drop rates are measured.
+                if (uberBlighted && rng.Next(100) == 0
+                    && BlightAnointing.RollDoubleAnointedAmulet(player, level, rng) is { } amulet)
+                    items.Add(amulet);
 
                 // Blight Uniques (and Stranglegasp exclusively in Blight-ravaged maps!).
                 if (level >= 68 && RollBlightUnique(player, level, uberBlighted, rng) is { } unique)
@@ -751,18 +758,20 @@ public static class BlightChests
         _ => false,
     };
 
-    /// <summary>Rolls a tier-weighted Oil from BlightCraftingItems eligible for the area level (Clear..Golden, plus
-    /// Tainted/Reflective/Prismatic in Blight-ravaged maps), honoring <c>map_blight_oils_chance_to_drop_a_tier_higher_%</c>.</summary>
-    public static Item? RollOil(ItemCatalog catalog, int level, Random rng, int tierUpgradeChancePct = 0, bool uberBlighted = false)
+    /// <summary>Rolls an eligible oil from BlightCraftingItems, with tier upgrades for ordinary oils.</summary>
+    public static Item? RollOil(ItemCatalog catalog, int level, Random rng, int tierUpgradeChancePct = 0,
+        bool uberBlighted = false, bool blighted = false, bool corrupted = false)
     {
-        // In Blight-ravaged maps, small chance to roll special oils (Tainted/Reflective/Prismatic).
-        if (uberBlighted && rng.Next(100) < LootConstants.Get("blight.oil.special_chance_pct", 6))
+        if ((blighted || uberBlighted) && rng.Next(100) < LootConstants.Get("blight.oil.special_chance_pct", 6))
         {
-            var specials = BlightTables.Oils.Where(o => o.UseType is 1 or 2
-                || o.NameShort == "Prismatic" && catalog.Find(o.Id) is { Supported: true } prism
-                    && level >= prism.DropLevel).ToList();
-            if (specials.Count > 0 && catalog.Find(specials[rng.Next(specials.Count)].Id) is { Supported: true } sBt)
-                return ItemCatalog.Create(sBt) with { ItemLevel = (byte)Math.Clamp(level, 1, 100), StackSize = 1 };
+            var specials = BlightTables.Oils
+                .Where(o => o.UseType == 2 || o.NameShort == "Prismatic" || corrupted && o.UseType == 1)
+                .Select(o => catalog.Find(o.Id))
+                .OfType<ItemCatalog.BaseType>()
+                .Where(t => t.Supported && level >= t.DropLevel)
+                .ToArray();
+            if (specials.Length > 0)
+                return ItemCatalog.Create(specials[rng.Next(specials.Length)]) with { ItemLevel = (byte)Math.Clamp(level, 1, 100), StackSize = 1 };
         }
 
         int maxTier = level switch
@@ -939,7 +948,8 @@ public static class BlightChests
         bool uber;
         lock (d) { kills = d.KilledCount; uber = d.UberBlighted; }
         var items = RollChestItems(player, chest.RewardId, level, rng,
-            lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank);
+            lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank,
+            blighted: d.Blighted);
         // A reward chest is a chest to GameEvents.ChestDrops, as other containers are: subscribers change its loot.
         var catalog = ItemsFor(player);
         var drops = items.Select(item => catalog.ByHash(item.TypeHash) is { } type ? new ItemDrops.Drop(item, type) : null)

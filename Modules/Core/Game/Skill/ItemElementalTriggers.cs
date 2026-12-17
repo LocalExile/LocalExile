@@ -131,6 +131,7 @@ public static partial class Game
             Contacts.Clear();
             Scratch.Clear();
         }
+        public IReadOnlyDictionary<uint, int>? SkillStats;
     }
 
     static readonly RuleTable<Player, List<ItemShockedGroundPatch>> ItemShockedGrounds = new();
@@ -704,7 +705,7 @@ public static partial class Game
         int radius = SkillRadius(player, 18, gem.Stats, spell: true, gem.Effect, playerStats);
         int baseShock = gem.Stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var mag ? mag : 15;
 
-        if (!PlaceItemShockedGroundLocked(player, effectId, centre, now, duration, radius, baseShock, playerStats)) return false;
+        if (!PlaceItemShockedGroundLocked(player, effectId, centre, now, duration, radius, baseShock, playerStats, gem.Stats)) return false;
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
@@ -713,16 +714,17 @@ public static partial class Game
     }
 
     static bool PlaceItemShockedGroundLocked(Player player, string effectId, (int X, int Y) centre, double now,
-        double duration, int radius, int baseShock, IReadOnlyDictionary<uint, int> playerStats)
+        double duration, int radius, int baseShock, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
-        PlaceAlliedShockedGroundLocked(player, centre, radius, baseShock, duration, playerStats, now);
+        PlaceAlliedShockedGroundLocked(player, centre, radius, baseShock, duration, playerStats, now, own);
         return true;
     }
 
     public static void PlaceAlliedShockedGroundLocked(Player player, (int X, int Y) centre, int radius,
-        int baseShock, double duration, IReadOnlyDictionary<uint, int> caster, double now)
+        int baseShock, double duration, IReadOnlyDictionary<uint, int> caster, double now,
+        IReadOnlyDictionary<uint, int>? own = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active || duration <= 0 || radius <= 0) return;
@@ -735,6 +737,7 @@ public static partial class Game
             BaseShockPct = baseShock,
             Epoch = player.ProjectileEpoch,
             PlayerStats = caster,
+            SkillStats = own,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
         list.Add(patch);
@@ -785,7 +788,8 @@ public static partial class Game
     {
         var standing = patch.Scratch;
         standing.Clear();
-        int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat);
+        int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat)
+            + (patch.SkillStats is { } own ? PanelStats.Of(stat, own.GetValueOrDefault) : 0);
         foreach (var (_, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }

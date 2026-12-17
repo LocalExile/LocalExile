@@ -700,7 +700,8 @@ public static partial class Game
         if (life > 0) life = ManaRecoveryRules.AdjustTotalLifeCost(life, Read, channelled);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
-        int rageEfficiency = skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0;
+        int rageEfficiency = Read(Stat.BaseRageCostEfficiencyPlusPct)
+            + (skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0);
         rage = ManaRecoveryRules.ResourceCost(ChainbreakerRageCost(Read), rageEfficiency);
         if (focusedPercent != 100)
         {
@@ -2573,6 +2574,7 @@ public static partial class Game
     static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
         ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+            * Slayer.DamageMore(playerStats.GetValueOrDefault, uniqueTarget: false)
             * UnboundAvatarElementalMore(player, playerStats);
 
     static double ScaleRighteousFireDps(double basis,
@@ -2580,7 +2582,7 @@ public static partial class Game
     {
         int Own(uint key) => own.GetValueOrDefault(key);
         double Combined(uint key) => (double)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
-        if (DamageStats.Prohibited(DamageType.Fire, Own)) return 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Fire, Own)) return 0;
         double increased = Combined(Stat.DamagePlusPct) + Combined(Stat.OnWeaponGlobalDamagePlusPct) + Combined(Stat.FireDamagePlusPct) + Combined(Stat.ElementalDamagePlusPct)
             + Combined(Stat.DamageOverTimePlusPct) + Combined(Stat.FireDamageOverTimePlusPct) + Combined(Stat.BurnDamagePlusPct)
             + Combined(Stat.AreaDamagePlusPct) + Combined(Stat.RighteousFireDamagePlusPct);

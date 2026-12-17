@@ -80,8 +80,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `MonsterCatalog.MapBossScaling`, `SpawnMonster`.
   Docs: [king-in-the-mists](../docs/game/king-in-the-mists.md).
 - Emerge monsters (Gravel Eaters, Dripping Dead, the Twilight Strand's Drowned …) are created buried, cannot be hit
-  while buried, and rise when the player comes within 24 cells: the client plays their emerge clip (Emerge action
-  0x0101, then Transitionable 2), and they fight, die and give experience like other monsters.
+  while buried, and rise when any living party member comes within 60 cells (capped by a shorter aggro range): the
+  client plays their emerge clip (Emerge action 0x0101, then Transitionable 2), and they fight, die and give
+  experience like other monsters.
   The ones the client shows targetable while they wait (Tide Striders, Blood Elementals …) can be hit and rise when
   hit; unique bosses keep their own entrance state.
   Their packs are placed again (The Coast's `Act1-SandspitterEmerge`, the Mud Flats' `Act1-ZombieMiredEmerge`);
@@ -221,6 +222,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
+  (headless checks only).
+  Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
@@ -298,7 +302,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   20 levels above their owner.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
-  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
+  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
+  they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its

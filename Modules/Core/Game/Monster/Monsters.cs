@@ -209,8 +209,11 @@ public static partial class Game
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
-        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
+        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null)
+            // The client plays the spell again for each repeat, as the server lands it (AreaSpellRepeats).
+            return LandsOncePerCast(attack) && BossMoves.AreaRepeats(catalog, effect, key => raw.FirstOrDefault(s => s.Item1 == key).Item2)
+                is > 0 and var casts ? [.. own, (Stat.SkillRepeatCount, casts)] : own;
         if (attack.Trap is null)
         {
             int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
@@ -736,11 +739,12 @@ public static partial class Game
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedBaseData);
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
-        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
+        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
+        Action<uint, SpawnedMonster>? onRevived = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original, onRevived: onRevived);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -826,7 +830,8 @@ public static partial class Game
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false)
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
+        Action<uint, SpawnedMonster>? onRevived = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1368,6 +1373,8 @@ public static partial class Game
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            // Set revival rules before the monster enters either the active or the buried roster.
+            onRevived?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
@@ -2783,7 +2790,9 @@ public static partial class Game
                 seconds /= ProtectorAttackSpeedFactor(player, m, now);
         }
         m.MeleeClock = null;
-        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level) : 1;
+        int uses = a.Effect == BoarBanditReaveEffect ? 1 + BoarReaveRepeats(SkillsFor(player), m.Level)
+            : 1 + AreaSpellRepeats(player, m, a) + (a.Effect is int repeated && (a.Projectile is not null || ShouldUseOrdinaryMonsterProjectileFlight(a))
+                ? BossMoves.ShotRepeats(SkillsFor(player), repeated, m.Level) : 0);
         m.BusyUntil = startedAt + uses * seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning && m.Kit.Count == 0) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
         if (a.CooldownSeconds > 0 && m.Kit.Count == 0) m.CooldownReadyAt = startedAt + a.CooldownSeconds;
@@ -3514,8 +3523,11 @@ public static partial class Game
         if (stanceContact is null && a.Effect is int rain && MonsterBlastRain(rain) && m.Variety is { } archer
             && SkillAnimations.Key(SkillsFor(player), rain, DualWields(archer)) is { } shotKey)
             stanceContact = SkillsFor(player).MonsterContact(archer.Id, shotKey, seq)?.ContactFraction;
+        int repeats = area ? 0 : AreaSpellRepeats(player, m, a);
+        async Task<bool> NextCast(int cast) => await WaitMonsterActionTime(player, id, m, action,
+            startedAt + contactDelay + cast * CastPeriod(player, seconds));
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
-        if (AreaSetup.Runs(player) && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
+        if (AreaSetup.Runs(player) && repeats == 0 && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
             && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
@@ -3555,15 +3567,20 @@ public static partial class Game
                 return false;
             }
             if (a.Projectile is not null && a.Effect is int barrageEffect
-                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect) is { } pendingBarrage)
+                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds)) is { } pendingBarrage)
                 m.BusyUntil = Math.Max(m.BusyUntil,
                     startedAt + MonsterLaunchDelay(a, contact, seconds) + (pendingBarrage.Count - 1) * pendingBarrage.Seconds + player.LockstepActionTail);
             if (player.Connection.LockstepClient && a.Projectile is { Variation: > 0, Lobbed: false } nativeProjectile)
             {
                 // Like the player's native shot, the monster emits at the end of the frame that crosses contact.
                 // Starting between frames lets the server hit a moving player before the visible flight reaches them.
-                LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim,
-                    LockstepShotAt(startedAt, MonsterLaunchDelay(a, contact, seconds)), seq);
+                double firstShot = MonsterLaunchDelay(a, contact, seconds);
+                LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim, LockstepShotAt(startedAt, firstShot), seq);
+                if (a.Effect is int nativeEffect
+                    && BossMoves.BarrageOf(SkillsFor(player), nativeEffect, m.Level, CastPeriod(player, seconds)) is { } casts)
+                    for (int i = 1; i < casts.Count; i++)
+                        LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, null,
+                            LockstepShotAt(startedAt, firstShot + i * casts.Seconds), seq, turn: true);
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
@@ -3603,7 +3620,8 @@ public static partial class Game
                 await MonsterSummon(player, id, m, summon, summonAim);
             return false;
         }
-        if (a.Storm is { } storm)
+        // A storm in a trap (Rima's Ice Storm) falls where the trap goes off.
+        if (a.Storm is { } storm && a.Trap is null)
         {
             // Its falls begin as the cast ends and run for the skill's own duration, one per delay;
             // each fall resolves on the server where the bolt would have landed (no lobbed bolt per fall:
@@ -3708,7 +3726,9 @@ public static partial class Game
             }
             if (a.Effect == ExpeditionEgg && m.Variety?.Row == 9290)
                 await PlaceMonsterMarker(player, id, m, a with { Effect = ExpeditionEggBurst }, strike, areaAim, action, seq);
-            else await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
+            else
+                for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+                    await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
             return false;
         }
         if (a.Projectile is { } projectile)
@@ -3732,16 +3752,7 @@ public static partial class Game
             }
             // The shot leaves at the contact and flies; its hit lands when it reaches the player (Program.ProjectileHostile.cs).
             LaunchMonsterProjectile(player, id, m, a, projectile, action, projectileAim, sequence: seq);
-            // A barrage (BossMoves.Barrages: Merveil's Ice Spears): the rest follow from the same cast, each at where
-            // the player then stands, while the action is still the monster's.
-            if (a.Effect is int shotEffect && BossMoves.BarrageOf(SkillsFor(player), shotEffect) is { } barrage)
-            {
-                double releaseNow = AreaTime(player);
-                m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
-                for (int i = 1; i < barrage.Count; i++)
-                    LaunchMonsterProjectile(player, id, m, a, projectile, action, null, releaseNow + i * barrage.Seconds,
-                        sequence: seq, turn: true);
-            }
+            ReleaseBarrage(player, id, m, a, projectile, action, seq, seconds);
             return false;
         }
         // Unresolved actions still carry native counts on the actor. Simulate their hit without inventing
@@ -3751,6 +3762,11 @@ public static partial class Game
             var ordinary = OrdinaryMonsterProjectileInfo(player, m, a);
             LaunchMonsterProjectile(player, id, m, a with { Projectile = ordinary }, ordinary, action,
                 projectileAim, sequence: seq, hideVisual: true);
+            ReleaseBarrage(player, id, m, a with { Projectile = ordinary }, ordinary, action, seq, seconds, hideVisual: true);
+            double landedNow = AreaTime(player);
+            for (int cast = 1; cast <= repeats; cast++)
+                LaunchMonsterProjectile(player, id, m, RepeatedCast(player, m, a, cast) with { Projectile = ordinary }, ordinary, action,
+                    projectileAim, landedNow + cast * CastPeriod(player, seconds), sequence: seq, hideVisual: true);
             return false;
         }
         if (arcMinion is uint arcTarget)
@@ -3781,10 +3797,10 @@ public static partial class Game
         {
             if (a.Effect == BoarBanditReaveEffect)
             {
-                int repeats = BoarReaveRepeats(SkillsFor(player), m.Level);
+                int reaves = BoarReaveRepeats(SkillsFor(player), m.Level);
                 double period = player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames
                     ? frames * (FrameMs / 1000d) : seconds;
-                for (int hit = 0; hit <= repeats; hit++)
+                for (int hit = 0; hit <= reaves; hit++)
                 {
                     if (hit > 0 && !await WaitMonsterActionTime(player, id, m, action,
                             startedAt + contactDelay + hit * period)) return false;
@@ -3819,14 +3835,16 @@ public static partial class Game
             };
             if (a.Effect == ArchitectBloodExplosion && a.Ground is { } blood && blood.Radius != radius)
                 a = a with { Ground = blood with { Radius = radius } };
-            await MonsterAreaHit(player, id, m, a, action, areaAim, radius, seq, reaveFrom: null);
+            for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+                await MonsterAreaHit(player, id, m, RepeatedCast(player, m, a, cast), action, areaAim, radius, seq, reaveFrom: null);
             if (a.Effect == FleshrendDesecrate)
                 await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
                     () => MonsterActionCurrent(player, id, m, action));
             return false;
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
-        await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
+        for (int cast = 0; cast <= repeats && (cast == 0 || await NextCast(cast)); cast++)
+            await MonsterContact(player, id, m, action, seq, RepeatedCast(player, m, a, cast), hammerAim: null, strikeAim: beamAim);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
@@ -3837,6 +3855,44 @@ public static partial class Game
                 await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
             }
         return false;
+    }
+
+    static bool LandsOncePerCast(MonsterAttack a) => a is { Projectile: null, Summon: null, Trap: null, Storm: null, Use: null, ComboSteps: null }
+        && !a.IsDischarge;
+
+    // The extra casts of one use of a monster's area, contact or marker spell. Each lands where the use was aimed, as the
+    // client draws it, at the same contact of its own cast.
+    static int AreaSpellRepeats(Player player, SpawnedMonster m, MonsterAttack a)
+    {
+        if (a.Effect is not int effect || !LandsOncePerCast(a)) return 0;
+        var catalog = SkillsFor(player);
+        if (BossMoves.StrikeOf(catalog, effect, m.Level) is not null || MonsterPulse.Applies(effect)) return 0;
+        var stats = GolemData.Skill(catalog, effect, m.Level).Stats;
+        return BossMoves.AreaRepeats(catalog, effect, key => stats.GetValueOrDefault(key));
+    }
+
+    // ESTIMATED: linear in the repeat's index, as Greater Spell Echo's per-repeat stat (GreaterEchoHitMore).
+    static MonsterAttack RepeatedCast(Player player, SpawnedMonster m, MonsterAttack a, int cast) =>
+        cast > 0 && a.Effect is int effect && GolemData.Skill(SkillsFor(player), effect, m.Level).Stats
+            .GetValueOrDefault(Stat.FireNovaDamagePlusPctPerRepeatFinal) is not 0 and var more
+            ? a with { Damage = a.Damage.Scale(Math.Max(0, 1 + cast * (more / 100d))) } : a;
+
+    // The length of one cast of a repeated skill on the client: whole frames on lockstep.
+    static double CastPeriod(Player player, double seconds) =>
+        player.Connection.LockstepClient && LockstepCountdownFrames((float)seconds) is int frames ? frames * (FrameMs / 1000d) : seconds;
+
+    // A barrage (Merveil's Ice Spears) or a spell's repeats (BossMoves.BarrageOf): the rest follow from the same use,
+    // each at where the player then stands, while the action is still the monster's.
+    static void ReleaseBarrage(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, ushort sequence, double seconds, bool hideVisual = false)
+    {
+        if (a.Effect is not int effect
+            || BossMoves.BarrageOf(SkillsFor(player), effect, m.Level, CastPeriod(player, seconds)) is not { } barrage) return;
+        double releaseNow = AreaTime(player);
+        m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
+        for (int i = 1; i < barrage.Count; i++)
+            LaunchMonsterProjectile(player, id, m, a, projectile, action, null, releaseNow + i * barrage.Seconds,
+                sequence: sequence, turn: true, hideVisual: hideVisual);
     }
 
     internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
@@ -4448,7 +4504,8 @@ public static partial class Game
             await PlaceMonsterMarker(player, id, m,
                 a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
                 aftershock, aim);
-        if (hit || peers.Length != 0 || a.Ground is not null && a.Effect is BossMoves.ForemanGroundSlamEffect or ArchitectBloodExplosion)
+        // Chilled ground lies where the skill landed, whether or not the player stood in it.
+        if (hit || peers.Length != 0 || a.Ground is { Type: "Ice" } || a.Ground is not null && a.Effect is BossMoves.ForemanGroundSlamEffect or ArchitectBloodExplosion)
             await LeaveSkillGround(player, id, a, aim);
     }
 
@@ -4651,9 +4708,12 @@ public static partial class Game
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
-        MonsterAttack HitAt((int X, int Y) position) =>
-            a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3
-                ? a with { Damage = a.Damage.Scale(DamageFactor(a.DamageMoreAtAreaCentre)) } : a;
+        MonsterAttack HitAt((int X, int Y) position, uint target)
+        {
+            int more = a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3 ? a.DamageMoreAtAreaCentre : 0;
+            double factor = DamageFactor(more) * DamageFactor(a.FirstBlow?.MoreAgainst(target) ?? 0);
+            return factor == 1 ? a : a with { Damage = a.Damage.Scale(factor) };
+        }
         ReaveArc? reave = null;
         int reaveStages = 0, reaveCap = 0;
         if (reaveFrom is { } from)
@@ -4721,23 +4781,23 @@ public static partial class Game
             if (!golem.Monster.Dead && hitOnce?.Contains(golem.Id) != true && Touches(golem.Monster))
             {
                 hitOnce?.Add(golem.Id);
-                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now)), now, area: true);
+                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id), now, area: true);
             }
         if (DarkEffigies.TryGetValue(player, out var effigy) && hitOnce?.Contains(effigy.Id) != true && Touches(effigy.Body))
         {
             hitOnce?.Add(effigy.Id);
-            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now)), now);
+            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id), now);
         }
         if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && hitOnce?.Contains(comp.EntityId) != true && Touches(comp.Monster))
         {
             hitOnce?.Add(comp.EntityId);
-            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now)), now, area: true);
+            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId), now, area: true);
         }
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
             && hitOnce?.Add(player.Id) != false)
-            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here), now, here,
+            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         if (reave is not null && (allyHit || outcome is { Blocked: false }))
             GainMonsterReaveStage(m, now, reaveStages, reaveCap);
@@ -4887,7 +4947,8 @@ public static partial class Game
     {
         /// <summary>The caster and the debuffs its unblocked hit puts on the player (MonsterAttack.Debuffs).</summary>
         public (uint Caster, IReadOnlyList<MonsterDebuffSpec> Specs)? Debuffs { get; init; }
-        internal SpawnedMonster? GlaceNovaSource { get; init; }
+        /// <summary>The spells this attack hit casts (monster_cast_spell_%_on_attack_hit) and the cell it struck.</summary>
+        internal (SpawnedMonster Caster, IReadOnlyList<int> Effects, (int X, int Y) At)? AttackHitSpells { get; init; }
     }
 
     static bool TauntedForHit(Player player, SpawnedMonster target, double now) =>
@@ -4949,6 +5010,14 @@ public static partial class Game
         return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0, stable);
     }
 
+    static bool TargetCannotEvade(IReadOnlyDictionary<uint, int> target) =>
+        target.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || target.GetValueOrDefault(Stat.CannotEvade) != 0
+        || target.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || target.GetValueOrDefault(Stat.MapCannotEvade) != 0
+        || target.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0;
+
+    static bool MonsterAttackCannotBeEvaded(MonsterModEffects source, IReadOnlyDictionary<uint, int> target) =>
+        TargetCannotEvade(target) || AttackAccuracyProfile.AlwaysHits(source.Stats) || source[Stat.MapMonstersAlwaysHit] != 0;
+
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
     internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
@@ -4960,9 +5029,7 @@ public static partial class Game
         evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
         evasion = EvasionKeystones.Rating(evasion, projectile, melee, stats);
         int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        cannotEvade = stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || stats.GetValueOrDefault(Stat.CannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || stats.GetValueOrDefault(Stat.MapCannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        cannotEvade = MonsterAttackCannotBeEvaded(m.Effects, stats);
         if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
             hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
         if (attackHit && !cannotEvade && melee && !projectile
@@ -5623,7 +5690,7 @@ public static partial class Game
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
-            GlaceNovaSource = !blocked && !a.Spell && m.Variety?.Row == 2467 ? m : null,
+            AttackHitSpells = !blocked && attackHit && RollAttackHitSpellsLocked(player, m, now) is { } spells ? (m, spells, here) : null,
         };
     }
 
@@ -5931,24 +5998,8 @@ public static partial class Game
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }
 
-        if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))
-        {
-            const int effect = BossKits.GlaceIceNovaEffect;
-            const string art = "Metadata/Effects/Spells/icenova_02/ice_nova.ao";
-            var catalog = SkillsFor(player);
-            var nova = BossKits.AttackFor(player, variety, glace.Level, effect, 0x4000);
-            if (BossKits.Shaped(player, variety, glace.Level, effect, nova) is { AreaRadius: > 0 } shaped)
-            {
-                nova = shaped with
-                {
-                    Effect = effect,
-                    Damage = glace.Effects.Hit(shaped.Damage, glace.Level, shaped.SkillPhysicalToCold),
-                    AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
-                };
-                await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),
-                    glace.Walk.Position(AreaTime(player)));
-            }
-        }
+        if (hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)
+            await CastAttackHitSpells(player, id, caster, variety, cast.Effects, cast.At);
 
         if (hit.Life == 0)
         {

@@ -71,7 +71,8 @@ static partial class Game
         if (damagePerStack <= 0 || duration <= 0) return false;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), Own(key));
-        double secondsPerStack = SkillDurationModifiers.Seconds(duration, stats.GetValueOrDefault, Own, DurationKinds(player, source.Effect));
+        double secondsPerStack = SkillDurationModifiers.Seconds(duration, stats.GetValueOrDefault, Own, DurationKinds(player, source.Effect))
+            / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
         if (secondsPerStack <= 0) return false;
         use.Gained = true;
         int gained = IsBoneshatter(source.Effect)

@@ -1486,6 +1486,26 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary><see cref="Change(byte, uint, Func{Item, Item})"/>; when <paramref name="freshId"/> is true the changed
+    /// item gets a fresh item id in the same cell, so a client that waits for a new id there sees the change.</summary>
+    public InventoryItem? Change(byte row, uint itemId, Func<Item, Item> change, bool freshId)
+    {
+        if (!freshId) return Change(row, itemId, change);
+        InventoryItem result;
+        lock (_lock)
+        {
+            if (_offered.ContainsKey(itemId)) return null;
+            var items = ItemsIn(row);
+            int at = items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            Interlocked.Increment(ref _mutations);
+            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
+        }
+        Persist();
+        return result;
+    }
+
     /// <summary>
     /// <see cref="Change"/> without saving it now: for flask charges from kills, which come by the hundred per second. It
     /// is saved with the character's next save, or by <see cref="SaveUnsaved()"/> within

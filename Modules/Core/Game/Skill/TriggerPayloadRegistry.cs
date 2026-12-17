@@ -220,7 +220,7 @@ public static partial class Game
         new("bladefall-trarthus", TriggerPayloadKind.Bladefall, TriggerPayloadSources.Automation,
             l => IsBladefallTrarthus(l.Gem.Effect), PrepareBladefallRoute, WrapTriggerbots: false),
         new("brand", TriggerPayloadKind.Brand, TriggerPayloadSources.SpellOrItem,
-            l => TriggerBrandSpell(l.Player, l.Gem.Effect), PrepareBrandRoute),
+            l => TriggerBrandSpell(l.Player, l.Gem.Effect) || IsBrandsurge(l.Player, l.Gem.Effect), PrepareBrandRoute),
         new("chaos-debuff", TriggerPayloadKind.ChaosDebuff, TriggerPayloadSources.SpellOrItem,
             l => TriggerChaosDebuff(l.Effect), PrepareChaosDebuffRoute),
         new("curse", TriggerPayloadKind.Curse,

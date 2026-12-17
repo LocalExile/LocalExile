@@ -87,6 +87,20 @@ public static partial class Game
         TotemTargetable(monster) && !monster.Scripted && !monster.EntranceGrace && monster.Effects[Stat.CannotBeTaunted] == 0
         && Dist(monster.Walk.Position(now), totem.At) <= radius;
 
+    public static void TauntToEncounterDecoy(Player runner, TotemState.Totem decoy,
+        IReadOnlyList<uint> monsterIds, double now)
+    {
+        foreach (uint id in monsterIds)
+        {
+            if (!runner.Area.Monsters.TryGetValue(id, out var monster)
+                || !DecoyCanTaunt(monster, decoy, decoy.DecoyRadius, now)) continue;
+            var previous = DecoyTarget(monster, now);
+            if (monster.TauntedUntil > now || previous is { } active && !active.Source.EncounterDecoy) continue;
+            monster.DecoyTaunt = (runner, decoy, decoy.Until);
+            monster.Aggro = true;
+        }
+    }
+
     static void DecoyTotemUseLocked(Player player, TotemState.Totem totem, double now, WorldRecordBuilder bytes)
     {
         if (player.Paused || player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(totem.Id).IsReady) return;
@@ -232,8 +246,11 @@ public static partial class Game
             // needs the 0x1ac to begin (MonsterSwing).
             if (attack.InPlace)
                 return InstanceProtocol.ActionStarted(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
-                    sequence, player.MonsterOrderFlags, targetObjectId: totem.Id);
+                    sequence, player.MonsterOrderFlags, targetObjectId: totem.EncounterDecoy ? null : totem.Id);
             attacker.Walk.Order(from.X, from.Y, order.StartedAt);
+            if (totem.EncounterDecoy)
+                return [.. InstanceProtocol.ActionStarted(id, from.X, from.Y, totem.At.X, totem.At.Y,
+                    attack.SkillId, sequence, 0), .. InstanceProtocol.ActionEnded(id)];
             return InstanceProtocol.ActionStartedNow(id, from.X, from.Y, totem.At.X, totem.At.Y, attack.SkillId,
                 sequence, 0, totem.Id);
         }, ServerTrace.Ai ? $"Monster 0x{id:x} attacks {label} 0x{totem.Id:x}" : null)) return;
@@ -250,6 +267,7 @@ public static partial class Game
             LaunchMonsterProjectile(player, id, attacker, attack, shot, action, totem.At, sequence: sequence);
             return;
         }
+        if (totem.EncounterDecoy) return;
         await SendMonsterAction(player, id, attacker, action, () =>
         {
             double now = AreaTime(player);

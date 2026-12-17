@@ -33,6 +33,7 @@ public sealed class FlaskAutomationState
     /// flask use), and two that took the same create each reserved its object id.</summary>
     public readonly SemaphoreSlim PublishGate = new(1, 1);
     public long StatRevision, PresentedStatRevision;
+    public readonly ConcurrentDictionary<uint, (InstanceState Instance, double Until)> MovedChargeBlocks = new();
     /// <summary>Queues one trigger signal; false when the same signal is already in flight (a standing condition that
     /// is checked on every tick therefore queues one use, not one per tick).</summary>
     public bool Enqueue(FlaskAutomationEvent signal, FlaskAutomationChain? chain = null)

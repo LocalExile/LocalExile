@@ -35,8 +35,20 @@ public static partial class Game
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool GroundsLaid;
         public double NextFlaskCharge = -1;
-        public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods)> Rising = [];
+        public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> Rising = [];
         public readonly HashSet<uint> Risen = [];
+
+        public void MarkRisen(uint id, SpawnedMonster monster)
+        {
+            lock (Risen) Risen.Add(id);
+        }
+
+        public void MarkRestlessDead(uint id, SpawnedMonster monster)
+        {
+            monster.NoRewards = true;
+            MarkRisen(id, monster);
+        }
+
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
         // A boss with a descent intro: when its grace ends (NaN until a player first comes near, 0 once over), by object id.
@@ -129,7 +141,7 @@ public static partial class Game
             // Kills add to these lists outside the gate (MapRestlessDead, MapSynthesisKill): take the due ones under their lock.
             if (state.Rising.Count > 0)
             {
-                List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods)> due;
+                List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> due;
                 lock (state.Rising)
                 {
                     due = [.. state.Rising.Where(r => now >= r.At)];
@@ -137,13 +149,8 @@ public static partial class Game
                 }
                 foreach (var r in due)
                 {
-                    uint id = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
-                            revived.NoRewards = true;
-                        lock (state.Risen) state.Risen.Add(id);
-                    }
+                    await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
+                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead);
                 }
             }
             if (state.Allies.Count > 0)
@@ -246,8 +253,24 @@ public static partial class Game
             || m.Variety is not { } variety || m.TemporarilyAllied
             || !MonsterModRolls.HasVarietyTag(variety.Row, "undead") || m.Rarity == MonsterRarity.Unique) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Remove(m.ObjectId)) return;
-        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods));
+        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        lock (state.Rising) state.Rising.Add((AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false));
+    }
+
+    /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
+    const double ReviveOnceSeconds = 1;
+
+    /// <summary>The fallen monster stands up once more with its modifiers and gives its rewards again, when
+    /// <paramref name="pays"/> agrees. One that stood up before does not (and is not asked for).</summary>
+    public static void ReviveOnce(KillContext kill, Func<bool> pays)
+    {
+        var m = kill.Monster;
+        if (m.Variety is not { } variety) return;
+        var state = MapExtras.GetValue(kill.Player.Area, _ => new MapExtrasState());
+        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        if (!pays()) return;
+        lock (state.Rising)
+            state.Rising.Add((AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true));
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,

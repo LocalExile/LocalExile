@@ -333,10 +333,12 @@ clears `is_encounter_mercenary`, `0x01c1` adds `kitava_heart_damage_taken` (3.29
 or item/currency claims. The rulesets 161 and 162 are added by 0x1f when the mercenary is placed or a player enters.
 Wild and allied actors carry rolled skills at `0x8080 + 0x400 * i` (slot stride from 3.30 capture) with no support
 records and their support stats inline (`EncounterGrantedEffect` wild, `GrantedEffect` allied); wild creates use
-`AnimationSeed = id & 0xffff`. Allied creates carry BaseData owner links `0x9cfcf040` (`owner`) and `0x797100de`
-(`mercenary_owner`), the `Is Minion` team bit (`0x8000` on 3.29 player team `0`), full `ClientStats` (level,
+`AnimationSeed = id & 0xffff`. Allied combat creates carry BaseData owner links `0x9cfcf040` (`owner`) and `0x797100de`
+(`mercenary_owner`) and the `Is Minion` team bit (`0x8000` on 3.29 player team `0`), plus full `ClientStats` (level,
 weapon/damage/attribute stats, pools, ES recharge via `EnergyShield`, resistances, `cannot_die`, `is_player_minion`,
-`is_hired_mercenary`) and `0x2909` Move; `AreaStats.SetAll` zeroes departed gear/aura keys on refresh. 3.30's `0x0292`
+`is_hired_mercenary`) and `0x2909` Move. Waiting town/hideout roster mercenaries omit the `Is Minion` bit so the client's
+`0x140166320` mouse picking and `0x1415e08f0` NPC interaction labels work; active followers keep it. `AreaStats.SetAll`
+zeroes departed gear/aura keys on refresh. 3.30's `0x0292`
 skill-tags packet is not ported: 3.29 `0x0285` is CallFunction and 3.29 `0x0292` reads only two bytes, while the client
 derives ActiveSkillTypes from the granted effect. Hired followers fight alongside the player, share auras and update
 gear/stats live. Remaining gaps: verifying the 6 s duel-buff damage curve, rolled-slot parity against a 3.29 capture,

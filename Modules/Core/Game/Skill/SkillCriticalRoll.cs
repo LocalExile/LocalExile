@@ -22,6 +22,8 @@ public sealed class SkillCriticalRoll(int extraRolls)
         AmbushCritMultiplier = multiplier;
     }
 
+    internal SkillCriticalRoll Independent() => new(extraRolls);
+
     public bool Check(int chancePerMyriad, Random random)
     {
         return chancePerMyriad > 0 && (value ??= Draw(random)) < Math.Min(chancePerMyriad, 10_000);

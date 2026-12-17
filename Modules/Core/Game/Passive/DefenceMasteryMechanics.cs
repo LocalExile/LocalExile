@@ -23,13 +23,19 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (attacker is null || !attacker.Hostile || attacker.Dead || attacker.Life == 0 || player.PlayerLife == 0) return;
+        SuppressionExposure(attacker, stats, now, recordPlayerEvent: true);
+    }
+
+    static void SuppressionExposure(SpawnedMonster attacker, IReadOnlyDictionary<uint, int> stats,
+        double now, bool recordPlayerEvent)
+    {
         if (stats.GetValueOrDefault(Stat.InflictAllExposureOnEnemiesWhenSuppressingTheirSpell) == 0
             || stats.GetValueOrDefault(Stat.CannotInflictExposure) != 0) return;
         if (attacker.Effects[Stat.ImmuneToExposure] > 0) return;
         for (int i = 0; i < ExposureTypes.Length; i++)
         {
             if (InflictedExposure(stats.GetValueOrDefault, ExposureTypes[i], DefaultExposure) is < 0 and var magnitude)
-                Expose(attacker, i, magnitude, now);
+                Expose(attacker, i, magnitude, now, recordPlayerEvent: recordPlayerEvent);
         }
     }
 

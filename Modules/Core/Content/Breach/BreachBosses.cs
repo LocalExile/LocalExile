@@ -194,8 +194,9 @@ public sealed class BreachBosses
         foreach (var member in members)
         {
             await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
-            // Wombgift (1 guaranteed + Atlas BossAdditionalWombgiftChancePct for a 2nd)
-            int gifts = 1 + (atlas.BossAdditionalWombgiftChancePct > 0 && rng.Next(100) < atlas.BossAdditionalWombgiftChancePct ? 1 : 0);
+            int gifts = atlas.RollWombgiftQuantity(1, rng);
+            if (atlas.BossAdditionalWombgiftChancePct > 0 && rng.Next(100) < atlas.BossAdditionalWombgiftChancePct)
+                gifts++;
             for (int i = 0; i < gifts; i++)
             {
                 string giftId = atlas.RollWombgiftBaseId(member, rng);
