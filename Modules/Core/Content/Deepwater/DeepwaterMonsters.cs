@@ -369,18 +369,16 @@ internal static class DeepwaterMonsters
             var cellMods = run.Plan is not null ? new MapMods(run.Plan.Effective(cell)) : (MapModsOf(player) ?? MapMods.None);
             string source = $"{m.Pack}/{m.Variety}/{m.X}/{m.Y}";
             if (await MapEssences.ImprisonVariety(player, m.X, m.Y, variety.Id, source, level, cellMods,
-                new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y))))
+                new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y)), extraMods?.Effects.Ids, extraMods?.SpawnAreaStats, touched?.Id))
                 return 0;
         }
-        // A Voyage cell's own mods (DeepwaterRun.CellMods, precomputed with the more life).
-        var extraMods = run.CellMods is { } cells && (uint)cell < (uint)cells.Length ? cells[cell] : runMods;
         MonsterModSet? rolledMods = null;
-        if (m.Rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
+        if (rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
             && (uint)cell < (uint)magicRules.Length && magicRules[cell].MagicExtraMods is int extraMagic and > 0)
         {
-            rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
+            rolledMods = MonsterModsFor(player, variety, level, rarity, null, alone: false, extraMagicMods: extraMagic);
         }
-        if (m.Rarity == MonsterRarity.Rare && PantheonTouchFor(player, run, cell) is { } touch)
+        if (touched is { } touch)
             rolledMods = RollRareWithForced(player, variety, level, AreaRng(player), touch);
         var entrance = DeepwaterEntrances.Of(variety);
         if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
@@ -388,7 +386,7 @@ internal static class DeepwaterMonsters
         // A room's set piece stands exactly at its point (a pillar starfish on its column, which is not walkable floor).
         bool setPiece = Angles.TryGetValue(m, out var angle);
         float facing = rotation ?? (setPiece ? angle!.Value : 0);
-        uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
+        uint id = await SpawnMonster(player, variety, level, rarity, m.X, m.Y, log: false,
             mods: rolledMods, alone: false, unrisen: DeepwaterEntrances.Unrisen(entrance), rotation: facing,
             extraStats: LanternMonsterStats, extraMods: extraMods,
             placement: setPiece ? MonsterPlacement.Established : MonsterPlacement.Proposed, instanceOwned: true, shape: shape);

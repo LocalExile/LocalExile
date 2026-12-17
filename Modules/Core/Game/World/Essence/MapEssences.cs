@@ -24,6 +24,10 @@ public static partial class MapEssences
         byte Stage = 1, uint Monster = 0)
     {
         public string? Source { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyDictionary<uint, int>? SpawnEffects { get; init; }
+        public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
+        public string? ForcedMod { get; init; }
         public bool Corrupted { get; init; }
         public bool ForcedRelease { get; init; }
         public bool ReleaseEffectsApplied { get; init; }
@@ -350,7 +354,8 @@ public static partial class MapEssences
     /// <summary>Imprisons a rare monster of an explicit variety in an Essence monolith (for areas whose monster
     /// packs come from biomes rather than <c>Packs.For(Layout.Id)</c>).</summary>
     public static async Task<bool> ImprisonVariety(Player player, int x, int y, string varietyId, string source, int level,
-        MapMods mods, Random random)
+        MapMods mods, Random random, IReadOnlyDictionary<uint, int>? spawnEffects = null,
+        IReadOnlyDictionary<uint, int>? spawnAreaStats = null, string? forcedMod = null)
     {
         if (player.Instance is null || Monsters.Find(varietyId) is not { Supported: true } variety) return false;
         var area = Areas.GetValue(player.Instance, _ => new());
@@ -373,7 +378,7 @@ public static partial class MapEssences
                 ? (x, y) : CollisionEscape.Find((x, y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, moverSize: 4);
             if (at is null) return false;
             var monolith = await SpawnEncasedPreviews(player, new Monolith(player.Instance.World.TakeObjectId(), area.Monoliths.Count,
-                at.Value.X, at.Value.Y, variety.Id, essences) { Source = source });
+                at.Value.X, at.Value.Y, variety.Id, essences) { Source = source, SpawnEffects = spawnEffects, SpawnAreaStats = spawnAreaStats, ForcedMod = forcedMod });
             area.Monoliths.Add(monolith);
             Keep(player, area);
             foreach (var member in Members(player)) await Present(member, monolith);
