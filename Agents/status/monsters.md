@@ -3,6 +3,8 @@
 Part of [Status](../Status.md); what to build next in this area is in
 [roadmap/monsters.md](../roadmap/monsters.md).
 
+Hostile mercenary attacks use per-effect projectile paths, timed traps, placed spells and ground contacts.
+
 ## Works (verified with the real client)
 
 - Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.

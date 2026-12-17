@@ -3089,6 +3089,8 @@ public static partial class Game
         foreach (uint finalKey in BuffRows.FinalMovementKeys)
             ApplyFinalMovement(sources.GetValueOrDefault(finalKey));
         ApplyFinalMovement(sources.GetValueOrDefault(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod));
+        if (player.ProjectileRuntime is { HostileSnareMovementFactor: < 1 and var tethers })
+            pools = pools with { MovementVelocityPct = (int)Math.Round((100.0 + pools.MovementVelocityPct) * tethers) - 100 };
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
         if (fixedMovement > 0)
             pools = pools with { MovementVelocityPct = fixedMovement - 100 };

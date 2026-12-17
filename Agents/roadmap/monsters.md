@@ -4,6 +4,8 @@ Part of the [Roadmap](../Roadmap.md); what already works in this area is in
 [status/monsters.md](../status/monsters.md).
 Items keep the Roadmap's priority groups, and are in rough priority order within each group.
 
+Check mercenary attack timing on additional weapon stances when animation event data changes.
+
 ## 2. The world
 
 ### Monsters: beyond `/spawn_mob`
