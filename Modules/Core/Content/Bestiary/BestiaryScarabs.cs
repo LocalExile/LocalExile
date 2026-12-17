@@ -99,6 +99,9 @@ public static partial class BestiaryTables
 
         void Add(int count, IReadOnlyList<RedKind> pool)
         {
+            if (count <= 0 || pool.Count == 0) return;
+            if (level < MinHarvestLevel)
+                pool = [.. pool.Where(k => !k.Harvest)];
             if (pool.Count == 0) return;
             // Bound invalid/custom area stats; all catalog scarab combinations are far below this placement budget.
             int bounded = Math.Min(count, Math.Max(0, 256 - reds.Count));
