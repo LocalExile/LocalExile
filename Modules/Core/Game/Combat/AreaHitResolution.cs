@@ -896,7 +896,7 @@ public static partial class Game
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
                 attack: !state.Spell, at, resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
-                    || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
+                    || damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player),
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress, weaponResistance: weaponResistance);

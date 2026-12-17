@@ -209,8 +209,7 @@ public static partial class Game
                     bool critical = CanCritTarget(enemy, playerStats, now)
                         && RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
-                    bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
-                        Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+                    bool invert = rolls.InvertsResistance(random);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,
                         resistance, PenetrationAgainst(player, enemyId, now, penetration), invert, random);
                     double physical = rolled[DamageType.Physical].Min;

@@ -1046,8 +1046,7 @@ public static partial class Game
                         : (SplitWeaponResistance?)null;
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, mainPen),
-                        targetRoll.InvertsResistance(AreaRng(player),
-                            skillStats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)),
+                        targetRoll.InvertsResistance(AreaRng(player)),
                     AreaRng(player), weaponResistance: weaponResistance);
                     if (critical && !splitDualStrike) damage = DamageModel.CriticalDamage(damage, multiplier);
                     double splashScale = splashMore.GetValueOrDefault(id, 1);

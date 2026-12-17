@@ -1431,7 +1431,6 @@ public static partial class Game
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
-        int inversionChance = skill.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
@@ -1516,7 +1515,7 @@ public static partial class Game
             rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
+                hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player),
                 cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, caster, skill.Stats));
             int sourceMultiplier = crit ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, totem.SkillId) + extraCriticalMultiplier) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player, weaponLocal) : 100;

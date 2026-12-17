@@ -281,7 +281,6 @@ public static partial class Game
         public bool PyreSupport;
         public bool WildStrike;
         public bool Retaliation;
-        public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
         public double TectonicSlamMore = 1;

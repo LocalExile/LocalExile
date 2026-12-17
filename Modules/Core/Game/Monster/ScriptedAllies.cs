@@ -267,7 +267,7 @@ public static partial class Game
             var mods = HitResistMods(effects.Stats, skillStats, weaponLocal);
             if (ignorePhysicalReduction) mods = mods with { IgnorePhysicalReduction = true };
             bool invertElemental = (attackHit && offHand && OffHandInvertsElementalResistance(AttackHand.Off, effects.Stats))
-                || rolls.InvertsResistance(random, skillStats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
+                || rolls.InvertsResistance(random);
             (damage, _, mitigated, taken) = ResolveMonsterHit(target, rolled, critical, attackHit, now, mods,
                 penetration, invertElemental, random, spell: attack.Spell, trapOrMine: attack.IsPlacedDeviceHit,
                 overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, skillStats, weaponLocal, attackHit),

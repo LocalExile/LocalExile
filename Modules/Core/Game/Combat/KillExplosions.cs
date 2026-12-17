@@ -327,9 +327,7 @@ public static partial class Game
                     contact = contact.Scale(Math.Max(0, 1 + hypothermia / 100.0));
             }
             contact = RollSecondaryExplosionDamage(rolls, contact, enemy, critical, now, rng, ownerStats, source?.Skill);
-            bool invert = source is null ? rolls.InvertsResistance(rng)
-                : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
-                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
+            bool invert = rolls.InvertsResistance(rng);
             if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, enemy, contact);
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, lowestElemental, invertElemental: invert);
