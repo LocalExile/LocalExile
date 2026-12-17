@@ -202,10 +202,10 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                         case Kind.Text: column.Texts![row] = strings.Get(raw.sqlite3_column_blob(stmt, i)); break;
                         default:
                             var json = raw.sqlite3_column_blob(stmt, i);
-                            // Untouched cells must remain valid JSON during a column merge. A broken restriction
+                            // Untouched cells must remain valid JSON during a column merge. A broken restriction or variant list
                             // must still fail validation, unlike an unrestricted empty array or SQL NULL.
                             if (json.IsEmpty && ValidateArtList(name, column.Name))
-                                json = column.Name == "BaseItemTypes" ? "null"u8 : "[]"u8;
+                                json = column.Name is "BaseItemTypes" or "Variants" ? "null"u8 : "[]"u8;
                             lists[k]!.Add(row, json, strings);
                             break;
                     }
