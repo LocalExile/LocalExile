@@ -7,6 +7,7 @@ public static partial class Game
         Func<Func<uint, int>, double, bool, ProjectileProfile> Resolve)
     {
         public Action<ProjectileProfile, Dictionary<uint, int>>? PanelStats { get; init; }
+        internal Action<ProjectileProfile, Action<uint, int>>? PanelStatsWrites { get; init; }
     }
 
     // Executable definitions add resources and release/presentation policy to the shared parameter rules.

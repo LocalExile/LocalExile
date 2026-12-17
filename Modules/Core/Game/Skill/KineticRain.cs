@@ -8,6 +8,7 @@ public static partial class Game
     const string KineticRainMarker = "Metadata/Effects/Spells/kinetic_rain/runic_marker.ao";
     const string KineticRainFall = "Metadata/Effects/Spells/kinetic_rain/projectile.ao";
     const string KineticRainOrb = "Metadata/Effects/Spells/kinetic_rain/orb.ao";
+    const double KineticRainTravel = .35, KineticRainSpacing = .04;
     static readonly ProjectileSkillDefinition GroundWandRain = new(RainWandProjectile,
         new((get, speed, _) => GatewayProjectileDefaults.Resolve(RainWandProjectile, get, speed, attack: true)));
 
@@ -110,11 +111,10 @@ public static partial class Game
         Func<bool> current, Action<ProjectileVector> impact)
     {
         // Use the ground-volley scheduler's contact lead and spacing until the wand animation is measured.
-        const double travel = .35, spacing = .04;
         for (int i = 0; i < areas.Count; i++)
         {
             var position = areas[i];
-            double flight = travel + spacing * i;
+            double flight = KineticRainTravel + KineticRainSpacing * i;
             session.RainArt(position, KineticRainMarker, flight, clip: 0);
             session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(flight - .2), () =>
             {
@@ -125,6 +125,33 @@ public static partial class Game
                 if (current()) impact(position);
             });
         }
+    }
+
+    static List<ProjectileVector> KineticRainLandings(ProjectileVector origin, ProjectileVector aim, double reach,
+        double halfWidth, int count, IEnumerable<ProjectileVector> targets, Func<ProjectileVector, bool> clear, Random random)
+    {
+        var direction = (aim - origin).Unit;
+        var across = new ProjectileVector(-direction.Y, direction.X);
+        var points = targets.Where(point => WithinRain(point) && clear(point))
+            .OrderBy(point => (point - aim).Length).Take(count).ToList();
+        bool WithinRain(ProjectileVector point)
+        {
+            var delta = point - origin;
+            double forward = delta.Dot(direction) / reach;
+            double side = delta.Dot(across) / halfWidth;
+            return forward >= 0 && forward * forward + side * side <= 1;
+        }
+
+        // Give each target a landing before dispersing the other projectiles.
+        for (int attempts = 0; points.Count < count && attempts < count * 3; attempts++)
+        {
+            double angle = (random.NextDouble() - .5) * Math.PI;
+            double distance = Math.Sqrt(random.NextDouble());
+            var point = origin + direction * (Math.Cos(angle) * reach * distance)
+                + across * (Math.Sin(angle) * halfWidth * distance);
+            if (clear(point)) points.Add(point);
+        }
+        return points;
     }
 
     public sealed partial class ProjectileSession

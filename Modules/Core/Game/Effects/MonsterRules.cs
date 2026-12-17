@@ -114,6 +114,11 @@ public static partial class Game
             state.ProjectedByKey[key] = table;
             var snap = state.ProjectedByKey.Values.ToArray();
             state.ProjectedSnapshot = snap;
+            if (!m.HasProjectedMonsterRules)
+            {
+                for (int i = 0; i < snap.Length; i++)
+                    if (snap[i].WhenHit.Length > 0) { m.HasProjectedMonsterRules = true; break; }
+            }
             bool nowActive = HasAnyActiveRules(snap);
             if (state.HasActiveProjected && (!nowActive || !ReferenceEquals(state.AttachedArea, area)))
             {
@@ -592,6 +597,14 @@ public static partial class Game
         if (hasMonsterHit)
             foreach (var pt in monsterProj)
                 if (pt.Hit.Length > 0) RunRules(pt.Hit);
+    }
+
+    internal static bool MonsterWhenHitRulesPossible(Player player)
+    {
+        if (!EffectRules.Enabled) return false;
+        var league = LeagueFor(player);
+        if (CurrentMonsterRules(league).WhenHit.Length > 0) return true;
+        return player.Area is { } area && AreaProjectedTable(area, league).WhenHit.Length > 0;
     }
 
     /// <summary>Fires monster <c>when_hit</c> rules when <paramref name="player"/>'s hit lands on monster <paramref name="m"/>.</summary>

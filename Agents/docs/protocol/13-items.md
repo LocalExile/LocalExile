@@ -560,8 +560,8 @@ shock, bleed and poison applications (their hits, their totems', traps' and mine
 Within the Tempest, Berek's Respite, Bino's spread) mark the type as theirs on the monster until that ailment of theirs
 would end (`InflictedLocked`, `SpawnedMonster.MarkSource`), and proliferation passes the marks on; minions' ailments are
 not their owner's. A wearer counts the types they marked that are still on the monster (`AilmentTypesInflicted`), and
-the enemy takes the sum over the wearers. A mark lasts the ailment's duration when applied, so a later change of its
-expiry rate is not followed. Scorch, brittle and sap count in the game, but the server does not model them.
+the enemy takes the sum over the wearers. A mark lasts the ailment's duration when applied, so a later change of its expiry rate is not followed. Scorch, brittle
+and sap are tracked on monsters alongside the classic ailments (`MonsterAilments.cs`).
 
 **Forbidden Shako and its Replica** (`GemSupports.ItemCandidates`): each RandomSupportUnique mod rolls
 `local_random_support_gem_index[_1]` (1-172) and `local_random_support_gem_level[_1]`; the description shows the index
@@ -571,30 +571,33 @@ Gems are Supported by" mods do, at the rolled level (every listed support has Gr
 is the pool: Empower, Enhance, Enlighten and the other gems that cannot roll are not in it. Two rolls of one gem keep the
 higher level (`GemSupports.Resolve`, one per family).
 
-**Kalandra's Touch** (`RingReflections`, Progression's equipment sum): a ring with `local_ring_duplicate_other_ring`
-("Reflects opposite Ring") in the left or right ring slot (rows 6/7) adds a copy of the other slot's ring to the
-active items, so every modifier of it (implicits, explicits, crafted, enchantments and anointments, corruption and
-influence implicits, at the other ring's quality) counts twice, requirements included. The copy keeps the other ring's
-corrupted and influence flags (Path of Building's CalcSetup counts the Touch as such an item). Nothing is reflected
-from another Kalandra's Touch, an empty or inactive slot, sockets or socketed gems, or in the third ring slot (row
-102, no opposite slot). The item and its tooltip are unchanged on the wire; whether the client draws the reflected
+**Kalandra's Touch** (`RingReflections`, Progression's equipment sum, `WornGrantedSkills`): a ring with
+`local_ring_duplicate_other_ring` ("Reflects opposite Ring") in the left or right ring slot (rows 6/7) adds a copy of the
+other slot's ring to the active items, so every modifier of it (implicits, explicits, crafted, enchantments and
+anointments, corruption and influence implicits, at the other ring's quality) counts twice, requirements included, and
+item-granted skills on the opposite ring are reflected under the Touch's own host identity. The copy keeps the other
+ring's corrupted and influence flags (Path of Building's CalcSetup counts the Touch as such an item). Nothing is
+reflected from another Kalandra's Touch, an empty or inactive slot, sockets or socketed gems, or in the third ring slot
+(row 102, no opposite slot). The item and its tooltip are unchanged on the wire; whether the client draws the reflected
 lines itself is not checked.
 
-**Left and right ring slot stats** (`ItemStatAliases.RingSlotStats`, Progression's equipment sum): a
+**Left and right ring slot stats** (`ItemStatAliases.RingSlotStats`, `fx_item_local`, Progression's equipment sum): a
 `local_left_ring_slot_*` stat counts only on a ring in Ring1 and a `local_right_ring_slot_*` stat only in Ring2, as
 the stat its description names ("Left ring slot: +{0} to maximum Energy Shield" adds `base_maximum_energy_shield`).
 Shavronne's Revelation: left no Energy Shield recharge or regeneration, flat and increased mana regeneration,
 maximum mana, Energy Shield and (mutated) Evasion; right no mana regeneration, Energy Shield regeneration per
-minute %, maximum mana, Energy Shield and (mutated) Armour. Anticipation's rapid fire count and Shockwave's added
-cooldown use the same table. The third ring slot gets neither side. A Kalandra's Touch in Ring1 or Ring2 gives its own
-slot's stats of the ring it reflects, as the Polaric Devastation and reflect readers do (retail not checked). Not
-mapped yet: the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot
-stats. The stat sources cache keys which item is in each ring slot, so moving a ring between the slots rebuilds the sum.
+minute %, maximum mana, Energy Shield and (mutated) Armour. Anticipation's rapid fire count, Shockwave's added cooldown,
+the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot stats map through
+the ring-slot tables (`ItemStatAliases.RingSlotStats`, `fx_item_local`) alongside the Polaric/reflect slot readers (all
+35 ring-slot stats). The third ring slot gets neither side. A Kalandra's Touch in
+Ring1 or Ring2 gives its own slot's stats of the ring it reflects, as the Polaric Devastation and reflect readers do
+(retail not checked). The stat sources cache keys which item is in each ring slot, so moving a ring between the slots
+rebuilds the sum.
 
 Skin of the Loyal gets six linked random-colour sockets, and the 3.29 hidden no-white-socket property is on it and on
 Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The Squire, crests and hats) and Malachai's
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.
-The five tinctures are the only definitions the server cannot create, as it cannot write the Tincture component.
+Tincture unique definitions are writable alongside the other equipment and flask bases.
 
 ### Foulborn uniques
 
@@ -604,7 +607,8 @@ counterparts: world.db's `unique_item_foulborn_mods` holds the 363 pairs of poew
 the Meek …) takes one of them (`MutatedUniqueCatalog.Mutate`). An original goes to the explicit with its exact Id,
 else to one with the same stats (a definition can name another row of the same mod); where the generated unique carries
 another row of the line (Alpha's Howl, Asenath's Gentle Touch, Midnight Bargain, Rive) the pair names that row, and The
-Squire's definition has its "All Sockets are White". Utula's Hunger and Victario's Flight have no definition, and the
+Squire's definition has its "All Sockets are White". Utula's Hunger and Victario's Flight resolve through
+`UniqueCatalog.NameKey` to their canonical `Words.Text` definitions (`Kitava's Hunger` and `Ondar's Flight`), and the
 14 client `MutatedUnique*` rows that the table does not list are never rolled.
 Sources: Ancient Wombgifts (about 20%, scaled by the Genesis Tree's mutation chance), Grasping Coffers (the same base
 chance, our rule, as theirs is not published) and the Hive Colony twins, who drop a guaranteed Foulborn Breach unique
@@ -1352,16 +1356,23 @@ preview/commit identity and all refusal/persistence rules are covered by the Gat
 ### Vaal Orb and corruption (2026-10-21, verified live; 3.29 retail parity updated 2026-11-24)
 
 **Corrupted** is bit 0 of the Base component's u8 `+0xc7` (the second u8 after the visual identity): the client's
-crafting checks read it ("input_is_corrupted" at `0x141d6c4f4`, `test byte ptr [base+0xc7], 1`). `Item.Corrupted` writes
-it and is saved with the item. A corrupted item takes only a Scroll of Wisdom, Tainted currency, or socket crafting
-bench recipes (at an added Vaal Orb cost); nothing removes corruption. An item that "Can be modified while Corrupted"
-(`local_item_allow_modification_while_corrupted`) takes ordinary crafting too (a Divine Orb rerolls it), but a second
-Vaal Orb on it is still refused, though the game allows one (Hands of the High Templar's extra implicits): not modelled.
+crafting checks read it ("input_is_corrupted" at `0x141d6c4f4`, `test byte ptr [base+0xc7], 1`). `Item.Corrupted` writes it and is saved with the item. An ordinary corrupted item takes only a Scroll of Wisdom, Tainted
+currency, Djinn-Touched Vaal Orb, or socket crafting bench recipes (at an added Vaal Orb cost); nothing removes
+corruption. An item that "Can be modified while Corrupted" (`local_item_allow_modification_while_corrupted`) takes
+ordinary crafting, repeated Vaal Orbs, Temple double corruptions, Mirror of Kalandra, Hinekora's Lock and Bestiary
+imprints even while corrupted (`ItemModStats.IsLockedByCorruption`). `local_item_implicit_modifier_limit` (Hands of the
+High Templar, limit 5) appends distinct-family corrupted implicits up to the limit before replacing one at random, and
+trims excess implicits down to 1 if a rare brick removes the modifier; a `{vestigial}` `Can be modified while Corrupted`
+implicit survives rare bricks intact, is protected from random multi-implicit replacement, and caps Gilded Fossil
+implicit addition at 5 total implicits.
 
 `CurrencyCorrupt` (`VaalCorruption.Apply` in `Modules/Core/Game/Item/VaalCorruption.cs`), same handler (`0x71`, `0x72`
-with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Already-corrupted, mirrored, vestigial,
+with Shift, and Hinekora's Lock `0x29d`/`0x2a0` foresight via `CurrencyResult`). Locked-corrupted, mirrored,
 unmodifiable, unidentified (non-gem) and non-corruptible bases (including Tinctures, whose `ItemClasses.CanBeCorrupted`
-is 0) are refused before spending. The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
+is 0) are refused before spending. Vestigial items accept ordinary crafting and corruption, refusing only retail's
+`ItemErrorCannotApplyToVestigialItem` (`0x11D1`) transforms (Tainted Mythic Orb, Orb of Chance, bench Action 7,
+Conqueror/Shaper/Elder Exalted Orbs, Eldritch Ichors/Embers, Ukatoa's Ducat, Fracturing Orb, Fractured Fossil,
+Harvest influence reroll, Enshrouding Crystals and Flesh of Xesht). The Corruption Altar's `CurrencyIncursionCorrupt1` (the same Action `corrupt_item`)
 takes the same rules. The Djinn-Touched Vaal Orb (`CurrencyMoreCorrupt`, `special_corrupt_item`, Leo's bench since 3.26)
 is `VaalCorruption.DjinnCorrupt`, after poewiki: uniques only, corrupted ones too; no change, one random empty socket (a
 socketed gem keeps its socket's colour) to a random non-white colour, a corrupted implicit (two implicits and two
@@ -1525,8 +1536,8 @@ item overrides remain open. No extracted-data changes are required.
   level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
   Titucius' Span). Only the item level is kept: quality becomes 0, and sockets, links and the defence roll are rolled
   as on a drop of that level (poewiki; a player's retail report, 2026-12-11: quality 0, new sockets can come linked).
-  An item with a socketed gem is refused, our own rule so no gem is lost. A vestigial unique, which takes no other
-  currency, becomes a regular unique without the vestigial flag (poewiki).
+  An item with a socketed gem is refused, our own rule so no gem is lost. A vestigial unique becomes a regular unique
+  without the vestigial flag (poewiki).
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
   (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`), on any
   tier and rarity since 3.28 (poewiki), unique maps included (live 2026-12-11).
@@ -1549,8 +1560,7 @@ item overrides remain open. No extracted-data changes are required.
   likely row of `WeaponEnchantmentHeist*`/`ArmourEnchantmentHeist*` (no weights) up to the item level, never the
   White-socket or all-sockets-one-colour ones (3.29).
   The socket enchants act on the sockets (-3 maximum sockets drops the sockets above the limit, all linked, no colour)
-  and the socket orbs and the crafting bench honour them; the Ritual omens (Jeweller, Trichromatism) and the Vaal
-  reroll do not yet.
+  and the socket orbs, the crafting bench, the Ritual omens (Jeweller, Trichromatism) and Vaal rerolls honour them.
 - **Refracting Fog** (Delirium module) rerolls a cluster jewel's small-passive theme among those of its size, the
   current one included (a 3.28 Fog can leave the theme unchanged); the passive count, sockets and every affix stay.
   A later Exalted Orb, Orb of Augmentation or Regal Orb rolls notables of the new theme, so a Fogged jewel can carry
@@ -1561,8 +1571,8 @@ item overrides remain open. No extracted-data changes are required.
   one mod, Jeweller's adds a white socket or removes one (refused with `ItemErrorItemAlreadyFullSockets` at maximum
   sockets), Fusing adds or removes one link of the largest group, the Scrap and Whetstone set a random 0-20% quality.
   Each either-or is 50/50 (the wiki's tested odds for Jeweller's and Fusing; none published for Chaos and Exalted).
-  Anything else is refused before spending (`CurrencyEffects.Tainted`). Tainted Mythic, Tainted Divine Teardrop,
-  Tainted Catalyst, Tainted Oil and Tainted Blessing are not implemented.
+  Anything else is refused before spending (`CurrencyEffects.Tainted`). Tainted Mythic Orb, Tainted Divine Teardrop,
+  Tainted Catalyst and Tainted Oil are implemented; Tainted Blessing is not implemented yet.
 
 ## 6. Equipment on the character: visuals, attributes, gem skills
 

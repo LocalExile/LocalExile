@@ -159,6 +159,51 @@ public static partial class Game
             || attack && Flag(Stat.CannotCriticalStrikeWithAttacks);
     }
 
+    internal readonly record struct SweepCritical(bool Spell, bool FinalSpellRepeat, bool NeverSpellExceptFinalRepeat,
+        bool AlwaysSpellFinalRepeat, bool Prohibited, bool AlwaysCritical, int Limit, bool Bifurcates);
+
+    internal static SweepCritical CaptureSweepCritical(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, bool spell, bool finalSpellRepeat)
+    {
+        bool never = false, alwaysFinal = false;
+        if (spell)
+        {
+            bool Has(uint stat) => playerStats.GetValueOrDefault(stat) != 0 || own.GetValueOrDefault(stat) != 0;
+            never = Has(Stat.SpellSkillsNeverCritExceptOnFinalRepeat);
+            alwaysFinal = Has(Stat.SpellSkillsAlwaysCritOnFinalRepeat);
+        }
+        return new(spell, finalSpellRepeat, never, alwaysFinal,
+            CriticalProhibitedBy(playerStats, attack: !spell, own),
+            AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0),
+            CriticalChanceLimit(playerStats, own),
+            spell && BifurcatesSpellCritical(playerStats, own));
+    }
+
+    // The per-hit critical roll for an area sweep: the player/skill constants were captured once; the cached skill
+    // roll and random sequence are the same as RollCriticalStrikeCore.
+    internal static bool RollSweepCritical(SkillCriticalRoll skillRoll, Player player, int chance, out bool twice,
+        in SweepCritical p, bool forced)
+    {
+        twice = false;
+        forced |= skillRoll.Forced;
+        if (p.Spell)
+        {
+            if (!p.FinalSpellRepeat && p.NeverSpellExceptFinalRepeat) return false;
+            forced |= p.FinalSpellRepeat && p.AlwaysSpellFinalRepeat;
+        }
+        if (!forced && chance <= 0 && !p.AlwaysCritical) return false;
+        if (p.Prohibited) return false;
+        if (forced || p.AlwaysCritical) return true;
+        if (chance <= 0) return false;
+        chance = Math.Min(chance, p.Limit);
+        var random = player.CriticalRandom;
+        bool first = skillRoll.Check(chance, random);
+        if (!p.Bifurcates) return first;
+        bool second = skillRoll.CheckSecond(chance, random);
+        twice = first && second;
+        return first || second;
+    }
+
     static bool CanCritTarget(SpawnedMonster target, IReadOnlyDictionary<uint, int> stats, double now) =>
         !target.Effects.CannotBeCrit && (stats.GetValueOrDefault(Stat.CannotCritNonShockedEnemies) == 0
             || AilmentOn(target, AilmentType.Shock, now));

@@ -131,9 +131,17 @@ public static partial class Game
         }
         if (scope is null)
             return SupportedSkillAt(player, skillId, null);
-        // Within one PlayerSkills build each gem is resolved once (its stats are read-only, so it is shared).
-        if (!scope.Supported.TryGetValue(skillId, out var gem))
-            scope.Supported[skillId] = gem = ResolveSupportedSkill(player, skillId, null, scope.Building ? scope : null);
+        if (!scope.Building)
+        {
+            if (!scope.Supported.TryGetValue(skillId, out var kept))
+                scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
+            return kept;
+        }
+        // Within one PlayerSkills build each gem's resolution records the stats it reads into the tracker of the gem
+        // being built: a resolution shared from another gem's tracker would miss this gem's dependencies.
+        var key = (skillId, scope.CurrentTracker);
+        if (!scope.BuildSupported.TryGetValue(key, out var gem))
+            scope.BuildSupported[key] = gem = ResolveSupportedSkill(player, skillId, null, scope);
         return gem;
     }
 
@@ -474,6 +482,28 @@ public static partial class Game
         };
     }
 
+    internal static long TotemLivingToken(Player player, double now)
+    {
+        long token = TokenSeed;
+        int count = 0;
+        foreach (var totem in player.Totems.Living(now))
+        {
+            token = TokenMix(token, (uint)totem.Id);
+            token = TokenMix(token, (uint)totem.EffectRow);
+            count++;
+        }
+        return TokenMix(token, count);
+    }
+
+    internal static long BloodAndSandToken(Player player)
+    {
+        var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
+            && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
+        return owner is null ? 0
+            : ((long)owner.SkillId << 33) | ((long)(uint)owner.Effect << 1)
+              | (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 0L);
+    }
+
     /// <summary>Ascendancy and Bloodline stats that support every skill from one equipped item: the Chieftain's body
     /// armour supports and Bitter Lash's Cruelty for the main hand (<paramref name="row"/> is the host's equipment row;
     /// the weapon swap moves the active set into Weapon1).</summary>
@@ -664,7 +694,13 @@ public static partial class Game
                 if (level <= 0) continue;
                 var effects = Supports.NonActiveSupportEffects(ItemModStats.LocalValue(worn.Item, mods, indexKey));
                 if (effects.Count == 0) continue;
-                int socket = PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1;
+                int ringOffset = row switch
+                {
+                    PlayerInventories.Ring2 => 2,
+                    PlayerInventories.Ring3 => 4,
+                    _ => 0,
+                };
+                int socket = PearlSocketBase + ringOffset + n + 1;
                 result ??= [];
                 for (int i = 0; i < effects.Count; i++)
                     result.Add(new(effects[i], level, 0, socket));
@@ -728,26 +764,55 @@ public static partial class Game
         return SupportedStatsNow(player, skillId);
     }
 
-    static Dictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
+    static IReadOnlyDictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
     {
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final })
+        {
+            var tracked = new SkillStatMap(final, tracker);
+            FillSupportedStats(player, skillId, tracked, tracked.Set, tracked.GetValueOrDefault);
+            return tracked;
+        }
         var playerStats = FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        FillSupportedStats(player, skillId, playerStats, (key, value) => playerStats[key] = value,
+            playerStats.GetValueOrDefault);
+        return playerStats;
+    }
+
+    static SkillStatMap SupportedStatsMap(Player player, ushort skillId, SkillStatTracker tracker)
+    {
+        IReadOnlyDictionary<uint, int> final = BuildScopeOf(player) is { Building: true, FinalDictionary: { } dictionary }
+            ? dictionary
+            : FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        var stats = new SkillStatMap(final, tracker);
+        FillSupportedStats(player, skillId, stats, stats.Set, stats.GetValueOrDefault);
+        return stats;
+    }
+
+    static void FillSupportedStats(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,
+        Action<uint, int> set, Func<uint, int> get)
+    {
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
-            AdditionalLifeCostPercent(scope, playerStats, skill.Stats));
-        bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
-        MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
-            costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
-        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, playerStats);
-        return playerStats;
+            AdditionalLifeCostPercent(scope, stats, skill.Stats));
+        bool? shocked = LightningCostShock(player, scope, stats, costStats);
+        MergeSkillStatsInto(get, set, costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        if (get(Stat.HasSoulGainPrevention) != 0)
+        {
+            int bonus = get(Stat.DamagePlusPctWithNonVaalSkillsDuringSoulGainPrevention);
+            if (bonus != 0 && !skills.HasType(skill.Effect, "Vaal") && skills.VaalBudget(skill.Effect, skill.Level) is null)
+                set(Stat.DamagePlusPct, ActorScale.Saturate((long)get(Stat.DamagePlusPct) + bonus));
+        }
     }
 
     // Frostmage is a variant of Archmage. Support resolution keeps only one member of that family.
     static int ManaCostPool(Player player, SupportedGem skill)
     {
-        if (skill.Stats.GetValueOrDefault(Stat.FrostmageCostEqualsPctReservedMana) > 0) return ReservedMana(player);
-        return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
+        if (skill.Stats.GetValueOrDefault(Stat.FrostmageCostEqualsPctReservedMana) > 0)
+            return SkillDynamic.RecordInt(SkillDynamicKey.ReservedMana, ReservedMana(player));
+        return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0
+            ? SkillDynamic.RecordInt(SkillDynamicKey.UnreservedMana, UnreservedMana(player)) : -1;
     }
 
     static int AdditionalLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
@@ -817,7 +882,9 @@ public static partial class Game
     static double SkillCostMore(Player player, IReadOnlyDictionary<uint, int> own)
     {
         int Get(uint key) => own.GetValueOrDefault(key);
-        return BloodCharges.Uses(Get) ? BloodCharges.More(Get(BloodCharges.CostPerCharge), player.BloodCharges) : 1;
+        if (!BloodCharges.Uses(Get)) return 1;
+        int bloodCharges = SkillDynamic.RecordInt(SkillDynamicKey.BloodCharges, player.BloodCharges);
+        return BloodCharges.More(Get(BloodCharges.CostPerCharge), bloodCharges);
     }
 
     static bool? LightningCostShock(Player player, SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
@@ -826,8 +893,13 @@ public static partial class Game
             + skill.GetValueOrDefault(Stat.LightningSkillManaCostPlusPctFinalWhileShocked) != 0
         ? ShockedForSkillCost(player) : null;
 
-    static bool ShockedForSkillCost(Player player) =>
-        player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, ProjectileWorldTime(player)) > 0;
+    static bool ShockedForSkillCost(Player player)
+    {
+        bool shocked = player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, ProjectileWorldTime(player)) > 0;
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.RecordBool(SkillDynamicKey.ShockForCost, shocked);
+        return shocked;
+    }
 
     static double ScopedManaCostMore(double more, bool lightning, Func<uint, int> read, bool? shocked = null) =>
         lightning && (shocked ?? (read(Stat.IsShocked) != 0))
@@ -1299,30 +1371,24 @@ public static partial class Game
     public static int SupportedMainHandAttackSpeedPct(Player player, ushort skillId) =>
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
-    static int BallistaSpeedPenalty(Player player, IReadOnlyDictionary<uint, int> stats, double now)
-    {
-        int siege = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantSiegeBallistaAttackSpeedMinusPct);
-        int shrapnel = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantShrapnelBallistaAttackSpeedMinusPct);
-        if (siege == 0 && shrapnel == 0) return 0;
-        long total = 0;
-        foreach (var totem in player.Totems.Living(now))
-        {
-            if (totem.EffectRow < 0) continue;
-            total += SkillsFor(player).EffectId(totem.EffectRow) switch
-            {
-                "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale" => siege,
-                "ShrapnelBallista" or SteelShrapnelBallistaEffect or "ShrapnelBallistaAltY" => shrapnel,
-                _ => 0
-            };
-        }
-        return ActorScale.Saturate(total);
-    }
-
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
         bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
     {
         double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
-        var stats = new Dictionary<uint, int>(SupportedStats(player, skillId));
+        IReadOnlyDictionary<uint, int> stats;
+        Action<uint, int> set;
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
+        {
+            var tracked = SupportedStatsMap(player, skillId, tracker);
+            stats = tracked;
+            set = tracked.Set;
+        }
+        else
+        {
+            var copy = new Dictionary<uint, int>(SupportedStats(player, skillId));
+            stats = copy;
+            set = (key, value) => copy[key] = value;
+        }
         int Get(uint k) => stats.GetValueOrDefault(k);
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
@@ -1342,7 +1408,7 @@ public static partial class Game
                 int combinedSpeed = actor.GetValueOrDefault(final);
                 int mainScopedSpeed = DefaultMainHandFamilySpeedPct(player, profile, mainWeapon, actor, combinedSpeed);
                 if (mainScopedSpeed != combinedSpeed)
-                    stats[final] = ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed));
+                    set(final, ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed)));
                 skillSpeed = ActorScale.Saturate((long)skillSpeed
                     + AttackFamilySpeed(selected, Get) - AttackFamilySpeed(profile, actor.GetValueOrDefault));
             }
@@ -1357,7 +1423,8 @@ public static partial class Game
                 && SkillsFor(player).IsMovement(gem.Effect))
                 skillSpeed = ActorScale.Saturate((long)skillSpeed + movementSpeed);
             if (gem.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPctIfChangedStanceRecently) is int stanceSpeed and not 0
-                && player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)))
+                && SkillDynamic.RecordBool(SkillDynamicKey.RecentChangedStance,
+                    player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player))))
                 skillSpeed += stanceSpeed;
             // Undeniable counts this skill's accuracy with this hand, not only the character's (the pools).
             if (Get(Stat.AttackSpeedPlusPctPer200AccuracyRating) != 0)
@@ -1368,22 +1435,53 @@ public static partial class Game
             int skillSpeedAfterMore = (int)Math.Round(skillSpeed * factor);
             long increase = unarmedMelee
                 ? ResolvedUnarmedAttackSpeedIncrease(player.Pools, Get, skillSpeed, skillSpeedAfterMore) : skillSpeedAfterMore;
-            stats[final] = ActorScale.Saturate(Get(final) + increase);
+            set(final, ActorScale.Saturate(Get(final) + increase));
             // "Chain Hook and Shield Charge have X% increased Attack Speed per 10 Rampage Kills".
             if (SkillsFor(player).EffectId(gem.Effect) is { } effectId
                 && (effectId.StartsWith("ChainHook", StringComparison.Ordinal)
                     || effectId.StartsWith("ShieldCharge", StringComparison.Ordinal))
                 && Stat.ChainHookAndShieldChargeAttackSpeedPlusPctPer10RampageStacks is var rampageSpeed
                 && stats.GetValueOrDefault(rampageSpeed) is int perTen and > 0)
-                stats[final] += player.Rampage.Current.Stacks / 10 * perTen;
+            {
+                int stacks = SkillDynamic.RecordInt(SkillDynamicKey.RampageStacks, player.Rampage.Current.Stacks);
+                set(final, Get(final) + stacks / 10 * perTen);
+            }
             if (IsSnipe(gem.Effect) && stats.GetValueOrDefault(Stat.SnipeAttackSpeedPlusPct) is int snipeInc and not 0)
-                stats[final] += snipeInc;
+                set(final, Get(final) + snipeInc);
         }
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
-            stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
-                + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
+        {
+            double totemNow = AreaTime(player);
+            int perActive = Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem);
+            int siege = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantSiegeBallistaAttackSpeedMinusPct);
+            int shrapnel = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantShrapnelBallistaAttackSpeedMinusPct);
+            bool trackTotems = SkillDynamic.Tracker is not null;
+            int livingTotems = 0;
+            long totemToken = TokenSeed;
+            long ballistaTotal = 0;
+            if (trackTotems || perActive != 0 || siege != 0 || shrapnel != 0)
+                foreach (var totem in player.Totems.Living(totemNow))
+                {
+                    livingTotems++;
+                    if (trackTotems)
+                    {
+                        totemToken = TokenMix(totemToken, (uint)totem.Id);
+                        totemToken = TokenMix(totemToken, (uint)totem.EffectRow);
+                    }
+                    if ((siege != 0 || shrapnel != 0) && totem.EffectRow >= 0)
+                        ballistaTotal += SkillsFor(player).EffectId(totem.EffectRow) switch
+                        {
+                            "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale" => siege,
+                            "ShrapnelBallista" or SteelShrapnelBallistaEffect or "ShrapnelBallistaAltY" => shrapnel,
+                            _ => 0
+                        };
+                }
+            if (trackTotems) SkillDynamic.Record(SkillDynamicKey.TotemLiving, TokenMix(totemToken, livingTotems));
+            set(proxySpeed, Get(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
+                + perActive * livingTotems
                 + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
-                - BallistaSpeedPenalty(player, stats, AreaTime(player));
+                - ActorScale.Saturate(ballistaTotal));
+        }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
@@ -1424,7 +1522,7 @@ public static partial class Game
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)
-            stats[rageBucket] += rageSpeed;
+            set(rageBucket, Get(rageBucket) + rageSpeed);
         // A skill's own increased Attack Speed per Frenzy Charge (Flicker Strike's 10%): the character's per-charge stats
         // are in its stats already (ChargeEffects), this one only on the skill. Without it the client swung faster than
         // the server's timer allowed and some uses were ignored (live 2026-11-09, 5-6 charges).
@@ -1433,7 +1531,7 @@ public static partial class Game
             && Stat.MainHandAttackSpeedPlusPct is var frenzyBucket)
         {
             int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
-            stats[frenzyBucket] = stats.GetValueOrDefault(frenzyBucket) + skillPerFrenzy * frenzy;
+            set(frenzyBucket, Get(frenzyBucket) + skillPerFrenzy * frenzy);
         }
         // The Frenzy gem's own "5% more Attack Speed per Frenzy Charge" (a more multiplier of value x charges).
         if (Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) is int frenzyMore and not 0)
@@ -1527,16 +1625,28 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(milliseconds,
             name => playerStats?.GetValueOrDefault(name) ?? 0, Get, SkillDurationModifiers.Kinds.Buff);
         if (duration <= 0) return;
-        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + duration);
+        double until = now + duration;
+        bool changed = until > player.CombatRushUntil || speed > player.CombatRushAttackSpeed;
+        player.CombatRushUntil = Math.Max(player.CombatRushUntil, until);
         player.CombatRushAttackSpeed = Math.Max(player.CombatRushAttackSpeed, speed);
+        if (changed) SkillDynamic.MarkChanged(player, SkillDynamicKey.CombatRush);
     }
 
     public static double CombatRushMore(Player player, ushort skillId, SupportedGem gem, double now)
     {
         if (!SkillsFor(player).IsTravel(gem.Effect) || gem.Supports.Any(s => s.Effect.Id == "SupportCloseCombat")) return 1;
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.CombatRush, CombatRushToken(player, now));
         int speed = player.CombatRushUse is { } use && use.Action == player.ActionCount && use.Skill == skillId
             ? use.Speed : player.CombatRushUntil > now ? player.CombatRushAttackSpeed : 0;
         return Math.Max(.01, 1 + speed / 100.0);
+    }
+
+    internal static long CombatRushToken(Player player, double now)
+    {
+        long token = player.CombatRushUntil > now ? player.CombatRushAttackSpeed : 0;
+        if (player.CombatRushUse is { } use && use.Action == player.ActionCount)
+            token ^= (1L << 62) ^ ((long)use.Skill << 32) ^ ((long)use.Action * 2654435761L) ^ ((long)use.Speed << 16);
+        return token;
     }
 
     public static void ConsumeCombatRush(Player player, ushort skillId, SupportedGem gem, double now)
@@ -1546,6 +1656,7 @@ public static partial class Game
             gem.Supports.Any(s => s.Effect.Id == "SupportCloseCombat") ? 0 : player.CombatRushAttackSpeed);
         player.CombatRushUntil = 0;
         player.CombatRushAttackSpeed = 0;
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.CombatRush);
     }
 
     public static GameServer.Core.World.DamagePacket SupportedProjectileHit(Player player, ushort skillId, bool area,
@@ -1558,12 +1669,22 @@ public static partial class Game
 
     // A supported skill's hit inputs before conversion and modifiers, shared by the hit itself and the panel's ailment
     // rows, which apply their own buckets to the same raw packet and conversion. Null when the skill cannot hit.
+    static int BurningWeaponMeleeBonusAt(Player player, int modifier)
+    {
+        if (modifier == 0) return 0;
+        bool burning = PlayerBurningAt(player, ProjectileWorldTime(player));
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.RecordBool(SkillDynamicKey.PlayerBurning, burning);
+        return burning ? modifier : 0;
+    }
+
     public sealed record SupportedHitInputs(GameServer.Core.World.DamagePacket Raw, Func<uint, int> Get,
         GameServer.Core.World.DamageConversion Conversion, bool Attack, bool Melee, bool Area, bool Projectile,
         List<(uint Id, int Value)> Modifiers, HashSet<int> Types, SkillHitPlan Plan, Dictionary<uint, int> Caster,
         bool WieldingWand = false, bool WieldingBow = false, bool Secondary = false, string? ActiveSkill = null)
     {
         public IReadOnlyDictionary<uint, int> FrozenStats { get; init; } = new Dictionary<uint, int>();
+        internal IReadOnlyDictionary<uint, int>? TrackedCaster { get; init; }
         public int WeaponIncreased { get; init; }
         public int BurningWeaponMeleeModifier { get; init; }
         public int BurningWeaponMeleeBonus { get; init; }
@@ -1626,7 +1747,24 @@ public static partial class Game
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
                 && !CriticalOnLowLife(player, stats)
-                && PetrifiedBlood.LifeCost(player, manaCost) > 0);
+                && PetrifiedBloodLifeCost(player, manaCost) > 0);
+    }
+
+    internal static long PetrifiedBloodDynamicToken(Player player)
+    {
+        var state = player.PetrifiedBlood;
+        return (state.Active ? 1L : 0L)
+            | ((long)state.LifeCostPct << 1)
+            | ((long)state.LowLifeThresholdPct << 17)
+            | ((PetrifiedBlood.OnLowLife(player) ? 1L : 0L) << 33);
+    }
+
+    // Records the direct Petrified Blood state a skill's cost reads, outside the stat graph.
+    internal static int PetrifiedBloodLifeCost(Player player, int manaCost)
+    {
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(SkillDynamicKey.PetrifiedBlood, PetrifiedBloodDynamicToken(player));
+        return PetrifiedBlood.LifeCost(player, manaCost);
     }
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
@@ -1645,34 +1783,37 @@ public static partial class Game
         bool strikeFollowup = gem.WildStrikeFollowupElement is not null;
         if (strikeFollowup) projectile = gem.WildStrikeFollowupElement == GameServer.Core.World.DamageType.Cold;
         if (wildStrike && !strikeFollowup) area ??= false;
-        var caster = FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+        var tracker = BuildScopeOf(player)?.CurrentTracker;
+        var caster = FinalStatsCopyUntracked(player);
+        IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
         var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
-            AdditionalLifeCostPercent(scope, caster, gem.Stats));
-        var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
-            LightningCostShock(player, scope, caster, ownCostStats));
+            AdditionalLifeCostPercent(scope, casterReads, gem.Stats));
+        var stats = new SkillStatMap(caster, tracker);
+        MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, ownCostStats, skills.IsChannelled(gem.Effect),
+            SkillCostMore(player, gem.Stats), scope, LightningCostShock(player, scope, casterReads, ownCostStats));
         if (skills.IsMovement(gem.Effect) && stats.GetValueOrDefault(Stat.DamagePlusPctWithMovementSkills) is int movementDamage and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), movementDamage);
-        if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)
+        if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, casterReads, gem.Stats) is { Count: > 0 } expanded)
             foreach (var (stat, bonus) in expanded)
                 stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + bonus);
         int per450 = gem.Stats.GetValueOrDefault(ArmourAttackDamage.Per450Armour);
         int per700 = gem.Stats.GetValueOrDefault(Stat.AttackDamagePlusPctPer700PhysicalDamageReductionRating);
         if (per450 != 0 || per700 != 0)
         {
-            int armour = Math.Max(0, caster.GetValueOrDefault(Stat.PhysicalDamageReductionRating));
+            int armour = Math.Max(0, casterReads.GetValueOrDefault(Stat.PhysicalDamageReductionRating));
             stats[Stat.AttackDamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackDamagePlusPct)
                 + armour / 450 * (long)per450 + armour / 700 * (long)per700);
         }
         if (gem.Stats.GetValueOrDefault(Stat.DamagePlusPctPer100msDuration) is int perStep and not 0)
         {
             double seconds = IsVoltaxicBurst(skills.EffectId(gem.Effect))
-                ? VoltaxicBurstDelaySeconds(player, gem.Effect, gem.Stats, caster)
+                ? VoltaxicBurstDelaySeconds(player, gem.Effect, gem.Stats, casterReads)
                 : SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                    caster.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, gem.Effect));
+                    casterReads.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, gem.Effect));
             long steps = (long)Math.Floor(seconds * 10 + 1e-9);
             stats[Stat.DamagePlusPct] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.DamagePlusPct) + steps * perStep);
         }
@@ -1700,21 +1841,23 @@ public static partial class Game
         }
         int shatteredPulse = stats.GetValueOrDefault(Stat.FreezingPulseDamagePlusPctIfEnemyShatteredRecently);
         if (shatteredPulse != 0 && skills.EffectId(gem.Effect) is ("FreezingPulse" or "FreezingPulseAltX" or "FreezingPulseAltY" or "FreezingPulseRoyale")
-            && player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player)))
+            && SkillDynamic.RecordBool(SkillDynamicKey.RecentShatteredEnemy,
+                player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player))))
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), shatteredPulse);
         int corpseDamage = GolemStat(gem.Stats, Stat.DamagePlusPctIfYouHaveConsumedACorpseRecently);
-        if (corpseDamage != 0 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)))
+        if (corpseDamage != 0 && SkillDynamic.RecordBool(SkillDynamicKey.RecentConsumedCorpse,
+                player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player))))
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), corpseDamage);
-        int globalMinionShare = PlayerMinionDamageShare(caster);
+        int globalMinionShare = PlayerMinionDamageShare(casterReads);
         int skillMinionShare = Math.Max(gem.Stats.GetValueOrDefault(Stat.ActiveSkillAdditiveMinionDamageModifiersApplyToAllDamageAtPctValue),
-            caster.GetValueOrDefault(Stat.DominatingBlowAndAbsolutionAdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0
+            casterReads.GetValueOrDefault(Stat.DominatingBlowAndAbsolutionAdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0
                 && skills.EffectId(gem.Effect) is { } effect && (effect.StartsWith("Absolution", StringComparison.Ordinal)
                     || effect.StartsWith("DominatingBlow", StringComparison.Ordinal)) ? 150 : 0);
         if (skillMinionShare > 0)
         {
             // Only the strongest transfer applies. The character snapshot already carries the global share.
             long increased = (long)stats.GetValueOrDefault(Stat.MinionDamagePlusPct) * Math.Max(globalMinionShare, skillMinionShare) / 100
-                - (long)caster.GetValueOrDefault(Stat.MinionDamagePlusPct) * globalMinionShare / 100;
+                - (long)casterReads.GetValueOrDefault(Stat.MinionDamagePlusPct) * globalMinionShare / 100;
             stats[Stat.DamagePlusPct] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.DamagePlusPct) + increased);
         }
         if (skills.IsVaal(gem.Effect) && stats.GetValueOrDefault(Stat.VaalSkillDamagePlusPct) is int vaalDamage and not 0)
@@ -1739,7 +1882,8 @@ public static partial class Game
                 stats[Stat.GlobalMaximumAddedPhysicalDamage] = ActorScale.Add(Stat.GlobalMaximumAddedPhysicalDamage,
                     GolemStat(stats, Stat.GlobalMaximumAddedPhysicalDamage), physicalMax);
             if (placed.Mine && GolemStat(stats, Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) is int recentArea and not 0
-                && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)))
+                && SkillDynamic.RecordBool(SkillDynamicKey.RecentDetonatedMine,
+                    player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player))))
                 stats[Stat.AreaDamagePlusPct] = ActorScale.Add(Stat.AreaDamagePlusPct, GolemStat(stats, Stat.AreaDamagePlusPct), recentArea);
         }
         int Get(uint name) => name == Stat.IsAreaDamage && area is bool isArea ? isArea ? 1 : 0
@@ -1770,7 +1914,9 @@ public static partial class Game
         {
             if (Get(Stat.RetaliationSkillDamagePlusPct) is int retaliation and not 0)
                 stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), retaliation);
-            ApplyRetaliationAilmentDuration(stats);
+            if (Get(Stat.RetaliationSkillsAllAilmentDurationPlusPct) is int retaliationDuration and not 0)
+                stats[Stat.BaseAllAilmentDurationPlusPct] = ActorScale.Add(Stat.BaseAllAilmentDurationPlusPct,
+                    Get(Stat.BaseAllAilmentDurationPlusPct), retaliationDuration);
             if (Get(Stat.CounterAttacksMinimumAddedColdDamage) is int coldMin and not 0)
                 stats[Stat.GlobalMinimumAddedColdDamage] =
                     ActorScale.Saturate((long)Get(Stat.GlobalMinimumAddedColdDamage) + coldMin);
@@ -1817,7 +1963,9 @@ public static partial class Game
             && gem.Stats.GetValueOrDefault(Stat.ManaVoidGainPctMissingUnreservedManaAsBaseLightningDamage) is > 0 and var manaDamage
             && !totem && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0 && !placed.Trap && !placed.Mine)
         {
-            long missing = Math.Max(0, (long)UnreservedMana(player) - player.PlayerMana);
+            int unreservedMana = SkillDynamic.RecordInt(SkillDynamicKey.UnreservedMana, UnreservedMana(player));
+            long currentMana = SkillDynamic.Record(SkillDynamicKey.PlayerMana, player.PlayerMana);
+            long missing = Math.Max(0, (long)unreservedMana - currentMana);
             double lightning = Math.Floor(missing * (double)manaDamage / 100);
             plan = plan with { SpellBase = plan.SpellBase.Add(GameServer.Core.World.DamageType.Lightning, new(lightning, lightning)) };
         }
@@ -1825,7 +1973,7 @@ public static partial class Game
         if (!plan.CanHit && !extraBase) return null;
         if (plan.Kind == SkillHitKind.Spell
             && gem.Stats.TryGetValue(Stat.SpellMinimumAddedPhysicalDamagePerActivePermanentMinion, out int communionMinimum)
-            && caster.GetValueOrDefault(Stat.NumberOfActivePermanentMinions) is > 0 and var permanentMinions)
+            && casterReads.GetValueOrDefault(Stat.NumberOfActivePermanentMinions) is > 0 and var permanentMinions)
         {
             int communionMaximum = gem.Stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamagePerActivePermanentMinion);
             stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Saturate(
@@ -1852,7 +2000,7 @@ public static partial class Game
         var coefficients = skills.DamageCoefficients(gem.Effect, gem.Level, nonProjectileStatSet);
         double addedDamageEffectiveness = attackWeapon is not null && !secondary ? coefficients.Added / 10000d
             : AddedEffectiveness(player, gem.Effect, gem.Level);
-        int attackAccuracy = attackWeapon is null || secondary ? 0 : WeaponAccuracyFor(player, weapon, caster, gem.Stats, gem.Effect);
+        int attackAccuracy = attackWeapon is null || secondary ? 0 : WeaponAccuracyFor(player, weapon, casterReads, gem.Stats, gem.Effect);
         var spellBase = secondary || attackWeapon is null
             ? plan.SpellBaseWith(Get) : GameServer.Core.World.DamagePacket.Empty;
         if (GatewayProjectileSkillProfiles.IsForbiddenRite(skills.EffectId(gem.Effect)))
@@ -1874,6 +2022,8 @@ public static partial class Game
             if (traumaMin != 0 || traumaMax != 0 || traumaMeleeMore != 0)
             {
                 traumaStacks = CurrentTraumaCount(player, ProjectileWorldTime(player));
+                if (SkillDynamic.Tracker is not null)
+                    SkillDynamic.RecordInt(SkillDynamicKey.TraumaStacks, traumaStacks);
                 if (traumaStacks > 0)
                 {
                     if (traumaMin != 0)
@@ -1896,10 +2046,13 @@ public static partial class Game
             && SkillCostLocked(player, gem.Effect, ownCostStats, stats, out uint quotedManaCost,
                 out _, out uint shieldCost, out _, out _, quoteOnly: true))
         {
-            ulong capacity = (uint)UnreservedMana(player);
+            ulong capacity = (uint)SkillDynamic.RecordInt(SkillDynamicKey.UnreservedMana, UnreservedMana(player));
             if (Get(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
                 || Get(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0)
-                capacity += (uint)Math.Max(0L, (long)player.EnergyShield.Maximum - shieldCost);
+            {
+                long maximumEnergyShield = SkillDynamic.Record(SkillDynamicKey.EnergyShieldMaximum, player.EnergyShield.Maximum);
+                capacity += (uint)Math.Max(0L, maximumEnergyShield - shieldCost);
+            }
             if (quotedManaCost > 0 && quotedManaCost <= capacity)
             {
                 if (chaosPerManaCost > 0)
@@ -1917,7 +2070,7 @@ public static partial class Game
         if (attackWeapon is not null && !secondary
             && gem.Stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife)
                 is > 0 and var bloodthirst
-            && !totem && !placed.Trap && !placed.Mine && CriticalOnLowLife(player, caster))
+            && !totem && !placed.Trap && !placed.Mine && CriticalOnLowLife(player, casterReads))
         {
             if (WeaponAttributeDamage.Armed(attackWeapon) && !skills.RequiresShield(gem.Effect) && player.PlayerMaxLife > 0)
             {
@@ -2030,7 +2183,15 @@ public static partial class Game
             modifiers.Add((Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, sand));
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
         // totem's or a trap's use of it, gain the bonus while its own eight-second crit window is open.
-        if (HasElementalOverload(stats)) AddElementalOverload(player, SkillsFor(player).EffectId(gem.Effect), stats);
+        if (HasElementalOverload(stats) && SkillsFor(player).EffectId(gem.Effect) is { } overloadEffect)
+        {
+            double overloadNow = AreaTime(player);
+            if (SkillDynamic.Tracker is not null)
+                SkillDynamic.Record(SkillDynamicKey.ElementalOverloadWindows,
+                    player.RecentEvents.ActiveSkillCritFingerprint(overloadNow));
+            if (player.RecentEvents.SkillCritRecently(overloadEffect, overloadNow))
+                stats[Stat.KeystoneElementalOverloadDamagePlusPctFinal] = 40;
+        }
         if (gem.PrismaticBurstElement is { } burstElement
             && gem.Stats.GetValueOrDefault(Stat.PrismaticBurstUnchosenTypeDamageMinus100PctFinal) != 0)
             raw = raw.Select((type, range) => type == burstElement ? range : default);
@@ -2049,7 +2210,8 @@ public static partial class Game
             Projectile: attack ? types.Contains(2) : Get(Stat.BaseIsProjectile) != 0, modifiers, types, plan, caster,
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
         {
-            FrozenStats = new Dictionary<uint, int>(stats),
+            FrozenStats = stats.ToDictionaryUntracked(),
+            TrackedCaster = tracker is null ? null : casterReads,
             ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
@@ -2059,8 +2221,7 @@ public static partial class Game
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
             BurningWeaponMeleeModifier = burningWeaponModifier,
-            BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
-                ? burningWeaponModifier : 0,
+            BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
             ReleaseAilmentMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
                 ? OverheatAilmentMore(player, skillId) : 1,
@@ -2113,7 +2274,7 @@ public static partial class Game
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);
         hit = contact.ApplyTypedMore(hit);
-        return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.Caster).Hit(hit) : hit;
+        return suppress ? new SkillDamageContext(inputs.Plan.Kind, inputs.TrackedCaster ?? inputs.Caster).Hit(hit) : hit;
     }
 
     static DamagePacket ApplyRoilingTempest(DamagePacket hit, Func<uint, int> get)
@@ -2197,10 +2358,11 @@ public static partial class Game
         if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
             && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
         // Inspiration: "Supported Skills have (6-11)% increased Critical Strike Chance per Inspiration Charge".
-        if (player.SupportGems.InspirationCharges > 0
+        int inspirationCharges = SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
+        if (inspirationCharges > 0
             && Stat.CriticalStrikeChancePlusPctPerRighteousCharge is var chargeCrit)
-            extraIncrease += (long)gem.Stats.GetValueOrDefault(chargeCrit) * player.SupportGems.InspirationCharges;
-        var playerStats = caster ?? FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+            extraIncrease += (long)gem.Stats.GetValueOrDefault(chargeCrit) * inspirationCharges;
+        var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
         int Own(uint name) => release && IsCriticalProhibition(name) ? 0
             : gem.Stats.GetValueOrDefault(name);
         int Player(uint name) => release && IsCriticalProhibition(name) ? 0
@@ -2256,7 +2418,7 @@ public static partial class Game
                 basis = weapon.Unarmed && (!skills.IsMelee(gem.Effect) || skills.IsSpell(gem.Effect)) ? 0
                     : AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponCritical ?? weapon.Critical, Player);
             if (Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0
-                && ElusiveFactor(player) > 0)
+                && SkillDynamic.RecordBool(SkillDynamicKey.ElusiveActive, ElusiveFactor(player) > 0))
                 basis = ActorScale.Saturate((long)basis + elusiveBase);
             if (extraBaseCrit != 0)
                 basis = ActorScale.Saturate((long)basis + extraBaseCrit);
@@ -2301,7 +2463,12 @@ public static partial class Game
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
             extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
-            extraIncrease += (long)perSpectre * LivingSummons(player, "Spectre", AreaTime(player));
+        {
+            int livingSpectres = LivingSummons(player, "Spectre", AreaTime(player));
+            if (SkillDynamic.Tracker is not null)
+                SkillDynamic.RecordInt(SkillDynamicKey.LivingSpectres, livingSpectres);
+            extraIncrease += (long)perSpectre * livingSpectres;
+        }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
             Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
@@ -2399,6 +2566,19 @@ public static partial class Game
             : (cost.ManaFlat, cost.ManaPercent);
     }
 
+    internal static bool PaidChannelBonusActive(Player player)
+    {
+        if (player.PaidChannel is not { } channel || !ReferenceEquals(channel.Rules, CombatLifetime) || !channel.Rules.IsActive
+            || !double.IsFinite(channel.StartedAt) || !ChannelCurrent(player, channel.Skill, channel.Action, channel.Generation))
+            return false;
+        double remaining = channel.StartedAt + 1 - AreaTime(player);
+        if (remaining <= 0) return true;
+        StatsChangeIn(remaining);
+        return false;
+    }
+
+    internal static long PaidChannelBucket(Player player) => PaidChannelBonusActive(player) ? 1 : 0;
+
     public static int SupportedCriticalMultiplier(Player player, ushort skillId) =>
         SupportedCriticalMultiplier(player, skillId, hitWeapon: null);
 
@@ -2413,13 +2593,8 @@ public static partial class Game
         if (IsDualStrike(SkillsFor(player).EffectId(gem.Effect)) && WeaponProfileFor(player).Dagger)
             extra += Sum(Stat.DualStrikeCriticalStrikeMultiplierPlusWhileWieldingDagger);
         if (Sum(Stat.CriticalStrikeMultiplierPlusIfYouveBeenChannellingForAtLeast1Second) is long channelBonus and not 0
-            && player.PaidChannel is { } channel && ReferenceEquals(channel.Rules, CombatLifetime) && channel.Rules.IsActive
-            && double.IsFinite(channel.StartedAt) && ChannelCurrent(player, channel.Skill, channel.Action, channel.Generation))
-        {
-            double remaining = channel.StartedAt + 1 - AreaTime(player);
-            if (remaining <= 0) extra += channelBonus;
-            else StatsChangeIn(remaining);
-        }
+            && SkillDynamic.RecordBool(SkillDynamicKey.PaidChannel, PaidChannelBonusActive(player)))
+            extra += channelBonus;
         var skills = SkillsFor(player);
         var placed = PlacedKind(gem);
         if (placed.Trap) extra += Sum(Stat.TrapCriticalStrikeMultiplierPlus);

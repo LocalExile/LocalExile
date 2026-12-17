@@ -361,39 +361,71 @@ public static class AuraCatalog
         => Math.Min((int)pools.Mana, RequiredMana(pools, auras));
 
     public static int RequiredMana(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Mana, pools.ManaReservationEfficiencyPct, auras.Where(a => !a.ReservesLife), false);
+        => RequiredCore(pools.Mana, pools.ManaReservationEfficiencyPct, auras, life: false, filter: true);
 
     public static int RequiredLife(CharacterStats.Pools pools, IEnumerable<Aura> auras)
-        => Required(pools.Life, pools.LifeReservationEfficiencyPct, auras.Where(UsesLife), true);
+        => RequiredCore(pools.Life, pools.LifeReservationEfficiencyPct, auras, life: true, filter: true);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras)
-        => Required(maximum, efficiencyPct, auras, false);
+        => RequiredCore(maximum, efficiencyPct, auras, life: false, filter: false);
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
+        => RequiredCore(maximum, efficiencyPct, auras, life, filter: false);
+
+    /// <summary>Reserved by placed skills (traps, mines, totems): the same per-skill rounding as auras, without the
+    /// per-call LINQ iterators and Aura records a hit's resource check would otherwise build.</summary>
+    public static int RequiredPlaced(CharacterStats.Pools pools, IEnumerable<PlacedSkills.Placed> placed, bool life)
+    {
+        bool hasOverrides = Quantities.HasOverrides;
+        int efficiencyPct = life ? pools.LifeReservationEfficiencyPct : pools.ManaReservationEfficiencyPct;
+        double flat = 0, percent = 0;
+        foreach (var placement in placed)
+        {
+            if (placement.ReservesLife != life) continue;
+            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct, placement.Efficiency, false,
+                placement.Flat, placement.Percent);
+        }
+        return ReservationTotal(life ? pools.Life : pools.Mana, flat, percent, hasOverrides);
+    }
+
+    static int RequiredCore(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life, bool filter)
     {
         bool hasOverrides = Quantities.HasOverrides;
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
+            if (filter && (life ? !UsesLife(aura) : aura.ReservesLife)) continue;
             bool isFixed = life ? aura.FixedLifeReservation : aura.FixedManaReservation;
-            double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
-            if (hasOverrides)
-            {
-                efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
-                    [isFixed ? 1 : 0, efficiencyPct, aura.ReservationEfficiencyPct]);
-                if (!(efficiency > 0)) efficiency = 0.01;
-            }
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);
-            double flatTerm = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
-            if (hasOverrides)
-                flatTerm = Quantities.OfDouble("reservation_flat_after_efficiency", flatTerm, s_reservationFlatAfterEfficiencyInputs,
-                    [flatCost, efficiency]);
-            flat += flatTerm;
-            // PoB rounds each skill's reserved percent to two decimals before summing it.
-            percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
+            AddReservation(ref flat, ref percent, hasOverrides, efficiencyPct, aura.ReservationEfficiencyPct, isFixed,
+                flatCost, percentCost);
         }
+        return ReservationTotal(maximum, flat, percent, hasOverrides);
+    }
+
+    static void AddReservation(ref double flat, ref double percent, bool hasOverrides, int efficiencyPct,
+        int reservationEfficiencyPct, bool isFixed, int flatCost, int percentCost)
+    {
+        double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + reservationEfficiencyPct) / 100.0 + 1;
+        if (hasOverrides)
+        {
+            efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
+                [isFixed ? 1 : 0, efficiencyPct, reservationEfficiencyPct]);
+            if (!(efficiency > 0)) efficiency = 0.01;
+        }
+        double flatTerm = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+        if (hasOverrides)
+            flatTerm = Quantities.OfDouble("reservation_flat_after_efficiency", flatTerm, s_reservationFlatAfterEfficiencyInputs,
+                [flatCost, efficiency]);
+        flat += flatTerm;
+        // PoB rounds each skill's reserved percent to two decimals before summing it.
+        percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
+    }
+
+    static int ReservationTotal(uint maximum, double flat, double percent, bool hasOverrides)
+    {
         double reserved = flat + maximum * percent / 100.0;
         int code = (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
         return !hasOverrides ? code

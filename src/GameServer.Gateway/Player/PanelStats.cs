@@ -289,6 +289,34 @@ public static class PanelStats
             total += (long)get(source.Name) * source.Mul / source.Div;
         return (int)Math.Clamp(total, int.MinValue, int.MaxValue);
     }
+
+    /// <summary>A combined lookup equal to <c>player.GetValueOrDefault(k) + Of(k, skill.GetValueOrDefault)</c> for every
+    /// k: the raw player and skill stats merged, with each display sum's sources from the skill added to its display.
+    /// Built once per sweep so the per-hit ailment rules read one dictionary instead of running the panel sum each time.</summary>
+    public static Dictionary<uint, int> CombinedWithSkill(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int> skill)
+    {
+        var merged = new Dictionary<uint, int>(player.Count + skill.Count);
+        foreach (var (key, value) in player) merged[key] = value;
+        foreach (var (key, value) in skill) merged[key] = merged.GetValueOrDefault(key) + value;
+        if (skill.Count == 0) return merged;
+        foreach (var (display, sum) in SumsByDisplay)
+        {
+            long total = skill.GetValueOrDefault(display);
+            bool any = total != 0;
+            foreach (var source in sum.Sources)
+            {
+                int value = skill.GetValueOrDefault(source.Name);
+                if (value == 0) continue;
+                total += (long)value * source.Mul / source.Div;
+                any = true;
+            }
+            if (!any && !merged.ContainsKey(display)) continue;
+            merged[display] = player.GetValueOrDefault(display)
+                + (int)Math.Clamp(total, int.MinValue, int.MaxValue);
+        }
+        return merged;
+    }
     static long RawSum(Sum sum, Func<uint, int> get, Func<uint, int>? local, int level) =>
         get(sum.Display) + Total(sum.Sources, get, level) + Total(sum.Local, local, level);
 

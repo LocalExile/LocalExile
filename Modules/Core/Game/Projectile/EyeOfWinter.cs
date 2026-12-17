@@ -5,6 +5,78 @@ public static partial class Game
     const string EyeProjectile = "Metadata/Projectiles/FrozenSphere";
     const string EyeShardProjectile = "Metadata/Projectiles/FrozenSphereShard";
 
+    static void ReleaseEyeVolley(Player player, Player[] peers, uint id, SpawnedMonster source,
+        MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) at,
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
+    {
+        var area = player.Area;
+        int action = source.ActionGeneration;
+        if (sequence == MonsterActionSequence) sequence = source.Sequence;
+        var origin = ProjectileSession.Vector(at);
+        var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
+        var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        foreach (var peer in peers)
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || peer.Immune
+                || peer.PlayerUpdatesState is not PlayerUpdatesState updates || !ReferenceEquals(peer.Area, area)) continue;
+            ProjectileSession peerSession;
+            try { peerSession = ProjectilesFor(peer); }
+            catch (OperationCanceledException) { continue; }
+            peerSession.Enqueue(() => AsPlayer(peer, updates, () =>
+            {
+                using var mutation = ProjectileMutation(peer);
+                if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
+                    || !MonsterActionCurrent(peer, id, source, action)
+                    || !source.CanFight(peer) || peer.Paused || peer.PlayerLife == 0 || InGracePeriod(peer))
+                    return Task.CompletedTask;
+                var session = EncounterProjectiles(peer);
+                var use = MonsterProjectileUse(session, id, source, shot, projectile, action,
+                    orderedAim: aim, sequence: sequence, releasedFrom: at);
+                use = use with
+                {
+                    Origin = origin, Aim = origin + direction,
+                };
+                session.ReleaseNow(configure?.Invoke(use) ?? use);
+                return Task.CompletedTask;
+            }));
+        }
+    }
+
+    const int MercenaryEyeOfWinterEffect = 12083;
+
+    static void ReleaseMercenaryEyeOfWinter(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) aim, ushort sequence)
+    {
+        var skills = SkillsFor(player);
+        var stats = GolemData.Skill(skills, MercenaryEyeOfWinterEffect, source.Level).Stats;
+        int Own(uint key) => stats.GetValueOrDefault(key);
+        var from = source.Walk.Position(AreaTime(player));
+        var direction = (ProjectileSession.Vector(aim) - ProjectileSession.Vector(from)).Unit;
+        var offset = direction * NativeProjectileForwardCells(Own, release: null);
+        int variation = skills.ArtVariation(MercenaryEyeOfWinterEffect);
+        ReleaseEyeVolley(player, AreaPlayers(player).ToArray(), id, source, attack, projectile,
+            from, direction, sequence, use =>
+            {
+                var profile = EyeOfWinterProfile("EyeOfWinterMercenary", Own, use.Profile.Speed);
+                var travel = profile.TravelEmission!;
+                var end = profile.EndEmission!;
+                System.Diagnostics.Debug.Assert(!profile.DirectDamage && end.Waves?.Count == Own(Stat.EyeOfWinterBaseExplosionShards));
+                var shard = travel.Child with { Id = Art.Projectile(EyeShardProjectile, variation) };
+                return use with
+                {
+                    Origin = use.Origin + offset,
+                    Aim = use.Aim + offset,
+                    ProjectileTargets = null,
+                    Profile = profile with
+                    {
+                        Id = Art.Projectile(EyeProjectile, variation),
+                        TravelEmission = travel with { Child = shard },
+                        EndEmission = end with { Child = shard },
+                    },
+                };
+            });
+    }
+
     static void RegisterEyeOfWinter(Dictionary<string, ProjectileSkillDefinition> definitions)
     {
         foreach (string effect in new[] { "EyeOfWinter", "EyeOfWinterAltX", "EyeOfWinterAltY" })

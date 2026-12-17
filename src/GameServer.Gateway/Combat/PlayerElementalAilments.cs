@@ -29,6 +29,7 @@ public sealed class PlayerElementalAilments
         public int IgniteDamageIncreasedPct { get; init; }
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
+        public int FreezeAsThoughDamagePlusPct { get; init; }
         public int ChillEffectPlusPct { get; init; }
         public int ChillDurationPlusPct { get; init; }
         public int ShockDurationPlusPct { get; init; }
@@ -433,6 +434,17 @@ public sealed class PlayerElementalAilments
             || kind is Kind.Chill or Kind.Freeze && get(Stat.BaseImmuneToColdAilments) != 0;
     }
 
+    internal static bool Immune(Kind kind, IReadOnlyDictionary<uint, int> ids)
+    {
+        var entry = KindStats[(int)kind];
+        return ids.GetValueOrDefault(entry.Immune) != 0 || ids.GetValueOrDefault(entry.BaseImmune) != 0
+            || ids.GetValueOrDefault(entry.CannotBe) != 0 || ids.GetValueOrDefault(entry.BaseCannotBe) != 0
+            || ids.GetValueOrDefault(Stat.ImmuneToElementalAilments) != 0
+            || ids.GetValueOrDefault(Stat.CannotReceiveElementalAilments) != 0
+            || kind is Kind.Ignite or Kind.Shock && ids.GetValueOrDefault(Stat.ImmuneToIgniteAndShock) != 0
+            || kind is Kind.Chill or Kind.Freeze && ids.GetValueOrDefault(Stat.BaseImmuneToColdAilments) != 0;
+    }
+
     public void Reconcile(Func<uint, int> get)
     {
         bool changed = false;
@@ -600,6 +612,7 @@ public sealed class PlayerElementalAilments
             int freezeChance = wasChilled ? ActorScale.Saturate((long)settings.FreezeChance + Source(Stat.AdditionalChanceToFreezeChilledEnemiesPct))
                 : settings.FreezeChance;
             if (wasChilled) freeze *= Math.Max(0, 1 + Source(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
+            freeze *= Math.Max(0, 1 + settings.FreezeAsThoughDamagePlusPct / 100d);
             freeze *= AsThough(MonsterElementalAilments.Kind.Freeze);
             if (!settings.NeverFreeze && (forcedNonDamaging && Source(Stat.CriticalStrikesDoNotAlwaysFreeze) == 0
                 || RandomRolls.Chance(freezeChance, 100, random)))

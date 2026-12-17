@@ -144,32 +144,42 @@ public static partial class Game
     // Differs from GGG: 0x194 was in none of its sessions here, and the handler reads as an idle timeout (the client runs
     // /afk with its default text); here it times the client. 0x194 is the one message found that the client answers by
     // itself, so here it measures the real round trip (LockstepLatency) for LockstepClientCell, only to a client that has
-    // shown it is in lockstep. It takes the wire alone, as
-    // the 0x1c does, because a send gate held by game state would read as latency. The steps are random so that a probe
-    // does not keep landing at the same point of a slow client's update.
+    // shown it is in lockstep. The probe rides the next frame's WritePackets in frame order (it does not take the wire
+    // alone, unlike 0x1c), so a send gate held by game state cannot hold the probe ahead of later frames. The steps are
+    // random so that a probe does not keep landing at the same point of a slow client's update.
     static async Task ProbeLockstepLatency(Player player)
     {
         double now = AreaTime(player);
         if (!player.Connection.LockstepConfirmed || now < player.Connection.LockstepNextProbeAt) return;
         player.Connection.LockstepNextProbeAt = now + (player.Connection.LockstepLatency.Settled ? 2 : .07)
             + AreaRng(player).NextDouble() * .05;
-        long sent = Volatile.Read(ref player.Connection.LockstepProbeSentAt);
+        long state = Volatile.Read(ref player.Connection.LockstepProbeSentAt);
         long stamp = Stopwatch.GetTimestamp();
-        if (sent != 0 && Stopwatch.GetElapsedTime(sent, stamp).TotalMilliseconds < LockstepLatency.Lost) return;
-        if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, stamp, sent) != sent) return;
-        if (sent != 0)
+        if (state != 0)
         {
-            player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
-            player.Connection.Performance.LockstepProbe(null);
+            long pending = state > 0 ? state : -state;
+            if (Stopwatch.GetElapsedTime(pending, stamp).TotalMilliseconds < LockstepLatency.Lost) return;
+            if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, -stamp, state) != state) return;
+            // Only a probe that reached a frame write is a lost round trip; a probe replaced while still queued never
+            // went out, so it is not counted as Lost.
+            if (state > 0)
+            {
+                player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
+                player.Connection.Performance.LockstepProbe(null);
+            }
         }
+        else if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, -stamp, 0) != 0) return;
         await SendPong(player, InstanceProtocol.AfkRequest());
     }
 
     // The client's answer to 0x194: readAt is when its bytes reached the socket, so handlers running late do not count.
+    // LockstepProbeSentAt is positive once a frame has taken the probe into its WritePackets call (negative while a probe
+    // is claimed/queued; the stamp is written before awaiting socket-write completion), so a late answer to an older
+    // timed-out probe cannot match a new probe before it goes out.
     public static void AnswerLockstepProbe(Player player, long readAt)
     {
         long sent = Volatile.Read(ref player.Connection.LockstepProbeSentAt);
-        if (sent == 0 || readAt < sent || Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, 0, sent) != sent) return;
+        if (sent <= 0 || readAt < sent || Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, 0, sent) != sent) return;
         double ms = Stopwatch.GetElapsedTime(sent, readAt).TotalMilliseconds;
         player.Connection.LockstepLatency.Add(ms);
         player.Connection.Performance.LockstepProbe(ms);

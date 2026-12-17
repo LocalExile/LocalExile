@@ -416,7 +416,7 @@ public static partial class Game
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }
             list.RemoveAt(i);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
-            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence);
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence, now);
             if (attack.Projectile is { } projectile)
             {
                 ShootAtAlly(player, hit, attack, projectile, now);
@@ -428,9 +428,11 @@ public static partial class Game
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
-                if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence))
-                    GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
+                    sequence: hit.Sequence);
+                if (attack.Effect == MercenaryFireLightningStrike)
+                    ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
+                if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
@@ -594,6 +596,7 @@ public static partial class Game
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
+        if (MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
@@ -854,7 +857,7 @@ public static partial class Game
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
-            var resistance = CompanionHitResistance(m, type, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            var resistance = CompanionHitResistance(m, type, now) with { Penetration = m.Effects.PreventsPenetration(type) ? 0 : Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreResistance = type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0;
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
@@ -1014,6 +1017,12 @@ public static partial class Game
             // After Aegis, the remaining defences route physical and elemental damage together.
             double physical = nonChaosTotal > 0 ? nonChaosDamage * (physicalRemaining / nonChaosTotal) : 0;
             EnemyHitAllyLocked(player, attacker, source, attack, effects, finalDamage, physical, chaosDamage, now);
+            if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+            {
+                MercenaryRelicOnAttackHitLocked(player, source, now);
+                GainEnemyTraumaLocked(player, attacker, source, attack, now);
+                GainMercenaryChainRage(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now);
+            }
         }
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
@@ -1037,7 +1046,8 @@ public static partial class Game
     /// apply to Effect of your Link Skill Buffs on your Mercenary"). Can be negative when light radius is reduced.</summary>
     public static int AdditiveLightRadiusPct(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        bool phased = player.IsPhasing || stats.GetValueOrDefault(Stat.PhaseThroughObjects) != 0;
+        bool phased = SkillDynamic.RecordBool(SkillDynamicKey.Phasing, player.IsPhasing)
+            || stats.GetValueOrDefault(Stat.PhaseThroughObjects) != 0;
         int mapLight = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
         return ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.LightRadiusPlusPct)
             + (phased ? stats.GetValueOrDefault(Stat.LightRadiusPlusPctWhilePhased) : 0)

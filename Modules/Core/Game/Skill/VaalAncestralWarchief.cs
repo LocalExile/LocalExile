@@ -4,6 +4,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const string VaalAncestralWarchiefEffect = "VaalAncestralWarchief";
+    internal const int MercenaryVaalWarchiefEffect = 9584;
 
     const ushort VaalWarchiefBuff = 673; // slam_ancestor_totem_melee_damage
     sealed record VaalWarchiefBuffState(int Bonus);
@@ -69,12 +70,10 @@ public static partial class Game
         var direction = GroundSlamWave.Direction(from, aim);
         // The exported stats give the attack's area and target range. Use the strike radius
         // as the leap threshold and the ordinary slam's cone to approximate the cascade.
-        double reach = Math.Max(radius, Math.Min(TotemTargetRange(player, totem.SkillId), GroundSlamWave.Length(radius)));
+        double reach = WarchiefCascadeReach(radius, TotemTargetRange(player, totem.SkillId));
         if (Dist(from, aim) > radius)
         {
-            int clearance = Math.Max(2, totem.BodySize + 2);
-            var landing = (X: (int)Math.Round(aim.X - direction.X * clearance),
-                Y: (int)Math.Round(aim.Y - direction.Y * clearance));
+            var landing = WarchiefLanding(aim, direction, totem.BodySize);
             if (player.Layout.WalkableFor(landing.X, landing.Y, totem.BodySize) && !player.Barrier.Contains(landing))
             {
                 totem.Relocate(landing);
@@ -87,7 +86,50 @@ public static partial class Game
         var centre = totem.At;
         double angle = GroundSlamWave.HalfAngle(skill.Stats.GetValueOrDefault);
         TotemNovaLocked(player, session, totem, centre, reach, sequence, covers: at =>
-            Dist(centre, at) <= radius || GroundSlamWave.Covers(direction, centre, at, angle, reach));
+            WarchiefCascadeCovers(centre, at, direction, radius, angle, reach));
+    }
+
+    static double WarchiefCascadeReach(double radius, double range) =>
+        Math.Max(radius, Math.Min(range, GroundSlamWave.Length((int)Math.Round(radius))));
+
+    static (int X, int Y) WarchiefLanding((int X, int Y) aim, (double X, double Y) direction, int bodySize)
+    {
+        int clearance = Math.Max(2, bodySize + 2);
+        return ((int)Math.Round(aim.X - direction.X * clearance), (int)Math.Round(aim.Y - direction.Y * clearance));
+    }
+
+    static bool WarchiefCascadeCovers((int X, int Y) centre, (int X, int Y) at, (double X, double Y) direction,
+        double radius, double angle, double reach) =>
+        Dist(centre, at) <= radius || GroundSlamWave.Covers(direction, centre, at, angle, reach);
+
+    static async Task RunMercenaryWarchiefSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double seconds, (int X, int Y) aim)
+    {
+        double release = StanceContact(player, monster, attack, sequence) ?? .5;
+        if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * release)) return;
+
+        var centre = monster.Walk.Position(AreaTime(player));
+        var direction = GroundSlamWave.Direction(centre, aim);
+        double radius = attack.AreaRadius * monster.Effects.AreaScaleFactor;
+        double reach = WarchiefCascadeReach(radius, attack.Range);
+        if (Dist(centre, aim) > radius && monster.Variety is { } variety)
+        {
+            int bodySize = Math.Clamp(variety.ObjectSize - 1, -1, 127);
+            var landing = WarchiefLanding(aim, direction, bodySize);
+            if (player.Layout.WalkableFor(landing.X, landing.Y, bodySize) && !player.Barrier.Contains(landing))
+            {
+                if (!await SendMonsterAction(player, id, monster, action, () =>
+                {
+                    monster.Walk.Teleport(landing.X, landing.Y, AreaTime(player));
+                    return InstanceProtocol.Teleport(id, landing.X, landing.Y);
+                })) return;
+                centre = landing;
+            }
+        }
+        var stats = NativeMonsterSkillStats(SkillsFor(player), MercenaryVaalWarchiefEffect, monster.Level);
+        double angle = GroundSlamWave.HalfAngle(key => NativeMonsterStat(stats, key));
+        await MonsterAreaHit(player, id, monster, attack, action, centre, reach, sequence, reaveFrom: null,
+            coverage: at => WarchiefCascadeCovers(centre, at, direction, radius, angle, reach));
     }
 
     static bool EarthbreakerInRange(Player player, TotemState.Totem totem, double now)

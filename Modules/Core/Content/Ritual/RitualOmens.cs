@@ -138,7 +138,8 @@ public static class RitualOmens
             CurrencyEffects.ChromaticOrb => Trichromatism,
             _ => null,
         };
-        if (id is null || target.Corrupted || target.Mirrored || target.Vestigial
+        if (id is null || ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored
+            || (id == Fortune && target.Vestigial)
             || catalog.Find(id) is not { } omen || catalog.ByHash(target.TypeHash) is not { } targetType) return null;
         var items = ItemsOf(player);
         foreach (byte row in BagRows)

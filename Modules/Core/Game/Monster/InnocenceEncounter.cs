@@ -141,7 +141,7 @@ public static partial class InnocenceEncounter
         SpawnedMonster? currentBoss;
         uint currentId;
         bool statuesPlaced, cleaned, stopped;
-        double summonsEnd, nextWave;
+        double summonsEnd, nextWave, entranceGraceUntil;
         DivineRay? activeBeam;
         readonly double[] statueEnds = new double[4];
 
@@ -228,11 +228,12 @@ public static partial class InnocenceEncounter
             if (stopped || cleaned || !CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
 
-            var entry = area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Innocence);
+            // Prefer a living Innocence; a lingering dead Innocence body must not hide a live Avarius.
+            var entry = area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Innocence && Alive(p.Value));
             bool divine = entry.Value is not null;
             if (!divine)
-                entry = area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Avarius);
-            if (entry.Value is not { } boss || !Alive(boss))
+                entry = area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Avarius && Alive(p.Value));
+            if (entry.Value is not { } boss)
             {
                 if (currentBoss is not null && !cleaned)
                 {
@@ -254,6 +255,7 @@ public static partial class InnocenceEncounter
                 currentBoss = boss;
                 currentId = bossId;
                 summonsEnd = 0;
+                entranceGraceUntil = 0;
                 if (!divine) boss.NoRewards = true;
                 SyncSavedPhases(runner.Instance, boss, phaseKey, divine ? InnocencePhases : AvariusPhases);
                 PublishBossBarProtection(area, bossId, boss, boss.LifePhases!.Active);
@@ -263,7 +265,18 @@ public static partial class InnocenceEncounter
             }
 
             // SecondForm owns immunity and the action slot until the transformation has finished.
-            if (boss.EntranceGrace) return;
+            // Watchdog: a leaked EntranceGrace must not freeze the encounter (and its timers) forever.
+            if (boss.EntranceGrace)
+            {
+                if (entranceGraceUntil == 0) entranceGraceUntil = now + 12.0;
+                if (now < entranceGraceUntil) return;
+                boss.EntranceGrace = false;
+                CampaignBossHelpers.ClearInvulnerableOnUnload(area, bossId, boss, CannotBeDamagedBuff);
+                boss.BusyUntil = Math.Min(boss.BusyUntil, now);
+                entranceGraceUntil = 0;
+                Console.WriteLine($"[gateway] {boss.Label} 0x{bossId:x}: entrance grace watchdog cleared");
+            }
+            else entranceGraceUntil = 0;
             var phases = boss.LifePhases!;
             if (phases.Active || phases.Begin(boss.Life, boss.MaxLife))
             {
@@ -274,7 +287,7 @@ public static partial class InnocenceEncounter
             await StepBeam(runner, boss, now);
             await StepAttacks(runner, boss, now);
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: divine ? 135 : 120, awakeId: bossId);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (target is null) return;
             if (!statuesPlaced) await EnsureDormantStatues(runner, bossId, boss.Level);
             boss.Aggro = true;

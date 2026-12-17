@@ -40,8 +40,10 @@ public static partial class Game
         var components = resisted;
         var taken = takenRules;
         var crit = critical;
+        double arctic = MonsterArcticArmourFactor(target, ProjectileWorldTime(player));
         void LeechFromHit() => LeechOnHitTargetLocked(player, target,
-            MonsterTakenComponents(target, components, !attack, now, taken), amount, leech!, id, crit);
+            MonsterArcticPacket(MonsterTakenComponents(target, components, !attack, now, taken), arctic),
+            MonsterArcticInt(amount, arctic), leech!, id, crit);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             cull: cull, critical: critical, breakdown: resisted, onAccepted: leech is null || damage <= 0 ? null : LeechFromHit);
         if (hit is { Life: > 0 })
@@ -162,6 +164,8 @@ public static partial class Game
     {
         foreach (var (player, _) in ItemShockedGrounds) ClearItemShockedGrounds(player);
     }
+
+    internal static bool ItemElementalOnHitPossible(Player player) => HasWornItemElementalOnHit(player);
 
     static bool HasWornItemElementalOnHit(Player player)
     {
@@ -522,6 +526,7 @@ public static partial class Game
                         CommitAcceptedHitLocked(player, id, monster, secondary, amount, now, effectId, playerKill: true, skill: gem.Stats);
                         continue;
                     }
+                    double arctic = MonsterArcticArmourFactor(monster, ProjectileWorldTime(player));
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                         out bool critical, out var resisted, out int multiplier, out var takenRules, leech,
@@ -552,8 +557,8 @@ public static partial class Game
                                 chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                     }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
-                    ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
-                        playerStats, gem.Stats, takenRules, spell: true);
+                    ApplyMonsterReflectToPlayerLocked(player, id, monster, MonsterArcticPacket(resisted, arctic),
+                        MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, takenRules, spell: true);
                 }
             }
         }

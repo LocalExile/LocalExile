@@ -478,7 +478,6 @@ public static partial class Game
         if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
             EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
-        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else
         {
@@ -500,6 +499,8 @@ public static partial class Game
             corruptionChance = Math.Min(100, corruptionChance);
             if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
         }
+        // Corruption can reroll sockets and links, so the remnant links the finished drops.
+        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
             for (int i = 0; i < drops.Count; i++)
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
@@ -576,7 +577,7 @@ public static partial class Game
         {
             var d = drops[i];
             if (d.Type.Stackable || d.Type.Unmodifiable || d.Type.Class == ItemDrops.GoldClass
-                || d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial) continue;
+                || d.Item.Mirrored || d.Item.Vestigial) continue;
             int total = d.Item.Sockets.Count;
             if (total <= 1) continue;
             int abyss = 0;

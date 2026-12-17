@@ -727,6 +727,7 @@ public static partial class Game
             if (living.Until <= now || living.Until >= expiry || living.Monster.Dead || living.Monster.Life == 0) return;
             player.Summons.Until[minion.Id] = expiry;
             living.Until = expiry;
+            SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
             break;
         }
     }
@@ -1243,6 +1244,7 @@ public static partial class Game
                 if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 player.Minions.StatRevision++;
+                SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
                 MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
@@ -1284,6 +1286,7 @@ public static partial class Game
     /// corpse anyone can use, and RemoveMinionBodiesLocked takes the body away later, once. Under the Monsters lock.</summary>
     static void SummonBodyDiesLocked(Player player, GolemState.Golem golem, bool shown, double now)
     {
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
         var m = golem.Monster;
         m.CorpseConsumed = true;
         SetStats(player, golem.Id, [(Stat.HideMiniLifeBar, 1)]);
@@ -1331,6 +1334,7 @@ public static partial class Game
         player.Summons.Definitions.Remove(fighter.Id); player.Summons.Weapons.Remove(fighter.Id);
         RemoveGolemBodyLocked(player, fighter, now, reconcileBlessing, diesHere);
         player.Minions.StatRevision++;
+        SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);
     }

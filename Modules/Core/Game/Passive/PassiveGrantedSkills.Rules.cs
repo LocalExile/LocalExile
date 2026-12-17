@@ -687,7 +687,7 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true) ? MonsterBlockedDamagePct(m) : -1;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player)) ? MonsterBlockedDamagePct(m) : -1;
                 if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
                 var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
@@ -712,12 +712,13 @@ public static partial class Game
                         cannotKill: cull.PreventsKill(m, hitAt), skillStats: own);
                     continue;
                 }
-                var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                var stun = OwnerStun(player, skill.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true, critical, playerStats, own);
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, own, hitAt, AreaRng(player));
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
                     cull: cull, critical: critical, breakdown: mitigated);
-                if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
-                    critical, hitAt, playerStats, own, takenRules, spell: true);
+                if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(mitigated, arctic),
+                    MonsterArcticInt(damage, arctic), critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));

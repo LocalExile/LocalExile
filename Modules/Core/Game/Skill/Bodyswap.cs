@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const string CorpseBodyswapEffect = "Bodyswap";
-    const int CorpseBodyswapBaseRadius = 10;
+    internal const int CorpseBodyswapBaseRadius = 10;
     // The client tables do not export the target distance. Use the nearby corpse spell search distance.
     const int CorpseBodyswapReach = 60;
     readonly record struct BodyswapDestination(uint Id, SpawnedMonster Monster, bool Corpse);

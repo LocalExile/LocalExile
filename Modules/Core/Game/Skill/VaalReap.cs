@@ -8,7 +8,7 @@ public static partial class Game
 
     static MonsterGroundSpec? MercenaryVaalReapGround(Player player, SpawnedMonster monster, double radius)
     {
-        if (MercenaryReapDebuff(player, monster, MercenaryVaalReapEffect) is not { } blood) return null;
+        if (MercenaryBloodSpellDebuff(player, monster, MercenaryVaalReapEffect) is not { } blood) return null;
         var own = NativeMonsterSkillStats(SkillsFor(player), MercenaryVaalReapEffect, monster.Level);
         double linger = NativeMonsterStat(own, Stat.BloodGroundLeavingAreaLastsForMs) / 1000d;
         System.Diagnostics.Debug.Assert(linger > 0);
@@ -50,7 +50,10 @@ public static partial class Game
             ScheduleVaalReapCapacity(player, session, capacity, at);
         }
         if (Own(Stat.VaalReapGainMaximumBloodChargesToOnUse) != 0)
+        {
             player.BloodCharges = ActorScale.Saturate((long)baseCapacity + player.BloodChargeCapacityBonus);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodCharges);
+        }
         session.Enqueue(() => SendBloodCharges(player, "Vaal Reap", capacityChanged: bonus > 0 && duration > 0));
     }
 
@@ -83,6 +86,7 @@ public static partial class Game
             int maximum = Math.Max(0, BloodChargeMaximum(CharacterPlayerStats(player)) - player.BloodChargeCapacityBonus);
             ResetVaalReapCapacity(player);
             player.BloodCharges = Math.Min(player.BloodCharges, maximum);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodCharges);
             session.Enqueue(() => SendBloodCharges(player, "Vaal Reap expired", capacityChanged: true));
         });
     }
@@ -100,6 +104,7 @@ public static partial class Game
         if (player.BloodChargeCapacityBonus == 0 || !VaalReapCapacities.TryGetValue(player, out var capacity)) return;
         ResetVaalReapCapacity(player);
         player.BloodCharges = Math.Min(player.BloodCharges, capacity.BaseMaximum);
+        SkillDynamic.MarkChanged(player, SkillDynamicKey.BloodCharges);
     }
 
     static void PlaceVaalReapGround(Player player, ProjectileSession session, SupportedGem gem, ushort skill,
