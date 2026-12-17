@@ -6216,6 +6216,17 @@ public static partial class Game
                 hitDebuffs = hitDebuffs is null ? [exposure] : [.. hitDebuffs, exposure];
             }
         }
+        if (!blocked && !damageSuppressed && life > 0
+            && a.Effect == MercenaryExsanguinateEffect
+            && MercenaryBloodSpellDebuff(player, m, MercenaryExsanguinateEffect) is { } blood)
+            hitDebuffs = hitDebuffs is null ? [blood] : [.. hitDebuffs, blood];
+        if (!blocked && !damageSuppressed && life > 0 && a.Effect == MercenaryAshenFissure
+            && GameServer.Core.World.RandomRolls.Chance(NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), MercenaryAshenFissure, m.Level),
+                Stat.CoverInAshOnHitPct), 100, player.IncomingHitRandom))
+            hitDebuffs = hitDebuffs is null ? [MonsterHitCoveredInAsh] : [.. hitDebuffs, MonsterHitCoveredInAsh];
+        if (!blocked && !damageSuppressed && life > 0
+            && GameServer.Core.World.RandomRolls.Chance(a.UnnerveOnHitPct, 100, player.IncomingHitRandom))
+            hitDebuffs = hitDebuffs is null ? [MonsterHitUnnerve] : [.. hitDebuffs, MonsterHitUnnerve];
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         if (meleeHit && checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
@@ -6414,6 +6425,13 @@ public static partial class Game
         [Stat.CoveredInFrostCriticalStrikeChancePlusPctFinal] = CoveredInFrostCriticalPct,
         [Stat.ColdDamageTakenPlusPct] = CoveredInFrostColdTakenPct,
     }, HitDebuffSeconds);
+    internal const int MercenaryAshenFissure = 5924;
+    static readonly MonsterDebuffSpec MonsterHitCoveredInAsh = new(CoveredInAshBuffRow, new Dictionary<uint, int>
+    {
+        [Stat.CoveredInAshMovementSpeedPlusPctFinal] = -20,
+        [Stat.FireDamageTakenPlusPct] = CoveredInAshFireTakenPct,
+    }, HitDebuffSeconds);
+
     static readonly IReadOnlyDictionary<uint, int> MonsterHitMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
 
     const ushort PetrifiedPlayerBuffRow = 613; // BuffDefinitions[613] = petrified
