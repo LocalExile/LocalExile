@@ -352,7 +352,7 @@ public static partial class Game
             for (int i = grounds.Count - 1; i >= 0; i--)
             {
                 var ground = grounds[i];
-                if (now < ground.Ends) continue;
+                if (ground.Active(area, now)) continue;
                 if (ground.Visual != 0)
                 {
                     area.Delta.Add(ground.Visual, InstanceEntities.GroundEffectUpdate(ground.Visual, 0, 0f));
@@ -702,9 +702,40 @@ public static partial class Game
     readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius)
 
     {
+        public SpawnedMonster? Source { get; init; }
+        public bool GrantsCurseImmunity { get; init; }
+        public int RegenPerMinute { get; init; } = ConsecratedGroundRegen;
+        public bool Active(GameArea area, double now) => now < Ends && (Source is not { } source
+            || source is { Hostile: true, Dead: false, Life: > 0 } && now < source.ExpiresAt
+                && (ReferenceEquals(area.Monsters.GetValueOrDefault(source.ObjectId), source)
+                    || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(source.ObjectId), source)));
         public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
     }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
+
+    static void PlaceMonsterHolyFlameGroundLocked(Player player, SpawnedMonster source)
+    {
+        double now = AreaTime(player);
+        var stats = GolemData.Skill(SkillsFor(player), MercenaryHolyFlameTotem, source.Level).Stats;
+        var effects = source.Effects;
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + effects[key]);
+        int radius = HolyFlameTotemGroundRadius(Get);
+        if (radius <= 0 || source.ExpiresAt <= now) return;
+        var area = player.Area;
+        var ground = CreateMonsterConsecrationLocked(area, [player], source.Walk.Position(now), now,
+            radius, source.ExpiresAt - now);
+        MonsterConsecratedGrounds.GetOrCreateValue(area).Add(ground with
+        {
+            Source = source, GrantsCurseImmunity = Get(Stat.ConsecratedGroundImmuneToCurses) != 0,
+        });
+    }
+
+    static bool MonsterConsecrationBlocksCurses(GameArea area, SpawnedMonster target, double now)
+    {
+        if (!target.Hostile || !MonsterConsecratedGrounds.TryGetValue(area, out var grounds)) return false;
+        var at = target.Walk.Position(now);
+        return grounds.Any(ground => ground.GrantsCurseImmunity && ground.Active(area, now) && ground.Covers(at));
+    }
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
     {

@@ -1293,6 +1293,53 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect == MercenaryDesecrate)
+        {
+            double radius = SkillArea.Radius(DesecrateBaseRadius, Get, spell: true);
+            return attack with
+            {
+                Ranged = true, StationaryAttack = true, Projectile = null, AreaRadius = radius,
+                Damage = DamagePacket.Empty,
+                Ground = new("Desecration", 0, new Dictionary<uint, int>
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] = Get(Stat.BaseChaosDamageToDealPerMinute),
+                }, radius, Get(Stat.BaseSkillEffectDuration) / 1000d),
+            };
+        }
+        if (effect == MercenarySmokeMine)
+            return attack with { Ranged = true, StationaryAttack = true, Range = PlacedThrowMaxRange,
+                Projectile = null, Damage = DamagePacket.Empty };
+        if (effect == MercenaryFrostWall)
+            return attack with { Ranged = true, StationaryAttack = true, Projectile = null };
+        if (effect == MercenaryChargedDash)
+        {
+            int reach = Math.Max(0, 60 + 60 * Get(Stat.SkillTravelDistancePlusPct) / 100);
+            return attack with
+            {
+                Ranged = true, StationaryAttack = true, Range = reach, Projectile = null,
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
+        }
+        if (effect == MercenaryWitherTotemEffect && body)
+            return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true, StationaryAttack = true };
+        if (effect == MercenaryHolyFlameTotem && body)
+        {
+            if (catalog.Projectile(HolyFlameTotemProjectile) is not { } spray) return null;
+            var sprayShot = new SkillCatalog.MonsterProjectileInfo(spray.Id, spray.Speed, false,
+                catalog.ProjectileContactCells(spray.Id) ?? 2)
+            {
+                Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)),
+                SpreadRadians = Math.PI / 6,
+            };
+            return attack with
+            {
+                Summon = null, Projectile = sprayShot, ReleaseEffect = effect, StationaryAttack = true, Ranged = true,
+                Release = MonsterReleaseFor(player, variety, effect, level, sprayShot),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
+        }
         if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
         {
             var missile = new SkillCatalog.MonsterProjectileInfo(arrowRow.Id, arrowRow.Speed, false,

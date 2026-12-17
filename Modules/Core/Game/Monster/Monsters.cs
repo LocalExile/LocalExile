@@ -4751,6 +4751,8 @@ public static partial class Game
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
                     summoned.ExpiresAt = expires;
                     RegisterProtectorTotemLocked(player, m, id, summoned, spawnedId, summon);
+                    if (summon.Effect == MercenaryHolyFlameTotem && summoned.Hostile)
+                        PlaceMonsterHolyFlameGroundLocked(player, summoned);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
                     if (falling is not null || hurricane || healing) summonBody = summoned;
