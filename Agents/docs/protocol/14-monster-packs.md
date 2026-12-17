@@ -291,31 +291,34 @@ placement algorithms remain unknown.
   the rest rotate by least recently used, and a skill that reaches nothing in range waits while the boss walks in.
   Bosses whose MonsterVarieties row has `BossHealthBar` and whose type
   extends `Metadata/Monsters/BossLifeBar` show the big life bar once they aggro (12-quests.md §6).
-- A monster's Cyclone leaves the ground its skill names along the path (`cyclone_places_ground_*`: burning for Barkhul, desecrated
-  for Q'ura, chilled, shocked, tar), and an Ice Nova with `ice_nova_places_ground_ice` chills its whole area, hit or miss
-  (`Game.CycloneTrailOf`, `BossKits`). The time is `base_skill_effect_duration`, the reach `cyclone_*_path_radius` or else the
-  art's own radius (GroundEffects `__col4`). Estimates: the desecrated ground has no duration stat and takes Desecrate's 4 s; a
-  chill of 10 % and a shock of 15 % where the skill names no magnitude, as the other monster grounds.
+- A monster's Cyclone leaves the ground its skill names along the path (`cyclone_places_ground_*`: burning for Barkhul,
+  desecrated for Q'ura, chilled, shocked, tar), and an Ice Nova with `ice_nova_places_ground_ice` chills its whole area,
+  hit or miss (`Game.CycloneTrailOf`, `BossKits`). The time is `base_skill_effect_duration`, the reach
+  `cyclone_*_path_radius` or else the art's own radius (GroundEffects `__col4`). Estimates: the desecrated ground has no
+  duration stat and takes Desecrate's 4 s; a chill of 10 % and a shock of 15 % where the skill names no magnitude, as
+  the other monster grounds.
 - A layout whose room fit finds no boss room at all still places the area's unique bosses: each stands at the walk map's
   deepest cell from the entrance (clear of the area transitions), the place a boss room would be. Our fallback, chosen so
   a seed nobody recorded has its boss; the room itself stays unplaced.
-- A skill with `monster_cast_spell_%_on_attack_hit` is no move of its own: each attack hit of its monster that is not blocked,
-  on a player, a minion or a companion, rolls the chance and casts it (`Game.RollAttackHitSpellsLocked`), off its own cooldown
-  (Izaro's Lieutenant of the Mace 15 s, Terese Napora 1 s, Morgrants 0.3 s, the Beyond demons none). The Storm Calls mark the
-  cell that was struck; Glace's Ice Nova goes off round him.
-- A spell with `cast_on_cyclone_contact_%` is no move of its own either: its monster's Cyclone (`cyclone_has_triggered_skill`) casts
-  it at each contact, hit or miss (`Game.CastCycloneSpells`): Chayula, the Sandworn Slaves, the Aspect of Destruction, the Forged
-  Cage Mauler, Lunaris and her sisters of the maps (whose spin is the action WhirlingCharge). Estimates: a contact is each damage tick of the spin; the spell is aimed at the
-  target.
-- **Whirling charge** (the action WhirlingCharge: Thresher, Stoneskin Flayer, Vault Custodian, Vagan, Baranite Purge Knight, Kirac,
-  Guardian of the Phoenix, Lunaris and her sisters of the maps) is the Cyclone's walk with a distance of its own (3.29.3c
-  `0x141c296b0`): an aim nearer than 48 cells is put 48 cells away on the same line, and the spin ends with the walk. Its first blow
-  carries `combo_attack_first_hit_damage_+%_final`. Estimates: the blows fall as the Cyclone's do, the first one is counted for
-  each target, and the radius is the Cyclone's with the skill's own area modifier.
-- **Enrage** (the actions Enrage and FireEnrage): the monster puts BuffDefinitions `enrage_buff` (684) or `fire_enrage` (303) on
-  itself, with the skill's own speeds, damage and time. The client's table gives these skills the type Spell alone, so the action
-  decides (`ActionClasses.SelfBuff`). Neither buff stacks (MergeMode 3): the monster does not use such a skill while its buff stands.
-  While `fire_enrage` stands, each hit on the monster returns its `minimum_` to `maximum_fire_damage_to_return_when_hit` (`Game.QueueMonsterThornsLocked`).
+- A skill with `monster_cast_spell_%_on_attack_hit` is no move of its own: each attack hit of its monster that is not
+  blocked, on a player, a minion or a companion, rolls the chance and casts it (`Game.RollAttackHitSpellsLocked`), off
+  its own cooldown (Izaro's Lieutenant of the Mace 15 s, Terese Napora 1 s, Morgrants 0.3 s, the Beyond demons none).
+  The Storm Calls mark the cell that was struck; Glace's Ice Nova goes off round him.
+- A spell with `cast_on_cyclone_contact_%` is no move of its own either: its monster's Cyclone
+  (`cyclone_has_triggered_skill`) casts it at each contact, hit or miss (`Game.CastCycloneSpells`): Chayula, the
+  Sandworn Slaves, the Aspect of Destruction, the Forged Cage Mauler, Lunaris and her sisters of the maps (whose spin is
+  the action WhirlingCharge). Estimates: a contact is each damage tick of the spin; the spell is aimed at the target.
+- **Whirling charge** (the action WhirlingCharge: Thresher, Stoneskin Flayer, Vault Custodian, Vagan, Baranite Purge
+  Knight, Kirac, Guardian of the Phoenix, Lunaris and her sisters of the maps) is the Cyclone's walk with a distance of
+  its own (3.29.3c `0x141c296b0`): an aim nearer than 48 cells is put 48 cells away on the same line, and the spin ends
+  with the walk. Its first blow carries `combo_attack_first_hit_damage_+%_final`. Estimates: the blows fall as the
+  Cyclone's do, the first one is counted for each target, and the radius is the Cyclone's with the skill's own area
+  modifier.
+- **Enrage** (the actions Enrage and FireEnrage): the monster puts BuffDefinitions `enrage_buff` (684) or `fire_enrage`
+  (303) on itself, with the skill's own speeds, damage and time. The client's table gives these skills the type Spell
+  alone, so the action decides (`ActionClasses.SelfBuff`). Neither buff stacks (MergeMode 3): the monster does not use
+  such a skill while its buff stands. While `fire_enrage` stands, each hit on the monster returns its `minimum_` to
+  `maximum_fire_damage_to_return_when_hit` (`Game.QueueMonsterThornsLocked`).
 - **Rarity life:** a magic, rare or unique monster has `monster_life_+%_final_from_rarity` of its rarity's monster mod
   (Mods.dat MonsterMagic2 148, MonsterRare2 390, MonsterUnique2 698) on top of its base life; the Gateway applies it
   and sends the stat and the final `maximum_life` in the monster's Stats (the client applies no modifier itself: with
