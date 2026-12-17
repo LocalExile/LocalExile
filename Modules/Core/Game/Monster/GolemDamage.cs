@@ -207,8 +207,8 @@ public static partial class Game
         MonsterModEffects defender, long damage, double physical, long chaos, double now)
     {
         if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
-        GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary);
-        if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+        GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary, attack.EnduranceChargeOnHitPct);
+        if (attack.GrantsFrenzyOnHit || attack.FrenzyChargeOnHitPct > 0 && RandomRolls.Chance(attack.FrenzyChargeOnHitPct, 100, player.IncomingHitRandom)) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
         if (damage <= 0 || defender[Stat.CannotHaveLifeLeechedFrom] != 0) return;
         double elemental = Math.Max(0, damage - chaos - physical);
         LeechFromMonsterHit(source, now, damage, !attack.Spell && !attack.Secondary ? (long)physical : 0,

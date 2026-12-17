@@ -20,6 +20,8 @@ using static Program;
 public static partial class MonsterSkills
 {
     const int HailrakeArcticArmour = 2337, DrenchedArcticArmour = 2339;
+    public const int MercenaryLeapSlam = 110, MercenaryFireSlam = 8910;
+    internal const int MercenaryCyclone = 2529;
     internal const int Brambleback = 8557, BramblebackEnrage = 8153, BramblebackEnragedLeap = 871;
     const int BramblebackLeap = 870;
     // Mods[6468] StanceHarvestBrambleHulkRun supplies the final movement multiplier.
@@ -1379,7 +1381,8 @@ public static partial class MonsterSkills
     {
         var own = a.Effect is int eff ? GolemData.Skill(SkillsFor(player), eff, m.Level).Stats : null;
         int speedMore = own?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
-        double radius = SkillArea.Radius(16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
+        bool channelled = a.Effect == MercenaryCyclone;
+        double radius = SkillArea.Radius(channelled ? SkillArea.BaseRadius("Cyclone", _ => 0) : 16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
         bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
         // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
         int firstMore = own?.GetValueOrDefault(Stat.ComboAttackFirstHitDamagePlusPctFinal) ?? 0;
@@ -1421,9 +1424,15 @@ public static partial class MonsterSkills
                 FirstBlow = firstMore != 0 ? new(firstMore) : null,
             };
             var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;
+            bool frozen = false;
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;
+                if (channelled && MonsterActionFactor(m, AreaTime(player)) == 0)
+                {
+                    frozen = true;
+                    break;
+                }
                 var currentAt = m.Walk.Position(AreaTime(player));
                 if (trail is not null) await trail.Follow(currentAt);
                 if (!a.Damage.IsZero)
@@ -1433,8 +1442,17 @@ public static partial class MonsterSkills
                 await CastCycloneSpells(player, id, m, action, seq);
                 if (nextHit >= arrives) break;
             }
-            if (await WaitMonsterActionTime(player, id, m, action, arrives) && trail is not null)
+            if (!frozen && !await WaitMonsterActionTime(player, id, m, action, arrives)) return;
+            if (!frozen && trail is not null)
                 await trail.Follow(m.Walk.Position(AreaTime(player)));
+            if (channelled)
+                await SendMonsterAction(player, id, m, action, () =>
+                {
+                    double now = AreaTime(player);
+                    var at = m.Walk.Position(now);
+                    m.Walk.Teleport(at.X, at.Y, now);
+                    return InstanceProtocol.ActionEnded(id);
+                });
         }
         finally
         {

@@ -194,6 +194,12 @@ public static partial class Game
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
         var own = Art(WithBehaviourVariation(player, effect, attack.SkillStats()));
+        if (effect == MonsterSkills.MercenaryCyclone)
+        {
+            var stats = GolemData.Skill(catalog, effect, level).Stats;
+            return [.. own, (Stat.CycloneMovementSpeedPlusPctFinal, stats.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal)),
+                (Stat.EnemyKnockbackDirectionIsReversed, stats.GetValueOrDefault(Stat.EnemyKnockbackDirectionIsReversed))];
+        }
         if (effect == MercenaryFlameblastEffect)
         {
             var stats = NativeMonsterSkillStats(catalog, effect, (byte)level);
@@ -5908,7 +5914,9 @@ public static partial class Game
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom, a.EnduranceChargeOnHitPct);
         MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, meleeHit, now);
-        if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
+        if (!blocked && (a.GrantsFrenzyOnHit || !damageSuppressed && a.FrenzyChargeOnHitPct > 0
+            && GameServer.Core.World.RandomRolls.Chance(a.FrenzyChargeOnHitPct, 100, player.IncomingHitRandom)))
+            GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
         if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
         {
             int elemental = Math.Max(0, damage - physicalDamage - chaosDamage);
@@ -6050,7 +6058,8 @@ public static partial class Game
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
         ushort hitFlags = MonsterHitFlags(blocked, monsterCritical);
         byte hitKind = 0x03, hitAngle = HitAngle(here.X - from.X, here.Y - from.Y);
-        SpawnedMonster.NativeKnockback? knockback = null;
+        var knockback = a.Effect == MonsterSkills.MercenaryCyclone && !blocked && !damageSuppressed && life > 0
+            ? MercenaryCyclonePullLocked(player, m, here, from, stats, now) : null;
         var direction = a.KnockbackDirection;
         var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
             && (m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224)
