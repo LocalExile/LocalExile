@@ -241,6 +241,7 @@ public static partial class Game
     public static int RampageAttackHitChance(Player player, uint id, SpawnedMonster target, int accuracy, double now,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
+        if (TargetCannotEvade(target.Effects.Stats)) return 100;
         int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0, now, player);
         evasion = MonsterBlindRating(player, id, target, evasion, now, playerStats);
         return MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(evasion, accuracy));
