@@ -202,7 +202,8 @@ public static partial class Game
         now >= at && now < at + RecentEvents.WindowSeconds && now - at < RecentEvents.WindowSeconds;
 
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
-        effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
+        effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0
+        || effects[Stat.SpellBlockPctIfBlockedASpellRecently] != 0;
 
     // A hit on an ally must not run charge theft against the player.
     static void EnemyHitAllyLocked(Player player, uint attacker, SpawnedMonster source, MonsterAttack attack,
@@ -281,6 +282,8 @@ public static partial class Game
             if (GolemBlocks.TryGetValue(golem, out var history)
                 && MinionBlockRecent(forSpell ? history.Attack : history.Spell, now))
                 chance += effects[forSpell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
+            if (forSpell && history is not null && MinionBlockRecent(history.Spell, now))
+                chance += effects[Stat.SpellBlockPctIfBlockedASpellRecently];
             int per200 = effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
             if (!forSpell && per200 != 0 && GolemFireHits.TryGetValue(golem, out var fireHits))
                 chance += Math.Min(int.MaxValue, fireHits.Amount(FireHitDamage, now) / 200) * per200;
@@ -708,6 +711,7 @@ public static partial class Game
                 return false;
         }
         if (actorSource && !reflectedPhysical)
+        {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
