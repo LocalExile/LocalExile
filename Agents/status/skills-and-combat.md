@@ -1137,6 +1137,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§12, [Paladin](../docs/game/paladin.md).
 - Cyclone and Cyclone of Tumult convert extra melee strike range into increased area.
   Tumult gains and loses stages on the area clock, with per-stage radius, attack speed and movement speed.
+  Moving Cyclone ends at the server's cell in lockstep. Cyclone sweeps query nearby monsters before testing range.
   Docs: [11](../docs/protocol/11-skills.md), "Cyclone area updates".
 - Player-cast Blade Flurry and Blade Flurry of Incision with aimed acquisition, paid stages, and release strikes.
   Docs: [11](../docs/protocol/11-skills.md#blade-flurry).

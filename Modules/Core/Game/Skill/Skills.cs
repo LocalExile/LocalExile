@@ -736,7 +736,6 @@ public static partial class Game
                 // Compute them before writing skill_area_of_effect_+%, or the base increase would count twice.
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey) stats[scaleKey] = radiusPercent;
                 if (Stat.SkillAreaOfEffectPlusPct is var areaKey) stats[areaKey] = increased;
-                Console.WriteLine($"[gateway] Cyclone area: base {baseRadius}, radius {radius}, increased area {increased}%, radius scale {radiusPercent}%");
             }
             // Molten Strike's client ballistic/explosion builders read 0x1591 (0x14193efd0) for both scatter range and
             // explosion radius; its StatSet omits active_skill_base_area_of_effect_radius, whose base is 9 (0x141b6baa0).
