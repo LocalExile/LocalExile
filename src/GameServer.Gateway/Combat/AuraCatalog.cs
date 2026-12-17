@@ -323,10 +323,15 @@ public static class AuraCatalog
         Value(skills, stats, aura, Stat.FleshStoneBloodStanceEnemiesPhysicalDamageTakenWhenHitPlusPctFinalFromPlayerDistance,
             auraEffectPct + aura.SupportEffectPct);
 
-    /// <summary>Flesh and Stone's Sand Stance: the share of an enemy hit's damage the player does not take at distance 0.
+    /// <summary>Flesh and Stone's Sand Stance: the share of an enemy hit's damage the player does not take at distance 0,
+    /// scaled by <paramref name="auraEffectPct"/> (<c>BuffEffectOnSelfPlusPct</c>; generic aura effect does not apply).
     /// The hit executor scales it with the attacker's distance.</summary>
-    public static int FleshAndStoneDamageReduction(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats) =>
-        Value(skills, stats, aura, Stat.FleshStoneSandStanceDamageTakenPlusPctFinalFromDistanceFromEnemyHits, 0);
+    public static int FleshAndStoneDamageReduction(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats)
+    {
+        int value = EffectStats(aura, skills)
+            .FirstOrDefault(kv => kv.Item1 == Stat.FleshStoneSandStanceDamageTakenPlusPctFinalFromDistanceFromEnemyHits).Item2;
+        return (int)Math.Clamp((long)value * Math.Max(0L, 100L + auraEffectPct) / 100, int.MinValue, int.MaxValue);
+    }
 
     public static IReadOnlyList<Aura> Restore(IEnumerable<string> saved, IEnumerable<Aura> available, CharacterStats.Pools pools, bool inTown = false)
     {
@@ -579,7 +584,7 @@ public static class AuraCatalog
                         Add(Stat.BaseImmuneToFreeze);
                         break;
                     case "TemporalRift":
-                        Add(Stat.BaseCooldownSpeedPlusPct);
+                        Add(Stat.DebuffTimePassedPlusPct);
                         if (Stat.UnaffectedByTemporalChains is var temporal) family[temporal] = 1;
                         break;
                     case "SummonSkitterbots":

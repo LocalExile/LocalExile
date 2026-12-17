@@ -2724,11 +2724,19 @@ public static partial class Game
             || CastingSpell(player, effect) && SpellsDisabled(player)) return false;
         var supported = SupportedSkill(player, skillId);
         string family = AuraCatalog.Family(effectId);
+        bool recalledLife = false;
         if (effectId == "TemporalRift" && player.Auras.ContainsKey(skillId))
         {
+            uint lifeBefore = player.PlayerLife;
             var packets = RecallTemporalRiftLocked(player);
             if (packets.Length == 0) return false;
             player.Minions.OutputQueue.Add(new(packets, "Temporal Rift recalls resources and position"));
+            if (player.PlayerLife != lifeBefore)
+            {
+                recalledLife = true;
+                player.MarkStatsDirty(StatInput.Life);
+                player.Frames.Area?.Life.ChangedLife(player);
+            }
             started = player.Auras[skillId];
         }
         else if (player.Auras.Remove(skillId, out var old))
@@ -2814,6 +2822,9 @@ public static partial class Game
         await SendPlayerMana(player,
             $"0x01b1 player mana {player.PlayerMana}/{player.Pools.Mana}, {ReservedMana(player)} reserved");
         await SendPlayerEnergyShield(player);
+        if (recalledLife)
+            await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player),
+                $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life} (Temporal Rift recall)");
         // The toggle's skill refresh can empty the aura's own bound slot (live 2026-11-22: Malevolence with Eternal
         // Blessing left Q), and the full refresh above resends the skill list without the bar, so the saved bar goes out
         // again after it — forced, because the bar can read the same while a slot still has to be restored.

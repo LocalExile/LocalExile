@@ -169,6 +169,8 @@ public static partial class Game
             scoped += Bonus(Stat.FrostWallCooldownSpeedPlusPct);
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
+        if (skills.EffectId(effect) == "TemporalRift")
+            scoped += Bonus(Stat.TemporalRiftCooldownSpeedPlusPct);
         if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
         // The map's movement-skill recovery (Pillars of Arun: "Players' Movement Skills have 200% increased Cooldown Recovery
         // Rate"); the player's own movement_skills_cooldown_speed_+% is SingleUseCooldown's.
