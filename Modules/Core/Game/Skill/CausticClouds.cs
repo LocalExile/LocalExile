@@ -682,6 +682,7 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
+                StoreBrineRotLocked(monster, damage);
                 uint lifeBefore = monster.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);

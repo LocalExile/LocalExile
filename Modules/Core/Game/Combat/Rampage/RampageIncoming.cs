@@ -93,6 +93,15 @@ public static partial class Game
             var packet = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
                 weapon.Life, weapon.MaxLife, random, out bool critical, now: now,
                 cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(SappedDamageFactor(attacker, now));
+            int fireConversion = attacker.Ignites.ActivePhysicalConversion(now);
+            int coldConversion = attacker.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+            int lightningConversion = attacker.Ailments.ShockPhysicalConversion(now);
+            if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
+            {
+                var conversions = new Dictionary<uint, int>();
+                AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
+                packet = packet.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            }
             var (damage, _) = MonsterDamage(weapon, packet, critical, true, default);
             weapon.Life = (uint)Math.Max(0, (long)weapon.Life - damage);
             if (weapon.Life == 0) weapon.Dead = true;
