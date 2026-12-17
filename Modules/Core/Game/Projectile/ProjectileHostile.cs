@@ -1406,7 +1406,7 @@ public static partial class Game
                 minionDamageFactor: shot.MinionDamageFactor);
     }
 
-    static async Task ShareMercenaryVaalBurningArrowBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
+    static async Task ShareMercenaryExplosion(Player firingView, GameArea area, HostileProjectileOffense shot,
         ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
     {
         if (!ReferenceEquals(firingView.Area, area)) return;
