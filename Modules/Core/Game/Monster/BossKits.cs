@@ -2108,8 +2108,9 @@ public static class BossKits
                 Projectile = null,
             };
         }
-        if (effectId == "SandstormChaosElementalMapBoss")
+        if (effect == MercenaryScourstorm || effectId == "SandstormChaosElementalMapBoss")
         {
+            bool attached = effect == MercenaryScourstorm;
             int duration = Get(Stat.BaseSkillEffectDuration);
             int damage = Get(Stat.BaseChaosDamageToDealPerMinute);
             if (duration <= 0 || damage <= 0) return null;
@@ -2117,6 +2118,8 @@ public static class BossKits
             return attack with
             {
                 AreaRadius = sandstormRadius,
+                AreaAtSelf = attached || attack.AreaAtSelf,
+                StationaryAttack = attached || attack.StationaryAttack,
                 Damage = DamagePacket.Empty,
                 Projectile = null,
                 Ground = new("ChaosSandstorm", 0,

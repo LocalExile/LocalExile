@@ -3954,6 +3954,41 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect == MercenaryScourstorm && a.Ground is { } scourstorm)
+        {
+            var releaseArea = player.Area;
+            if (MonsterActionCurrent(player, id, m, action) && GroundKindOf(scourstorm.Type, scourstorm.ArtVariation) is { } kind)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MercenaryScourstorm, m.Level).Stats;
+                double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    key => m.Effects[key], own.GetValueOrDefault);
+                int damage = scourstorm.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute);
+                var stats = new Dictionary<uint, int>(scourstorm.Stats)
+                {
+                    [Stat.BaseChaosDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(damage, DamageType.Chaos)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, kind, stats, m.Walk.Position(AreaTime(player)),
+                    scourstorm.Radius * m.Effects.AreaScaleFactor, duration, expectedArea: releaseArea, attachedTo: m);
+            }
+            return false;
+        }
+        if (a.Effect == MercenaryMoltenWell && a.Ground is { } well)
+        {
+            var releaseArea = player.Area;
+            if (MonsterActionCurrent(player, id, m, action) && GroundKindOf(well.Type, well.ArtVariation) is { } fire)
+            {
+                int damage = well.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute);
+                var stats = new Dictionary<uint, int>(well.Stats)
+                {
+                    [Stat.BaseFireDamageTakenPerMinute] =
+                        (int)Math.Clamp(Math.Round(m.Effects.OverTime(damage, DamageType.Fire)), 0, int.MaxValue),
+                };
+                await PlaceHostileGround(player, id, fire, stats, areaAim, well.Radius * m.Effects.AreaScaleFactor,
+                    well.Seconds, combatParticipants: m.CombatParticipants, expectedArea: releaseArea);
+            }
+            return false;
+        }
         if (a.Effect is MercenaryConvictionWave or MercenaryReturningConvictionWave)
         {
             using (ProjectileMutation(player))

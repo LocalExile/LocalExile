@@ -173,6 +173,7 @@ public sealed class MonsterPlacedObjects
         public IReadOnlySet<string>? CombatParticipants { get; init; }
         public double LingerSeconds { get; init; }
         public GroundMotion? Motion { get; init; }
+        public SpawnedMonster? AttachedTo { get; init; }
     }
 
     public sealed record GroundMotion(ProjectileVector Centre, double LastStep, double CellsPerSecond);
