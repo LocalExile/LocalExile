@@ -41,7 +41,7 @@ public static partial class Game
         var shifted = PlayerDamageTaken.Shift(hit, Get);
         var immune = PlayerImmunities(player, stats);
         bool ArmourRelevant(DamageType type, DamageRange range) =>
-            range.Min > 0 && !immune.Contains(type) && PlayerHitMitigation.ArmourPercent(player.Pools, type, Get) > 0;
+            range.Min > 0 && !immune.Contains(type) && PlayerHitMitigation.ArmourPercent(player.Pools, type, Get, player.RecentEvents.Happened(StatConditions.Blocked, now)) > 0;
         bool nonPhysicalArmour = shifted.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
         bool usesArmour = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, shifted[DamageType.Physical]);
         var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats,

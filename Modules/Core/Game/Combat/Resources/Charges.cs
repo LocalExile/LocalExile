@@ -529,10 +529,12 @@ public static partial class Game
     // armour plus additional physical reduction; the other types take resistance before the shared hit-only pass.
     public static int MitigateTaken(Player player, DamageType type, int amount, int resistance, int maxResistance)
     {
-        int priorContacts = player.RecentEnemyHits.Count(AreaTime(player));
+        double now = AreaTime(player);
+        int priorContacts = player.RecentEnemyHits.Count(now);
         var stats = CharacterPlayerStats(player);
         bool relevant = amount > 0
-            && PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault) > 0
+            && PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault,
+                player.RecentEvents.Happened(StatConditions.Blocked, now)) > 0
             && (type == DamageType.Physical || DamageModel.Mitigate(amount, resistance, maxResistance) > 0);
         var armour = IncomingArmourLocked(player, relevant, priorContacts, stats,
             nonPhysicalRelevant: relevant && type != DamageType.Physical);
@@ -567,12 +569,14 @@ public static partial class Game
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
             + additionalIncreased);
         var reduction = PlayerDamageReduction(player, stats);
+        double now = AreaTime(player);
+        int share = PlayerHitMitigation.ArmourPercent(player.Pools, type, Get,
+            player.RecentEvents.Happened(StatConditions.Blocked, now));
         int value = Math.Max(0, PlayerHitMitigation.AfterResistance(player.Pools, type, resisted,
-            reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
+            reduction.Physical, reduction.Elemental, effectiveArmour, share,
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
             + PlayerDamageTaken.Flat(type, attack, Get) + additionalFlat);
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
-        double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats) * hitMore * PlayerDamageTaken.TypedFinalFactor(type, Get));
     }

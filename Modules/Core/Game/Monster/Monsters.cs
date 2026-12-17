@@ -6082,7 +6082,7 @@ public static partial class Game
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0
             && GameServer.Core.World.RandomRolls.Chance(overwhelmChance, 100, player.IncomingHitRandom);
         int ArmourPercent(DamageType type) => type == DamageType.Physical && ignorePhysicalReduction ? 0
-            : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
+            : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf, player.RecentEvents.Happened(StatConditions.Blocked, now));
         bool ArmourRelevant(DamageType type, GameServer.Core.World.DamageRange range) =>
             !immune.Contains(type) && Math.Round(range.Min) > 0 && ArmourPercent(type) > 0;
         bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));

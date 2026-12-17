@@ -26,9 +26,15 @@ public static class PlayerHitMitigation
     /// base_armour_applies_to_chaos_damage; else "X% of Armour applies to Fire, Cold and Lightning / Chaos Damage from
     /// Hits" (Kahuturoa's Leadership).</summary>
     public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get)
-        => ArmourPercent(type, get, pools.ArmourAppliesToChaosDamage);
+        => ArmourPercent(pools, type, get, false);
+
+    public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get, bool blockedRecently)
+        => ArmourPercent(type, get, pools.ArmourAppliesToChaosDamage, blockedRecently);
 
     public static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
+        => ArmourPercent(type, get, chaos, false);
+
+    public static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos, bool blockedRecently)
     {
         int raw = type switch
         {
@@ -38,6 +44,8 @@ public static class PlayerHitMitigation
             _ when DamageTypes.IsElemental(type) => get(Stat.KeystonePrismaticBulwark) != 0 ? 100 : get(ArmourPercentToElemental),
             _ => 0,
         };
+        if (blockedRecently && DamageTypes.IsElemental(type))
+            raw = ActorScale.Saturate((long)raw + get(Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently));
         int code = Math.Clamp(raw, 0, 100);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("player_hit_armour_share_applies", code, ShareInputs, [raw]), 0, 100);
