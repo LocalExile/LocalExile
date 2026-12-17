@@ -63,6 +63,12 @@ public static partial class Game
     /// actor with no runtime pays nothing.</summary>
     internal static void CancelMonsterAction(GameArea area, SpawnedMonster m, MonsterAiCadence? cadence = null)
     {
+        if (m.KosisBeam is { } beam)
+        {
+            m.KosisBeam = null;
+            if (!m.StageRunning) m.BusyUntil = area.Time;
+            area.Delta.Add(m.ObjectId, InstanceProtocol.ChannelFinished(m.ObjectId, beam.Sequence), null);
+        }
         if (AreaExecutors.TryGetValue(area, out var executor)) executor.CancelOwned(m);
         if (cadence is null && AreaRuntimes.TryGetValue(area, out var runtime)) cadence = runtime.Cadence;
         cadence?.ClearPendingSwing(m);
@@ -74,6 +80,7 @@ public static partial class Game
     /// <summary>Releases a body that died or left the area. Uses the live executor only.</summary>
     internal static void ForgetMonsterAction(GameArea area, SpawnedMonster m)
     {
+        m.KosisBeam = null;
         if (AreaExecutors.TryGetValue(area, out var executor)) executor.Forget(m);
     }
 

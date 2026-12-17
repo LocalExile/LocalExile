@@ -158,6 +158,11 @@ public static partial class Game
         if (absorbed > 0)
         {
             state.Current -= absorbed;
+            if (state.Current == 0 && m.KosisBeam is { } beam && beam.Generation == m.ActionGeneration)
+            {
+                m.ActionGeneration++;
+                CancelMonsterAction(area, m);
+            }
             if (m.ObjectId != 0) area.Life.Set(m.ObjectId, AreaLife.EnergyShieldPool, state.Current);
         }
         return (shieldDamage - (int)absorbed) + bypassDamage;
