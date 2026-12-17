@@ -106,6 +106,13 @@ public sealed record ProjectileEmissionRecipe(ProjectileProfile Child, bool Radi
     /// <summary>Emit children on continuing enemy contacts (chain, fork, split, pierce) as well as terminal stops.</summary>
     public bool EmitOnContinueContact { get; init; }
     public IReadOnlySet<ProjectileEndReason>? EndReasons { get; init; }
+    /// <summary>The cell where each child lands, from the projectile that ended, the child's place in its group and
+    /// its number in the whole use (the first projectiles have the first numbers). The child flies there and not
+    /// <see cref="ProjectileProfile.Range"/> cells along its direction. It keeps the direction of the first flight in
+    /// <see cref="ProjectileUse.FirstDirection"/>.</summary>
+    public Func<ProjectileEntity, int, int, ProjectileVector>? ChildTarget { get; init; }
+    /// <summary>Emit these children only when this predicate holds for the projectile whose end or contact triggered them.</summary>
+    public Func<ProjectileEntity, bool>? EmitIf { get; init; }
     /// <summary>Optional individually timed groups emitted after the parent stops.</summary>
     public IReadOnlyList<(long Delay, int Count)>? Waves { get; init; }
 }
@@ -396,6 +403,8 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     /// <summary>Optional per-projectile destinations. Each initial flight ends at its destination; children retain
     /// their own continuation geometry. Used when the native action scatters target cells instead of directions.</summary>
     public IReadOnlyList<ProjectileVector>? ProjectileTargets { get; init; }
+    /// <summary>The direction of the flight that a chain of <see cref="ProjectileEmissionRecipe.ChildTarget"/> children began with.</summary>
+    public ProjectileVector? FirstDirection { get; init; }
     /// <summary>Optional aim chosen at each initial emission. The selected direction keeps the projectile's flight range.</summary>
     public Func<ProjectileVector, ProjectileVector?>? InitialAim { get; init; }
     /// <summary>Offset each initial projectile from the origin along its own launch direction.</summary>
@@ -458,6 +467,8 @@ public sealed class ProjectileEntity
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
     internal double DistanceAtSpawn;
+    /// <summary>Distance flown since this entity spawned (a fork child starts with its own flight length).</summary>
+    public double FlightDistance => Distance - DistanceAtSpawn;
     public double Speed { get; internal set; }
     // Immutable for this flight. Keep it with Speed so moving every flight after each contact
     // does not dereference two cold objects (Use.Profile) per movement step.

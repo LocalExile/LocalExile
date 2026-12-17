@@ -581,6 +581,7 @@ public static class ServerLevels
                 IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
                 IncursionPastArm = IncursionPastArmFor,
                 IncursionPresentRoom = hash => TempleRooms.Value.TryGetValue(hash, out var room) ? room : null,
+                AzmeriFeatureRoom = AzmeriFeatureRoomFor,
             };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
@@ -805,5 +806,14 @@ public static class ServerLevels
                 }
             }
         return arms.GetValueOrDefault(roomHash);
+    }
+
+    static readonly Lazy<List<(string ArmPath, string ExtraTags)>> AzmeriFeatureRooms = new(() =>
+        [.. ClientTables.TableOrEmpty("AzmeriFeatureRooms").Select(r => (r.Text("__col2") ?? "", r.Text("__col3") ?? ""))]);
+
+    static (string ArmPath, string ExtraTags)? AzmeriFeatureRoomFor(byte row)
+    {
+        var rooms = AzmeriFeatureRooms.Value;
+        return row < rooms.Count && rooms[row].ArmPath.Length > 0 ? rooms[row] : null;
     }
 }

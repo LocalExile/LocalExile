@@ -278,12 +278,13 @@ internal static class DeepwaterLoot
     /// whose room places no packs either) DeepwaterRooms <c>__col10..__col11</c> Sulphur nodes, scattered objects, and any
     /// guaranteed chart/border objects (Lost Messages, Golden Lanterns, Pirate's Lockers, Treasure Anchors, Izaro Altars,
     /// Torment Cages), plus planned strongbox and Essence monolith placements returned for <c>StartRun</c> to spawn.</summary>
-    public static (List<MapStrongboxes.SpawnRequest> Strongboxes, List<MapEssences.MonolithRequest> Monoliths) Plan(
+    public static (List<MapStrongboxes.SpawnRequest> Strongboxes, List<MapEssences.DetailedMonolithRequest> Monoliths) Plan(
         Player player, DeepwaterRun run, Action<string> log)
     {
         var layout = player.Layout;
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
+        var monolithTouchRandom = new Random(seed ^ 0x4d4f4e50);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
         // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
@@ -293,7 +294,7 @@ internal static class DeepwaterLoot
         var taken = new List<(int X, int Y)>();
         var things = new List<Thing>();
         var strongboxes = new List<MapStrongboxes.SpawnRequest>();
-        var monoliths = new List<MapEssences.MonolithRequest>();
+        var monoliths = new List<MapEssences.DetailedMonolithRequest>();
         var notes = new List<string>();
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
 
@@ -405,12 +406,19 @@ internal static class DeepwaterLoot
                     : cellStats.GetValueOrDefault(Stat.ChartExtraOperativeStrongboxes), 0, 10));
 
                 int monolithCount = Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraMonoliths), 0, 10);
+                var cellExtraMods = run.CellMods is { } cellMods && (uint)cell.Index < (uint)cellMods.Length
+                    ? cellMods[cell.Index] : run.RunMods ?? DeepwaterMonsters.ModsFor(run.Level, null);
                 for (int i = 0; i < monolithCount; i++)
                 {
                     if (DeepwaterMonsters.PickVariety(cell.BiomeArea, run.Level, random) is not { } varietyId) break;
                     if (Spot(layout, cell, start, taken, ThingsApart, 3, random) is not { } at) continue;
                     taken.Add(at);
-                    monoliths.Add(new MapEssences.MonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods));
+                    monoliths.Add(new MapEssences.DetailedMonolithRequest(at.X, at.Y, varietyId, run.Level, cellMapMods)
+                    {
+                        SpawnEffects = cellExtraMods?.Effects.Ids,
+                        SpawnAreaStats = cellExtraMods?.SpawnAreaStats,
+                        ForcedMod = DeepwaterMonsters.PantheonTouchFor(player, run, cell.Index, monolithTouchRandom)?.Id,
+                    });
                 }
             }
             notes.Add($"cell {cell.Index}: {placedNodes}/{nodeCount} nodes (found +{cellFound}%), {placedObjects} objects");
@@ -706,7 +714,7 @@ internal static class DeepwaterLoot
         if (!run.InLight((thing.X, thing.Y), now))
         {
             // ClientStrings 8447 DeepwaterErrorCannotInteractWhileDrowning; no message that shows it is known: refused quietly.
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} at ({thing.X}, {thing.Y}) refused: not within Lanternlight");
+            module.Log($"{modPlayer.Character} Allflame {thing.Kind} 0x{thing.Id:x} at ({thing.X}, {thing.Y}) refused: not within Lanternlight");
             await EndAction(player);
             return true;
         }
@@ -723,58 +731,76 @@ internal static class DeepwaterLoot
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea || run.Failed
                 || !run.InLight((thing.X, thing.Y), arrivedAt)
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(arrivedAt), (thing.X, thing.Y), reach)) return true;
-            lock (run.Gate)
-            {
-                if (thing.Done) return true;
-                thing.Done = true;
-            }
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
-            if (!info.Components.Contains("Chest"))
-            {
-                await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
-                await Reward(module, player, run, thing);
-                return true;
-            }
-            // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
-            // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
-            // gets the old id already opened, which the swap replaces as for everyone else.
-            // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
-            // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
-            var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-            await global::Game.SendToAreaMembers(Members(player), async member =>
-            {
-                await SendStates(member, thing);
-                if (open is { } clip)
-                    await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
-                        $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
-            });
-            string opener = CharacterName(player);
-            async Task Opened(Player ticking)
-            {
-                uint was;
-                lock (run.Gate)
-                {
-                    was = thing.Id;
-                    thing.Id = ticking.TakeObjectId();
-                }
-                var members = Members(ticking).ToList();
-                foreach (var member in members) member.RemoveBlocker(was);
-                await global::Game.SendToAreaMembers(members, async member =>
-                {
-                    await global::Game.SendWorldRemoval(PlayerOf(member), was);
-                    await Create(member, thing, thing.Id);
-                });
-                if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
-                    foreach (var member in members)
-                        member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
-                // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
-                if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
-            }
-            if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
-            else await Opened(player);
+            await Open(module, player, run, thing, info, arrivedAt);
         }
         finally { await EndAction(player, action); }
         return true;
+    }
+
+    internal static async Task OpenNear(IModuleContext module, Player player, DeepwaterRun run, (int X, int Y) at, int radius)
+    {
+        Thing[] nearby;
+        lock (run.Gate)
+            nearby = [.. run.Things.Where(t => t.Kind == Kind.SunkenLoot && t.Id != 0 && !t.Done
+                && Near(at, (t.X, t.Y), radius))];
+        foreach (var thing in nearby)
+            if (Info(thing.Type) is { } info)
+                await Open(module, player, run, thing, info, AreaTime(player));
+    }
+
+    static async Task Open(IModuleContext module, Player player, DeepwaterRun run, Thing thing, QuestObjectTypes.Info info, double arrivedAt)
+    {
+        lock (run.Gate)
+        {
+            if (thing.Done || run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended
+                || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !run.InLight((thing.X, thing.Y), arrivedAt)) return;
+            thing.Done = true;
+        }
+        module.Log($"{CharacterName(player)} Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
+        if (!info.Components.Contains("Chest"))
+        {
+            await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
+            await Reward(module, player, run, thing);
+            return;
+        }
+        // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
+        // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
+        // gets the old id already opened, which the swap replaces as for everyone else.
+        // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
+        // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
+        var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
+        await global::Game.SendToAreaMembers(Members(player), async member =>
+        {
+            await SendStates(member, thing);
+            if (open is { } clip)
+                await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
+                    $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
+        });
+        string opener = CharacterName(player);
+        async Task Opened(Player ticking)
+        {
+            uint was;
+            lock (run.Gate)
+            {
+                was = thing.Id;
+                thing.Id = ticking.TakeObjectId();
+            }
+            var members = Members(ticking).ToList();
+            foreach (var member in members) member.RemoveBlocker(was);
+            await global::Game.SendToAreaMembers(members, async member =>
+            {
+                await global::Game.SendWorldRemoval(PlayerOf(member), was);
+                await Create(member, thing, thing.Id);
+            });
+            if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
+                foreach (var member in members)
+                    member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
+            // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
+            if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
+        }
+        if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
+        else await Opened(player);
     }
 
     /// <summary>Ends the player's interaction (0x1ad), after a refusal or a use.</summary>
@@ -963,6 +989,13 @@ internal static class DeepwaterLoot
             case Kind.TreasureAnchor:
             {
                 var drops = RollTreasureAnchorLoot(player, catalog, thing.Type, level);
+                if (run.CellRules is { } rules && (uint)thing.Cell < (uint)rules.Length && rules[thing.Cell].HasTransforms)
+                {
+                    var league = LeagueFor(player);
+                    var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
+                    DeepwaterChartStats.ApplyDropTransforms(drops, catalog, DropsFor(player), in rules[thing.Cell],
+                        level, rng, inMap: level >= 68, context: context);
+                }
                 if (drops.Count > 0) await Drop(player, thing, ItemDrops.Stacked(drops));
                 break;
             }
@@ -1016,7 +1049,7 @@ internal static class DeepwaterLoot
             // G: 2-3 maps of the run's tier (area level 68 is tier 1), each a sure drop.
             int tier = Math.Clamp(level - 67, 1, 16);
             for (int i = rng.Next(2, 4); i > 0; i--)
-                if (DropsFor(player).Map(MapModsOf(player), global::Game.RollMapInfluence, level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
+                if (DropsFor(player).Map(MapModsOf(player), global::MapInfluence.MapRollFor(player), level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
             if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }
@@ -1256,12 +1289,13 @@ internal static class DeepwaterLoot
             {
                 var capturedRules = cr;
                 var catalog = ItemsFor(roll.Player);
-                var uniques = UniquesFor(roll.Player);
-                var uniqueWeight = DropsFor(roll.Player).UniqueWeight;
+                var roller = DropsFor(roll.Player);
                 int monsterLevel = roll.Monster.Level;
-                var monsterRarity = roll.Monster.Rarity;
+                // Deepwater runs are non-Atlas (Area.Tier is always 0) and use the same endgame-area rule as the other
+                // non-Atlas containers here and in MapBeyond/MapTorment/StrongboxLoot.
+                bool inMap = monsterLevel >= 68;
                 roll.AddTransform(drops => DeepwaterChartStats.ApplyDropTransforms(
-                    drops, catalog, uniques, in capturedRules, monsterLevel, monsterRarity, rng, uniqueWeight));
+                    drops, catalog, roller, in capturedRules, monsterLevel, rng, inMap, roll.Context));
             }
         }
         if (roll.Monster.Rarity == MonsterRarity.Unique)

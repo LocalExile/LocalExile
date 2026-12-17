@@ -201,15 +201,17 @@ public static partial class Game
         // count. A timeless jewel that replaces an allocated node disables its tattoo in the stat pass; its trigger
         // stops with it, while an augmenting or unaffected node in the radius keeps its tattoo and trigger.
         var allocatedNodes = allocated.ToHashSet();
+        var ascendancy = player.Character.MainAscendancy.Selection is { } choice ? Ascendancies.Find(choice) : null;
+        int baseClass = skills.ClassFor(player.Character.ClassRow).IntegerId;
         var replaced = new HashSet<ushort>();
         var catalog = ItemsFor(player);
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels).OrderBy(i => i.X))
         {
             if (tree.JewelNodeForSlot(jewel.X) is not { } socket || !allocatedNodes.Contains(socket)) continue;
             if (TimelessJewelCatalog.Read(jewel.Item, catalog.Mods) is not { } spec) continue;
-            var inRadius = tree.NodesInRadius(socket, spec.Radius).ToHashSet();
+            var affected = TimelessJewels.Affected(tree, socket, spec, allocatedNodes, baseClass, ascendancy);
             foreach (ushort node in allocatedNodes)
-                if (inRadius.Contains(node) && tree.Find(node) is { } passive
+                if (affected.Contains(node) && tree.Find(node) is { } passive
                     && TimelessJewels.Alternate(passive, spec, node) is { Replaces: true })
                     replaced.Add(node);
             break;

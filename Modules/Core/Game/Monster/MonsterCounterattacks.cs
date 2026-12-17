@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal const int LightningReprisal = 2370;
-    internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574;
+    internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574, MercenaryTempestShield = 1572;
     internal const ushort ColdThornsBuffRow = 379;
 
     static bool MonsterBlocksPlayerHit(Player player, SpawnedMonster monster, Random random, bool spell, double now,
@@ -18,63 +18,155 @@ public static partial class Game
 
     static void QueueMonsterTempestShieldLocked(Player player, SpawnedMonster monster, double now)
     {
-        if (MonsterSkills.ActiveSkillBuff(monster, GrennTempestShield, now) is not { } buff) return;
+        int effect = MercenaryTempestShield;
+        var buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
+        if (buff is null)
+        {
+            effect = GrennTempestShield;
+            buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
+        }
+        if (buff is null) return;
         int maximum = buff.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
         int minimum = Math.Clamp(buff.GetValueOrDefault(Stat.SpellMinimumBaseLightningDamage), 0, maximum);
-        var payload = new MonsterAttack(0, 0, 0,
-            DamagePacket.Of(DamageType.Lightning, minimum, maximum))
+        // Permanent monster hit modifiers scale the retaliation once; temporary auras still apply at contact.
+        var damage = monster.Mods.Effects.Hit(DamagePacket.Of(DamageType.Lightning, minimum, maximum), monster.Level);
+        var payload = new MonsterAttack(0, 0, 0, damage)
         {
-            Effect = GrennTempestShield,
+            Effect = effect,
             Ranged = true,
             Spell = true,
         };
-        EnqueueMonsterTempestShield(player, monster, payload, buff);
+        int Get(uint key) => monster.Effects[key] is var value && value != 0 ? value : buff.GetValueOrDefault(key);
+        int chains = Math.Clamp(FinalChainCount(
+            Get(Stat.NumberOfChains) + (long)Get(Stat.TempestShieldNumOfAdditionalProjectilesInChain),
+            Get(Stat.SupportChainCountPlusPctFinal)), 0, 24);
+        int radius = Math.Max(1, (int)Math.Round(60 * (100.0 + Get(Stat.ChainingRangePlusPct)) / 100));
+        EnqueueMonsterTempestShield(player, monster, payload, chains, radius);
     }
 
     static void EnqueueMonsterTempestShield(Player player, SpawnedMonster monster, MonsterAttack payload,
-        IReadOnlyDictionary<uint, int> buff)
+        int chains, int radius)
     {
-        var instance = player.Instance;
+        if (player.Instance is not { } instance) return;
+        var area = player.Area;
         uint source = monster.ObjectId;
+        uint firstTarget = player.Id;
         ushort sequence = monster.NextSequence();
-        var session = ProjectilesFor(player);
-        session.Enqueue(async () =>
+        // Area-owned like the companion's Tempest Shield retaliation: survives the blocking player leaving the area.
+        MonsterAreaAfter(player, area, 0, async () =>
         {
-            bool Current(Player target) => session.Active && !target.Closed && !target.LeavingArea
-                && ReferenceEquals(target.Instance, instance) && MonsterPresent(player, source, monster);
-            var centre = player.Walk.Position(AreaTime(player));
-            var origin = monster.Walk.Position(AreaTime(player));
-            if (!await Lash(player, origin)) return;
-            if (buff.GetValueOrDefault(Stat.NumberOfChains) <= 0) return;
-            const double reach = 60;
-            var next = player.Frames.Players()
-                .Where(peer => peer != player && Current(peer) && peer.PlayerLife > 0 && !InGracePeriod(peer))
-                .Select(peer => (Player: peer, Distance: Dist(centre, peer.Walk.Position(AreaTime(peer)))))
-                .Where(target => target.Distance <= reach)
-                .OrderBy(target => target.Distance).ThenBy(target => target.Player.Id).FirstOrDefault().Player;
-            if (next is not null) await Lash(next, centre);
-
-            async Task<bool> Lash(Player target, (int X, int Y) from)
+            if (!MonsterAreaAlive(area, source, monster) || !monster.Hostile) return;
+            var used = new HashSet<uint>();
+            uint targetId = firstTarget;
+            (int X, int Y) from = default;
+            bool firstHop = true;
+            for (int hop = 0; hop <= chains; hop++)
             {
-                MonsterHitOutcome? outcome = null;
-                bool admitted = false;
-                await SendWorldRecord(target, source, [], "monster Tempest Shield counterattack", atGate: () =>
+                if (!MonsterAreaAlive(area, source, monster) || !monster.Hostile) return;
+                var view = AreaViewer(player, instance, area);
+                if (view is null) return;
+                double now = AreaTime(view);
+                var found = FindTempestShieldTarget(instance, area, monster, targetId, now);
+                if (found is null && firstHop)
                 {
-                    using (ProjectileMutation(target, phase: "send"))
-                    {
-                        if (!Current(target) || target.Paused || target.PlayerLife == 0 || InGracePeriod(target))
-                            return null;
-                        double at = AreaTime(target);
-                        admitted = true;
-                        return (outcome = CommitMonsterHitLocked(target, source, monster, payload, at,
-                            target.Walk.Position(at), from, checkRange: false, sequence: sequence))?.HitPacket;
-                    }
-                });
-                if (outcome is not null) await PresentMonsterHit(target, source, outcome);
-                return admitted;
+                    // The blocking attacker is gone; start from the nearest valid target in chain range.
+                    found = NearestTempestShieldTarget(instance, area, monster, monster.Walk.Position(now), radius,
+                        used, view, now);
+                }
+                if (found is null) break;
+                var owner = found.Value.Owner;
+                var actualTarget = found.Value.Target.Id;
+                var pos = found.Value.Target.Position;
+                if (firstHop) from = monster.Walk.Position(now);
+                used.Add(actualTarget);
+                bool admitted = await TempestShieldLash(player, instance, area, owner, source, monster, payload,
+                    actualTarget, pos, from, sequence);
+                if (firstHop && !admitted) return;
+                firstHop = false;
+                from = pos;
+                if (hop == chains) break;
+                var nextView = AreaViewer(player, instance, area);
+                if (nextView is null) return;
+                double nextNow = AreaTime(nextView);
+                var next = NearestTempestShieldTarget(instance, area, monster, pos, radius, used, nextView, nextNow);
+                if (next is not { } chosen) break;
+                targetId = chosen.Target.Id;
             }
         });
+    }
+
+    static ((uint Id, (int X, int Y) Position) Target, Player Owner)? FindTempestShieldTarget(
+        InstanceState instance, GameArea area, SpawnedMonster monster, uint targetId, double now)
+    {
+        if (targetId == 0) return null;
+        foreach (var peer in AreaPlayersIn(instance, area))
+        {
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
+                if (target.Id == targetId) return (target, peer);
+        }
+        return null;
+    }
+
+    static ((uint Id, (int X, int Y) Position) Target, Player Owner)? NearestTempestShieldTarget(
+        InstanceState instance, GameArea area, SpawnedMonster monster, (int X, int Y) from, int radius,
+        HashSet<uint> used, Player sight, double now)
+    {
+        (uint Id, (int X, int Y) Position) best = default;
+        Player? bestOwner = null;
+        double bestDistance = double.MaxValue;
+        foreach (var peer in AreaPlayersIn(instance, area))
+        {
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
+            {
+                if (used.Contains(target.Id)) continue;
+                double distance = Dist(from, target.Position);
+                if (distance > radius || !MeleeArcSight(sight, from, target.Position)) continue;
+                if (distance > bestDistance || distance == bestDistance && target.Id >= best.Id) continue;
+                best = target;
+                bestOwner = peer;
+                bestDistance = distance;
+            }
+        }
+        return bestOwner is null ? null : (best, bestOwner);
+    }
+
+    static async Task<bool> TempestShieldLash(Player preferred, InstanceState instance, GameArea area, Player owner,
+        uint source, SpawnedMonster monster, MonsterAttack payload, uint targetId, (int X, int Y) at,
+        (int X, int Y) from, ushort sequence)
+    {
+        bool Current(Player target) => MonsterAreaAlive(area, source, monster)
+            && target.PlayerLife > 0 && !target.Closed && !target.LeavingArea
+            && ReferenceEquals(target.Instance, instance) && ReferenceEquals(target.Area, area)
+            && monster.CanFight(target);
+        if (targetId != owner.Id)
+        {
+            var targetNow = FindTempestShieldTarget(instance, area, monster, targetId,
+                AreaViewer(preferred, instance, area) is { } viewer ? AreaTime(viewer) : area.Time);
+            if (targetNow is null || !Current(owner)) return false;
+            var only = new HashSet<uint> { targetId };
+            await MonsterPeerAreaHit(owner, area, source, monster, payload, targetNow.Value.Target.Position, 1.0,
+                sequence, targets: only, current: () => Current(owner));
+            return true;
+        }
+        MonsterHitOutcome? outcome = null;
+        bool admitted = false;
+        await SendWorldRecord(owner, source, [], "monster Tempest Shield counterattack", atGate: () =>
+        {
+            using (ProjectileMutation(owner, phase: "send"))
+            {
+                if (!Current(owner) || owner.Paused || owner.PlayerLife == 0 || InGracePeriod(owner))
+                    return null;
+                double atTime = AreaTime(owner);
+                admitted = true;
+                return (outcome = CommitMonsterHitLocked(owner, source, monster, payload, atTime,
+                    owner.Walk.Position(atTime), from, checkRange: false, sequence: sequence))?.HitPacket;
+            }
+        }, still: () => Current(owner));
+        if (outcome is not null) await PresentMonsterHit(owner, source, outcome);
+        return admitted;
     }
 
     static void QueueMonsterThornsLocked(Player player, SpawnedMonster monster, double now)

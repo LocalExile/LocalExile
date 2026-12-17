@@ -308,7 +308,8 @@ public static partial class Game
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
-        if (ApplyMonsterHitLocked(player, target, damage, allyAt: at, cull: cull) is not { } hit) return false;
+        if (ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at, cull: cull,
+            singleType: DamageType.Fire) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, id, target, now);

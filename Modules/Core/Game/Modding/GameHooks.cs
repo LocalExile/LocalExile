@@ -25,6 +25,18 @@ public static class GameHooks
         return null;
     }
 
+    /// <summary>A hostile monster was created awake or activated in place (including held-back/scripted spawns), after
+    /// its mods, life and combat mode are ready. Modules apply spawn-time combat state (such as Eldritch altar
+    /// downsides) here so later-spawned monsters receive what the map's already-selected effects apply.</summary>
+    public static readonly GameEvent<Action<Player, uint, SpawnedMonster>> MonsterSpawned = new();
+
+    internal static void RunMonsterSpawned(Player player, uint id, SpawnedMonster monster)
+    {
+        if (!MonsterSpawned.Any) return;
+        foreach (var (owner, run) in MonsterSpawned.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(MonsterSpawned), () => run(player, id, monster));
+    }
+
     /// <summary>Extra <c>ActiveSkillType</c> rows granted to a socketed active gem beyond its skill's own, used when
     /// deciding which linked support gems apply to it. Return null or empty for none.</summary>
     public static readonly GameEvent<Func<Player, Item, IEnumerable<int>?>> SkillTypes = new();

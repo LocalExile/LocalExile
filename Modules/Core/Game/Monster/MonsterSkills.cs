@@ -99,9 +99,11 @@ public static partial class MonsterSkills
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
+        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
+        if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
@@ -154,6 +156,14 @@ public static partial class MonsterSkills
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
         var (stats, seconds) = StatsOf(skills, effect, level);
+        if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
+        if (effect == MercenaryTempestShield)
+        {
+            System.Diagnostics.Debug.Assert(stats.GetValueOrDefault(Stat.NumberOfChains) == 1);
+            stats[Stat.BaseSpellBlockPct] = stats.GetValueOrDefault(Stat.ShieldSpellBlockPct);
+            stats[Stat.BaseCannotBeShocked] = 1;
+            return new(shape, AuraCatalog.BuffRow("TempestShield"), double.PositiveInfinity, stats);
+        }
         if (effect == 6193 && stats.Remove(Stat.RestoreSkillLifeRegenerationRatePerMinutePct, out int regen))
             stats[Stat.LifeRegenerationRatePerMinutePct] = regen;
         if (RallyChargeOf(skills, effect) is ChargeType rally)
@@ -249,7 +259,8 @@ public static partial class MonsterSkills
 
     /// <summary>A skill that targets a corpse (ActiveSkills ActiveSkillTargetTypes 6: Detonate Dead, Raise Zombie,
     /// Volatile Dead, Cremation, Bodyswap). Without one it does nothing in the client.</summary>
-    public static bool IsCorpseSkill(int effect) => CorpseSkills.Contains(effect);
+    // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
+    public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
 
     // ExileCorpseWarp has both corpse and living-enemy target types.
     const int ExileCorpseWarp = 8874;
@@ -346,7 +357,9 @@ public static partial class MonsterSkills
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
+        && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
+        && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
@@ -547,11 +560,17 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The auras a monster's skills keep up: their stats together and the BuffDefinitions rows that draw them.</summary>
-    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level)
+    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level) =>
+        Auras(skills, variety, level, -1);
+
+    public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level,
+        int auraEffect = -1)
     {
         Dictionary<uint, int> stats = [];
         List<ushort> rows = [];
-        foreach (int effect in variety.GrantedEffects ?? [])
+        IEnumerable<int> effects = variety.GrantedEffects ?? [];
+        if (auraEffect >= 0 && !effects.Contains(auraEffect)) effects = effects.Append(auraEffect);
+        foreach (int effect in effects)
         {
             if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
@@ -605,6 +624,7 @@ public static partial class MonsterSkills
     static ushort BuffRowOf(string effectId, MonsterSkillShape? shape)
     {
         if (effectId == "ExilePhysicalDamageAura") return AuraCatalog.PrideBuffRow;
+        if (effectId == "WrathMercenaryEncounter") return AuraCatalog.BuffRow("Wrath");
         string family = Family(effectId);
         if (AuraCatalog.Supported(family)) return AuraCatalog.BuffRow(family);
         string snake = Snake(family);
@@ -1475,12 +1495,50 @@ public static partial class MonsterSkills
 
     sealed class Buffs
     {
-        public readonly List<(ushort Buff, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
+        public readonly List<(ushort Buff, ushort Row, uint Caster, IReadOnlyDictionary<uint, int> Stats, double Until, int? Effect)> Active = [];
         public (int X, int Y) TrailAt;
         public double TrailUntil;
         public double TrailSeconds;
     }
-    static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+    // RuleTable so a module unload drops the entries; the area buff rows and BuffStats are cleared explicitly on
+    // death and unload (infinite self-buffs such as Aegis and Tempest Shield have no finite EndBuff).
+    static readonly RuleTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+
+    /// <summary>Clears a monster's self-buffs and their presentation rows (death or re-kit): a dead or reloaded
+    /// monster keeps no stale BuffStats, active entry or client buff row.</summary>
+    internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
+        foreach (var buff in buffs.Active)
+            if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
+        buffs.Active.Clear();
+        monster.BuffStats = null;
+        MonsterBuffs.Remove(monster);
+    }
+
+    /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to
+    /// clients and clears BuffStats left on actors that outlive the module. RuleTables.Empty follows.</summary>
+    internal static void RemoveMonsterSelfBuffsOnUnload()
+    {
+        List<(SpawnedMonster Monster, Buffs Buffs)> all = [];
+        foreach (var (monster, buffs) in MonsterBuffs) all.Add((monster, buffs));
+        foreach (var (monster, buffs) in all)
+        {
+            if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
+            {
+                void Remove(GameArea world)
+                {
+                    foreach (var buff in buffs.Active)
+                        if (buff.Row > 0) world.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
+                }
+                if (area.Driven && !area.Owned) area.Defer(Remove);
+                else Remove(area);
+            }
+            buffs.Active.Clear();
+            monster.BuffStats = null;
+        }
+        MonsterBuffs.Clear();
+    }
 
     const double ArcticTrailRadius = 5;
     static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
@@ -1547,7 +1605,7 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.Stats, until, effect));
+        buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
         if (effect == HailrakeArcticArmour)
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
@@ -1558,7 +1616,8 @@ public static partial class MonsterSkills
         // Each use is a buff of its own (its tag), with its countdown and any definition-required tail/behaviour data.
         if (use.BuffRow > 0)
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
-        _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
+        if (double.IsFinite(use.Seconds))
+            _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
     }
 
     static void BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, int? effect, double radius)
@@ -1580,10 +1639,12 @@ public static partial class MonsterSkills
     static async Task EndBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, Buffs buffs, ushort buff, object area)
     {
         await AreaDelay(player, use.Seconds);
+        var entry = buffs.Active.Find(b => b.Buff == buff);
         buffs.Active.RemoveAll(b => b.Buff == buff);
-        m.BuffStats = Sum(buffs.Active.Select(b => b.Stats));
-        if (use.BuffRow > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
-            player.Area.Buffs.Clear(id, use.BuffRow, caster, tag: buff);
+        m.BuffStats = buffs.Active.Count == 0 ? null : Sum(buffs.Active.Select(b => b.Stats));
+        ushort row = entry.Row != 0 ? entry.Row : use.BuffRow;
+        if (row > 0 && !player.Closed && !m.Dead && ReferenceEquals(area, player.Layout))
+            player.Area.Buffs.Clear(id, row, entry.Caster != 0 ? entry.Caster : caster, tag: buff);
     }
 
     static Dictionary<uint, int> Sum(IEnumerable<IReadOnlyDictionary<uint, int>> all)

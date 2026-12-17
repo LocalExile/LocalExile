@@ -268,7 +268,7 @@ public sealed partial class MercenaryModule
         var duelMods = MercenaryEquipment.EncounterShrine(player, stats, 0,
             MercenaryEquipment.DuelEffects(build, level, AreaLevelOf(player), run.Equipment, area: stats));
         var kit = MercenaryActorSkills.RemapKit(
-            KitOf(player, variety, build, level, seed, run.Skills, stats) ?? [], run.Skills, encounter: true);
+            KitOf(player, variety, build, level, seed, run.Equipment, run.Skills, stats) ?? [], run.Skills, encounter: true);
         var actorSkills = MercenaryActorSkills.Build(player, variety, level, run.Skills, encounter: true, kit, duelMods.Effects);
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
             friendly: true, instanceOwned: true, extraMods: duelMods, extraStats: [(Stat.IsEncounterMercenary, 1)],
@@ -872,16 +872,23 @@ public sealed partial class MercenaryModule
     }
 
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
-        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
+        byte level, int seed, IReadOnlyList<MercenaryEquipment.Worn>? equipment,
+        IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null,
+        MonsterModEffects? modifiers = null)
     {
+        equipment ??= [];
         var encounterEffects = rolled is { Count: > 0 } ? MercenaryTables.EncounterEffectsFromRolled(rolled) : [];
         var effects = rolled is { Count: > 0 }
             ? encounterEffects.Select(e => e.Effect).ToArray()
             : MercenaryTables.SkillsOf(build, level, new Random(unchecked(seed * 397 ^ build.Row)));
-        var kit = BossKits.KitFromEffects(player, variety, level, effects);
+        const int encounterTempestShield = 1572;
+        if (effects.Contains(encounterTempestShield) && !equipment.Any(worn =>
+            worn.Slot == MercenaryGear.OffHand && Program.Items.ByHash(worn.Item.TypeHash)?.ClassRow == MercenaryTables.ShieldClassRow))
+            effects = effects.Where(effect => effect != encounterTempestShield).ToArray();
+        var kit = BossKits.KitFromEffects(player, variety, level, effects, modifiers);
         if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
-            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects]);
+            var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects], modifiers);
             if (fallback.Count > 0) kit = fallback;
         }
         if (kit.Count == 0) return null;
@@ -893,13 +900,21 @@ public sealed partial class MercenaryModule
             var attack = k.Attack;
             if (onslaught) attack = attack with { Seconds = attack.Seconds / 1.2 };
             int extra = encounterEffects.FirstOrDefault(e => e.Effect == k.Effect).AdditionalProjectiles;
-            if (extra > 0 && attack.Projectile is { } projectile)
+            if (extra > 0)
             {
-                attack = attack with { Projectile = projectile with
+                if (attack.Projectile is { } projectile)
                 {
-                    Count = Math.Max(1, projectile.Count) + extra,
-                    SpreadRadians = projectile.SpreadRadians == 0 ? 0.45 : projectile.SpreadRadians,
-                } };
+                    attack = attack with { Projectile = projectile with
+                    {
+                        Count = Math.Max(1, projectile.Count) + extra,
+                        SpreadRadians = projectile.SpreadRadians == 0 ? 0.45 : projectile.SpreadRadians,
+                    } };
+                }
+                else if (SkillsFor(player).EffectId(k.Effect) == "ConflagrationMercenaryEncounter")
+                {
+                    // Conflagration is a shaped rain skill with no MonsterProjectileInfo; carry its supported extra arrows.
+                    attack = attack with { AdditionalProjectiles = attack.AdditionalProjectiles + extra };
+                }
             }
             return k with
             {
@@ -937,11 +952,13 @@ public sealed partial class MercenaryModule
         {
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             var builtKit = MercenaryActorSkills.RemapKit(
-                KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
+                KitOf(player, variety, build, run.Level, run.Seed, run.Equipment, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
             if (builtKit.Count > 0) duelKit = builtKit;
         }
         body.CombatParticipants = participants;
-        if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
+        int wrath = MercenaryTables.EncounterEffectsFromRolled(run.Skills).Select(skill => skill.Effect)
+            .FirstOrDefault(effect => SkillsFor(player).EffectId(effect) == "WrathMercenaryEncounter", -1);
+        if (!await ActivateHostileMonster(player, id, body, wrath, kit: duelKit,
             extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
             return false;
 
@@ -985,18 +1002,18 @@ public sealed partial class MercenaryModule
         Wild[] escorts;
         lock (run)
         {
-            if (run.Stage != Stage.Duel) return;
+            if (run.Stage is not (Stage.Duel or Stage.Hired)) return;
             escorts = [.. run.Wilds.Where(w => w.Escort && !w.Joined && !w.Paid)];
         }
         foreach (var wild in escorts)
         {
-            lock (run) if (run.Stage != Stage.Duel || wild.Paid) return;
+            lock (run) if (run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid) return;
             if (MercenaryTables.ClassOf(wild.Class) is not { } kind || MercenaryTables.BuildOf(wild.Build) is not { } build
                 || Monsters.Find(kind.Path) is not { Supported: true } variety) continue;
             uint oldBody = wild.Body;
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             var kit = MercenaryActorSkills.RemapKit(
-                KitOf(player, variety, build, run.Level, run.Seed, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
+                KitOf(player, variety, build, run.Level, run.Seed, wild.Equipment, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
                 wild.Skills, encounter: true);
             if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
                 && idle.Variety?.Id == kind.Path)
@@ -1013,7 +1030,8 @@ public sealed partial class MercenaryModule
                 var atLive = idle.Walk.Position(AreaTime(player));
                 lock (run)
                 {
-                    if (run.Stage != Stage.Duel || wild.Paid) return;
+                    if (run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid) return;
+                    if (run.Stage == Stage.Hired) idle.CombatParticipants = null;
                     wild.X = atLive.X;
                     wild.Y = atLive.Y;
                     wild.Joined = true;
@@ -1032,7 +1050,12 @@ public sealed partial class MercenaryModule
                 : null;
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
                 instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
-                owned: (_, escort) => escort.CombatParticipants = participants,
+                owned: (_, escort) =>
+                {
+                    escort.CombatParticipants = participants;
+                    if (kit.Count > 0 && escort.Mods.Effects.Ids.Count > 0)
+                        escort.SetKit(BossKits.ScaleOwnedKit(kit, escort.Mods.Effects, run.Level));
+                },
                 ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
@@ -1042,13 +1065,15 @@ public sealed partial class MercenaryModule
             bool aborted;
             lock (run)
             {
-                aborted = run.Stage != Stage.Duel || wild.Paid;
+                aborted = run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid;
                 if (!aborted)
                 {
                     wild.Body = id;
                     wild.X = at.X;
                     wild.Y = at.Y;
                     wild.Joined = true;
+                    if (run.Stage == Stage.Hired && EncounterActor(player, id) is { } escort)
+                        escort.CombatParticipants = null;
                 }
             }
             if (aborted)
@@ -1227,13 +1252,20 @@ public sealed partial class MercenaryModule
         return true;
     }
 
+    static SpawnedMonster? EncounterActor(Player player, uint id)
+    {
+        var area = player.Instance.World.Area;
+        return player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)
+            ?? area.Monsters.GetValueOrDefault(id) ?? area.DormantMonsters.GetValueOrDefault(id);
+    }
+
     void OnKill(KillContext kill)
     {
         if (Peek(kill.Player) is not { Stage: Stage.Duel } run || MercenaryTables.ClassOf(run.Class) is not { } kind
             || kill.VarietyId != kind.Path) return;
         uint bodyId;
         lock (run) bodyId = run.Body;
-        if (bodyId != 0 && kill.Player.Area.Monsters.TryGetValue(bodyId, out var body) && !ReferenceEquals(body, kill.Monster)) return;
+        if (!ReferenceEquals(EncounterActor(kill.Player, bodyId), kill.Monster)) return;
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
         var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? kill.Player;
         MercenaryDuelOutcome? outcome;
@@ -1241,6 +1273,10 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage != Stage.Duel || run.Body != bodyId) return;
             run.Stage = Stage.Hired;
+            foreach (var wild in run.Wilds)
+                if (wild is { Escort: true, Joined: true, Paid: false }
+                    && EncounterActor(kill.Player, wild.Body) is { Dead: false } escort)
+                    escort.CombatParticipants = null;
             outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
         }
         ClearEncounterShrines(kill.Player, kill.Monster);

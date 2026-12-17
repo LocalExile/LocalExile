@@ -94,6 +94,7 @@ public static class ArenaHazards
         Func<uint, bool>? contact = null)
     {
         MonsterHitOutcome? outcome = null;
+        bool minionHit = false;
         await SendWorldBatch(p, [], admission =>
         {
             if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
@@ -103,11 +104,15 @@ public static class ArenaHazards
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
-                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)) && contact?.Invoke(g.Id) != false)
-                    GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
+                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)) && contact?.Invoke(g.Id) != false
+                    && GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource))
+                    minionHit = true;
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
-                && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false)
-                CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true, actorSource: actorSource);
+                && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false
+                && CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true, actorSource: actorSource))
+                minionHit = true;
+            if (affectsMinions && ArenaHazardDarkEffigyHit(p, actorSource ? id : 0, source, attack, inside, contact, now))
+                minionHit = true;
             var bytes = new WorldRecordBuilder(p, admission);
             if (affectsMinions && attack.Damage.MaxTotal > 0)
                 foreach (var trap in p.Placed.All.Values.ToArray())
@@ -121,6 +126,7 @@ public static class ArenaHazards
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
+        if (minionHit) await PublishMinionOutcomes(p);
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }
     public static async Task Ground(Player p, Exposure e, double now,

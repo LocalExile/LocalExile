@@ -419,10 +419,10 @@ internal static class DeepwaterExtraction
 
     /// <summary>Why a Dredge item may not go into this row: the client keeps a contraband item out of every inventory but
     /// the main and expanded ones (InventoryIdKey 0) and the capsule's (0x41) (0x141d65f80); the server mirrors it (G: the
-    /// exact rows, by Inventories row), also for an item picked up but not marked yet.</summary>
-    public static string? DredgeRefusal(Player player, byte row, Item item) =>
+    /// exact rows, by Inventories row).</summary>
+    public static string? DredgeRefusal(byte row, Item item) =>
         row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory or CapsuleRow
-            || !DeepwaterDredge.Dredged(item) && !DeepwaterDredge.Unmarked(player, item)
+            || !DeepwaterDredge.Dredged(item)
             ? null : "a Dredge item goes only into the main inventory or a capsule";
 
     /// <summary>C→S 0x0112, Ctrl + click with the capsule window open: an item from the main (or expanded) inventory into
@@ -492,12 +492,12 @@ internal static class DeepwaterExtraction
     /// fits, out of the collection into the main inventory, the client waiting for the 0xbf pairs as for 0x0112. Then the
     /// CollectionChest's flag 3547 and model follow the count (G: the real server's order and a full inventory's answer
     /// are unknown; what does not fit stays).</summary>
-    public static async Task TakeFromCollection(IModuleContext module, Player player, uint? itemId, bool requireWindow = true)
+    public static async Task TakeFromCollection(IModuleContext module, Player player, uint? itemId)
     {
         var modPlayer = PlayerOf(player);
         var items = ItemsOf(player);
         string what = itemId is { } one ? $"0x0113 Ctrl + click item {one} out of the collection" : "ruleset DeepwaterHubRules TakeAllLoot";
-        if (requireWindow && player.ModuleWindow != CollectionWindow)
+        if (player.ModuleWindow != CollectionWindow)
         {
             module.Log($"{modPlayer.Character} <= {what}: refused (no Loot window is open)");
             return;

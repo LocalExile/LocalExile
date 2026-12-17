@@ -1120,7 +1120,7 @@ public static partial class Game
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
         double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities,
         out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false, double[]? typedCarry = null,
-        ReadOnlySpan<double> guarded = default)
+        ReadOnlySpan<double> guarded = default, MonsterSiphon? siphon = null)
     {
         mitigatedTotal = chaosHealing = 0;
         if (rawDamage <= 0) return 0;
@@ -1146,7 +1146,7 @@ public static partial class Game
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
             part *= TypedDotFinalFactor(type, Get);
-            ref double carry = ref (typedCarry is null ? ref player.NonChaosDotTakenCarry : ref typedCarry[(int)type]);
+            ref double carry = ref (siphon is not null ? ref siphon.DamageCarry : ref typedCarry is null ? ref player.NonChaosDotTakenCarry : ref typedCarry[(int)type]);
             int whole = PlayerTakenOverTime(player, part, Get, ref carry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud)
                     + (type == DamageType.Physical && player.Walk.Moving(until) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
@@ -1158,7 +1158,8 @@ public static partial class Game
                 },
                 finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
             if (whole <= 0) continue;
-            totalMitigated += whole;
+            if (siphon is null || (type == DamageType.Chaos ? !deferChaosHealing : !ConvertsElementalDamageToHealing(type, Get)))
+                totalMitigated += whole;
             if (type == DamageType.Chaos && deferChaosHealing)
             {
                 chaosHealing = whole;

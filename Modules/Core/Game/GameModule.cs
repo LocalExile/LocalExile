@@ -62,6 +62,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterMarkersOnUnload();
         Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
+        Rules.RemoveMonsterAegisOnUnload();
+        MonsterSkills.RemoveMonsterSelfBuffsOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         global::HunterCitadel.CleanupOnUnload();
@@ -242,6 +244,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, player => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); });
+        GameEvents.ItemVolatileCorruptionAccepted.Add(module.Manifest.Id, global::VaalCorruption.CanVolatileCorrupt);
         global::Game.LoadStats(module);
         module.Lifetime.Own(Rules.CleanupTemporaryAuras());
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
@@ -328,6 +331,12 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, HunterCitadel.Leaving);
         GameEvents.AreaTick.Add(module.Manifest.Id, HunterCitadel.ForArea);
         GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.ElderMapKill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderMapTick);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.ElderArenaTick);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ElderArenaEntered);
+        GameEvents.Resurrected.Add(module.Manifest.Id, Rules.ElderArenaResurrected);
+        module.Lifetime.Own(new global::Game.ElderMapCleanup());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, Rules.ResumeAstralDaemons);

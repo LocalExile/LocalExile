@@ -279,6 +279,7 @@ public sealed class AtlasModule : IModule
         GameEvents.NpcTalk.Add(module.Manifest.Id, EnvoyEncounters.OnNpcTalk);
         GameEvents.ObjectUse.Add(module.Manifest.Id, MavenWitnessing.OnObjectUse);
         GameEvents.MessagesHandled.Add(module.Manifest.Id, MavenWitnessing.OnMessagesHandled);
+        GameHooks.MonsterSpawned.Add(module.Manifest.Id, EldritchAltars.ApplyCombatStatsToMonster);
         GameEvents.Stats.Add(module.Manifest.Id, EldritchAltars.ApplyPlayerStats);
         GameEvents.IncomingDamage.Add(module.Manifest.Id, EldritchAltars.AdjustIncomingDamage);
         GameEvents.MonsterHitPlayer.Add(module.Manifest.Id, EldritchAltars.DropGroundOnPlayerHit);
@@ -1216,7 +1217,7 @@ public static class AtlasFeature
         var random = Random.Shared;
         if (chance <= 0 || !player.Instance.ContentState.TryAdd("Atlas.HigherTierMapRolled", "1")
             || random.Next(10_000) >= chance
-            || DropsFor(player).MapAtTier(mods, global::Game.RollMapInfluence, run.Area.Tier + 1, monster.Level, monster.Rarity, random,
+            || DropsFor(player).MapAtTier(mods, global::MapInfluence.MapRollFor(player), run.Area.Tier + 1, monster.Level, monster.Rarity, random,
                 // A map drop takes the map-drop rarity only (Atlas map_dropped_maps_rarity), never the area's or the player's (as RollMapDropForKill).
                 mods.Get(Stat.MapDroppedMapsRarityPlusPct), mods.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) > 0) is not { } drop) return;
         var at = player.Layout.Near((monster.X, monster.Y));

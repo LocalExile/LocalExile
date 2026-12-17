@@ -84,25 +84,9 @@ public static class MemoryStrands
         return (int)(2 * cost * Math.Sqrt(Math.Max(1, explicits)));
     }
 
-    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
-    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
-    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
-    /// low tiers get rarer. The pool unchanged without strands.</summary>
-    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
-    {
-        double share = 100.0 / (2.5 * strands + 147.5);
-        var kept = new HashSet<ushort>();
-        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
-            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
-        foreach (var family in families)
-        {
-            var levels = family.Select(m => m.Level).Distinct().OrderDescending().ToArray();
-            int minimum = levels[(int)Math.Floor(share * (levels.Length - 1))];
-            foreach (var mod in family)
-                if (mod.Level >= minimum) kept.Add(mod.Hash);
-        }
-        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
-    }
+    /// <summary>The shared Memory Strands tier filter (<see cref="ItemRolls.RateMemoryStrandTiers"/>).</summary>
+    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands) =>
+        ItemRolls.RateMemoryStrandTiers(pool, strands);
 
     /// <summary>Orb of Unravelling: consumes all of the item's Memory Strands to try to upgrade each explicit mod.
     /// ESTIMATED, the community model of 3.29 (unravel.port8080.sh; exact at 100%, within about 6 points of the one

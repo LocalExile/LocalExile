@@ -1328,14 +1328,15 @@ public static class MercenaryEquipment
                 stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + bonuses.MaxLifeIncreasedPct;
             if (bonuses.DamageIncreasedPct != 0)
                 stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + bonuses.DamageIncreasedPct;
-            if (bonuses.DamageMoreFromLuminaryPct != 0)
-                stats[Stat.DamagePlusPctFinalFromLuminary] = bonuses.DamageMoreFromLuminaryPct;
+            int damagePenalty = bonuses.MercenaryDamagePenalty(mercLevel);
+            if (damagePenalty != 0)
+                stats[Stat.DamagePlusPctFinalFromLuminary] = damagePenalty;
             if (bonuses.DamageMorePerUniquePct != 0)
                 stats[Stat.DamagePlusPctFinalPerEquippedUnique] = bonuses.DamageMorePerUniquePct * uniqueCount;
             if (bonuses.TauntOnHitPct > 0)
                 stats[Stat.ChanceToTauntOnHitPct] = stats.GetValueOrDefault(Stat.ChanceToTauntOnHitPct) + bonuses.TauntOnHitPct;
 
-            foreach (var (key, value) in LuminaryCompanionStats(player, uniqueCount, isPermanent: true))
+            foreach (var (key, value) in LuminaryCompanionStats(player, mercLevel, uniqueCount, isPermanent: true))
                 clientStats[key] = value;
 
             // Ensure all 7 unique-slot flags (0x59a1..0x59a7) are explicitly written (including 0s when unallocated, or 1s under Phase 2 mod override)

@@ -32,14 +32,20 @@ public static partial class Game
         bool CanUseUniqueWeaponsShieldsAndQuivers)
     {
         /// <summary>Combined final damage multiplier for a permanent mercenary (and its minions):
-        /// Noble Blood (-30% less) multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
-        public double MercenaryDamageMoreFactor(int equippedUniqueCount)
+        /// Noble Blood multiplied by Legendary Arms (+8%/+4% more per equipped unique).</summary>
+        public double MercenaryDamageMoreFactor(int equippedUniqueCount) => MercenaryDamageMoreFactor(83, equippedUniqueCount);
+
+        public double MercenaryDamageMoreFactor(int mercenaryLevel, int equippedUniqueCount)
         {
-            double luminary = Math.Max(0, 1 + DamageMoreFromLuminaryPct / 100.0);
+            double luminary = Math.Max(0, 1 + MercenaryDamagePenalty(mercenaryLevel) / 100.0);
             long perUnique = (long)DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount);
             double uniques = Math.Max(0, 1 + perUnique / 100.0);
             return luminary * uniques;
         }
+
+        // 3.29.1 starts the penalty at 45 and caps it at 83. Approximate the unpublished curve linearly.
+        public int MercenaryDamagePenalty(int level) =>
+            (int)Math.Round(DamageMoreFromLuminaryPct * (Math.Clamp(level - 44, 0, 39) / 39.0));
 
         /// <summary>Non-curse aura effect multiplier for a permanent mercenary (Bestowed Knighthood: +50% / HM +30%).</summary>
         public double NonCurseAuraEffectFactor => Math.Max(0, 1 + NonCurseAuraEffectPct / 100.0);
@@ -96,7 +102,10 @@ public static partial class Game
     /// <summary>Builds the mercenary-entity mirror stats to publish on a spawned mercenary's <c>Stats</c> component
     /// (both for client <c>CanMercenaryEquipItem</c> checks outside town/hideout and for live entity stat inspection).
     /// Returns an empty list for temporary mercenaries.</summary>
-    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent)
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int equippedUniqueCount, bool isPermanent) =>
+        LuminaryCompanionStats(player, 83, equippedUniqueCount, isPermanent);
+
+    public static List<(uint Key, int Value)> LuminaryCompanionStats(Player player, int mercenaryLevel, int equippedUniqueCount, bool isPermanent)
     {
         if (!isPermanent) return [];
         var b = LuminaryBonusesOf(player);
@@ -105,8 +114,9 @@ public static partial class Game
             (Stat.IsPermanentMercenary, 1),
         };
         void AddIf(uint key, int value) { if (value != 0) list.Add((key, value)); }
-        AddIf(Stat.DamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
-        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, b.DamageMoreFromLuminaryPct);
+        int penalty = b.MercenaryDamagePenalty(mercenaryLevel);
+        AddIf(Stat.DamagePlusPctFinalFromLuminary, penalty);
+        AddIf(Stat.MinionDamagePlusPctFinalFromLuminary, penalty);
         AddIf(Stat.DamagePlusPctAndMinionDamagePlusPct, b.DamageIncreasedPct);
         AddIf(Stat.MaximumLifePlusPctAndMinionMaximumLifePlusPct, b.MaxLifeIncreasedPct);
         int perUniqueTotal = ActorScale.Saturate((long)b.DamageMorePerUniquePct * Math.Max(0, equippedUniqueCount));
@@ -274,6 +284,7 @@ public static partial class Game
         public readonly int Generation = generation;
         public bool Started;
         public double ContactAt;
+        public ushort Sequence = MonsterActionSequence;
     }
 
     static readonly RuleTable<Player, List<CompanionIncomingHit>> CompanionIncomingHits = new();
@@ -378,11 +389,12 @@ public static partial class Game
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
+        hit.Sequence = hit.Monster.NextSequence();
         hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
-            0xffff, player.MonsterOrderFlags, hit.Target.EntityId);
+            hit.Sequence, player.MonsterOrderFlags, hit.Target.EntityId);
     }
 
     internal static void CompanionIncomingContactsLocked(Player player, double now)
@@ -404,28 +416,38 @@ public static partial class Game
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }
             list.RemoveAt(i);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
-            if (hit.Attack.Projectile is { } projectile)
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence);
+            if (attack.Projectile is { } projectile)
             {
-                ShootAtAlly(player, hit, projectile, now);
+                ShootAtAlly(player, hit, attack, projectile, now);
                 continue;
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
-                > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
+                > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
-                CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
-            else if (MonsterAttackCanReach(hit.Target.Monster, hit.Attack) && hit.Target.Observer!.TryGetTarget(out var ally))
+            {
+                if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
+                    sequence: hit.Sequence))
+                    GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+            }
+            else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
+            {
                 ally.Hit(hit.Enemy, now);
+                GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+            }
         }
     }
 
-    static void ShootAtAlly(Player player, CompanionIncomingHit hit, SkillCatalog.MonsterProjectileInfo projectile, double now)
+    static void ShootAtAlly(Player player, CompanionIncomingHit hit, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo projectile, double now)
     {
         var session = ProjectilesFor(player);
         (int X, int Y)? aim = hit.Target.Companion == null ? hit.Target.Monster.Walk.Position(now) : null;
         session.Schedule(session.Runtime.Now, () => CurrentGameWork && !player.Closed && !player.LeavingArea,
-            () => MonsterProjectileUse(session, hit.Enemy, hit.Monster, hit.Attack, projectile, hit.Generation,
-                hit.Target.EntityId, orderedAim: aim));
+            () => MonsterProjectileUse(session, hit.Enemy, hit.Monster, attack, projectile, hit.Generation,
+                hit.Target.EntityId, orderedAim: aim, sequence: hit.Sequence));
     }
 
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
@@ -563,7 +585,7 @@ public static partial class Game
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
-        bool projectileContact = false)
+        bool projectileContact = false, ushort sequence = MonsterActionSequence)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || !projectileContact && !MonsterAttackCanReach(comp.Monster, attack)
@@ -593,7 +615,7 @@ public static partial class Game
         bool attackHit = !attack.Spell && !attack.Secondary;
         bool melee = attackHit && MonsterAttackIsMelee(attack) && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
-        if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
+        if (attackHit && !attack.GuaranteedAccuracy && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
@@ -765,6 +787,7 @@ public static partial class Game
                 return false;
             }
         }
+        ApplyMercenaryStrikeContact(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now, sequence);
         var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
             random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)

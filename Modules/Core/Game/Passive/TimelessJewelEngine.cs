@@ -1,5 +1,7 @@
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Data;
+using GameServer.Data.Ggpk;
 
 
 /// <summary>
@@ -36,6 +38,134 @@ public sealed class TimelessJewelEngine
         IReadOnlyDictionary<(int Version, int Conqueror, int ConquerorVersion), AltSkill> Keystones);
 
     readonly Data? _data;
+    sealed record AbyssGraph(ushort[] Roots, IReadOnlyDictionary<ushort, ushort[]> Edges);
+    static readonly Lazy<AbyssGraph?> AbyssLinks = new(() => LoadAbyssGraph("metadata/passiveskillgraph.psg"));
+    static readonly Lazy<AbyssGraph?> CustomAbyssLinks = new(() =>
+        LoadAbyssGraph("metadata/alternateskillgraphs/customascendancypassiveskillgraph.psg"));
+
+    static AbyssGraph? LoadAbyssGraph(string path)
+    {
+        if (!File.Exists(GamePack.DefaultFile) || GamePack.Default.TryRead(path) is not { } raw)
+            return null;
+        var graph = PassiveSkillGraph.Read(raw);
+        var incoming = graph.Nodes.Keys.ToDictionary(id => id, _ => new List<uint>());
+        foreach (var node in graph.Groups.SelectMany(group => group.Nodes))
+            foreach (uint target in node.Connections)
+                incoming[target].Add(node.Id);
+        // The seed indexes the frontier in incoming, then outgoing, drawing-edge order.
+        return new(graph.Roots.Select(id => checked((ushort)id)).ToArray(),
+            graph.Nodes.Values.ToDictionary(node => checked((ushort)node.Id),
+                node => incoming[node.Id].Concat(node.Connections).Select(id => checked((ushort)id)).ToArray()));
+    }
+
+    public HashSet<ushort> Affected(PassiveTree tree, ushort socket, TimelessSpec spec, IReadOnlySet<ushort> allocated,
+        int baseClass, AscendancyCatalog.Definition? ascendancy)
+    {
+        if (!spec.IsAbyss) return tree.NodesInRadius(socket, spec.Radius).ToHashSet();
+        var graph = ascendancy is { Identity.Family: not AscendancyFamily.Normal } ? CustomAbyssLinks.Value : AbyssLinks.Value;
+        if (graph is null || !graph.Edges.ContainsKey(socket)) return [];
+        if (spec.AbyssToCharacterStart || spec.AbyssAscendancyNotable)
+        {
+            if (JewelPathEffects.ClassStart(baseClass) is not { } start) return [];
+            HashSet<ushort> path = spec.AbyssToCharacterStart
+                ? AllocatedPath(socket, start, graph.Edges, id => allocated.Contains(id)
+                    && tree.Find(id) is { IsAscendancy: false, IsMastery: false, IsStart: false, IsProxy: false, IsExpansion: false })
+                : [];
+            if (spec.AbyssAscendancyNotable && ascendancy is not null
+                && AbyssAscendancyNode(tree, graph, start, ascendancy, (uint)spec.Seed) is { } notable && allocated.Contains(notable))
+                path.Add(notable);
+            return path;
+        }
+        if (spec.AbyssSize is <= 0 or > 60) return [];
+
+        var random = new TinyMt32(socket, (uint)spec.Seed, abyss: true);
+        var frontier = new List<(ushort Node, uint Weight)> { (socket, 1) };
+        var visited = new HashSet<ushort> { socket };
+        var result = new HashSet<ushort>();
+        uint total = 1;
+        for (int attempt = 0; attempt < spec.AbyssSize && frontier.Count > 0; attempt++)
+        {
+            uint roll = random.GenerateSingle(total);
+            int index = 0;
+            while (roll >= frontier[index].Weight)
+                roll -= frontier[index++].Weight;
+            var (node, weight) = frontier[index];
+            frontier.RemoveAt(index);
+            total -= weight;
+            if (tree.Find(node) is { } picked && CanConquer(picked)) result.Add(node);
+            foreach (ushort next in graph.Edges[node])
+            {
+                var passive = tree.Find(next);
+                if (passive is { IsMastery: true } or { IsStart: true } || !visited.Add(next)) continue;
+                uint nextWeight = passive is { IsNotable: true } ? 25u : passive is not null && Type(passive) == 1 ? 1u : 5u;
+                frontier.Add((next, nextWeight));
+                total += nextWeight;
+            }
+        }
+        return result;
+    }
+
+    internal static HashSet<ushort> AllocatedPath(ushort socket, ushort start,
+        IReadOnlyDictionary<ushort, ushort[]> edges, Func<ushort, bool> allocated)
+    {
+        var parent = new Dictionary<ushort, ushort> { [socket] = socket };
+        var pending = new Queue<ushort>();
+        pending.Enqueue(socket);
+        while (pending.TryDequeue(out ushort node))
+        {
+            foreach (ushort next in edges.GetValueOrDefault(node) ?? [])
+            {
+                if (next == start)
+                {
+                    var path = new HashSet<ushort> { start, socket };
+                    for (ushort step = node; step != socket; step = parent[step]) path.Add(step);
+                    return path;
+                }
+                if (allocated(next) && parent.TryAdd(next, node)) pending.Enqueue(next);
+            }
+        }
+        return [];
+    }
+
+    static ushort? AbyssAscendancyNode(PassiveTree tree, AbyssGraph graph, ushort classStart,
+        AscendancyCatalog.Definition ascendancy, uint seed)
+    {
+        ushort start = ascendancy.StartNode;
+        if (!graph.Edges.TryGetValue(start, out var startEdges)) return null;
+        bool hasBridge = startEdges.Contains(classStart);
+        var distance = new Dictionary<ushort, int> { [start] = 0 };
+        var pending = new Queue<ushort>();
+        pending.Enqueue(start);
+        while (pending.TryDequeue(out ushort node))
+        {
+            if (distance[node] == 3) continue;
+            foreach (ushort next in graph.Edges[node])
+                if (ascendancy.Nodes.ContainsKey(next) && distance.TryAdd(next, distance[node] + 1))
+                    pending.Enqueue(next);
+        }
+
+        var random = new TinyMt32(seed);
+        var frontier = new List<ushort>();
+        var visited = new HashSet<ushort>();
+        foreach (ushort root in graph.Roots.Append(start))
+            if ((root == start || hasBridge && root == classStart) && visited.Add(root))
+                frontier.Add(root);
+        while (frontier.Count > 0)
+        {
+            int index = (int)random.GenerateSingle((uint)frontier.Count);
+            ushort node = frontier[index];
+            frontier.RemoveAt(index);
+            foreach (ushort next in graph.Edges[node])
+            {
+                if (!visited.Add(next) || !ascendancy.Nodes.TryGetValue(next, out var candidate)) continue;
+                if (!candidate.IsStart && !candidate.IsChoice && !candidate.IsChoiceOption
+                    && distance.ContainsKey(next) && tree.Find(next) is { IsNotable: true })
+                    return next;
+                frontier.Add(next);
+            }
+        }
+        return null;
+    }
 
     public bool Loaded => _data is not null;
 
@@ -44,14 +174,21 @@ public sealed class TimelessJewelEngine
     /// returned stats are additions.</summary>
     public AlternateNode? Alternate(PassiveTree.Node node, TimelessSpec spec, uint graphId)
     {
-        if (_data is not { } data || !CanConquer(node)) return null;
+        if (_data is not { } data || !data.Versions.TryGetValue(spec.TreeVersion, out var version)) return null;
+        if (node.IsAscendancy)
+            return spec.AbyssAscendancyNotable && node is { IsNotable: true, IsStart: false }
+                ? Replace(data, spec, graphId, version, 5) : null;
+        if (!CanConquer(node)) return null;
         int type = Type(node);
-        if (!data.Versions.TryGetValue(spec.TreeVersion, out var version)) return null;
 
         if (type == 4)
         {
+            // The Abyss keystone marker stats have no modelled server mechanics yet; leave the original keystone
+            // intact instead of replacing it with an inert marker.
+            if (spec.IsAbyss) return null;
             if (!data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, spec.ConquerorVersion), out var stone)
-                && !data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, 0), out stone)) return null;
+                && !data.Keystones.TryGetValue((spec.TreeVersion, spec.ConquerorIndex, 0), out stone)
+                && (!spec.IsAbyss || !data.Keystones.TryGetValue((spec.TreeVersion, 0, 0), out stone))) return null;
             if (stone.StatsKeys.Length == 0 || stone.Min.Length == 0) return null;
             return new(true, [((uint)stone.StatsKeys[0] + 1, stone.Min[0])], stone.Name);
         }
@@ -59,12 +196,12 @@ public sealed class TimelessJewelEngine
         bool replace = type switch
         {
             3 => version.NotableWeight >= 100
-                 || version.NotableWeight > 0 && Roll(graphId, spec.Seed, 0, 100) < (uint)version.NotableWeight,
+                 || version.NotableWeight > 0 && Roll(graphId, spec, 0, 100) < (uint)version.NotableWeight,
             1 => version.ReplaceSmallAttribute,
             _ => version.ReplaceSmallNormal,
         };
         return replace
-            ? Replace(data, node, spec, graphId, version, type)
+            ? Replace(data, spec, graphId, version, type)
             : Augment(data, node, spec, graphId, version, type);
     }
 
@@ -81,24 +218,33 @@ public sealed class TimelessJewelEngine
         : node.Stats.Count == 1 && node.Stats[0].Key is 576 or 579 or 582 ? 1
         : 2;
 
-    static AlternateNode? Replace(Data data, PassiveTree.Node node, TimelessSpec spec, uint graphId,
+    static AlternateNode? Replace(Data data, TimelessSpec spec, uint graphId,
         TreeVersion version, int type)
     {
         if (!data.Skills.TryGetValue((spec.TreeVersion, type), out var candidates) || candidates.Length == 0)
             return null;
-        var rng = new TinyMt32(graphId, (uint)spec.Seed);
+        var rng = new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss);
         if (type == 3) rng.Generate(0, 100);   // notable pre-roll, before the weighted choice
         if (Pick(rng, candidates) is not { } chosen) return null;
         var stats = Stats(rng, chosen.StatsKeys, chosen.Min, chosen.Max, 4);
-        var (min, max) = Additions(version, type);
-        stats.AddRange(RollAdditions(rng, data, spec.TreeVersion, type, min + chosen.RandomMin, max + chosen.RandomMax));
+        if (type != 5)
+        {
+            var (min, max) = Additions(version, type);
+            stats.AddRange(RollAdditions(rng, data, spec.TreeVersion, type, min + chosen.RandomMin, max + chosen.RandomMax));
+        }
+        else if (stats.Count != 1 || stats[0].Key != Stat.ReclaimedMalevolenceNotableAbyssSearching)
+        {
+            // Only the Searching Reclaimed Malevolence notable has a server consumer; the Ghastly/Hypnotic/
+            // Murderous markers are inert, so do not replace the original ascendancy notable with them.
+            return null;
+        }
         return new(true, stats, chosen.Name);
     }
 
     static AlternateNode? Augment(Data data, PassiveTree.Node node, TimelessSpec spec, uint graphId,
         TreeVersion version, int type)
     {
-        var rng = new TinyMt32(graphId, (uint)spec.Seed);
+        var rng = new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss);
         if (type == 3) rng.Generate(0, 100);   // notable pre-roll
         var (min, max) = Additions(version, type);
         return new(false, RollAdditions(rng, data, spec.TreeVersion, type, min, max), "");
@@ -165,8 +311,8 @@ public sealed class TimelessJewelEngine
         return result;
     }
 
-    static uint Roll(uint graphId, int seed, uint min, uint max) =>
-        new TinyMt32(graphId, (uint)seed).Generate(min, max);
+    static uint Roll(uint graphId, TimelessSpec spec, uint min, uint max) =>
+        new TinyMt32(graphId, (uint)spec.Seed, spec.IsAbyss).Generate(min, max);
 
     static Data? Load(string folder)
     {
@@ -240,8 +386,7 @@ public sealed class TimelessJewelEngine
     static int[] Ints(ClientRow e, string name) => e.Ints(name);
 }
 
-/// <summary>The client's TinyMT32 generator, ported from Vilsol/timeless-jewels' random/main.go. Legion jewels use the
-/// plain modulo draw (not the Abyss MSVC rejection draw).</summary>
+/// <summary>The client's TinyMT32 generator, with the bounded-draw rules of both the Legion and Abyss jewels.</summary>
 public sealed class TinyMt32
 {
     const uint InitialStateConstant0 = 0x40336050, InitialStateConstant1 = 0xCFA3723C,
@@ -250,14 +395,33 @@ public sealed class TinyMt32
         TinyMT32Alpha = 0x19660D, TinyMT32Bravo = 0x5D588B65;
 
     readonly uint[] state = new uint[4];
+    readonly bool abyss;
 
-    public TinyMt32(uint graphId, uint seed)
+    public TinyMt32(uint graphId, uint seed) : this(graphId, seed, abyss: false) { }
+
+    internal TinyMt32(uint graphId, uint seed, bool abyss)
     {
+        this.abyss = abyss;
         state[0] = InitialStateConstant0;
         state[1] = InitialStateConstant1;
         state[2] = InitialStateConstant2;
         state[3] = InitialStateConstant3;
         Initialize(graphId, seed);
+    }
+
+    internal TinyMt32(uint seed)
+    {
+        abyss = true;
+        state[0] = seed;
+        state[1] = 0x8F7011EE;
+        state[2] = 0xFC78FF1F;
+        state[3] = InitialStateConstant3;
+        for (uint i = 1; i < 8; i++)
+        {
+            uint previous = state[(i - 1) & 3];
+            state[i & 3] ^= unchecked(i + 1812433253u * (previous ^ (previous >> 30)));
+        }
+        for (int i = 0; i < 8; i++) GenerateNextState();
     }
 
     void Initialize(uint graphId, uint seed)
@@ -302,8 +466,12 @@ public sealed class TinyMt32
 
     public uint GenerateSingle(uint exclusiveMaximum)
     {
-        if (exclusiveMaximum == 0) return 0;
-        return GenerateUInt() % exclusiveMaximum;
+        if (exclusiveMaximum == 0 || abyss && exclusiveMaximum == 1) return 0;
+        if (!abyss) return GenerateUInt() % exclusiveMaximum;
+        ulong limit = (1UL << 32) / exclusiveMaximum * exclusiveMaximum;
+        uint value;
+        do value = GenerateUInt(); while (value >= limit);
+        return value % exclusiveMaximum;
     }
 
     uint GenerateUInt()

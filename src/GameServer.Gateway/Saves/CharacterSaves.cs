@@ -1015,13 +1015,28 @@ public static class CharacterSaves
             BrequelFruitLevel = i.BrequelFruitLevel, Foulborn = i.Foulborn,
             MercenaryContract = i.MercenaryContract, MercenaryLocked = i.MercenaryLocked,
             Note = i.Note, CustomName = i.CustomName, SkillBarGemId = i.SkillBarGemId,
-            ContentData = i.ContentData is { Count: > 0 } data ? new(data, StringComparer.Ordinal) : null, MapKey = i.MapKey,
+            ContentData = SaveContent(i), MapKey = i.MapKey,
             SupportGemIndex = i.SupportGemIndex };
 
     /// <summary>The item again, with its socketed gems and mods. A type, gem or mod the game data doesn't know throws
     /// <see cref="UnknownSavedItemException"/>: dropping it would lose it at the next save.</summary>
+    const string HeaderFlagsKey = "gateway.itemHeaderFlags";
+
+    static Dictionary<string, string>? SaveContent(Item item)
+    {
+        var content = item.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null;
+        if ((item.HeaderFlags & 6) == 6)
+            (content ??= new(StringComparer.Ordinal))[HeaderFlagsKey] = "6";
+        return content;
+    }
+
     public static Item FromSaved(SavedItem s, ItemCatalog catalog)
     {
+        var content = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null;
+        ushort flags = 0;
+        if (content is not null && content.Remove(HeaderFlagsKey, out var stored)
+            && ushort.TryParse(stored, out ushort parsed))
+            flags = (ushort)(parsed & 6); // only the persisted Dredge bits are supported by this content key
         if (catalog.ByHash(s.Type) is not { } t)
             throw new UnknownSavedItemException($"item type 0x{s.Type:x8}" + (catalog.Error is { } e ? $" ({e})" : ""));
         bool emptyResonator = ItemCatalog.ResonatorSockets(t) > 0 && (s.Sockets ?? []).All(k => k.Gem is null);
@@ -1059,11 +1074,11 @@ public static class CharacterSaves
             // asserts "Heist: No wings" on the empty one.
             HeistBlueprint = s.HeistBlueprint is { Wings.Count: > 0 } ? s.HeistBlueprint : created.HeistBlueprint ?? s.HeistBlueprint, Chart = s.Chart, RitualEncounter = s.RitualEncounter, UltimatumTrial = s.UltimatumTrial,
             IncursionTemple = s.IncursionTemple, ExpeditionSaga = s.ExpeditionSaga, BrequelFruitLevel = s.BrequelFruitLevel,
-            MercenaryContract = s.MercenaryContract, MercenaryLocked = s.MercenaryLocked,
+            MercenaryContract = s.MercenaryContract, MercenaryLocked = s.MercenaryLocked, HeaderFlags = flags,
             Foreseeing = s.Foreseeing, ForeseeSeed = s.ForeseeSeed, AlternateQualityType = s.AlternateQualityType,
             MemoryStrands = s.MemoryStrands, Intangibility = s.Intangibility,
             RelicStyle = s.RelicStyle, ScryingAreaHash = s.ScryingAreaHash, Note = s.Note, CustomName = s.CustomName, SkillBarGemId = s.SkillBarGemId,
-            ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
+            ContentData = content is { Count: > 0 } ? content : null,
             MapKey = s.MapKey, SupportGemIndex = s.SupportGemIndex,
         };
         if (s.Mods is not null)

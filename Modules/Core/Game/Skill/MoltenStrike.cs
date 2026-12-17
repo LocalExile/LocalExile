@@ -98,7 +98,50 @@ public static class MoltenStrikeGeometry
 
 public static partial class Game
 {
+    internal const int MercenaryVaalMoltenStrikeEffect = 3731;
     const ushort MoltenStrikeFifthAttackBuffRow = 2353;
+
+    static void ReleaseMercenaryVaalMoltenStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        ProjectileVector origin, (int X, int Y) target, double now, ushort sequence)
+    {
+        if (!MonsterPresent(player, id, monster) || !monster.CanFight(player) || MonsterDamageSuppressed(monster, now)) return;
+        var catalog = SkillsFor(player);
+        const string metadata = "Metadata/Projectiles/MoltenStrikeChunk";
+        if (catalog.Projectile(metadata) is not { } art) return;
+        var own = GolemData.Skill(catalog, MercenaryVaalMoltenStrikeEffect, monster.Level).Stats;
+        int Get(uint stat) => own.GetValueOrDefault(stat);
+        int count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles));
+        int chains = Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) == 0 ? 0 : Math.Max(0, Get(Stat.NumberOfChains));
+        double radius = SkillArea.Radius(MoltenStrikeGeometry.BaseExplosionRadius + Get(Stat.ActiveSkillBaseRadiusPlus),
+            Get, spell: false) * monster.Effects.AreaScaleFactor;
+        var projectile = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, true,
+            catalog.ProjectileContactCells(art.Id) ?? 1) { Count = count, AreaRadius = radius };
+        int RadiusStat(uint stat) => Get(stat) + monster.Effects[stat];
+        var (min, max) = MoltenStrikeGeometry.DistanceBounds(SkillArea.RadiusPercent(RadiusStat, spell: false),
+            RadiusStat(Stat.ProjectileSpeedPlusPct), RadiusStat(Stat.ChainingRangePlusPct));
+        var forward = (ProjectileSession.Vector(target) - ProjectileSession.Vector(monster.Walk.Position(now))).Unit;
+        if (forward.Length == 0) forward = new(1, 0);
+        double clip = (catalog.Clips(metadata)?.Flight?.Ms ?? 633) / 1000d;
+        int animation = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(Get(Stat.MoltenStrikeProjectileAnimationSpeedPlusPct), count);
+        var area = player.Area;
+        int seed = AreaRng(player).Next();
+        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && monster.CanFight(peer)).ToArray();
+        var at = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
+        ReleaseMercenaryProjectiles(player, peers, id, monster, attack, projectile, null, at, forward, sequence, use =>
+        {
+            var random = new Random(seed);
+            var targets = new ProjectileVector[use.Profile.Count];
+            var speeds = new double[use.Profile.Count];
+            for (int i = 0; i < targets.Length; i++)
+                (targets[i], speeds[i]) = MoltenStrikeGeometry.SampleBall(origin, forward, min, max, clip, animation, random);
+            System.Diagnostics.Debug.Assert(targets.All(target => (target - origin).Length >= min - 1e-6));
+            return use with
+            {
+                Origin = origin, Aim = targets[0], ProjectileTargets = targets, ProjectileSpeeds = speeds,
+                Profile = use.Profile with { GroundChains = chains, GroundBounceKeepsRange = chains > 0 },
+            };
+        });
+    }
 
     /// <summary>Resolves Molten Strike's melee contact delay against the skill clip or the class ACT's defaultAttack pool
     /// (never clamped by EarlyAllowance or shifted earlier than the client's late pair view).</summary>

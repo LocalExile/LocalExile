@@ -2669,6 +2669,17 @@ public static partial class Game
             }
             landings = targets;
         }
+        if (p is { SpellMortarRow: > 0, Lobbed: true } && GolemStat(a.Stats, Stat.MonsterMortarNumberOfForks) is > 0 and var forks)
+        {
+            int length = GolemStat(a.Stats, Stat.MortarProjectileDistanceOverride);
+            ushort sequence = (ushort)g.Monster.ActionGeneration;
+            from = new(Math.Floor(from.X + .5), Math.Floor(from.Y + .5));
+            var targets = new ProjectileVector[profile.Count];
+            for (int i = 0; i < targets.Length; i++)
+                targets[i] = MonsterMortarTarget(caster, from, to, p.MinimumRange, p.SpreadRadius, sequence, g.Id, i, length);
+            landings = targets;
+            profile = MortarForks(profile, forks, caster, p.MinimumRange, p.SpreadRadius, length, sequence, g.Id);
+        }
         bool summonsOnLanding = g.Definition.Kind == "Spectre" && a.Effect == SpectreSpiderMortar;
         if (summonsOnLanding) profile = profile with { DirectDamage = false, EndArea = null };
         bool spiral = p.SpiralAngle != 0 && profile.Count > 1 && !nova;

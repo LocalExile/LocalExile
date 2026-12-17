@@ -27,7 +27,11 @@ static class PartyTravel
 
     internal static PendingTransfer? Destination(Player player, Player member)
     {
-        if (member.InstanceNumber == 0 || global::Game.MapRunOf(member)?.DirectEntry == true) return null;
+        // A boss arena direct admission is single-occupant by design, except the shared Elder Guardian arena whose
+        // party portal lets members join the same instance; PlayerEntered moves them to the current platform.
+        if (member.InstanceNumber == 0
+            || global::Game.MapRunOf(member) is { DirectEntry: true } direct
+                && direct.ContentData?.ContainsKey("ElderGuardianArena") != true) return null;
         PendingTransfer destination;
         // Party travel to a map goes outside its device. Direct entry would bypass its six-portal budget.
         var map = MapDevice.ForInstance(member);
