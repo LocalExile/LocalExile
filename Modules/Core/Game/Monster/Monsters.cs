@@ -3072,6 +3072,7 @@ public static partial class Game
         bool meleeClock = false;
         const int KosisBeamEffect = 11012;
         bool kosisBeam = a.Effect == KosisBeamEffect && !a.NoContact;
+        bool rayTotem = a.Effect == MercenaryScorchingRayTotemEffect && a.Proxy && !a.NoContact;
         double kosisBeamEnd = 0;
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
@@ -3124,6 +3125,7 @@ public static partial class Game
             }
             if (m.Variety?.Row == 8681 && a.Effect is 534 or 540)
                 a = a with { KnockbackDirection = GroundSlamWave.Direction(from, playerAt) };
+            if (rayTotem && double.IsFinite(m.ExpiresAt)) m.BusyUntil = m.ExpiresAt + player.LockstepActionTail;
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
             // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1). Prefer the skill's
@@ -3256,7 +3258,11 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (kosisBeam)
+        if (rayTotem || a.Effect is MercenaryFlameblastEffect or MercenaryBlightEffect)
+        {
+            // These channels send their own finish packet at the actual release time.
+        }
+        else if (kosisBeam)
         {
             SendAfter(player, Math.Max(0, kosisBeamEnd - AreaTime(player)),
                 () => SendWorldRecord(player, id, [], $"0x01ae+0x01ac Kosis 0x{id:x} beam 0x{seq:x4} ended", atGate: () =>

@@ -518,7 +518,7 @@ public static partial class Game
             && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return false;
         foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray()) { replaced.Add(expired); set.Active.Remove(expired); }
         int toAdd = 1;
-        if (row != 0 && info is { Stacks: true })
+        if (row != 0 && rayStages == 0 && (stackLimit > 0 || info is { Stacks: true }))
         {
             int limit = stackLimit > 0 ? stackLimit : info!.Limit;
             toAdd = holder is null ? Math.Max(1, limit > 0 ? Math.Min(stackCount, limit) : stackCount) : 1;
@@ -580,7 +580,7 @@ public static partial class Game
                     stats = new Dictionary<uint, int>(stats) { [key] = ActorScale.Saturate((long)step * stacks.Value) };
                 }
                 foreach (var same in set.Active.Where(d => d.Row == row && d.Holder is null
-                    && (!isCurse || caster != 0 && d.Caster == caster)).ToArray())
+                    && ((!isCurse && rayStages == 0) || caster != 0 && d.Caster == caster)).ToArray())
                 {
                     replaced.Add(same);
                     set.Active.Remove(same);
@@ -1035,14 +1035,19 @@ public static partial class Game
         for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
             var (type, stat) = DebuffDegenStats[s];
-            double perMinute = 0;
+            double perMinute = 0, strongestRay = 0;
             for (int i = 0; i < set.Active.Count; i++)
                 if (set.Active[i].Until > now && set.Active[i].Siphon is null)
                 {
-                    var values = set.Active[i].Stats;
-                    perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
-                        type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                    var debuff = set.Active[i];
+                    var values = debuff.Stats;
+                    if (debuff.RayStages > 0)
+                        strongestRay = Math.Max(strongestRay, values.GetValueOrDefault(stat));
+                    else
+                        perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                            type, player.PlayerMaxLife, player.EnergyShield.Maximum);
                 }
+            perMinute += strongestRay;
             if (perMinute <= 0) continue;
             double rate = perMinute / 60;
             damage = damage.Add(type, new(rate, rate));
