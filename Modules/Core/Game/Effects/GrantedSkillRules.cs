@@ -450,7 +450,7 @@ public static partial class Game
                 var session = ProjectilesFor(player);
                 bool Current() => session.Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
                     && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && !player.Paused && player.PlayerLife > 0
-                    && WornGrantedSkillOwner(player).StillWorn(grant, ItemsOf(player).EquipmentSnapshot());
+                    && StillWornActive(player, grant);
                 session.Enqueue(async () =>
                 {
                     if (!Current()) return;
@@ -594,7 +594,7 @@ public static partial class Game
                 var session = ProjectilesFor(player);
                 bool Current() => session.Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
                     && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && !player.Paused && player.PlayerLife > 0
-                    && WornGrantedSkillOwner(player).StillWorn(grant, ItemsOf(player).EquipmentSnapshot());
+                    && StillWornActive(player, grant);
                 session.Enqueue(async () =>
                 {
                     if (!Current()) return;
@@ -1037,5 +1037,12 @@ public static partial class Game
             }, remove: true));
         }
         return true;
+    }
+
+    static bool StillWornActive(Player player, WornGrantedSkills.Grant grant)
+    {
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        return WornGrantedSkillOwner(player).StillWorn(grant, ItemsOf(player).EquipmentSnapshot(),
+            inactive is { Count: > 0 } ? item => !inactive.Contains(item.Id) : null);
     }
 }

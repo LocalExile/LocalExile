@@ -55,13 +55,41 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
     /// Every active and support grant on these equipped hosts, in equipment then mod order. The caller decides which
     /// sources are active and executable; keeping all of them here preserves their identities while an item is inactive.
     /// </summary>
-    public IReadOnlyList<Grant> For(IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
+    public IReadOnlyList<Grant> For(IReadOnlyList<(byte Row, InventoryItem Item)> equipment) => For(equipment, active: null);
+
+    /// <summary>
+    /// Every active and support grant on these equipped hosts, in equipment then mod order. A reflecting ring
+    /// (<see cref="Stat.LocalRingDuplicateOtherRing"/>, Kalandra's Touch) in <see cref="PlayerInventories.Ring1"/> or
+    /// <see cref="PlayerInventories.Ring2"/> grants the opposite ring's item-granted skills under its own host identity
+    /// when both rings are <paramref name="active"/> (or <paramref name="active"/> is null) and the opposite ring does
+    /// not also reflect.
+    /// </summary>
+    public IReadOnlyList<Grant> For(IReadOnlyList<(byte Row, InventoryItem Item)> equipment, Func<InventoryItem, bool>? active)
     {
-        var result = new List<Grant>();
-        foreach (var (_, item) in equipment.OrderBy(e => e.Row))
+        InventoryItem? leftRing = null, rightRing = null;
+        for (int i = 0; i < equipment.Count; i++)
         {
+            var (row, worn) = equipment[i];
+            if (row == PlayerInventories.Ring1) leftRing = worn;
+            else if (row == PlayerInventories.Ring2) rightRing = worn;
+        }
+        bool leftReflects = leftRing is not null && ReflectsOtherRing(leftRing.Item);
+        bool rightReflects = rightRing is not null && ReflectsOtherRing(rightRing.Item);
+        bool ringsReflect = leftRing is not null && rightRing is not null && leftReflects != rightReflects
+            && (active is null || (active(leftRing) && active(rightRing)));
+
+        var result = new List<Grant>();
+        foreach (var (row, item) in equipment.OrderBy(e => e.Row))
+        {
+            Item source = item.Item;
+            if (ReflectsOtherRing(source))
+            {
+                if (!ringsReflect || row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2))
+                    continue;
+                source = (row == PlayerInventories.Ring1 ? rightRing! : leftRing!).Item;
+            }
             int sourceSlot = 0;
-            var allMods = ItemModStats.AllMods(item.Item);
+            var allMods = ItemModStats.AllMods(source);
             for (int modIndex = 0; modIndex < allMods.Count; modIndex++)
             {
                 var itemMod = allMods[modIndex];
@@ -97,9 +125,16 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
         return result;
     }
 
+    bool ReflectsOtherRing(Item item) =>
+        item.Mods.Any(m => mods.ByHash(m.Hash)?.Stats.Any(s => s.Id == Stat.LocalRingDuplicateOtherRing) == true);
+
     /// <summary>Whether this exact host/mod/GEPL source is still on the supplied equipment snapshot.</summary>
     public bool StillWorn(Grant grant, IReadOnlyList<(byte Row, InventoryItem Item)> equipment) =>
-        For(equipment).Any(current => current.Identity == grant.Identity
+        StillWorn(grant, equipment, active: null);
+
+    /// <summary>Whether this exact host/mod/GEPL source is still on the supplied equipment snapshot.</summary>
+    public bool StillWorn(Grant grant, IReadOnlyList<(byte Row, InventoryItem Item)> equipment, Func<InventoryItem, bool>? active) =>
+        For(equipment, active).Any(current => current.Identity == grant.Identity
             && current.EffectsPerLevelRow == grant.EffectsPerLevelRow && current.Level == grant.Level);
 
     static Dictionary<ushort, ModCatalog.Mod> LoadIndexedSupportMods(ModCatalog mods)

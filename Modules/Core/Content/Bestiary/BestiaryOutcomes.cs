@@ -361,9 +361,27 @@ public static class BestiaryOutcomes
             var tags = ctx.Rolls.TagsWith(type, slot.Influences);
             var pool = ctx.Catalog.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal))
                 .Select(m => (m, m.WeightFor(tags))).Where(p => p.Item2 > 0).ToList();
+            if (pool.Count == 0)
+                pool = [.. UniqueCatalog.SynthesisImplicitsFor(ctx.Catalog.Mods, type.Class, Math.Max(slot.ItemLevel, (byte)1))
+                    .Select(m => (m, 1))];
             var implicits = slot.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Implicit).ToList();
             if (pool.Count == 0 || implicits.Count == 0) return Result.Refused("This item has no Synthesis implicit to reroll.");
-            var (_, at) = implicits[ctx.Random.Next(implicits.Count)];
+            var (replaced, at) = implicits[ctx.Random.Next(implicits.Count)];
+            var keptStats = new HashSet<uint>();
+            foreach (var (other, idx) in implicits)
+                if (idx != at && ctx.Catalog.Mods.ByHash(other.Hash) is { } otherMod)
+                    foreach (var stat in otherMod.Stats)
+                        keptStats.Add(stat.Id);
+            if (keptStats.Count > 0)
+            {
+                var distinct = pool.Where(p => !p.m.Stats.Any(s => keptStats.Contains(s.Id))).ToList();
+                if (distinct.Count > 0) pool = distinct;
+            }
+            if (pool.Count > 1)
+            {
+                var different = pool.Where(p => p.m.Hash != replaced.Hash).ToList();
+                if (different.Count > 0) pool = different;
+            }
             var mods = slot.Mods.ToList();
             mods[at] = Pick(pool, ctx.Random).Roll(ModSection.Implicit, ctx.Random);
             return new(slot with { Mods = mods }, []);

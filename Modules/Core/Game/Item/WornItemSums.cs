@@ -59,20 +59,24 @@ public static partial class Game
         return true;
     }
 
-    // WornGrantedSkills.For reads every mod of every worn item; its answer is a pure function of the catalog and of
-    // the items in their rows. The Physical Aegis condition asks on every stat-sources lookup (12 us of one).
-    sealed record WornGrants(WornGrantedSkills Owner, long ExtraModsRevision, (byte Row, InventoryItem Item)[] Equipment, IReadOnlyList<WornGrantedSkills.Grant> Grants);
+    // WornGrantedSkills.For reads every mod of every worn item; its answer is a pure function of the catalog, the
+    // inactive-item set (for Kalandra's Touch ring reflection) and the items in their rows.
+    sealed record WornGrants(WornGrantedSkills Owner, long ExtraModsRevision, HashSet<uint>? Inactive,
+        (byte Row, InventoryItem Item)[] Equipment, IReadOnlyList<WornGrantedSkills.Grant> Grants);
     static readonly Store<Player, WornGrants> WornGrantsOf = new();
 
     static IReadOnlyList<WornGrantedSkills.Grant> WornGrantsFor(Player player, IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
     {
         var owner = WornGrantedSkillOwner(player);
         long extraRev = GameEvents.ItemExtraMods.Revision;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         if (WornGrantsOf.TryGetValue(player, out var known) && ReferenceEquals(known.Owner, owner)
-            && known.ExtraModsRevision == extraRev && Same(known.Equipment, equipment))
+            && known.ExtraModsRevision == extraRev && ReferenceEquals(known.Inactive, inactive)
+            && Same(known.Equipment, equipment))
             return known.Grants;
-        WornGrantedSkills.Grant[] grants = [.. owner.For(equipment)];
-        WornGrantsOf.AddOrUpdate(player, new(owner, extraRev, [.. equipment], grants));
+        WornGrantedSkills.Grant[] grants = [.. owner.For(equipment,
+            inactive is { Count: > 0 } ? item => !inactive.Contains(item.Id) : null)];
+        WornGrantsOf.AddOrUpdate(player, new(owner, extraRev, inactive, [.. equipment], grants));
         return grants;
 
         // An inventory item is a new record whenever its place, its id or its item changes.
