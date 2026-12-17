@@ -1504,7 +1504,7 @@ public static partial class Game
     static (MonsterModSet Mods, (Dictionary<uint, int>? Stats, List<ushort>? Rows) Auras, IReadOnlyList<ushort>? NewShrineRows)
         PrepareHostileMods(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
             MonsterModSet mods, ref MonsterModSet? extraMods, int packId, int x, int y,
-            MonsterModSet? revivedFrom, bool freshMods, out long pilferedStolen)
+            MonsterModSet? revivedFrom, bool freshMods, out long pilferedStolen, int auraEffect = -1)
     {
         pilferedStolen = 0;
         if (MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
@@ -1550,7 +1550,7 @@ public static partial class Game
         }
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
-        var auras = rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
+        var auras = rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level, auraEffect) : default;
         if (freshMods && !HasAppliedSource(mods.AppliedSources, "HostileSpawnGrants"))
         {
             var grantedEffects = mods.Effects;
@@ -1653,7 +1653,12 @@ public static partial class Game
     /// <c>monster_no_additional_player_scaling</c> for party life scaling, recomputes life, Energy Shield and walk speed,
     /// registers aura-carrier and AI scheduler state, updates <see cref="InstanceWorld.MonsterOrigins"/> and live client
     /// stats/pools, and refreshes the area's remaining-monsters count.</summary>
-    public static async Task<bool> ActivateHostileMonster(Player player, uint id, SpawnedMonster body,
+    public static Task<bool> ActivateHostileMonster(Player player, uint id, SpawnedMonster body,
+        IReadOnlyList<MonsterKitSkill>? kit = null, IReadOnlyList<(uint Key, int Value)>? extraStats = null,
+        bool clearNpcDialogue = false, bool wakeAndAggro = true) =>
+        ActivateHostileMonster(player, id, body, -1, kit, extraStats, clearNpcDialogue, wakeAndAggro);
+
+    public static async Task<bool> ActivateHostileMonster(Player player, uint id, SpawnedMonster body, int auraEffect,
         IReadOnlyList<MonsterKitSkill>? kit = null, IReadOnlyList<(uint Key, int Value)>? extraStats = null,
         bool clearNpcDialogue = false, bool wakeAndAggro = true)
     {
@@ -1662,7 +1667,7 @@ public static partial class Game
         var at = body.Walk.Position(now);
         MonsterModSet? extra = null;
         var (mods, auras, newShrineRows) = PrepareHostileMods(player, variety, body.Level, body.Rarity,
-            body.Mods, ref extra, body.PackId, at.X, at.Y, revivedFrom: null, freshMods: true, out long pilferedStolen);
+            body.Mods, ref extra, body.PackId, at.X, at.Y, revivedFrom: null, freshMods: true, out long pilferedStolen, auraEffect);
         mods = MonsterModEffects.WithHostileInnateAilmentPenalties(mods);
 
         int baseLife = Monsters.BaseLife(variety, body.Level) ?? 100;

@@ -941,7 +941,9 @@ public sealed partial class MercenaryModule
             if (builtKit.Count > 0) duelKit = builtKit;
         }
         body.CombatParticipants = participants;
-        if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
+        int wrath = MercenaryTables.EncounterEffectsFromRolled(run.Skills).Select(skill => skill.Effect)
+            .FirstOrDefault(effect => SkillsFor(player).EffectId(effect) == "WrathMercenaryEncounter", -1);
+        if (!await ActivateHostileMonster(player, id, body, wrath, kit: duelKit,
             extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
             return false;
 
