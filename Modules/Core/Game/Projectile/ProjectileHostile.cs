@@ -472,6 +472,31 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
+        double creepingFrostBurst = 0;
+        if (nativeEffect == MercenaryCreepingFrostTrap)
+        {
+            creepingFrostBurst = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true)
+                * m.Effects.AreaScaleFactor;
+            profile = profile with
+            {
+                EndsAtAim = true, StopOnEnemy = true, Pierce = 0, Fork = 0, Chain = 0, TerrainChainChance = 0,
+                EndArea = new("creeping-frost-burst", creepingFrostBurst),
+            };
+        }
+        MonsterGroundSpec? mercenaryTrail = null;
+        if (nativeEffect == MercenaryVaalCausticArrow)
+        {
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1);
+            double range = profile.Range;
+            profile = profile with { Legs = _ => new VaalCausticArrowLegs(speed, range) };
+            mercenaryTrail = MercenaryCausticTrail(m, SkillStat, now);
+        }
+        MonsterDebuffSpec? travelDebuff = null;
+        if (nativeEffect == MercenarySoulrendEffect)
+        {
+            (profile, travelDebuff) = MercenarySoulrendTravel(profile, m, SkillStat);
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1 && travelDebuff is not null);
+        }
         DamagePacket? coneDamage = null;
         if (nativeEffect == AntalieIceShot)
         {
@@ -590,6 +615,7 @@ public static partial class Game
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
+        var releaseArea = player.Area;
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
@@ -613,7 +639,9 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
-                            : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+                            : nativeEffect == MercenaryCreepingFrostTrap
+                                ? at => MercenaryCreepingFrostImpact(player, releaseArea, id, m, a, sequence, SkillStat, creepingFrostBurst, at)
+                                : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =

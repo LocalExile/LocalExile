@@ -154,7 +154,7 @@ public static partial class Game
     {
         var area = player.Area;
         List<MonsterPlacedObjects.Trap> friendlyFired = [];
-        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget)> fired = [];
+        List<(MonsterPlacedObjects.Trap Trap, Player Target, GolemState.Golem? Minion, ActiveCompanion? Companion, bool SingleTarget, (int X, int Y) Aim)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea || player.Paused) return null;
@@ -239,7 +239,7 @@ public static partial class Game
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     placed.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else placed.Traps.Remove(trap.Id);
-                fired.Add((trap, target, minion, companion, singleTarget));
+                fired.Add((trap, target, minion, companion, singleTarget, aim));
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
@@ -266,7 +266,7 @@ public static partial class Game
             }
             await PublishMinionOutcomes(player);
         }
-        foreach (var (trap, target, minion, companion, singleTarget) in fired)
+        foreach (var (trap, target, minion, companion, singleTarget, aim) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");
             bool Owner() => ReferenceEquals(target.Area, player.Area)
@@ -286,7 +286,7 @@ public static partial class Game
             }
             else if (trap.Payload.Projectile is { } projectile)
                 LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, trap.Payload, projectile,
-                    trap.At, Owner, sequence);
+                    trap.At, Owner, sequence, 0, trap.Payload.Effect == MercenaryCreepingFrostTrap ? aim : null);
             else
                 await MonsterDetachedAreaHit(target, trap.Owner, trap.Monster, trap.Payload, trap.At,
                     trap.Payload.AreaRadius > 0 ? trap.Payload.AreaRadius : trap.TriggerRadius, sequence, Owner);

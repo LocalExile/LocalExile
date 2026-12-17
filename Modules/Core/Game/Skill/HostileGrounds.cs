@@ -98,7 +98,8 @@ public static partial class Game
     /// object: the skill's own action draws that ground.</summary>
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
-        (int X, int Y)? trailEnd = null)
+        (int X, int Y)? trailEnd = null, IReadOnlySet<string>? combatParticipants = null, double lingerSeconds = 0,
+        double moveSpeed = 0, int moveLimit = 0, GameArea? expectedArea = null)
     {
         if (radius <= 0 || seconds <= 0) return;
         int count = 0;
@@ -115,6 +116,11 @@ public static partial class Game
             bool drawn = kind.Art.Length > 0;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
+            var grounds = HostileGrounds.GetOrCreateValue(player.Area);
+            if (moveLimit > 0)
+                foreach (var oldest in grounds.Values.Where(g => g.Owner == owner && g.Motion is not null && g.Until > now)
+                    .OrderByDescending(g => g.Id).Skip(Math.Max(0, moveLimit - 1)))
+                    if (grounds.TryRemove(oldest.Id, out _) && oldest.Drawn) bytes.Remove(oldest.Id);
             var end = trailEnd ?? at;
             int segments = (int)Math.Ceiling(Dist(at, end) / Math.Max(1, radius));
             (int X, int Y)? previous = null;
@@ -140,7 +146,7 @@ public static partial class Game
                 if (!drawn) continue;
                 if (kind.UseEffectObject)
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = scale }.Blob()));
                 else
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
                         new GroundEffectObject(point.X, point.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
@@ -229,6 +235,31 @@ public static partial class Game
         double now = AreaTime(player);
         foreach (var (id, ground) in grounds)
             if (ground.Owner == owner && ground.Until > now) grounds[id] = ground with { Until = now };
+    }
+
+    static void MoveHostileGround(Player player, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground> grounds,
+        MonsterPlacedObjects.Ground ground, double now, WorldRecordBuilder bytes)
+    {
+        if (ground.Motion is not { CellsPerSecond: > 0 } motion || now <= motion.LastStep) return;
+        double elapsed = Math.Min(now - motion.LastStep, .1);
+        var aim = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, player.Area) && !peer.Closed
+                && !peer.LeavingArea && !peer.Paused && peer.Connection.PlayerSent && peer.PlayerLife > 0 && !InGracePeriod(peer)
+                && ground.CombatParticipants?.Contains(CharacterName(peer)) != false)
+            .Select(peer => (peer.Id, Offset: ProjectileSession.Vector(peer.Walk.Position(now)) - motion.Centre))
+            .Where(target => target.Offset.Length <= 45).OrderBy(target => target.Offset.Length).ThenBy(target => target.Id)
+            .FirstOrDefault();
+        var next = motion.Centre;
+        if (aim.Id != 0 && aim.Offset.Length > 0)
+            next += aim.Offset.Unit * Math.Min(aim.Offset.Length, motion.CellsPerSecond * elapsed);
+        var cell = ((int)Math.Round(next.X), (int)Math.Round(next.Y));
+        if (!player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || player.Barrier.Contains(cell))
+        {
+            next = motion.Centre;
+            cell = ground.At;
+        }
+        if (grounds.TryUpdate(ground.Id, ground with { At = cell, Motion = motion with { Centre = next, LastStep = now } }, ground)
+            && ground.Drawn && cell != ground.At)
+            bytes.World(ground.Id, InstanceProtocol.MoveTo(ground.Id, cell.Item1, cell.Item2, (float)elapsed, InstanceProtocol.FollowTerrain));
     }
 
     /// <summary>World units per cell (the client's 10.869565 = 250 / 23).</summary>
@@ -435,7 +466,11 @@ public static partial class Game
                 foreach (var (id, ground) in grounds)
                 {
                     if (now < ground.Until && (ground.BuffRow != DistantMemory.QuicksandBuff
-                        || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 })) continue;
+                        || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 }))
+                    {
+                        MoveHostileGround(player, grounds, ground, now, bytes);
+                        continue;
+                    }
                     if (!grounds.TryRemove(id, out _) || !ground.Drawn) continue;
                     if (area.Owned)
                     {

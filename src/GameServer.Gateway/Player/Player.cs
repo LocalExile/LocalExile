@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Projectiles;
 using WalkEstimator = GameServer.Core.World.WalkEstimator;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 using ClientPathfinder = GameServer.Core.World.ClientPathfinder;
@@ -173,6 +174,8 @@ public sealed class MonsterPlacedObjects
         public double LingerSeconds { get; init; }
         public GroundMotion? Motion { get; init; }
     }
+
+    public sealed record GroundMotion(ProjectileVector Centre, double LastStep, double CellsPerSecond);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
