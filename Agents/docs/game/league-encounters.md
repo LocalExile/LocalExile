@@ -422,6 +422,18 @@ eligible player within 100 cells (re-picked at arrival; the official daemon also
 at the carrier's own cell when nobody is there, and lets the carrier die without the blast when the encounter ends
 first.
 
+Spatial Distortion (Mods row 22727, the light is visual 1313) was in three of the five areas, there on 5 of 1671 Normal
+and Magic monsters. `AfflictionSkillDaemonPackTeleport` is invisible beside the living carrier and uses
+`AfflictionBeamMonsterGTPackTeleport` on a target (a player, minion or totem) within 120 cells, again after its cooldown
+(10 to 6 s by level). 29 frames after the use a 0x1ce of its second skill goes to the spot 25 cells before the target's
+cell of the use, or to its own cell when the target is nearer. 14 frames later
+`AfflictionSkillDaemonMonsterPackTeleport__` ("Manifested Demon") is created there and, a frame later, casts
+`AfflictionPackTeleport` at the target's cell of that moment. At 75% of the cast the area hits and each living member of
+the carrier's pack gets a 0x1b7 in the same frame: the carrier to the aimed cell, the others as far from it as they were.
+Other packs nearby stay, and so do the dead of the pack; a dead carrier's corpse does go. They attack in the same frame.
+At the cast's end the apparition's life goes to 0, 30 frames later it is removed. The action class's radius is 30 cells,
+with the skill's 25% less 22.5: totems at 7 to 22 cells were hit, from 29 up none.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

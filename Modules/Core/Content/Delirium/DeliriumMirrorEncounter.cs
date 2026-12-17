@@ -110,6 +110,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Bones { get; set; }
         /// <summary>Whether Vengeful Stalker is among them.</summary>
         public bool? Stalkers { get; set; }
+        /// <summary>Whether Spatial Distortion is among them.</summary>
+        public bool? Distortions { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }

@@ -117,6 +117,7 @@ public sealed partial class DeliriumModule : IModule
         context = module;
         mirror.Attach(module);
         DeliriumDeathStalker.Attach(module.Lifetime);
+        DeliriumPackTeleport.Attach(module.Lifetime);
         module.Lifetime.Own(new Cleanup(() => { runs.Clear(); views.Clear(); mirror.Clear(); DeliriumDeathStalker.Clear(); }));
         module.Lifetime.Own(MonsterModEffects.HandOverMore([], [], [Stat.DamageTakenPlusPctFinalFromAfflictionDepth]));
         GameEvents.MapOpening.Add(module.Manifest.Id, request => SimulacrumRules.Resolve(request, global::Game.AreaRng(request.Player)));
