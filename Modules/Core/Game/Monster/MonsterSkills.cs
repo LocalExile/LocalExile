@@ -167,6 +167,8 @@ public static partial class MonsterSkills
             return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
+        if (effect == MercenaryRaiseSpectre)
+            return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats, OnCorpse: true);
         if (effect is MercenaryCallOfSteel or MercenaryFrostShield)
             return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats);
         var (stats, seconds) = StatsOf(skills, effect, level);
@@ -348,6 +350,7 @@ public static partial class MonsterSkills
         double near = Dist(here, playerAt);
         bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
+        bool spectre = a.Effect == MercenaryRaiseSpectre;
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
@@ -402,6 +405,7 @@ public static partial class MonsterSkills
             || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
+        && (a.Effect != MercenaryRaiseSpectre || a.Use is { } spectralUse && CanRaiseMercenarySpectre(m, spectralUse, now))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
@@ -1311,6 +1315,11 @@ public static partial class MonsterSkills
         if (a.Effect is int effect && IsFleshrendRaise(effect))
         {
             await FleshrendRaise(player, id, m, action, corpseId, use);
+            return true;
+        }
+        if (a.Effect == MercenaryRaiseSpectre)
+        {
+            await RaiseMercenarySpectre(player, id, m, action, corpseId, use);
             return true;
         }
         var corpses = await Consume(player, corpseId, use, a.Effect == BirdmanConsumeCorpse
