@@ -370,7 +370,7 @@ public static partial class MapStrongboxes
                 }
                 else if (req.Kind is null
                     && random.NextDouble() * 100 < UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0
-                    && StrongboxCatalog.RollUnique(level, random) is { } special)
+                    && StrongboxCatalog.RollUnique(level, random, player.Layout.Id) is { } special)
                 {
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, special.Type.Id)
                     {
@@ -486,7 +486,7 @@ public static partial class MapStrongboxes
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
             bool forced = boxes.Count == firstRandom && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
-            if ((forced || random.NextDouble() * 100 < unique) && StrongboxCatalog.RollUnique(level, random) is { } special)
+            if ((forced || random.NextDouble() * 100 < unique) && StrongboxCatalog.RollUnique(level, random, player.Layout.Id) is { } special)
             {
                 boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, special.Type.Id)
                 {

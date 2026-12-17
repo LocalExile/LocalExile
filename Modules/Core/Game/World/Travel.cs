@@ -1644,6 +1644,7 @@ public static partial class Game
         string characterName = CharacterName(player);
         string? league = player.Character.League;
         string? leagueForm = player.Character.LeagueForm;
+        byte allocationMode = player.PartyAllocationMode;
         bool foreignOwner = !string.IsNullOrWhiteSpace(t.InstanceOwner)
             && !string.Equals(t.InstanceOwner, characterName, StringComparison.OrdinalIgnoreCase);
         // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
@@ -1711,7 +1712,7 @@ public static partial class Game
             if (holds && r.Holds != 0 && !copyMismatch && destination?.Holds is null)
                 Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
             if (copy is not null && !copyMismatch)
-                copyFailed = !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats);
+                copyFailed = !Program.Instances.Prepare(r.Instance, r.Created, soloOwner).CopyAreaFrom(copy.Source, copy.ExtraStats);
         }
         catch (Exception ex)
         {
@@ -1743,6 +1744,8 @@ public static partial class Game
             prepared = await Task.Run(async () =>
             {
                 await ServerModules.WaitForReloadAsync().ConfigureAwait(false);
+                    if (!r.IsTown && !copyMismatch)
+                        Program.Instances.Prepare(r.Instance, r.Created, soloOwner).CapturePartyAllocationMode(allocationMode);
                 return PrepareTransferArea(r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
                     characterName, league, leagueForm);
             }).ConfigureAwait(false);

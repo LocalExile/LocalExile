@@ -151,6 +151,7 @@ public static partial class Game
         MaddeningPresenceOf.Remove(player);
         KeepChillingAreaLightning(player, 0);
         ForgetAscendancyBuffs(player);
+        ForgetDrowningDomain(player);
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
@@ -175,7 +176,9 @@ public static partial class Game
             RemovePlayerCursesOnMonsterLocked(player, m.ObjectId, m, allOwned: true);
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
-            ForgetManiaSource(player, m, now);
+            Mania.ForgetSource(player, m, now);
+            Barnacles.ForgetSource(player, m, now);
+            ForgetBrineRot(player, m);
             RemovePassiveEnemyAuraStats(m, player.Id);
             if (SetPlayerTakenDebuffs(m, player.Id, 0, 0, out int maxElem, out int maxCons))
             {
@@ -928,6 +931,7 @@ public static partial class Game
                 .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>(),
                 .. cursing ? flaskCurses.Select(c => (c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
+        SyncDrowningDomain(player, cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayTriggerBrineRotAuraOnGainSkill) != 0, here);
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
         var hash = new HashCode();
@@ -1370,7 +1374,8 @@ public static partial class Game
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
-        Next(ManiaStepLocked(id, m, now));
+        Next(Mania.StepLocked(id, m, now));
+        Next(Barnacles.StepLocked(id, m, now));
         if (impaleStacks > 0) Next(impaleEarliest);
         foreach (var curse in m.Curses.Applications)
         {

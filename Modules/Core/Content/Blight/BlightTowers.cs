@@ -87,7 +87,7 @@ public static class BlightTowers
         public int TemporalFullSlow;
         public double TemporalDecaySeconds;
         public double? TemporalExitAt;
-        public bool Invigorated;
+        public int Invigoration;
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
@@ -475,15 +475,19 @@ public static class BlightTowers
                 Add(stats, Stat.LifeRegenerationRatePerMinutePct, (int)Math.Round(600 * mult));
         }
         if (state.GrantsStunImmunity) Add(stats, Stat.BaseCannotBeStunned, 1);
-        if (state.TemporalActionMinusPct != 0) Add(stats, Stat.ActionSpeedMinusPct, state.TemporalActionMinusPct);
+
     }
 
     /// <summary>Clears a player's Imbuing/Temporal Tower aura (when leaving an area or on encounter finish / unload).</summary>
+    static readonly object TemporalPlayerSpeed = new();
+
     public static async Task ClearPlayerImbuement(Player player)
     {
         if (!_playerAuras.TryRemove(player, out var prev)) return;
+        if (prev.TemporalActionMinusPct != 0)
+            player.Area?.RemoveStatBuff(new(player.Id), TemporalPlayerSpeed);
         if (prev.GrantsOnslaught)
-            player.Area.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
+            player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
         await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
@@ -507,6 +511,7 @@ public static class BlightTowers
         {
             if (!_playerAuras.TryRemove(player, out var state)) continue;
             if (state.GrantsOnslaught) player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
+            if (state.TemporalActionMinusPct != 0) player.Area?.RemoveStatBuff(new EntityId(player.Id), TemporalPlayerSpeed);
             if (player.Closed || player.LeavingArea) continue;
             if (player.Area is { } area)
                 ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
@@ -532,11 +537,11 @@ public static class BlightTowers
         List<SpawnedMonster>? unownedMonsters = null;
         foreach (var (m, state) in MonsterZoneAuras)
         {
-            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigorated;
+            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigoration > 0;
             var area = state.Area;
             state.SmotheringTier = -1;
             state.TemporalSlow = 0;
-            state.Invigorated = false;
+            state.Invigoration = 0;
             state.Area = null;
             if (!hadAny) continue;
             if (area is not null)
@@ -598,6 +603,7 @@ public static class BlightTowers
         ExpireTimedControls(d, player, now);
         StepPendingPetrifications(d, player, now);
         await StepBurningGrounds(player, d, living, now);
+        await StepMeteors(player, d, living, now);
         await StepLightningStorms(player, d, living, now, update);
 
         var members = membersOf(player);
@@ -634,7 +640,7 @@ public static class BlightTowers
         double atlasTowerMore = ComputeBlightTowerMoreMult(atlasMorePct);
         double sturdyTakeMore = ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage));
         int distinctArchetypes = finished.Select(x => x.Tower.Archetype).Where(a => a >= 0).Distinct().Count();
-        int perTypeIncPct = distinctArchetypes * ringStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
+        var builderStats = members.ToDictionary(CharacterName, member => CollectRingAnointStats([member]), StringComparer.OrdinalIgnoreCase);
 
         // 5. Active towers (minion summoning, control pulses, and all 17 damage towers).
         foreach (var (spot, tower) in finished)
@@ -642,12 +648,14 @@ public static class BlightTowers
             if (EmpoweringTierOf(tower.Id) > 0 || tower.Id is "BuffPlayersTower" or "WeakenEnemiesTower" or "TemporalTower")
                 continue;
 
-            int empower = EmpowerTierAt(finished, spot.X, spot.Y, spot.Id, ringStats);
+            var towerRingStats = spot.Builder is { } builder ? builderStats.GetValueOrDefault(builder) ?? EmptyRingStats : ringStats;
+            int perTypeIncPct = distinctArchetypes * towerRingStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
+            int empower = EmpowerTierAt(finished, spot.X, spot.Y, spot.Id, towerRingStats);
 
             // Minion towers: summon a full squad only when every previously summoned minion is dead.
             if (TryGetMinionSpec(tower.Id, out string minionVarietyId, out int baseMinionCount))
             {
-                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, ringStats, atlasTowerMore * mapTowerMore, now, update);
+                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, towerRingStats, atlasTowerMore * mapTowerMore, now, update);
                 continue;
             }
 
@@ -657,9 +665,9 @@ public static class BlightTowers
             if (!ready) continue;
 
             var family = FamilyOf(tower.Id);
-            double effectiveRadius = EffectiveRadius(tower, empower, ringStats);
-            double interval = BaseInterval(tower.Id, empower, ringStats);
-            bool bypasses = (spot.CounterOverride ?? BypassesImmunity(tower.Id, ringStats))
+            double effectiveRadius = EffectiveRadius(tower, empower, towerRingStats);
+            double interval = BaseInterval(tower.Id, empower, towerRingStats);
+            bool bypasses = (spot.CounterOverride ?? BypassesImmunity(tower.Id, towerRingStats))
                 || BypassesImmunity(tower.Id, areaStats);
             bool isPureControl = tower.Id is "IcePrisonTower" or "PetrificationTower";
 
@@ -682,21 +690,21 @@ public static class BlightTowers
             lock (d) spot.NextFire = now + interval;
 
             // Emit native tower cast animation for the exact Empowering tier (0..3), triggering EmptyAction* child projectiles via 0x01ce.
-            var aim = isLightningStorm && ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) <= 0
+            var aim = isLightningStorm && towerRingStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) <= 0
                 ? (X: spot.X, Y: spot.Y) : inRange[0].Pos;
             await SendTowerCast(player, d, spot, empower, aim.X, aim.Y, update);
 
             // Pure control towers (no damage): Glacial Cage & Stone Gaze.
             if (tower.Id == "IcePrisonTower")
             {
-                double dur = 3.0 * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerDurationPlusPct) / 100.0);
-                int takenPct = ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerEnemyDamageTakenPlusPct);
+                double dur = 3.0 * Math.Max(0.25, 1.0 + towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerDurationPlusPct) / 100.0);
+                int takenPct = towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerEnemyDamageTakenPlusPct);
                 var cageStats = takenPct > 0
                     ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100, [Stat.BaseDamageTakenPlusPct] = takenPct }
                     : ImmobilizedStats;
                 // The native skill gives 25% more radius. Its unscaled prison geometry is estimated at 12 cells.
                 double radius = 12 * 1.25 * SkillArea.RadiusMultiplier(
-                    ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct));
+                    towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct));
                 foreach (var e in living)
                     if (e.M is { Dead: false, Life: > 0 } && !IsImmune(d, e.Lane, family)
                         && Dist(aim.X, aim.Y, e.Pos.X, e.Pos.Y) <= radius)
@@ -706,12 +714,12 @@ public static class BlightTowers
             if (tower.Id == "PetrificationTower")
             {
                 // GrantedEffectStatSets[10799–10802]: 2 seconds of slowing, then 5 seconds of petrification.
-                int delayPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
+                int delayPct = towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
                 double startsAt = now + 2.0 * Math.Max(0.0, 1.0 + delayPct / 100.0);
-                double dur = 5.0 * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
+                double dur = 5.0 * Math.Max(0.25, 1.0 + towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
                 int maxTargets = 10 + empower * 2;
                 int hitsToBreak = 7 + empower;
-                int takenPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifiedEnemiesTakeDamagePlusPct);
+                int takenPct = towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifiedEnemiesTakeDamagePlusPct);
                 var petrifyStats = takenPct > 0
                     ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100, [Stat.BaseDamageTakenPlusPct] = takenPct }
                     : ImmobilizedStats;
@@ -750,20 +758,20 @@ public static class BlightTowers
                 if (attack <= 0) continue;
                 baseDmg = attack * TowerSkillEffectiveness(tower.Id);
             }
-            double incPct = EmpoweringDamagePct(empower, ringStats) + TowerDamageBonusPct(tower.Id, ringStats) + perTypeIncPct;
+            double incPct = EmpoweringDamagePct(empower, towerRingStats) + TowerDamageBonusPct(tower.Id, towerRingStats) + perTypeIncPct;
             double damageScale = Math.Max(0.1, 1.0 + incPct / 100.0) * mapTowerMore * atlasTowerMore * sturdyTakeMore;
             double scaled = baseDmg * damageScale;
             // Double damage applies to hits only, never damage over time (Chilling Beams, Meteor Burning Ground).
             int doubleDmgChance = isHit && empower > 0
-                ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
+                ? towerRingStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
             if (tower.Id is "StunningTower1" or "StunningTower2" or "StunningTower3")
             {
                 int tier = TierNumberOf(tower);
-                int cascades = Math.Clamp(1 + 2 * tier + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
-                int stunDuration = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
+                int cascades = Math.Clamp(1 + 2 * tier + empower + towerRingStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
+                int stunDuration = empower * 50 + towerRingStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
                 double stunSeconds = .75 * Math.Max(.25, 1 + stunDuration / 100d);
                 lock (d)
                 {
@@ -776,11 +784,11 @@ public static class BlightTowers
 
             if (isLightningStorm)
             {
-                StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, ringStats, now);
+                StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, towerRingStats, now);
                 continue;
             }
             await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, damageScale, empower, bypasses,
-                ringStats, now, effectiveRadius);
+                towerRingStats, now, effectiveRadius);
         }
     }
 
@@ -1013,36 +1021,49 @@ public static class BlightTowers
                 bool alwaysStun = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerAlwaysStun) > 0;
                 int burningMs = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerCreatesBurningGroundMs);
                 double radius = 18.0 * (1.0 + empower * 0.25);
-                for (int mIdx = 0; mIdx < meteors; mIdx++)
-                {
-                    var impact = inRange[mIdx % inRange.Count];
-                    foreach (var enemy in allLiving)
+                var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
+                int dps = meteor is { OverTime: > 0 }
+                    ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
+                    : Math.Max(1, damage / 3);
+                lock (d)
+                    for (int index = 0; index < meteors; index++)
                     {
-                        if (enemy.M.Dead || enemy.M.Life == 0) continue;
-                        if (Dist(impact.Pos.X, impact.Pos.Y, enemy.Pos.X, enemy.Pos.Y) <= radius)
-                        {
-                            bool imm = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !bypasses;
-                            if (!imm && alwaysStun && !enemy.M.CannotBeStunned && !enemy.M.Effects.CannotBeStunned)
-                                ApplyTimedControl(d, enemy.Id, enemy.M, StunStatsKey, now + 1.0, ImmobilizedStats);
-                            await HitBlightMonster(player, d, enemy.Id, enemy.M, EffectiveHit(damage, imm), DamageType.Fire, now, tower.Name);
-                        }
+                        var centre = inRange[index % inRange.Count].Pos;
+                        d.Meteors.Add(new(centre, now + 1, radius, damage, bypasses, alwaysStun, dps, burningMs, tower.Name));
                     }
-                    if (burningMs > 0)
-                    {
-                        // The Meteor skill's own burning damage, scaled without hit-only roll variance or double damage.
-                        var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
-                        int dps = meteor is { OverTime: > 0 }
-                            ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
-                            : Math.Max(1, damage / 3);
-                        lock (d)
-                            d.BurningGrounds.Add(new(impact.Pos.X, impact.Pos.Y, now + burningMs / 1000.0, dps, now + 0.5));
-                    }
-                }
                 break;
             }
             default:
                 await HitBlightMonster(player, d, inRange[0].Id, inRange[0].M, EffectiveHit(damage, inRange[0].Immune), DamageType.Physical, now, tower.Name);
                 break;
+        }
+    }
+
+    static async Task StepMeteors(Player player, Defence d,
+        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        TowerMeteor[] landed;
+        lock (d)
+        {
+            if (d.Meteors.Count == 0) return;
+            landed = d.Meteors.Where(meteor => meteor.Due <= now).ToArray();
+            d.Meteors.RemoveAll(meteor => meteor.Due <= now);
+        }
+        foreach (var meteor in landed)
+        {
+            foreach (var enemy in living)
+            {
+                if (enemy.M.Dead || enemy.M.Life == 0 || Dist(meteor.At.X, meteor.At.Y, enemy.Pos.X, enemy.Pos.Y) > meteor.Radius) continue;
+                bool immune = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !meteor.BypassesImmunity;
+                if (!immune && meteor.AlwaysStuns && !enemy.M.CannotBeStunned && !enemy.M.Effects.CannotBeStunned)
+                    ApplyTimedControl(d, enemy.Id, enemy.M, StunStatsKey, now + 1.0, ImmobilizedStats);
+                int damage = immune ? Math.Max(1, meteor.Damage / 100) : meteor.Damage;
+                await HitBlightMonster(player, d, enemy.Id, enemy.M, damage, DamageType.Fire, now, meteor.TowerName);
+            }
+            if (meteor.BurningMs > 0)
+                lock (d)
+                    d.BurningGrounds.Add(new(meteor.At.X, meteor.At.Y, now + meteor.BurningMs / 1000.0,
+                        meteor.BurningDps, now + 0.5));
         }
     }
 
@@ -1457,6 +1478,7 @@ public static class BlightTowers
             d.PendingPetrifications.Clear();
             d.LightningStorms.Clear();
             d.BurningGrounds.Clear();
+            d.Meteors.Clear();
             d.InvigoratedBuffInstances.Clear();
         }
         var members = membersOf(player);
@@ -1606,6 +1628,12 @@ public static class BlightTowers
                 if (inst == 0) inst = member.NextBuff++;
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
+            if ((cur?.TemporalActionMinusPct ?? 0) != actionMinus)
+            {
+                if (actionMinus == 0) member.Area.RemoveStatBuff(new(member.Id), TemporalPlayerSpeed);
+                else member.Area.SetStatBuff(new(member.Id), TemporalPlayerSpeed,
+                    new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = actionMinus });
+            }
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, grantOnslaught, grantStun, actionMinus);
             if (grantOnslaught != (cur?.GrantsOnslaught ?? false))
             {
@@ -1650,7 +1678,7 @@ public static class BlightTowers
                 }
             }
 
-            // Temporal Tower aura (ineffective against Physical-type lanes or unaffected_by_temporal_tower; capped below 100% so enemies crawl rather than deadlock).
+            // Temporal Tower has no effect on its immune lane type.
             MonsterZoneAuras.TryGetValue(m, out var state);
             bool canBeSlowed = (temporalTowers.Count > 0 || state?.TemporalFullSlow > 0) && CanApplyTemporalSlow(d, lane, m);
             int wantTemporalSlow = 0;
@@ -1665,29 +1693,26 @@ public static class BlightTowers
                 }
                 if (bestTemporal >= 0)
                 {
-                    int baseSlow = bestTemporal switch { 0 => 35, 1 => 45, 2 => 55, _ => 65 };
-                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 10, 85);
+                    int baseSlow = bestTemporal switch { 0 => 70, 1 => 80, 2 => 90, _ => 100 };
+                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 0, 100);
                 }
             }
 
             // Blight Scarab of Invigoration: Empowering towers & upgrades enhance enemies in range (Buff 2462) and boost their drops.
-            bool coveredByInvig = false;
+            int invigoration = 0;
             if (invigorationTowers.Count > 0)
             {
                 foreach (var (s, t) in invigorationTowers)
                 {
                     int empower = EmpowerTierAt(finished, s.X, s.Y, s.Id, ringStats);
                     if (Dist(s.X, s.Y, pos.X, pos.Y) <= EffectiveRadius(t, empower, ringStats))
-                    {
-                        coveredByInvig = true;
-                        break;
-                    }
+                        invigoration++;
                 }
             }
 
             if (state is null)
             {
-                if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
+                if (bestSmother < 0 && wantTemporalSlow == 0 && invigoration == 0) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
             }
             state.Area = player.Area;
@@ -1724,24 +1749,41 @@ public static class BlightTowers
 
             ApplyTemporalSlow(m, state, wantTemporalSlow, canBeSlowed, decaySeconds, now);
 
-            if (coveredByInvig && !state.Invigorated)
+            if (invigoration != state.Invigoration)
             {
-                state.Invigorated = true;
-                m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats);
-                ushort addedInst = 0;
-                lock (d)
+                state.Invigoration = invigoration;
+                if (invigoration > 0)
                 {
-                    d.EnhancedMonsters.Add(id);
-                    if (!d.InvigoratedBuffInstances.ContainsKey(id))
+                    m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats.ToDictionary(
+                        stat => stat.Key, stat => ActorScale.Saturate((long)stat.Value * invigoration)));
+                    ushort addedInst = 0;
+                    lock (d)
                     {
-                        addedInst = ++d.NextTowerBuffInstance;
-                        if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
-                        d.InvigoratedBuffInstances[id] = addedInst;
+                        d.EnhancedMonsters[id] = invigoration;
+                        if (!d.InvigoratedBuffInstances.ContainsKey(id))
+                        {
+                            addedInst = ++d.NextTowerBuffInstance;
+                            if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
+                            d.InvigoratedBuffInstances[id] = addedInst;
+                        }
                     }
+                    if (addedInst != 0)
+                        await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
+                            $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
                 }
-                if (addedInst != 0)
-                    await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
-                        $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
+                else
+                {
+                    m.RemoveTemporaryStats(InvigorationStatsKey);
+                    ushort removedInst = 0;
+                    lock (d)
+                    {
+                        d.EnhancedMonsters.Remove(id);
+                        if (d.InvigoratedBuffInstances.Remove(id, out removedInst)) { }
+                    }
+                    if (removedInst != 0)
+                        await update(player, id, () => InstanceEntities.RemoveBuff(id, removedInst),
+                            $"0x01c2 remove Invigoration on monster 0x{id:x}");
+                }
             }
         }
     }
@@ -1789,9 +1831,9 @@ public static class BlightTowers
                 if (state.SmotheringTier >= 0) m.RemoveTemporaryStats(SmotheringStatsKey);
                 if (state.TemporalFullSlow > 0)
                     ApplyTemporalSlow(m, state, 0, CanApplyTemporalSlow(d, lane, m), decaySeconds: 0, now);
-                if (state.Invigorated) m.RemoveTemporaryStats(InvigorationStatsKey);
+                if (state.Invigoration > 0) m.RemoveTemporaryStats(InvigorationStatsKey);
                 state.SmotheringTier = -1;
-                state.Invigorated = false;
+                state.Invigoration = 0;
             }
             ushort prev = 0;
             lock (d)

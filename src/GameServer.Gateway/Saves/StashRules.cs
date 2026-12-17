@@ -41,12 +41,27 @@ public sealed class StashRules
     readonly List<uint> _legendaryMaps = [];                         // MapStashUniqueMapInfo HASH16: the legendary maps' pages
     readonly Dictionary<ushort, (int Group, int Id)> _guardianMods = [];   // Mods HASH16 → map tab group and guardian id
     readonly HashSet<ushort> _blightedMapMods = [];                  // Mods HASH16 of InfectedMap and UberInfectedMap
+    readonly HashSet<ushort> _deliriousMapMods = [];                 // Mods HASH16 of AfflictionMapDeliriumStacks
+    readonly Dictionary<byte, List<(HashSet<uint> Types, int StartX, int Y, int Width)>> _typeAreas = []; // StashType row → runs of cells for a few item types
     readonly Dictionary<byte, int> _corruptInput = [];               // StashType row → CraftingInputCorrupt slot
     readonly Dictionary<uint, int> _oilUse = [];                     // oil HASH32 → BlightCraftingItems.UseType
 
     /// <summary>Whether a map carries the Blighted (InfectedMap) or Blight-ravaged (UberInfectedMap) modifier: the
     /// blight tab's map cells take only these (retail refuses an ordinary map there, 2026-11-24).</summary>
     public bool IsBlightedMap(Item item) => item.Mods.Any(m => _blightedMapMods.Contains(m.Hash));
+
+    /// <summary>Whether a map carries Delirium Orb layers (the AfflictionMapDeliriumStacks enchantment, which Delirium Orbs
+    /// and the Delirium drops add): the delirium tab's map cells take only these.</summary>
+    public bool IsDeliriousMap(Item item) => item.Mods.Any(m => _deliriousMapMods.Contains(m.Hash));
+
+    /// <summary>Whether a tab type's map cells (<see cref="IsMapSlot"/>) take this map: the blight tab's a Blighted or
+    /// Blight-ravaged map, the delirium tab's (DeliriumStashTabLayout DeliriousMapsSlots) a delirious map.</summary>
+    public bool MapRowTakes(byte tabType, Item item) => MapTier(item.TypeHash) is not null
+        && (tabType == Delirium ? IsDeliriousMap(item) : IsBlightedMap(item));
+
+    /// <summary>What a tab type's map cells take, for a refusal.</summary>
+    public static string MapRowItems(byte tabType) =>
+        tabType == Delirium ? "maps with Delirium Orbs applied" : "Blighted and Blight-ravaged maps";
 
     /// <summary>The input cells an oil goes to on Ctrl + click while the anoint cell holds an item, in order: a plain oil
     /// (UseType 0) the CraftingInputs slots, a Tainted Oil (1) the CraftingInputCorrupt slot; none for anything else.</summary>
@@ -103,8 +118,8 @@ public sealed class StashRules
     /// target.</summary>
     public bool IsInputSlot(byte tabType, int x, int y) => y == 0 && _inputSlots.TryGetValue(tabType, out var s) && s.Contains(x);
 
-    /// <summary>Whether cell (x, y) is one of the blight tab's map cells (BlightStashTabLayout BlightedMapSlots, Width 60
-    /// cells from its FirstSlotIndex): a map, where dropped.</summary>
+    /// <summary>Whether cell (x, y) is one of the blight or delirium tab's map cells (BlightStashTabLayout BlightedMapSlots,
+    /// DeliriumStashTabLayout DeliriousMapsSlots: Width 60 cells from its FirstSlotIndex): a map, where dropped.</summary>
     public bool IsMapSlot(byte tabType, int x, int y) => y == 0 && _mapSlots.TryGetValue(tabType, out var s) && s.Contains(x);
 
     /// <summary>Whether cell (x, y) is inside a multi-cell trial grid (MetamorphosisStashTabLayout ItemisedTrial, 12 × 5
@@ -124,6 +139,18 @@ public sealed class StashRules
             for (int x = a.StartX; x < a.StartX + a.Width; x++)
                 yield return ((byte)x, (byte)y);
     }
+
+    /// <summary>The item types a cell of a run of cells takes (FragmentStashTabLayout PrimordialBosses: the Eldritch page's
+    /// 72 cells from slot 510, cells (0..71, 2), for the four Polaric, Incandescent, Writhing and Screaming Invitations),
+    /// or null when (x, y) is in none.</summary>
+    public IReadOnlySet<uint>? AreaTypes(byte tabType, int x, int y) =>
+        _typeAreas.TryGetValue(tabType, out var areas)
+            ? areas.FirstOrDefault(a => y == a.Y && x >= a.StartX && x < a.StartX + a.Width).Types : null;
+
+    /// <summary>The cells of the run of cells that takes <paramref name="itemType"/>, in order; empty when none does.</summary>
+    public IReadOnlyList<(byte X, byte Y)> AreaCells(byte tabType, uint itemType) =>
+        _typeAreas.TryGetValue(tabType, out var areas) && areas.FirstOrDefault(a => a.Types.Contains(itemType)) is { Types: not null } a
+            ? [.. Enumerable.Range(a.StartX, a.Width).Select(x => ((byte)x, (byte)a.Y))] : [];
 
     readonly Dictionary<byte, List<int>> _overflowSlots = [];   // StashType row → spare slots, in screen order
 
@@ -236,6 +263,8 @@ public sealed class StashRules
             if (r.TextOrNull("Id") is not string modId) continue;
             if ((modId == "InfectedMap" || modId.StartsWith("UberInfectedMap", StringComparison.Ordinal)) && r.IntOrNull("HASH16") is int blighted)
                 rules._blightedMapMods.Add((ushort)blighted);
+            if (modId == "AfflictionMapDeliriumStacks" && r.IntOrNull("HASH16") is int delirious)
+                rules._deliriousMapMods.Add((ushort)delirious);
             var match = System.Text.RegularExpressions.Regex.Match(modId, "^Map(Conqueror|Elder)ContainsBoss([1-9])");
             if (!match.Success || !int.TryParse(match.Groups[2].Value, out int guardian)
                 || guardian > AccountStash.SpecialGroups) continue;
@@ -306,13 +335,22 @@ public sealed class StashRules
                     if (id == "CraftingInputCorrupt") rules._corruptInput[tabType] = slot;
                     continue;
                 }
-                if (id == "BlightedMapSlots")
+                if (id is "BlightedMapSlots" or "DeliriousMapsSlots")
                 {
                     var maps = rules._mapSlots.TryGetValue(tabType, out var m) ? m : rules._mapSlots[tabType] = [];
                     for (int i = 0; i < (r.IntOrNull("Width") ?? 1); i++) maps.Add(slot + i);
                     continue;
                 }
                 int width = r.IntOrNull("Width") ?? 1, height = r.IntOrNull("Height") ?? 1;
+                // A run of Width slots for a few item types, each where dropped (the fragment tab's Eldritch page).
+                if (tabType == Fragment && width > 1 && height == 1 && r.Ints("StoredItems").Select(HashOfRow).OfType<uint>().ToHashSet() is { Count: > 0 } areaTypes)
+                {
+                    int perRow = AccountStash.Types[Fragment].Width;
+                    (rules._typeAreas.TryGetValue(tabType, out var areas) ? areas : rules._typeAreas[tabType] = [])
+                        .Add((areaTypes, slot % perRow, slot / perRow, Math.Min(width, perRow - slot % perRow)));
+                    foreach (uint hash in areaTypes) Give(hash, affinity);
+                    continue;
+                }
                 if (tabType == Ultimatum && (width > 1 || height > 1) && r.IntOrNull("StoredItem") is int regionRow && HashOfRow(regionRow) is uint regionItem)
                 {
                     rules._trialAreas[tabType] = (regionItem, slot, width, height);
@@ -325,13 +363,14 @@ public sealed class StashRules
                     continue;
                 }
                 var types = new List<uint>();
-                // Prefer StoredItem over Id: CurrencyStashTabLayout (Eldritch Embers/Ichors) and MetamorphosisStashTabLayout
-                // (rows 0-4) have mismatched Id vs StoredItem, and StoredItem names the item shown in that slot.
+                // Prefer StoredItem(s) over Id: CurrencyStashTabLayout (Eldritch Embers/Ichors), MetamorphosisStashTabLayout
+                // (rows 0-4) and FragmentStashTabLayout (ScarabBeyond2 and 3, slots 238 and 239, crosswise) have mismatched
+                // Id vs StoredItem(s), and StoredItem(s) names the item shown in that slot.
+                foreach (int s in r.Ints("StoredItems")) if (HashOfRow(s) is uint h) types.Add(h);
                 if (r.IntOrNull("StoredItem") is int one && HashOfRow(one) is uint item)
                     types.Add(item);
-                else if (byId.TryGetValue(r.Text("Id") ?? "", out uint own))
+                else if (types.Count == 0 && byId.TryGetValue(r.Text("Id") ?? "", out uint own))
                     types.Add(own);
-                foreach (int s in r.Ints("StoredItems")) if (HashOfRow(s) is uint h) types.Add(h);
                 foreach (uint hash in types)
                 {
                     slots.TryAdd(hash, slot);

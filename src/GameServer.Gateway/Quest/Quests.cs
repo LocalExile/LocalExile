@@ -101,7 +101,7 @@ public static partial class Quests
     /// <summary>The level a character reaches at least when it kills the monster (a1q1: Hillock → 2).</summary>
     public sealed record LevelRule(string Area, string Variety, int Level) : Rule;
     /// <summary>A quest chest the engine creates where its room or tile places it (Chests.dat Id); opening it (once per
-    /// instance) drops the item (BaseItemTypes Id) while the character needs it (<see cref="QuestItems.Drops"/>). A chest
+    /// character in the instance) drops the item (BaseItemTypes Id) while the character needs it (<see cref="QuestItems.Drops"/>). A chest
     /// with a Transitionable (the Strange Device) is untargetable in state 1 until <see cref="OpensWith"/>, then 2, and its
     /// last state once opened.</summary>
     public sealed record ChestRule(string Area, string ChestType, string Item, string? OpensWith = null) : Rule

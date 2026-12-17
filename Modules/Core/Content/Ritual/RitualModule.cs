@@ -39,7 +39,7 @@ public sealed class RitualModule : IModule
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteRituals && _encounter.AllAltarsCompleted(player));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => { _encounter.Leaving(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.Leaving(player));
         GameEvents.AreaQuestFlags.Add(id, _encounter.QuestFlags);
         GameEvents.AreaTick.Add(id, start => !InTown(start) && HideoutCatalog.ByArea(start.Layout.Hash) is null
             ? async (player, seconds) =>

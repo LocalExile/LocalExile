@@ -34,6 +34,7 @@ public static partial class Game
     static readonly uint[] SupportedAreaRules = [Stat.MapNoExiles, Stat.MapNoExperienceGain, Stat.MapPlayerLoseNoExperienceOnDeath];
     static IReadOnlyDictionary<ushort, IReadOnlyDictionary<uint, int>> NativeAreaRules =
         new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
+    static HashSet<ushort> CampaignWithoutVaalDestination = [];
 
     public static int NativeAreaRule(ushort area, uint stat) =>
         NativeAreaRules.TryGetValue(area, out var rules) ? rules.GetValueOrDefault(stat) : 0;
@@ -41,8 +42,12 @@ public static partial class Game
     internal static void LoadMapAreaStats()
     {
         var areaRules = new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
+        var noDestination = new HashSet<ushort>();
         foreach (var area in ClientTables.TableOrEmpty("WorldAreas"))
         {
+            if (area.Int("Act") is >= 1 and <= 10 && !area.Ints("VaalArea").Any()
+                && area.Text("Id") is { } id && LeagueChances.Current.ChanceOf(id, LeagueChances.VaalSideArea).Chance > 0)
+                noDestination.Add((ushort)area.Int("HASH16"));
             var rules = new Dictionary<uint, int>();
             foreach (int row in area.Ints("ModsKeys"))
                 if (Items.Mods.Row(row) is { } mod)
@@ -52,6 +57,7 @@ public static partial class Game
             if (rules.Count > 0) areaRules[(ushort)area.Int("HASH16")] = rules;
         }
         NativeAreaRules = areaRules;
+        CampaignWithoutVaalDestination = noDestination;
 
         var minTiers = new Dictionary<byte, int> { [1] = 1 };
         foreach (var row in ClientTables.TableOrEmpty("AtlasPrimordialBossInfluence"))
@@ -164,6 +170,10 @@ public static partial class Game
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
+        // A shared league chance can roll an entrance even when WorldAreas has no destination.
+        // Cancel that roll in the stats both generators receive so the client sees the same layout.
+        if (request.Map is null && !request.HardMode && CampaignWithoutVaalDestination.Contains(request.Area))
+            stats[Stat.MapSideAreaChancePlusPct] = -100;
         GameHooks.RunAreaStatsComposed(request, stats);
         return stats;
     }

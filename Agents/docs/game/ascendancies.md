@@ -211,6 +211,12 @@ Rules the code cannot tell:
 - Mania (Delirious): each second while affected by Glorious Madness, every nearby enemy gets one stack from each such
   player (cap 15 per monster, 15 s each; the oldest goes first).
   The radius is Slayer's "nearby", as the client names none.
+- Priest of Yaomac (Chaos): the 30% less is a multiplier of its own, so with Shepherd of Souls a use asks for 14% of its souls.
+- Priest of Kopec (Chaos): the damage counts the souls that the very use asks for, after every modifier to that cost.
+  A use that is paid with Rage or needs no souls gets none of it.
+  It is one factor for hits, ailments, damage over time and ground of that use; the minions that a Vaal skill calls do not get it.
+  The doubles of Vaal Double Strike get it. Thrown traps and mines keep the factor of the use that placed them, each for the souls of one use.
+  Totems that use a Vaal skill (Vaal Ancestral Warchief too) do not get it yet.
 - Cryogenesis (Breachlord): added damage becomes Lightning (Intelligence strictly highest) or Cold (Dexterity strictly
   highest), in the stat snapshot and in each hit.
   The weapon's own damage and Elemental Hit's added damage keep their type.

@@ -199,6 +199,9 @@ public static partial class Game
             await SendPlayerMana(player, $"0x01b1 player mana {lastMana} ({(long)lastMana - firstManaBefore:+0;-0})");
             if (!CurrentGameWork) return;
         }
+        for (int i = 0; i < outcomes.Count; i++)
+            if (outcomes[i].Hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)
+                await CastAttackHitSpells(player, outcomes[i].Id, caster, variety, cast.Effects, cast.At);
         if (died || lastLife == 0)
         {
             await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league)");

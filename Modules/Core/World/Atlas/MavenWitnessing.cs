@@ -922,7 +922,9 @@ public static class MavenWitnessing
         if (fight is { IsVoid: true })
         {
             usedHashes.AddRange(fight.WitnessAreaHashes);
-            bosses.AddRange(MapBossFights.Current.CrucibleWitnesses(fight.ItemRow));
+            foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
+                bosses.Add(fight.Id == "Void5" && boss == "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss"
+                    ? "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone" : boss);
             return (bosses, usedHashes);
         }
 
@@ -989,19 +991,28 @@ public static class MavenWitnessing
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
+    internal static async Task ConsumeFearedWitnesses(Player player, MapDevice.OpenMap map)
+    {
+        if (map.Area.Id != MavenHubAreaId || MapBossFights.Current.InvitationOf(map.ItemRow) is not { Id: "Void5" } fight)
+            return;
+        RemoveWitnessedAreas(WorldOf(PlayerOf(player)).AccountData, fight.WitnessAreaHashes);
+        if (fight.ReadyLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(fight.ReadyLeagueFlag))
+            await SetLeagueQuestFlags(player, [fight.ReadyLeagueFlag], on: false);
+    }
+
     static async Task ApplyCrucibleBaseCompletion(Player peer, MapBossFights.Invitation? fight)
     {
         var data = WorldOf(PlayerOf(peer)).AccountData;
         var lqfs = peer.Character.LeagueQuestFlags;
 
         // Clear witnessed areas consumed by this fight.
-        if (fight is { IsVoid: true })
+        if (fight is { IsVoid: true, Id: not "Void5" })
         {
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
             if (fight.ReadyLeagueFlag > 0 && lqfs.Contains(fight.ReadyLeagueFlag))
                 await SetLeagueQuestFlags(peer, [fight.ReadyLeagueFlag], on: false);
         }
-        else
+        else if (fight?.IsVoid != true)
         {
             var atlasWitnessed = WitnessedAreas(data)
                 .Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })
@@ -1081,6 +1092,14 @@ public static class MavenWitnessing
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
+        if (fight?.Id == "Void3" && GameEvents.AllowsLoot(player)
+            && global::Game.RollCortexReward(player, state.AreaLevel, AreaRng(player)) is { } cortex)
+        {
+            var at = player.Layout.Near(dropAt);
+            var ground = new WorldItemObject(at.X, at.Y, cortex.Item);
+            uint id = player.Instance.Ground.Add(ground, player);
+            await global::Game.SendGroundItem(player, id, ground, "The Forgotten drops Cortex", justDropped: true);
+        }
     }
 
     internal static async Task ClaimCrucibleReward(Player player, CrucibleState state)
@@ -1125,8 +1144,8 @@ public static class MavenWitnessing
         }
     }
 
-    static readonly LootConstant CrescentVoid5 = new("maven.crescent_splinters.void5", 8),
-        CrescentVoid = new("maven.crescent_splinters.void_other", 5),
+    static readonly LootConstant CrescentVoid5 = new("maven.crescent_splinters.void5", 6),
+        CrescentVoid = new("maven.crescent_splinters.void_other", 3),
         CrescentAtlas5 = new("maven.crescent_splinters.atlas5", 3),
         CrescentOther = new("maven.crescent_splinters.other", 2);
 
@@ -1134,23 +1153,29 @@ public static class MavenWitnessing
     {
         if (!GameEvents.AllowsLoot(player)) return;
         if (ItemsFor(player).Find(CrescentSplinterId) is not { Supported: true } type) return;
-        ushort baseCount = fight?.Id switch
+        var rng = AreaRng(player);
+        int baseCount = fight?.Id switch
         {
-            "Void5" => (ushort)CrescentVoid5.Value,
-            "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => (ushort)CrescentVoid.Value,
+            "Void5" => (int)CrescentVoid5.Value + rng.Next(2),
+            "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => (int)CrescentVoid.Value + rng.Next(2),
             "Atlas5" => (ushort)CrescentAtlas5.Value,
             _ => (ushort)CrescentOther.Value,
         };
         double iiq = global::Game.MapModsOf(player)?.QuantityFactor ?? 1.0;
         double scaled = baseCount * Math.Max(0.5, iiq) * LeagueFor(player).Rules.ItemDropMultiplier;
-        int whole = (int)Math.Floor(scaled) + (AreaRng(player).NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
-        ushort count = (ushort)Math.Clamp(Math.Max(1, whole), 1, Math.Max(1, (int)type.MaxStack));
+        int whole = (int)Math.Floor(scaled) + (rng.NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
+        int maxStack = Math.Max(1, (int)type.MaxStack);
         var pos = player.Layout.Near(at);
-        var item = ItemCatalog.Create(type) with { StackSize = count };
-        var ground = new WorldItemObject(pos.X, pos.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await global::Game.SendGroundItem(player, id, ground,
-            $"Maven Crucible drops {count}× Crescent Splinter", justDropped: true);
+        var groundItems = new List<(uint Id, WorldItemObject Ground)>();
+        for (int left = Math.Max(1, whole); left > 0; left -= maxStack)
+        {
+            var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(left, maxStack) };
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
+        }
+        foreach (var (id, ground) in groundItems)
+            await global::Game.SendGroundItem(player, id, ground,
+                $"Maven Crucible drops {ground.Item.StackSize}× Crescent Splinter", justDropped: true);
     }
 
     // ---- MavenBoss ("The Maven's Game", Ruleset 112) -----------------------------------------------------------------

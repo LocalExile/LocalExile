@@ -287,6 +287,8 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public MapDevice.Opening? Opening { get; set; } = opening;
     public string Reason { get; set; } = reason;
     public bool ReturnToSource { get; set; }
+    /// <summary>Run only after device activation succeeds and the final map is known.</summary>
+    public List<Func<Player, MapDevice.OpenMap, Task>> OnActivated { get; } = [];
     /// <summary>Module-defined content keys handled by this opening's enabled providers.</summary>
     public HashSet<string> HandledContent { get; } = new(StringComparer.Ordinal);
     /// <summary>Content diagnostics, reported after every provider has checked the opening.</summary>

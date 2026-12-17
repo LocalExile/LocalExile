@@ -573,6 +573,15 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
+    internal Item? EternalStruggleImplicits(Item item, ItemCatalog.BaseType type, bool eaterDominant, Random random)
+    {
+        var eater = EldritchIchorPool(type, eaterDominant ? random.Next(3, 5) : random.Next(1, 3));
+        var exarch = EldritchEmberPool(type, eaterDominant ? random.Next(1, 3) : random.Next(3, 5));
+        if (eater.Count == 0 || exarch.Count == 0) return null;
+        return item with { Mods = [Pick(eater, random).Roll(ModSection.Implicit, random),
+            Pick(exarch, random).Roll(ModSection.Implicit, random), .. item.Mods.Where(m => m.Section != ModSection.Implicit)] };
+    }
+
     /// <summary>Orb of Chance, the magic/rare outcome (the unique one is the Game module's OrbOfChanceUnique): a
     /// modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. — excluding flasks and
     /// tinctures) becomes rare (30%, a local split: 4-6 affixes and a rare name) or magic with the ordinary magic limit
@@ -580,8 +589,9 @@ public sealed class ItemRolls
     /// spending, including missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
+        if (item.Rarity != ItemRarity.Normal || item.Components.Contains("Tincture") || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
+        if (item.Components.Contains("Flask")) return Roll(item, ItemRarity.Magic, random) with { Identified = true };
         return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random) : Roll(item, ItemRarity.Magic, random))
             with { Identified = true };
     }
@@ -631,15 +641,17 @@ public sealed class ItemRolls
 
     bool MirrorTarget(ItemCatalog.BaseType type)
     {
-        if (type.CanBeMirrored || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
+        if (type.CanBeMirrored || type.Class is "Jewel" or "AbyssJewel"
+            || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
         if (!type.Components.Contains("Map") && !type.Components.Contains("MapKey")) return false;
         return _mirrorMapTypes.Contains(type.Hash);
     }
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
-    /// Logbook. The copy keeps the item's properties and socket layout. Socketed items stay in the original.</summary>
+    /// <summary>Mirror of Kalandra: a mirrored copy of an identified non-unique equipment item, jewel (regular, abyss
+    /// or cluster), flask, tier 1-16 map or Expedition Logbook. The copy keeps the item's properties and socket layout.
+    /// Socketed items stay in the original.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
+        item.Identified && item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
             : null;

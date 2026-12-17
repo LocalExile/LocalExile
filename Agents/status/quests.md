@@ -20,7 +20,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `Act1.cs`, `BossFights.cs`, `QuestBarriers` (QuestObjects module), `Rules.AreaModCatalog.cs` (Portals module).
   Docs: [12](../docs/protocol/12-quests.md) §5–6.
 - a1q4 "Breaking Some Eggs" in The Mud Flats (played through live, seed 1): the three Rhoa Nests stand at the captured
-  tile records and each drops its glyph once per instance while the character still needs it.
+  tile records and each drops its glyph once per character in the instance while the character still needs it.
   Picking a glyph up sets `a1q4-KnowsAboutGlyphs` and `a1q4-HaveGlyphN`; coming near the Glyph Wall sets
   `a1q4-SeenGlyphWall`.
   Using the wall with all three glyphs takes them, sets `a1q4-PlacedGlyphs` and plays the wall's transition (0x2bc to

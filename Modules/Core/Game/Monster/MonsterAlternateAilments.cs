@@ -205,7 +205,7 @@ public static partial class Game
         Random random, bool attack, uint source = 0)
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
-        if (threshold <= 0) return added;
+        if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0) return added;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return added;
         bool secrets = critical && attacker(SecretsOfSuffering) != 0
@@ -264,7 +264,7 @@ public static partial class Game
         Func<uint, int> attacker, Func<uint, int> target, uint source = 0)
     {
         var a = AlternateAilmentOf(kind);
-        if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
+        if (attacker(Stat.NeverAnyAilment) != 0 || CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
         int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
         return store.Add((int)kind, now, AlternateSeconds(a, attacker, target), magnitude,
             kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);

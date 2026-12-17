@@ -704,6 +704,7 @@ public sealed partial class PlayerInventories
         {
             if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return false; }
             if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return false; }
+            if (sockets.All(s => s.Gem is not null)) { why = "a filled Resonator cannot be changed"; return false; }
             for (int i = 0; i < sockets.Count; i++)
                 if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
                 { why = "cannot socket identical Fossils into the same Resonator"; return false; }
@@ -827,6 +828,7 @@ public sealed partial class PlayerInventories
         { why = "no gem in that socket"; return false; }
         gem = found;
         var sockets = item.Item.Sockets.ToList();
+        if (sockets[socket].Colour == SocketColour.Delve && sockets.All(s => s.Gem is not null)) { why = "a filled Resonator cannot be changed"; return false; }
         sockets[socket] = sockets[socket] with { Gem = null };
         changed = item with { Item = item.Item with { Sockets = sockets } };
         return true;
@@ -1483,6 +1485,26 @@ public sealed partial class PlayerInventories
     {
         var result = ChangeUnsaved(row, itemId, change);
         if (result is not null) Persist();
+        return result;
+    }
+
+    /// <summary><see cref="Change(byte, uint, Func{Item, Item})"/>; when <paramref name="freshId"/> is true the changed
+    /// item gets a fresh item id in the same cell, so a client that waits for a new id there sees the change.</summary>
+    public InventoryItem? Change(byte row, uint itemId, Func<Item, Item> change, bool freshId)
+    {
+        if (!freshId) return Change(row, itemId, change);
+        InventoryItem result;
+        lock (_lock)
+        {
+            if (_offered.ContainsKey(itemId)) return null;
+            var items = ItemsIn(row);
+            int at = items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            Interlocked.Increment(ref _mutations);
+            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
+            result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
+        }
+        Persist();
         return result;
     }
 
