@@ -413,7 +413,10 @@ public static partial class Game
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
             if (hit.Target.Companion is { } companion)
-                CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
+            {
+                if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now))
+                    GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
+            }
             else if (hit.Target.Observer!.TryGetTarget(out var ally))
                 ally.Hit(hit.Enemy, now);
         }

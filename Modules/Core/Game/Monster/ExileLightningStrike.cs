@@ -12,6 +12,7 @@ public static partial class Game
         var outcome = CommitMonsterHitLocked(player, id, monster, attack, now, here, from, checkRange: true, sequence: sequence);
         if (attack.Effect == ExileLightningStrikeEffect && CurrentGameWork)
             QueueExileLightningStrike(player, id, monster, attack, from, aim ?? here, outcome, sequence);
+        if (outcome is not null) GainStaticEnergy(player, id, monster, attack);
         return outcome;
     }
 
