@@ -835,15 +835,26 @@ public partial class Program
     }
 
     /// <summary>Like <see cref="Send(Player, byte[], string?, Func{bool}?, Func{byte[]?}?, string?)"/> but bypasses an
-    /// active <see cref="SendBatched"/> scope so <paramref name="atGate"/> runs against the real send gate and the
-    /// caller observes actual admission instead of a queued batch placeholder.</summary>
-    public static Task SendImmediate(Player player, byte[] bytes, string? log,
+    /// active <see cref="SendBatched"/> or <see cref="WireBatch"/> scope so <paramref name="atGate"/> runs against the
+    /// real send gate and the caller observes actual admission instead of a queued batch placeholder.</summary>
+    public static async Task SendImmediate(Player player, byte[] bytes, string? log,
         Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
     {
+        var session = player.Connection.Session;
         var saved = CurrentSendBatch.Value;
         CurrentSendBatch.Value = null;
-        try { return Send(player, bytes, log, still, atGate, sync); }
-        finally { CurrentSendBatch.Value = saved; }
+        WireBatch? paused = null;
+        if (CurrentWireBatch.Value is { } wireBatch && wireBatch.IsActiveFor(session.Ciphers, session.Stream))
+        {
+            await wireBatch.PauseAsync().ConfigureAwait(false);
+            paused = wireBatch;
+        }
+        try { await Send(player, bytes, log, still, atGate, sync).ConfigureAwait(false); }
+        finally
+        {
+            CurrentSendBatch.Value = saved;
+            paused?.Resume();
+        }
     }
 
     static async Task SendFramedTalk(Player player, byte[] bytes, string? log,

@@ -620,7 +620,7 @@ public static partial class Game
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
             a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
-        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.BlockDamage, PlayerStatStep.TailCritical], a =>
+        On([PlayerStatStep.Sources, PlayerStatStep.ClassAttributes, PlayerStatStep.OvercapCrit, PlayerStatStep.BlockDamage, PlayerStatStep.TailCritical], a =>
         {
             Action onRuleAilmentsChanged = () => { a(); PresentStats(player); };
             frame.RuleAilmentsChangedHandler = onRuleAilmentsChanged;

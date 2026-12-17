@@ -624,7 +624,10 @@ public static partial class Game
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
             StatConditionsRevision: StatConditions.TableRevision, SourceInputRevision: SourceRevisionClock.Value)
-        { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+        {
+            QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision,
+            HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player), Selection = selection,
+        };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
@@ -2145,9 +2148,10 @@ public static partial class Game
         internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
+        internal AscendancyIdentity? Selection { get; init; }
         public bool Matches(StatSourcesKey o) =>
             WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
-            ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
+            Selection == o.Selection && ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision && SourceInputRevision == o.SourceInputRevision
             && ReferenceEquals(Catalog, o.Catalog)
@@ -2174,6 +2178,7 @@ public static partial class Game
         /// [latency-lookup] line: why a lookup built its result again.</summary>
         public string Difference(StatSourcesKey o) =>
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
+            : Selection != o.Selection ? "ascendancy"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
             : SourceInputRevision != o.SourceInputRevision ? "source providers"

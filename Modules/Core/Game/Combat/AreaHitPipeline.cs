@@ -877,7 +877,8 @@ public static partial class Game
                         uint id = entry.Key;
                         var monster = entry.Value;
                         if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
-                            || monster.OwnerId is not null || monster.WorldHidden) continue;
+                            || monster.OwnerId is not null || monster.WorldHidden
+                            || !MonsterFlight.IsMeleeReachable(monster)) continue;
                         if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
                         var pos = monster.Walk.Position(now);
                         if (!SwingInReach(player, monster, state.From, pos, strikeReach)) continue;
@@ -924,7 +925,8 @@ public static partial class Game
                         uint id = entry.Key;
                         var monster = entry.Value;
                         if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
-                            || monster.OwnerId is not null || monster.WorldHidden) continue;
+                            || monster.OwnerId is not null || monster.WorldHidden
+                            || !MonsterFlight.IsMeleeReachable(monster)) continue;
                         if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
                         var pos = monster.Walk.Position(now);
                         if (!SwingInReach(player, monster, state.From, pos, strikeReach) || !InStrikeArc(pos)) continue;
