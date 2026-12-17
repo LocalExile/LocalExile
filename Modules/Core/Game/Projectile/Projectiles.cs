@@ -1967,6 +1967,8 @@ public static partial class Game
                 }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
+                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is HostileProjectileOffense { HostileVenomGyre: not null } hostileBlade)
+                    CatchHostileVenomGyre(p.Use, hostileBlade);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
                     LandUnearth(corpse, (x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.ParentId == 0

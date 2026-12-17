@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 static partial class Game
 {
     const string BloodOfferingEffect = "BloodOffering";
+    internal const int OfferingBaseRadius = 15;
 
     internal static bool IsOfferingEffect(string? effect) =>
         effect is "FleshOffering" or "BoneOffering" or "SpiritOffering" or BloodOfferingEffect;
@@ -11,7 +12,7 @@ static partial class Game
         || IsOfferingEffect(effect);
 
     internal static int OfferingRadius(Player player, SupportedGem gem) =>
-        SkillRadius(player, 15, gem.Stats, spell: true, gem.Effect);
+        SkillRadius(player, OfferingBaseRadius, gem.Stats, spell: true, gem.Effect);
 
     internal static bool CanTriggerOfferingLocked(Player player, SupportedGem gem, (int X, int Y) aim, uint target, double now)
     {
