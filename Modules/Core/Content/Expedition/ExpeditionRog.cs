@@ -832,6 +832,11 @@ public static class ExpeditionRog
             {
                 EnsureLoaded();
                 if (_anointGraphIds.Length == 0 || mods.ById(ItemAnoints.GrantedPassiveModIds[0]) is null) return false;
+                // Talismans cannot be anointed (client BlightCraftingUIInfo), matching BlightAnointing.IsUniqueOrAmulet.
+                // Also reject any legacy item still carrying a TalismanEnchant so the deal never leaves both enchants.
+                if (IsTalismanAmulet(type) || HasTalismanEnchant(item, mods)) return false;
+                // Unlike Cassia's window, Rog's deal does not require the item to be identified; existing anoint enchant
+                // mods are still read by ItemAnoints.Read, and an older Random Anointment mod is replaced on apply.
                 bool canAnoint = type.Class == "Amulet" || ItemAnoints.HasCanBeAnointed(item, mods);
                 return canAnoint && ItemAnoints.Read(item, mods).Count == 0;
             }
@@ -1255,6 +1260,9 @@ public static class ExpeditionRog
     static Item ApplyRandomAnointment(Item item, ItemCatalog.BaseType type, ModCatalog mods, Random rng)
     {
         EnsureLoaded();
+        // Same class rule as BlightAnointing.IsUniqueOrAmulet (the Blight module is a separate assembly): Talismans
+        // cannot be anointed, and an existing TalismanEnchant is never combined with a granted passive.
+        if (IsTalismanAmulet(type) || HasTalismanEnchant(item, mods)) return item;
         if (_anointGraphIds.Length == 0) return item;
         if (mods.ById(ItemAnoints.GrantedPassiveModIds[0]) is not { } grantedMod) return item;
         ushort graphId = _anointGraphIds[rng.Next(_anointGraphIds.Length)];
@@ -1262,6 +1270,15 @@ public static class ExpeditionRog
         kept.Add(new ItemMod(ModSection.Enchant, grantedMod.Hash, [graphId]));
         return item with { Mods = kept };
     }
+
+    const string TalismanAmuletPrefix = "Metadata/Items/Amulets/Talismans/";
+
+    static bool IsTalismanAmulet(ItemCatalog.BaseType type) =>
+        type.Class == "Amulet" && type.Id.StartsWith(TalismanAmuletPrefix, StringComparison.Ordinal);
+
+    static bool HasTalismanEnchant(Item item, ModCatalog mods) =>
+        item.Mods.Any(m => m.Section == ModSection.Enchant && mods.ByHash(m.Hash) is { } mod
+            && mod.Id.StartsWith("TalismanEnchant", StringComparison.Ordinal));
 
     static Item ApplyRandomInfluence(Item item, ItemCatalog.BaseType type, string args, Random rng)
     {

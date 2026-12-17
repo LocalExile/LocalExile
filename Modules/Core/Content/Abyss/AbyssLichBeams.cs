@@ -24,6 +24,7 @@ public sealed partial class AbyssEncounter
     sealed class LichBeamFight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        public InstanceState? Instance;
         public LichBeamLane[]? Lanes;
         public int Cursor;
         public uint Beam;
@@ -33,12 +34,28 @@ public sealed partial class AbyssEncounter
         public ((int X, int Y) From, (int X, int Y) To)? ActiveLane;
     }
 
+    /// <summary>Removes in-flight beam objects from clients before the module's RuleTables are emptied on unload.</summary>
+    internal static void CleanupLichBeams()
+    {
+        foreach (var (_, fight) in LichBeams.ToArray())
+        {
+            uint beam = fight.Beam;
+            fight.Beam = 0;
+            fight.ActiveLane = null;
+            if (beam == 0 || fight.Instance is not { } instance) continue;
+            foreach (var member in instance.PlayersExcept(0).Where(p => !p.Closed && !p.LeavingArea))
+                _ = SendWorldRemoval(member, beam, "Abyss Lich beam removed on module unload");
+        }
+        LichBeams.Clear();
+    }
+
     internal static async Task AdvanceLichBeams(Player player)
     {
         if (player.Layout.Id != "AbyssLeagueBoss" || !Current(player) || player.Paused || !IsMonsterRunner(player))
             return;
         var area = player.Area;
         var fight = LichBeams.GetValue(area, _ => new());
+        fight.Instance ??= player.Instance;
         if (!fight.Gate.Wait(0)) return;
         try
         {
@@ -51,9 +68,10 @@ public sealed partial class AbyssEncounter
             double now = AreaTime(player);
             if (fight.Beam != 0 && (!Active() || now >= fight.EndAt))
             {
-                await SendWorldRemoval(player, fight.Beam, null);
+                uint beamId = fight.Beam;
                 fight.Beam = 0;
                 fight.ActiveLane = null;
+                foreach (var peer in Peers()) await SendWorldRemoval(peer, beamId, null);
             }
             if (boss is null || !Active()) return;
 
@@ -102,7 +120,16 @@ public sealed partial class AbyssEncounter
 
             Task<uint> EnsureSpire(uint existing, (int X, int Y) at)
             {
-                if (existing != 0 && area.Monsters.ContainsKey(existing)) return Task.FromResult(existing);
+                // Re-create a dead/corpse spire instead of reusing its id (the lane's old totem may be gone after a kill).
+                if (existing != 0 && area.Monsters.TryGetValue(existing, out var current) && !current.Dead && current.Life > 0)
+                    return Task.FromResult(existing);
+                // After a hot reload the lane ids are cleared while the arena's spires persist: adopt the living spire
+                // still standing at this marker instead of spawning a duplicate.
+                double now = AreaTime(player);
+                foreach (var (id, mon) in area.Monsters)
+                    if (!mon.Dead && mon.Life > 0 && mon.NoRewards && mon.DamageImmune && mon.Variety?.Id == Phylactery
+                        && Dist(mon.Walk.Position(now), at) <= 3)
+                        return Task.FromResult(id);
                 return SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
                     log: false, instanceOwned: true, scripted: true, nonBlocking: true, unrisen: false, ownedCurrent: Active,
                     owned: (_, spire) => { spire.NoRewards = true; spire.DamageImmune = true; });

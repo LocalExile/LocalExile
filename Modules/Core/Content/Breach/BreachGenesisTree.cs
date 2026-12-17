@@ -1056,7 +1056,8 @@ public static partial class BreachGenesisTree
 
             if (PickEquipmentBase(catalog, ilvl, stats, jewelEnabled, rng) is not { } baseType) continue;
 
-            // Lucky socket & link rolls on weapons and armour.
+            // Lucky socket & link rolls on weapons and armour. The bonus rolls intentionally ignore the item-level socket
+            // cap (Genesis Tree "X lucky socket number and links rolls"); the initial roll still uses the capped table.
             var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng,
                 ignoreLevelSocketLimit: true);
             byte quality = randomQuality && baseType.Components.Contains("Quality")
@@ -1446,6 +1447,8 @@ public static partial class BreachGenesisTree
             {
                 if (luckySocketRolls > 0)
                 {
+                    // Unique Wombgift lucky wall socket/link rolls stay within the item-level cap (the equipment Wombgift
+                    // path above alone opts into the bonus uncapped rolls).
                     var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
                     if (sockets.Count > 0) item = item with { Sockets = sockets, Links = links };
                 }
@@ -1598,12 +1601,23 @@ public static partial class BreachGenesisTree
             double total = wScarab + wCard + wGem + wRareReward + wFruit + wSpecialMap;
             double roll = rng.NextDouble() * total;
 
-            if (roll < wSpecialMap && AtlasKeystoneMechanics.RollSpecialMap(player, ilvl, rng) is { } special)
+            if (roll < wSpecialMap)
             {
-                results.Add(special);
-                continue;
+                if (AtlasKeystoneMechanics.RollSpecialMap(player, ilvl, rng) is { } special)
+                {
+                    results.Add(special);
+                    continue;
+                }
+                // A failed special-map roll falls through to the remaining pools: redraw over their full weight instead
+                // of subtracting wSpecialMap from the same roll, which would bias toward the lower-index pools.
+                double rest = total - wSpecialMap;
+                if (rest <= 0) continue;
+                roll = rng.NextDouble() * rest;
             }
-            roll = Math.Max(0, roll - wSpecialMap);
+            else
+            {
+                roll -= wSpecialMap;
+            }
 
             if (roll < wFruit && otherFruits)
             {

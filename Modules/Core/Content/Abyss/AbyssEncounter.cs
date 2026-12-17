@@ -99,8 +99,11 @@ public sealed partial class AbyssEncounter
         public bool PlinthUp;
         public bool ChestReady;
         public bool ChestOpened;
-        /// <summary>Kills since the last tick (a kill can come from any client's connection; the tick applies them).</summary>
-        [JsonIgnore] public readonly ConcurrentQueue<HostKill> Kills = new();
+        /// <summary>Kills since the last tick (a kill can come from any client's connection; the tick applies them).
+        /// Kept as the old coordinate queue for compiled mods; this encounter consumes <see cref="HostKills"/>.</summary>
+        [JsonIgnore] public readonly ConcurrentQueue<(int X, int Y)> Kills = new();
+        /// <summary>Host kills with their monster identity and inherited soul (3.29 arm/pit inheritance).</summary>
+        [JsonIgnore] internal readonly ConcurrentQueue<HostKill> HostKills = new();
         public bool Final = true;
         public uint Crystal, DepthEntrance;
         [JsonIgnore] public bool DepthGatePublished;
@@ -418,8 +421,8 @@ public sealed partial class AbyssEncounter
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
                 && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
-            else if (map && !LeagueFor(player).HardMode && final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
-                final.Plan = final.Plan with { Chest = AbyssTables.RollFinalChest(rng, final.Plan.Family, stats.GetValueOrDefault(Stat.MapDisableScarabDrops) > 0) };
+            else if (map && final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
+                final.Plan = final.Plan with { Chest = AbyssTables.RollFinalChest(rng, final.Plan.Family, LeagueFor(player).HardMode) };
         }
         Save(player);
         return AllOf(player).Count == wanted ? null : $"{layout.Id}: placed {AllOf(player).Count}/{wanted} Abyss pits";
@@ -571,7 +574,9 @@ public sealed partial class AbyssEncounter
             double now = AreaTime(player);
             var here = Here(player, now);
             await Reveal(player, state, here);
-            while (state.Kills.TryDequeue(out var host)) OnKill(state, host);
+            while (state.HostKills.TryDequeue(out var host)) OnKill(state, host);
+            // Drain the legacy coordinate queue too so mods reading it see the same per-tick clear as before.
+            while (state.Kills.TryDequeue(out _)) { }
             switch (state.Stage)
             {
                 case Stage.Arms:
@@ -617,7 +622,10 @@ public sealed partial class AbyssEncounter
             : null;
         var host = new HostKill(kill.At, monster.ObjectId, soul);
         foreach (var state in states.Where(s => s.Stage == Stage.Arms))
-            state.Kills.Enqueue(host);
+        {
+            state.Kills.Enqueue(kill.At);
+            state.HostKills.Enqueue(host);
+        }
     }
 
     static void OnKill(State state, HostKill host)
@@ -627,11 +635,16 @@ public sealed partial class AbyssEncounter
         foreach (var arm in state.Arms)
         {
             bool startsArm = arm.StartedAt is null;
-            bool feedsArm = host.Soul is not null && arm.HostSoul is null && !state.ArmMonsters.Contains(host.Id)
-                && arm.Cells.Skip(1).Where((cell, i) => arm.Pieces[i + 1].State < AbyssTables.CrackClosing1)
-                    .Any(cell => Within(origin, cell, AbyssTables.InfluenceDistance));
-            if (!feedsArm && (!startsArm || !Within(origin, arm.Cells, AbyssTables.InfluenceDistance))) continue;
-            if (feedsArm) arm.HostSoul = host.Soul;
+            bool starts = startsArm && Within(origin, arm.Cells, AbyssTables.InfluenceDistance);
+            bool canInherit = host.Soul is not null && arm.HostSoul is null && !state.ArmMonsters.Contains(host.Id);
+            // An already-started arm can still be fed by a host kill near one of its open non-pit pieces.
+            bool feedsArm = canInherit && arm.Cells.Skip(1)
+                .Where((cell, i) => arm.Pieces[i + 1].State < AbyssTables.CrackClosing1)
+                .Any(cell => Within(origin, cell, AbyssTables.InfluenceDistance));
+            if (!feedsArm && !starts) continue;
+            // The host that starts an arm also gives it its soul even when the kill is only within range of cell 0
+            // (the pit-side piece is excluded from the feeding check above).
+            if (canInherit && (feedsArm || starts)) arm.HostSoul = host.Soul;
             if (!startsArm)
             {
                 state.Souls++;
@@ -1322,7 +1335,7 @@ public sealed partial class AbyssEncounter
         double areaQty = mods?.QuantityFactor ?? 1.0;
         double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         bool scarabs = AbyssTables.IsScarabChest(state.Plan.Chest);
-        bool currency = state.Plan.Chest?.EndsWith("Currency", StringComparison.Ordinal) == true;
+        bool currency = AbyssTables.IsCurrencyChest(state.Plan.Chest);
         int quantity = AbyssTables.FinalRow(state.Plan.Chest)?.Quantity ?? state.Plan.Chest switch
         {
             AbyssTables.ScarabChest => AbyssTables.ScarabChestQuantityPct,

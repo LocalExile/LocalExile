@@ -161,8 +161,12 @@ public sealed class BreachHive
         public int WaveSpawned { get; set; }
         /// <summary>When the final wave's kills were made (stragglers go after <see cref="StragglerSeconds"/>).</summary>
         public double FinalKillsMetAt { get; set; }
-        /// <summary>Hiveblood and Wombgifts the run has earned: paid only when Ailith survives every wave (3.29: a failed
-        /// Hive keeps its monsters' loot but grants no Hiveblood or Wombgifts).</summary>
+        /// <summary>Legacy banked Hiveblood from saves/mods created before the 3.29 fixed defence payout: new kills no
+        /// longer add to it (the successful defence pays <see cref="BreachAtlas.DefenceHiveblood"/> instead), but an old
+        /// save's value is still paid on success and forfeited on failure. Kept public for save/mod compatibility.</summary>
+        public int PendingHiveblood { get; set; }
+        /// <summary>Wombgifts the run has earned: paid only when Ailith survives every wave (3.29: a failed Hive keeps
+        /// its monsters' loot but grants no Hiveblood or Wombgifts).</summary>
         public List<string> PendingWombgifts { get; set; } = [];
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -1628,6 +1632,7 @@ public sealed class BreachHive
         if (drop.Player.Instance is not { } instance || Of(instance) is not { Phase: PhaseRunning } hive) return;
         if (!global::Game.MonsterOwnedBy(drop.Player, drop.Monster,
                 id => hive.AllMonsterIds.ContainsKey(id) || (hive.StabiliserId != 0 && id == hive.StabiliserId))) return;
+        AtlasOf(drop.Player, hive).ApplyAstrolabeReward(drop);
         drop.AddPlacing(drops =>
         {
             lock (hive.HeldLoot)
@@ -1767,10 +1772,14 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners}) indirect={hive.IndirectKills}");
     }
 
-    /// <summary>Pays the Wombgifts banked by kills once,
-    /// on the ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
+    /// <summary>Pays legacy banked Hiveblood (if any, from an older save) to every member and the Wombgifts banked by
+    /// kills once on the ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
     internal static async Task PayBankedRewards(Player runner, List<Player> members, HiveState hive, (int X, int Y) at, Random rng, byte level)
     {
+        int legacyBlood = hive.PendingHiveblood;
+        hive.PendingHiveblood = 0;
+        if (legacyBlood > 0)
+            foreach (var member in members) await GiveHiveblood(member, legacyBlood);
         var gifts = hive.PendingWombgifts.ToList();
         hive.PendingWombgifts.Clear();
         foreach (string giftId in gifts)
@@ -1784,6 +1793,9 @@ public sealed class BreachHive
         await ClearFlameWalls(runner, hive.FlameWalls);
         hive.PendingKills.Clear();
         // 3.29: a failed Hive keeps the loot its monsters already dropped, but none of its Hiveblood or Wombgifts.
+        if (hive.PendingHiveblood > 0)
+            Console.WriteLine($"[breach] Hive failed: {hive.PendingHiveblood} legacy banked Hiveblood forfeited");
+        hive.PendingHiveblood = 0;
         if (hive.PendingWombgifts.Count > 0)
             Console.WriteLine($"[breach] Hive failed: {hive.PendingWombgifts.Count} Wombgift(s) forfeited");
         hive.PendingWombgifts.Clear();

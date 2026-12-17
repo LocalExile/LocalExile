@@ -147,7 +147,10 @@ public sealed class BreachFortress
         /// <summary>Kills and spawns of the current wave (see <see cref="BreachHive.HiveState.WaveKills"/>).</summary>
         public int WaveKills { get; set; }
         public int WaveSpawned { get; set; }
-        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).</summary>
+        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).
+        /// The Fortress keeps banking per-kill Hiveblood on top of its completion reward (unlike the Hive's fixed
+        /// <see cref="BreachAtlas.DefenceHiveblood"/> payout, whose <see cref="BreachHive.HiveState.PendingHiveblood"/>
+        /// is now legacy-only).</summary>
         public int PendingHiveblood { get; set; }
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -1340,7 +1343,7 @@ public sealed class BreachFortress
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            isLarge: chest.Bonus, isCoffer: true);
+            isLarge: chest.Bonus, isFortress: true);
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));
@@ -1405,6 +1408,7 @@ public sealed class BreachFortress
         }
         if (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending) return;
         if (!owned) return;
+        AtlasOf(drop.Player, state).ApplyAstrolabeReward(drop);
         drop.AddPlacing(drops =>
         {
             lock (state.HeldLoot)

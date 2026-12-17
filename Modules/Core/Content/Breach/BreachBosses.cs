@@ -330,6 +330,9 @@ public sealed class BreachBosses
             DescensionAltarId = instance.World.TakeObjectId(),
         };
 
+        // The Coffers follow the native Breachlord tower boss_corridor topology (boss_corridor_01..04.arm,
+        // BreachTowerBoss_01); sampled generated room_points do not always list those corridor rooms, so this may place
+        // fewer (or no) coffers there, but when the rooms exist each contributes one corridor coffer.
         foreach (var room in (level?.Records ?? []).SelectMany(record => record.Rooms).Distinct())
         {
             if (!room.Room.Path.Contains("/breachtower/rooms/boss_corridor_", StringComparison.OrdinalIgnoreCase)) continue;
@@ -687,7 +690,7 @@ public sealed class BreachBosses
 
                 await ShowChestOpened(player, coffer.Id, coffer.X, coffer.Y, coffer.Rotation, coffer.Model);
                 var placed = await PlaceBreachChestRewards(player, cell, state.Level, BreachAtlas.From(player),
-                    AreaRng(player), isCoffer: true);
+                    AreaRng(player), isFortress: true);
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));
