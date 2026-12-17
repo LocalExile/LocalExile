@@ -591,7 +591,12 @@ public static partial class Game
     {
         double range = get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
             : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
-        profile = profile with { Range = range, ReturnOvershoot = range, ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id) };
+        profile = profile with
+        {
+            Range = range,
+            ReturnOvershoot = profile.Lobbed || profile.ReturnOvershoot == 0 ? 0 : range,
+            ContactCells = SkillsFor(player).ProjectileContactCells(profile.Id)
+        };
         if (profile.ReturnChancePercent is > 0 and < 100)
             profile = profile with { ReturnRolls = ReturnRolls(sequence, profile.Count, player.Id, repeatsLeft) };
         // Keep a release recipe's explicit spiral angles after applying client range, contact and return rules.

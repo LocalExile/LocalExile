@@ -53,7 +53,7 @@ public static partial class Game
             CannotChain = true,
             CannotSplit = true,
             CannotFork = true,
-            CannotReturn = effect != "EyeOfWinter" || child.CannotReturn,
+            CannotReturn = child.CannotReturn,
             Returns = child.Returns,
             ReturnChancePercent = child.ReturnChancePercent,
             ReturnSpeedMultiplier = child.ReturnSpeedMultiplier,
