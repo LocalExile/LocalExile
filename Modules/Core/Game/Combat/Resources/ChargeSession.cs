@@ -520,6 +520,11 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         limits[(int)gain.Type] = l;
         // A named duration times only this gain; the cached limits keep the character's own duration.
         var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
+        if (timed.DurationMs <= 0)
+        {
+            log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges last 0 s");
+            return;
+        }
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges

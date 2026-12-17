@@ -98,7 +98,8 @@ public abstract record ChargeEvent : CombatEvent
         internal bool Shared { get; init; }
         internal bool ToMaximum { get; init; }
         /// <summary>A grant that names its own duration ("for 15 seconds"): the type's charges last that long from now
-        /// instead of the character's charge duration.</summary>
+        /// instead of the character's charge duration. Null: the character's duration. Zero or less: no charge is
+        /// gained.</summary>
         public int? DurationMs { get; init; }
     }
 
@@ -304,7 +305,8 @@ public static class ChargeGains
         switch (e)
         {
             case ChargeEvent.Grant g:
-                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why, g.ToMaximum) { Shared = g.Shared, DurationMs = g.DurationMs });
+                if (g.Count > 0 && g.DurationMs is null or > 0)
+                    gains.Add(new(g.Type, g.Count, g.Why, g.ToMaximum) { Shared = g.Shared, DurationMs = g.DurationMs });
                 return;
             case ChargeEvent.Set:
                 return;
