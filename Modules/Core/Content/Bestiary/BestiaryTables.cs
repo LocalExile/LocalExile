@@ -240,6 +240,7 @@ public static partial class BestiaryTables
         if (stats?.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0)
             pool = [.. pool.Select(entry => (entry.Row, 1))];
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
-        return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);
+        return reds.Count + yellow == 0 && stats?.GetValueOrDefault(Stat.MapAdditionalRedBeasts) is not > 0
+            ? null : new(mission, reds, yellow, pool);
     }
 }

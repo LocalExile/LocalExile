@@ -1157,7 +1157,7 @@ public static partial class Game
                 Publish(placed.Mine ? Stat.SkillIsMined : Stat.SkillIsTrapped, 1);
                 Publish(placed.Mine ? Stat.NumberOfMinesToPlace : Stat.NumberOfTrapsToThrow,
                     PlacedSkillCount(player, supported, placed.Mine));
-                int frenzy = ChargesOf(player).Effective(ChargeType.Frenzy);
+                int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
                 // Read the same additive inputs as placement, before final cast speed is projected into the skill stats.
                 int ThrowStat(uint key) => GolemStat(supported.Stats, key) + GolemStat(playerStats, key);
                 int throwSpeed = PlacedThrowIncrease(ThrowStat, placed.Mine, frenzy, PlacedWeaponThrowSpeed(player, ThrowStat, placed.Mine));

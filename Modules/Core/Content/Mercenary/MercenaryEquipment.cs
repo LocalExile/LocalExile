@@ -830,7 +830,7 @@ public static class MercenaryEquipment
             equipment = equipment.Where((slot, index) => index == exclusive
                 || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
         var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
-        var rings = ConditionalRings(equipment);
+        var rings = ConditionalRings(equipment, mods: Program.Items.Mods);
         var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
         var conditions = new Dictionary<string, bool>
         {

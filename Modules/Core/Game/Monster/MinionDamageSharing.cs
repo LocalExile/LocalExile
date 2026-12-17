@@ -21,6 +21,22 @@ public static partial class Game
         return gem.RequirementsMet ? Math.Max(0, 1 + GolemStat(gem.Stats, key) / 100d) : 1;
     }
 
+    static int SpectresTakeOwnerHitLocked(Player player, int damage, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int percent = Math.Clamp(GolemStat(stats, Stat.DamageRemovedFromSpectresBeforeLifeOrEsPct), 0, 100);
+        int share = (int)((long)damage * percent / 100);
+        if (share <= 0) return 0;
+        var spectres = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre"
+            && g.Monster.SummonerId is null && GolemCurrent(player, g) && LivingSummonAt(player, g, now) && !g.Monster.Dead
+            && g.Monster.Life > 0 && !GolemIgnoresDots(g)
+            && g.Monster.Effects[Stat.BaseCannotBeDamaged] == 0).OrderBy(g => g.Id).ToArray();
+        int diverted = 0;
+        for (int i = 0; i < spectres.Length; i++)
+            diverted += TakeMinionLifeLocked(player, spectres[i], share / spectres.Length
+                + (i < share % spectres.Length ? 1 : 0), now);
+        return diverted;
+    }
+
     static int MinionsTakeOwnerHitLocked(Player player, int damage, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (damage <= 0 || (player.Minions.All.Count == 0 && player.Companion is null)) return 0;
@@ -39,17 +55,6 @@ public static partial class Game
                 var gem = SupportedSkill(player, companion.Source);
                 if (gem.RequirementsMet) companionPct = Math.Clamp(GolemStat(gem.Stats, companionShare), 0, 100);
             }
-            int spectrePct = Math.Clamp(GolemStat(stats, Stat.DamageRemovedFromSpectresBeforeLifeOrEsPct), 0, 100);
-            if (spectrePct > 0)
-            {
-                var spectres = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "Spectre"
-                    && g.Monster.SummonerId is null && LivingSummonAt(player, g, now) && Eligible(g)).OrderBy(g => g.Id).ToArray();
-                int share = (int)((long)damage * spectrePct / 100);
-                for (int i = 0; i < spectres.Length; i++)
-                    diverted += TakeMinionLifeLocked(player, spectres[i], share / spectres.Length
-                        + (i < share % spectres.Length ? 1 : 0), now);
-            }
-
             int voidSpawnPct = GolemStat(stats, Stat.DamageRemovedFromVoidSpawnsBeforeLifeOrEsPerVoidSpawnsPct);
             if (voidSpawnPct > 0)
             {

@@ -855,7 +855,9 @@ public sealed class MonsterElementalAilments
     static double SkillFactor(Func<uint, int> attacker, uint stat) => Math.Max(0, 1 + attacker(stat) / 100d);
 
     static double HitEffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
-        EffectModifier(kind, attacker, target) * SkillFactor(attacker, Stat.ActiveSkillNonDamagingAilmentEffectPlusPctFinal)
+        EffectModifier(kind, attacker, target)
+        * ChargeEffects.NonDamagingAilmentEffect(attacker)
+            * SkillFactor(attacker, Stat.ActiveSkillNonDamagingAilmentEffectPlusPctFinal)
             * SkillFactor(attacker, kind == Kind.Chill ? Stat.ActiveSkillChillEffectPlusPctFinal : Stat.ActiveSkillShockEffectPlusPctFinal);
 
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target)

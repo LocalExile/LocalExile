@@ -60,7 +60,10 @@ public static partial class Game
         var state = SpiritCharges.GetOrCreateValue(player);
         if (state.Held > 0 && at >= state.Until) ChangeSpiritCharges(player, state, 0, at, stats);
         int held = state.Held;
-        state.Until = at + SpiritChargeSeconds;
+        long increased = (long)stats.GetValueOrDefault(Stat.ChargeDurationPlusPct)
+            + stats.GetValueOrDefault(Stat.BaseChargeDurationPlusPct);
+        double duration = SpiritChargeSeconds * Math.Max(0, 1 + increased / 100d);
+        state.Until = at + duration;
         ChangeSpiritCharges(player, state, Math.Min(cap, held + count), at);
     }
 

@@ -5,6 +5,19 @@ public static partial class Game
         : ActorScale.Saturate((long)repeat * get(SkillArea.IncreasedPerRepeat)
             + (finalRepeat ? get(Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct) : 0));
 
+    static IReadOnlyDictionary<uint, int> WithRepeatSpellArea(Player player, ushort skill, int effect,
+        IReadOnlyDictionary<uint, int> own, int repeat)
+    {
+        if (repeat <= 0) return own;
+        int Get(uint stat) => ActorScale.Saturate((long)own.GetValueOrDefault(stat)
+            + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? PlayerStat(player, stat) : 0));
+        int area = RepeatSpellAreaIncrease(Get, repeat, repeat == SpellRepeats(player, skill, effect));
+        return area == 0 ? own : new Dictionary<uint, int>(own)
+        {
+            [SkillArea.BaseIncreased] = ActorScale.Saturate((long)own.GetValueOrDefault(SkillArea.BaseIncreased) + area),
+        };
+    }
+
     // The player's final stats for a skill's area (SkillArea): the panel total skill_area_of_effect_+% already holds the
     // base_skill_area_of_effect_+% of passives, items, /god and /set_aoe (PanelStats), so the base form is left out
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased

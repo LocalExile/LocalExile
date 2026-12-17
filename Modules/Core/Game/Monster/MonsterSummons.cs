@@ -24,6 +24,7 @@ public static partial class Game
         SkillCatalog.MonsterSummonInfo summon)
     {
         child.SummonerId = id;
+        child.CombatParticipants = parent.CombatParticipants;
         child.NoRewards = summon.NoRewards;
         bool totemFollowsParent = child.Variety?.Row == 2634 && parent.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true
             || summon.Effect >= 0 && parent.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0;

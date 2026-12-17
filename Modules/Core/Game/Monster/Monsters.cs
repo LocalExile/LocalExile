@@ -4606,7 +4606,7 @@ public static partial class Game
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
             && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster);
-        if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+        if (!monster.CanFight(peer) || !InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
             aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers));
@@ -5151,7 +5151,7 @@ public static partial class Game
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence = MonsterActionSequence)
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
-        if (!CurrentGameWork) return null;
+        if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
         bool projectile = a.Projectile is not null;
@@ -5495,9 +5495,6 @@ public static partial class Game
             if (player.PlayerLife > 0 && !m.Dead && StatOf(Stat.BlockCausesMonsterFleePct) is > 0 and var chance)
                 TryFleeFromHitLocked(player, m, player.Walk.Position(now), chance, now);
         }
-        // A blocked hit recoups the share it deals (ailmentTaken holds it).
-        var recoup = ailmentTaken.Select((_, r) =>
-            new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
         if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
@@ -5508,7 +5505,7 @@ public static partial class Game
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
-            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
+            out var report, lifeAndShieldRecoup: true, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
@@ -5664,6 +5661,7 @@ public static partial class Game
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;
+        bool stunningHit = false;
         bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0
             || !blocked && damage > 0 && GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.BaseChanceToStunPct], 100, player.IncomingHitRandom);
         int stunDamage = blocked ? unblockedDamage : damage;
@@ -5696,13 +5694,13 @@ public static partial class Game
                 HitRecently = hitRecently,
             };
             recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats,
-                a.StunDurationIncrease + m.Effects[Stat.BaseStunDurationPlusPct]);
+                a.StunDurationIncrease + m.Effects[Stat.BaseStunDurationPlusPct], out stunningHit);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
                 + $"alive={player.PlayerLife > 0}, damage={stunDamage}, types={string.Join(',', a.Damage.Components.Select(c => c.Type))}");
         // Unfaltering: recovers life only from actual stunning hits, never from block recovery or while stun-immune.
-        if (!blocked && recovery is not null && StatOf(Stat.DamageTakenPctRecoveredAsLifeFromStunningHits) is > 0 and var recoverPct
+        if (!blocked && stunningHit && StatOf(Stat.DamageTakenPctRecoveredAsLifeFromStunningHits) is > 0 and var recoverPct
             && !LifeRecovery.NonLeechBlocked(StatOf))
         {
             double carry = 0;
@@ -5791,8 +5789,10 @@ public static partial class Game
     }
 
     static PlayerRecoveryIntent? CommitIncomingPlayerHitRecoveryLocked(Player player, int stunDamage, double now,
-        uint attacker, PlayerHitRecovery.HitContext hit, IReadOnlyDictionary<uint, int> stats, double stunDurationIncrease)
+        uint attacker, PlayerHitRecovery.HitContext hit, IReadOnlyDictionary<uint, int> stats, double stunDurationIncrease,
+        out bool stunningHit)
     {
+        stunningHit = false;
         if ((stunDamage <= 0 && !hit.AlwaysStun) || RetaliationPreventsStun(player, now) || KiaraImmunityAt(player, now)) return null;
         int Get(uint key) => stats.GetValueOrDefault(key);
         void Trace(string reason)
@@ -5812,7 +5812,8 @@ public static partial class Game
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
         if (HasOccultistEnergyShieldStunImmunity(stats, hit.HasCurrentEnergyShield)) return null;
-        double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
+        double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit,
+            applyEnergyShieldAvoidance: false);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
@@ -5821,9 +5822,15 @@ public static partial class Game
             ? PlayerHitRecovery.BlockDuration(Get, PlayerActionFactor(player))
             : PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee: hit.Melee,
                 stunDurationIncrease: stunDurationIncrease);
-        if (seconds <= 0 || AreaRng(player).NextDouble() * 100 >= chance
-            || player.Closed || player.PlayerLife == 0)
+        double roll = seconds > 0 ? AreaRng(player).NextDouble() * 100 : 100;
+        double recoveryChance = hit.HasCurrentEnergyShield ? chance * .5 : chance;
+        if (seconds <= 0 || roll >= chance || player.Closed || player.PlayerLife == 0)
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
+        if (roll >= recoveryChance)
+        {
+            stunningHit = !hit.Blocked;
+            return null;
+        }
         if (!player.HitRecovery.Begin(now, seconds))
         {
             if (hit.Blocked)
@@ -5835,6 +5842,7 @@ public static partial class Game
             Trace("not accepted (already recovering)");
             return null;
         }
+        stunningHit = !hit.Blocked;
         Trace($"accepted ({(hit.Blocked ? "block recovery, " : "")}{seconds:0.###} s)");
         player.LastStunnedOrBlockedStunAt = now;
         bool stunnedNearby = false;

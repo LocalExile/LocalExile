@@ -167,7 +167,10 @@ public sealed class MonsterPlacedObjects
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false)
+    {
+        public IReadOnlySet<string>? CombatParticipants { get; init; }
+    }
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -482,6 +485,10 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public IReadOnlySet<string>? CombatParticipants { get; set; }
+
+    public bool CanFight(Player player) =>
+        CombatParticipants?.Contains(Program.CharacterName(player)) != false;
     /// <summary>What the players are shown of it changed: a timed debuff, a quest threshold reached. Set by whoever spawns
     /// it.</summary>
     public Action? PresentationChanged;
@@ -571,6 +578,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
     /// <summary>Restore this actor before area entry hooks, even outside the population reveal radius.</summary>

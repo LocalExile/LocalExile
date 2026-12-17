@@ -174,7 +174,7 @@ public static partial class Game
                 // A spent trap draws its ground, which outlives its owner (Game.HostileGrounds).
                 // With nobody in the area to take it, a trap at its end only leaves.
                 var timeoutTarget = now >= trap.Until && !trap.Spent && owner && !removeOnDeath && MonsterTrapExplodesOnTimeout(player, trap)
-                    ? entrants.MinBy(peer => Dist(peer.Walk.Position(now), trap.At)) : null;
+                    ? entrants.Where(peer => trap.Monster.CanFight(peer)).MinBy(peer => Dist(peer.Walk.Position(now), trap.At)) : null;
                 if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until && timeoutTarget is null)
                 {
                     placed.Traps.Remove(trap.Id);
@@ -205,12 +205,14 @@ public static partial class Game
                     continue;
                 }
                 var target = timeoutTarget
-                    ?? entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
+                    ?? entrants.FirstOrDefault(peer => trap.Monster.CanFight(peer)
+                        && Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
                 GolemState.Golem? minion = null;
                 ActiveCompanion? companion = null;
                 if (target is null)
                     foreach (var peer in entrants)
                     {
+                        if (!trap.Monster.CanFight(peer)) continue;
                         minion = peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values)
                             .Concat(peer.Summons.Fighters.Values).FirstOrDefault(g => !g.Monster.Dead && g.Monster.Life > 0
                                 && Dist(g.Monster.Walk.Position(now), trap.At) <= trap.TriggerRadius);

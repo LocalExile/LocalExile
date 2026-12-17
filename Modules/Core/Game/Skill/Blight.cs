@@ -156,7 +156,6 @@ public static partial class Game
 
         double dps = BlightDamage(Own, caster, seconds, pact
             * FocusedChannelMore(elapsed, Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct)));
-        var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
 
@@ -165,6 +164,10 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
+            int surgeMore = Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            if (surgeMore != 0 && ArcaneSurgeActive(player, now))
+                dps *= Math.Max(0, 1 + surgeMore / 100d);
+            var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
             var origin = player.Walk.Position(now);
             var direction = channel.DirectionFrom(origin);
             foreach (var (id, monster) in player.Area.MonstersNear(origin, radius))

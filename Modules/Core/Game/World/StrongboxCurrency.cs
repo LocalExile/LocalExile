@@ -198,7 +198,7 @@ public static partial class MapStrongboxes
                     return (box with
                     {
                         Unique = unique.Id, Rarity = 3,
-                        Mods = Kept(unique.ModRows.Select(r => catalog.Row(r)?.Roll(ModSection.Explicit, rng)).OfType<ItemMod>()),
+                        Mods = Kept(StrongboxMods.RollUnique(catalog, unique.ModRows, stat, rng)),
                     }, null);
                 }
                 if (rng.Next(100) < 30) return With(2, StrongboxMods.Roll(catalog, type, 2, level, stat, rng));

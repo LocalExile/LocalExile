@@ -134,8 +134,8 @@ public static partial class Game
         readonly HashSet<uint> endingTornadoes = [];
 
         internal void ReleaseTornado(int effect, int level, SupportedGem source, DamageType? element,
-            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit) =>
-            ReleaseTornado(Player.Id, effect, level, source.Stats, CharacterPlayerStats(Player), element, from, aim, current, hit);
+            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit, IReadOnlyDictionary<uint, int>? areaStats = null) =>
+            ReleaseTornado(Player.Id, effect, level, areaStats ?? source.Stats, CharacterPlayerStats(Player), element, from, aim, current, hit);
 
         public void ReleaseTornado(uint ownerId, int effect, int level, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, DamageType? element, (int X, int Y) from, (int X, int Y) aim,

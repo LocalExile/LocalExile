@@ -229,7 +229,14 @@ public static partial class Game
         using var intensity = use.Intensity is { } cast ? new IntensityScope(cast) : null;
         using var distiller = use.Distiller is { } distillerCast ? new MasterDistillerScope(distillerCast) : null;
         var source = SupportedSkill(player, marker.Skill);
-        int radius = SkillRadius(player, source.Stats, spell: true, gem.Effect);
+        var stats = source.Stats;
+        int RepeatAreaStat(uint stat) => ActorScale.Saturate((long)stats.GetValueOrDefault(stat)
+            + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? PlayerStat(player, stat) : 0));
+        int repeatArea = RepeatSpellAreaIncrease(RepeatAreaStat, marker.Repeat,
+            marker.Repeat == SpellRepeats(player, marker.Skill, gem.Effect));
+        int radius = SkillRadius(player, repeatArea == 0 ? stats : new Dictionary<uint, int>(stats)
+            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)stats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) },
+            spell: true, gem.Effect);
         var (_, impact, _) = StormCallArt(player, gem.Gem);
         if (impact is not null)
         {
@@ -257,7 +264,8 @@ public static partial class Game
             using (ProjectileMutation(player))
                 if (Current() && use.Sacrifice.Current && SameTriggerSource(source, SupportedSkill(player, marker.Skill)))
                     ProjectilesFor(player).PlaceStormCallBlood(marker.At, radius, source.Stats,
-                        CharacterPlayerStats(player), use.DamageMore * use.DotMore);
+                        CharacterPlayerStats(player), use.DamageMore * use.DotMore
+                            * GreaterEchoHitMore(marker.Repeat, source.Stats.GetValueOrDefault));
         }
     }
 

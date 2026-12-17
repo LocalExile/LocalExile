@@ -55,7 +55,7 @@ public static partial class Game
         bool fromWarcry = false, IReadOnlyDictionary<uint, int>? tauntStats = null)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
-            || target.Effects[Stat.CannotBeTaunted] != 0) return false;
+            || !target.CanFight(player) || target.Effects[Stat.CannotBeTaunted] != 0) return false;
         if (target.TauntingPlayerId is uint previous && previous != player.Id)
         {
             if (target.TauntedUntil > now && TauntingPlayer(player, previous) is not null) return false;

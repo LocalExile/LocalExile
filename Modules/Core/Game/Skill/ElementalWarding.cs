@@ -123,14 +123,13 @@ public static partial class Game
         int minPhys = gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamage);
         int maxPhys = gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamage);
         int convertPct = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.ElementalStrikePhysicalDamagePctToConvert), 0, 100);
-        double convMin = minPhys * convertPct / 100d, convMax = maxPhys * convertPct / 100d;
-        var basePacket = DamagePacket.Of(chosenElement, convMin, convMax);
-        if (convertPct < 100)
-            basePacket = basePacket.Add(DamageType.Physical, new(minPhys - convMin, maxPhys - convMax));
-
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
-        var conversion = DamageStats.Conversion(combined, Stats, attack: null);
+        double addedEffectiveness = AddedEffectiveness(player, gem.Effect, gem.Level);
+        var basePacket = DamageStats.RawAdded(DamagePacket.Of(DamageType.Physical, minPhys, maxPhys),
+            Get, spell: true, addedEffectiveness);
+        var conversion = DamageStats.Conversion(combined, Stats, attack: null)
+            .AddSkill(DamageType.Physical, chosenElement, convertPct);
         var modifiers = gem.Supports.SelectMany(s => s.Stats)
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
             .Select(s => (s.Key, s.Value)).ToList();
@@ -140,6 +139,11 @@ public static partial class Game
 
         if (!packet.IsZero)
         {
+            var context = new AilmentPanelStats.Context("spell", Spell: true);
+            var ignite = WithIgniteSpread(
+                IgniteWithTargetCondition(AilmentPanelStats.Ignite(context, basePacket, conversion, Get, 0),
+                    context, basePacket, conversion, Get, Get, 0, player: player),
+                playerStats, gem.Stats, spell: true, "spell");
             string projectile = chosenElement switch
             {
                 DamageType.Fire => "Metadata/Projectiles/CurseNovaFirePlayer",
@@ -167,6 +171,8 @@ public static partial class Game
                     Effect = gem.Effect,
                     Level = gem.Level,
                     SkillStats = gem.Stats,
+                    Ignite = ignite,
+                    Leech = HitLeechSources(playerStats, attack: false, gem.Stats),
                     CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
                     Penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats),
                     ResistanceMods = HitResistMods(playerStats, gem.Stats),

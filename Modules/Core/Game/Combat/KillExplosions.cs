@@ -416,7 +416,8 @@ public static partial class Game
             if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: hitOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, rng, playerKill: hitOwned,
+                skillStats: hitOwned ? source?.Skill : null);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }

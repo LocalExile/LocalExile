@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -29,7 +29,7 @@ public sealed partial class MercenaryModule
     public sealed record WarrantBlueprint(int ClassRow, int BuildRow, byte Level, uint FirstNameHash32, uint SecondNameHash32,
         ushort FlavourHash16, List<MercenaryTables.RolledSkill> Skills);
 
-    static readonly ConcurrentDictionary<string, WarrantBlueprint> PendingWarrants = new(StringComparer.OrdinalIgnoreCase);
+    const string WarrantContentKey = "mercenary.warrant";
 
     static bool AcceptsMapDeviceItem(Player? player, uint typeHash, string itemClass) =>
         MercenaryTables.WarrantTypeHash != 0 && typeHash == MercenaryTables.WarrantTypeHash;
@@ -63,8 +63,9 @@ public sealed partial class MercenaryModule
             rec.FirstNameHash32, rec.SecondNameHash32, rec.FlavourHash16, skills);
     }
 
-    static WarrantBlueprint? ConsumePendingWarrant(Player player) =>
-        PendingWarrants.TryRemove(CharacterName(player), out var bp) ? bp : null;
+    static WarrantBlueprint? MapWarrant(MapDevice.Run? map) =>
+        map?.ContentData?.GetValueOrDefault(WarrantContentKey) is { } json
+            ? JsonSerializer.Deserialize<WarrantBlueprint>(json, CharacterSaves.Opts) : null;
 
     public static void Opening(MapOpening request)
     {
@@ -72,13 +73,14 @@ public sealed partial class MercenaryModule
             && MercenaryTables.EncounterRulesRow is not null && MercenaryTables.Eligible().Count > 0 && MercenaryTables.Eligible(true).Count > 0)
         {
             request.HandledContent.Add("Mercenaries");
-            foreach (var item in ItemsOf(request.Player).Items(PlayerInventories.MapDevice))
+            foreach (var slot in request.Slots)
             {
-                if (TryParseWarrant(item.Item) is { } bp)
-                {
-                    PendingWarrants[CharacterName(request.Player)] = bp;
-                    break;
-                }
+                if (slot.SourceItem is not { } item || TryParseWarrant(item) is not { } bp) continue;
+                var content = opening.ContentData is null ? new Dictionary<string, string>(StringComparer.Ordinal)
+                    : new Dictionary<string, string>(opening.ContentData, StringComparer.Ordinal);
+                content[WarrantContentKey] = JsonSerializer.Serialize(bp, CharacterSaves.Opts);
+                request.Opening = opening with { ContentData = content };
+                break;
             }
         }
     }
@@ -254,6 +256,10 @@ public sealed partial class MercenaryModule
             $"0x02bc mercenary 0x{id:x} restore rolled skills ({actorSkills.Count} skills)");
     }
 
+    static int GearRewardCount(int available, IReadOnlyDictionary<uint, int> stats, Random rng) =>
+        rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? available
+            : Math.Min(available, 1 + Math.Max(0, stats.GetValueOrDefault(Stat.MapMercenaryDropAdditionalItems)));
+
     void WildKilled(KillContext kill)
     {
         var player = kill.Player;
@@ -271,8 +277,7 @@ public sealed partial class MercenaryModule
         var stats = MercenaryEquipment.MapStatsOf(player);
         var rng = AreaRng(player);
         var pool = wild.Equipment.ToList();
-        int count = rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? pool.Count
-            : Math.Min(pool.Count, 1 + Math.Max(0, stats.GetValueOrDefault(Stat.MapMercenaryDropAdditionalItems)));
+        int count = GearRewardCount(pool.Count, stats, rng);
         var won = new List<Item>();
         for (int i = 0; i < count; i++)
         {

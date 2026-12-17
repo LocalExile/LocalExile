@@ -300,14 +300,16 @@ public sealed record BreachAtlas
         // (poedb's level-68 Vruun, 919,686, is 6,127 x 6.6 x 7.98 x 2.85 with nothing more); BreachBossLifeScalingPerLevel
         // (x11.44 at 83) is the Breachlords' in their domains, and on top it gave a T16 Vruun ~400 million life.
         int lifeScale = isBoss ? 0 : BreachTables.LifeScale(level);
-        int extraLife = lifeScale + MonstersLifePct + brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct + (enraged ? 35 : 0);
-        int extraDmg = MonstersDamagePct + brokenSpawners * (HiveMonstersToughnessPerBrokenSpawnerPct / 2) + (enraged ? 25 : 0);
+        int extraLife = lifeScale + MonstersLifePct + (enraged ? 35 : 0);
+        int extraDmg = MonstersDamagePct + (enraged ? 25 : 0);
+        int toughness = brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct;
         int extraSpeed = Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened + (enraged ? 20 : 0);
-        if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0) return null;
+        if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0 && toughness == 0) return null;
         var dict = new Dictionary<uint, int>();
         if (extraLife != 0) dict[MonsterModCatalog.EncounterLifeStat] = extraLife;
         if (extraDmg != 0) dict[Stat.DamagePlusPct] = extraDmg;
         if (extraSpeed != 0) dict[Stat.AttackAndCastSpeedPlusPct] = extraSpeed;
+        if (toughness != 0) dict[Stat.MonsterDifficultyTankinessPlusPct] = toughness;
         return new MonsterModSet([], [], new MonsterModEffects(dict));
     }
 }

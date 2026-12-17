@@ -986,7 +986,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             }
         }
 
-        int currencyRolls = Math.Clamp((int)Math.Round(totalRolls * (0.35 + cropShare * 0.45)), 2, 32);
+        int currencyRolls = oreVal == 0 ? 0 : Math.Clamp((int)Math.Round(totalRolls * oreShare), 1, 32);
         var currencyCounts = new Dictionary<uint, (ItemCatalog.BaseType Type, int Count)>();
         for (int i = 0; i < currencyRolls; i++)
         {
@@ -1018,19 +1018,24 @@ public sealed class VillageShippingService(IOperationsHost host)
             }
         }
 
-        int equipRolls = Math.Clamp((int)Math.Round(totalRolls * (0.20 + oreShare * 0.45)), 1, 16);
+        int equipRolls = cropVal == 0 ? 0 : Math.Clamp((int)Math.Round(totalRolls * cropShare), 1, 16);
         int itemLevel = Math.Clamp(Math.Max(75, (int)player.Pools.Level + 2), 68, 86);
         var equipBases = catalog.All.Where(t =>
             t.Supported && !t.Stackable && t.DropLevel <= itemLevel
             && OperationsData.IsRecombinableClass(t.Class)
             && t.Class != "AtlasRelic" && t.Class != "FishingRod").ToList();
 
+        var drops = DropsFor(player);
+        var equipmentIds = equipBases.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var eligibleUniques = equipRolls == 0 ? [] : uniques.All
+            .Where(u => equipmentIds.Contains(u.BaseTypeId) && drops.IsDropEligibleUnique(u, itemLevel))
+            .ToList();
         double uniqueChance = Math.Clamp(0.05 + Math.Max(0, dustMult - 1.0) * 0.12 + (isKarui ? 0.04 : 0.0), 0.05, 0.35);
         for (int i = 0; i < equipRolls && equipBases.Count > 0; i++)
         {
-            if (rng.NextDouble() < uniqueChance && uniques.All.Count > 0)
+            if (rng.NextDouble() < uniqueChance && eligibleUniques.Count > 0)
             {
-                var def = uniques.All[rng.Next(uniques.All.Count)];
+                var def = eligibleUniques[rng.Next(eligibleUniques.Count)];
                 if (uniques.Create(def, rng) is { } uniqueItem && catalog.ByHash(uniqueItem.TypeHash) is { Supported: true })
                 {
                     results.Add(uniqueItem with { ItemLevel = (byte)itemLevel, Identified = true });

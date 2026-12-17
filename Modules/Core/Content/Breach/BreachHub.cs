@@ -385,6 +385,7 @@ public static class BreachHub
                 await SetLeagueQuestFlags(player, [LqfMonasteryFirstTreeOpen]);
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
             await BreachGenesisTree.SyncStateAsync(player, "open Genesis Tree");
+            await BreachGenesisTree.SyncAffinityTabsAsync(player);
             player.BenchOpen = false;
             player.StashOpen = false;
             player.GuildStashOpen = false;

@@ -106,6 +106,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
+            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault);
             var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
             if (!area.Beams.TryGetValue(player, out var beam) || !ReferenceEquals(beam.Channel, channel))
             {

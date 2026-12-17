@@ -654,7 +654,7 @@ public sealed class MonsterModEffects
         if (Quantities.HasOverrides)
             baseFactor = Quantities.OfDouble("monster_damage_taken_base_factor", baseFactor, s_monsterDamageTakenBaseFactorInputs,
                 [baseTaken, increasedPct, spellLess, atlasMore, spell ? 1 : 0]);
-        return baseFactor * More(_moreTaken);
+        return baseFactor * More(_moreTaken) * Math.Max(0, 1 + this[Stat.RogueExileBodyguardDamageTakenPlusPctFinal] / 100d);
     }
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>

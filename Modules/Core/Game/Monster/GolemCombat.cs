@@ -127,6 +127,7 @@ public static partial class Game
                 paused.LifeRecoup?.Take(now);
                 paused.ShieldRecoup?.Take(now);
             }
+            MinionUtilityFlaskChaosDamage(g, now, factor: 0);
             g.LastStep = Math.Max(g.LastStep, now);
             return;
         }

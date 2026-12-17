@@ -604,15 +604,6 @@ public static class AtlasKeystoneMechanics
                     drop.Made.Add(s.Item with { ItemLevel = (byte)level });
         }
 
-        // Shaping the World: map_boss_additional_chance_to_drop_adjacent_map_permyriad.
-        if (mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad) is int adjPermyriad and > 0
-            && RollFraction(PermyriadChance(adjPermyriad, league), rng) is int adjCount && adjCount > 0)
-        {
-            for (int i = 0; i < adjCount; i++)
-                if (RollAdjacentMapItem(player.Layout.Hash, tier, level, items, rolls: RollsFor(player), rng) is { } adjMap)
-                    drop.Made.Add(adjMap);
-        }
-
         // Shaper / Elder Guardian maps: the base chance plus Remnants of the Past's additional permyriad.
         int shaperPermyriad = (int)ShaperGuardianMapBasePermyriad.Value
             + Math.Max(0, mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad));
@@ -690,22 +681,6 @@ public static class AtlasKeystoneMechanics
         }
         _scarabBoostCache = new(snapshot, frozen);
         return frozen;
-    }
-
-    static Item? RollAdjacentMapItem(ushort areaHash, int currentTier, int level, ItemCatalog items, ItemRolls rolls, Random rng)
-    {
-        int targetTier = currentTier > 0 ? Math.Clamp(currentTier + 1, 1, 16) : 1;
-        if (currentTier <= 0 && AdjacentNodes.TryGetValue(areaHash, out var adj) && adj.Length > 0 && MapDevices?.Atlas is { } atlas)
-        {
-            var pickedHash = adj[rng.Next(adj.Length)];
-            if (atlas.ByHash16(pickedHash) is { Tier: > 0 } layout)
-                targetTier = Math.Clamp(layout.Tier, 1, 16);
-        }
-        uint? keyHash = MapDevices?.Atlas?.KeyOfTier(targetTier);
-        var type = keyHash is uint h ? items.ByHash(h) : items.Find($"Metadata/Items/Maps/MapKeyTier{targetTier}");
-        if (type is not { Supported: true }) return null;
-        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
-        return rolls.Roll(item, rng.NextDouble() < 0.2 ? ItemRarity.Magic : ItemRarity.Normal, rng);
     }
 
     static Item? RollShaperGuardianMap(int level, ItemCatalog items, ItemRolls rolls, Random rng)

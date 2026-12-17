@@ -1905,7 +1905,7 @@ public static partial class Game
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
                 var manaRestrictions = player.UtilityFlaskEffects;
                 (life, mana, ended) = AdvanceFlaskRecovery(player, last, now, trackManaWaiver, out double waivedManaSeconds,
-                    RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null,
+                    out double flaskRecovered, RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null,
                     RecoveryStat(Stat.ChaosDamagePerMinuteWhileAffectedByFlask));
                 last = now;
                 lifeBefore = player.PlayerLife; lifeMarkedBefore = player.Frames.Area?.Life.LifeChanged(player) ?? true;
@@ -1999,7 +1999,8 @@ public static partial class Game
                             * PanelStats.LifeRegenerationMultiplier(get) * lifeRegenFactor;
                     double itemLifeRegen = ItemLifeRate(itemAuras.LifePerMinutePct, RecoveryStat) * seconds;
                     double manaRecovery = manaRate * seconds;
-                    bool manaDependsOnMoving = RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileMoving) != 0;
+                    bool manaDependsOnMoving = RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileMoving) != 0
+                        || RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileStationary) != 0;
                     double extraManaMoving = manaDependsOnMoving
                         ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
                     double ManaPerSecond(bool moving)
@@ -2206,7 +2207,7 @@ public static partial class Game
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     bool continuousLife = !suppressLifeRegen;
                     if (continuousLife) nonFlaskLife += siphon.Life;
-                    if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
+                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(flaskRecovered, esCeiling);
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
@@ -2469,7 +2470,6 @@ public static partial class Game
             if (manaAfter != manaBefore || instantManaChanged) await SendPlayerMana(player, null, lifeToo: false);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             bool lifeFull = lifeAfter == LifeCap(player), manaFull = manaAfter == manaCap;
-            if (lifeFull && CanRecoverFlaskEnergyShield(player, key => PlayerStat(player, key))) lifeFull = false;
             if (!PlayerUpdatesCurrent(player, updates)) return;
             ended.AddRange(player.FlaskEffects.End(e => e.EndsWhenFull(lifeFull, manaFull)));
             if (ended.Count > 0)
@@ -2896,7 +2896,8 @@ public static partial class Game
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
     static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
         Stat.LifeRegenerationPerMinuteWhileMoving, Stat.LifeRegenerationRatePerMinutePctWhileMoving,
-        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving];
+        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving,
+        Stat.ManaRegenerationRatePlusPctWhileStationary];
     static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
         Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,

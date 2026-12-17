@@ -91,6 +91,12 @@ public static partial class Game
     {
         if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
             RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
+        if (fighter.Definition.Kind == "AnimatedGuardian" && !fighter.Monster.Dead && fighter.Monster.Life != 0
+            && fighter.Gear.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0)
+            SpreadPoisonFromKill(player, victim, at, now, bino: true,
+                regenerates: fighter.Gear.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0,
+                stats: name => fighter.Monster.Effects[name], playerInflicted: false,
+                loot: KillLootSupport.Read(fighter.Monster.Effects.Stats));
         CurseCharges(player, victim, death: true, now, fighter);
         // Equipment and Ice Bite use the death snapshot, including secondary kills.
         if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian"

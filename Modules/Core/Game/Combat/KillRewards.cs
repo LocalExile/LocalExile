@@ -250,19 +250,43 @@ public static partial class Game
     public static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill = false) => RollKillLoot(player, m, at, rng, firstBossKill, award: false);
 
+    static void AddMutewindBoots(Player player, string boss, int level, List<ItemDrops.Drop> drops, Random rng)
+    {
+        if (boss is not ("Metadata/Monsters/Wb/WbColdLeader1" or "Metadata/Monsters/Wb/WbColdLeader2"
+            or "Metadata/Monsters/Wb/WbColdLeader3")) return;
+        // shortcut: chance for the warband prefix is estimated until a retail sample is available.
+        if (rng.Next(100) >= 5) return;
+        var catalog = ItemsFor(player);
+        if (catalog.Mods.ById("CannotBeFrozenWarbands") is not { } prefix) return;
+        var bases = catalog.All.Where(type => type.Class == "Boots" && ItemDrops.Droppable(type)
+            && type.CanBeMirrored && type.DropLevel <= level).ToArray();
+        if (bases.Length == 0) return;
+        var type = ItemDrops.PickLevelWeighted(bases, level, rng);
+        byte itemLevel = (byte)Math.Clamp(level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100);
+        var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = itemLevel };
+        item = RollsFor(player).Roll(item, ItemRarity.Magic, rng, guaranteed: prefix) with { Identified = true };
+        drops.Add(new(item, type));
+    }
+
     static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill, bool award)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
-        if (MonsterGivesNoItems(m)
+        if (m.AnimatedStrongboxWeapon is null && (MonsterGivesNoItems(m)
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
-            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0 || !GameEvents.AllowsLoot(player))
+            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0) || !GameEvents.AllowsLoot(player))
         {
             if (!award) return [];
             List<ItemDrops.Drop> released = [];
             MapPilfering.ReleaseOnKill(player, m, released);
             return released.Count == 0 ? [] : ItemDrops.Stacked(released);
+        }
+        if (m.AnimatedStrongboxWeapon is { } weapon)
+        {
+            if (!award) return [weapon];
+            return Interlocked.Exchange(ref m.AnimatedStrongboxWeapon, null) is { } held ? [held] : [];
         }
 
         var lootStats = PlayerStatValues(player);
@@ -296,6 +320,7 @@ public static partial class Game
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
                 int bossDropStart = drops.Count;
+                AddMutewindBoots(player, boss.Id, m.Level, drops, rng);
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
                 if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current,

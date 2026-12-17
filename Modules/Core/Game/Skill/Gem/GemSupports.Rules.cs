@@ -1205,9 +1205,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         playerStats ??= CharacterPlayerStats(player);
-        double milliseconds = Math.Max(playerStats.GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs),
-            skill?.GetValueOrDefault(Stat.SupportExcommunicateOnMeleeAttackHitForXMs) ?? 0);
-        if (milliseconds > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + milliseconds / 1000.0);
+        double duration = playerStats.GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs) / 1000d;
+        if (skill?.GetValueOrDefault(Stat.SupportExcommunicateOnMeleeAttackHitForXMs) is > 0 and var milliseconds)
+            duration = Math.Max(duration, SkillDurationModifiers.Seconds(milliseconds, playerStats.GetValueOrDefault, skill.GetValueOrDefault));
+        if (duration > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + duration);
     }
 
     // Record the killing blow's support before the death path decides whether the corpse can be consumed.
@@ -1407,14 +1408,13 @@ public static partial class Game
             && gem.Stats.GetValueOrDefault(perFrenzy) is int skillPerFrenzy and not 0
             && Stat.MainHandAttackSpeedPlusPct is var frenzyBucket)
         {
-            int frenzy;
-            frenzy = ChargesOf(player).Effective(ChargeType.Frenzy);
+            int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
             stats[frenzyBucket] = stats.GetValueOrDefault(frenzyBucket) + skillPerFrenzy * frenzy;
         }
         // The Frenzy gem's own "5% more Attack Speed per Frenzy Charge" (a more multiplier of value x charges).
         if (Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) is int frenzyMore and not 0)
         {
-            int frenzy = ChargesOf(player).Effective(ChargeType.Frenzy);
+            int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
             more *= Math.Max(.01, 1 + (double)frenzyMore * frenzy / 100);
         }
         // The bloodstorm buff supplies the condition. The attack speed multiplier belongs to the skill.
@@ -2153,7 +2153,9 @@ public static partial class Game
         Action<Func<long, int>>? captureAttackChance = null)
     {
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
-        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0) return 0;
+        // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
+        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
+            && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
         // Inspiration: "Supported Skills have (6-11)% increased Critical Strike Chance per Inspiration Charge".
         if (player.SupportGems.InspirationCharges > 0
             && Stat.CriticalStrikeChancePlusPctPerRighteousCharge is var chargeCrit)
@@ -2239,10 +2241,11 @@ public static partial class Game
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
             int meleeMore = SecondSightCriticalMore(player, playerStats, !projectileContact && skills.IsMelee(gem.Effect));
+            int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
+            double siphonFactor = siphonPerCharge == 0 ? 1
+                : 1 + (double)siphonPerCharge * StandardChargeCount(player, ChargeType.Power) / 100;
             if (captureAttackChance is not null)
             {
-                int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
-                double siphonFactor = 1 + (double)siphonPerCharge * Player(Stat.CurrentPowerCharges) / 100;
                 captureAttackChance(additional =>
                 {
                     int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own, meleeMore);
@@ -2251,8 +2254,8 @@ public static partial class Game
             }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own, meleeMore);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
-            if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
-                chance = (int)Math.Clamp(chance * (1 + (double)siphon * Player(Stat.CurrentPowerCharges) / 100), 0, 10_000);
+            if (siphonPerCharge != 0)
+                chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
             return DisplayedCriticalChance(player, chance, Player);
         }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)

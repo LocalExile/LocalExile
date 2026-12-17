@@ -163,7 +163,7 @@ public sealed class BreachFortress
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
         [JsonIgnore] internal TotemState.Totem? DecoyTarget;
-        public double AuraUntil { get; set; }
+        public Dictionary<uint, double> AuraUntilByPlayer { get; set; } = [];
         public double NextAuraTickAt { get; set; }
         public double WaveStartedAt { get; set; }
         public double NextSpawnAt { get; set; }
@@ -773,13 +773,15 @@ public sealed class BreachFortress
                     await BreachHive.BurnFlameWalls(runner, state.FlameWalls, state.Monsters, state.PendingKills,
                         BreachHive.FlameBurnHit(AreaLevel(runner), atlas), AreaRng(runner));
                 }
-                if (state.AuraUntil > now && now >= state.NextAuraTickAt)
+                if (state.AuraUntilByPlayer.Count > 0 && now >= state.NextAuraTickAt)
                 {
                     state.NextAuraTickAt = now + 1.0;
+                    foreach (uint id in state.AuraUntilByPlayer.Keys.Where(id => state.AuraUntilByPlayer[id] <= now).ToArray())
+                        state.AuraUntilByPlayer.Remove(id);
                     var burn = BreachHive.FlameBurnHit(AreaLevel(runner), atlas);
                     foreach (var m in members)
                     {
-                        if (m.PlayerLife == 0) continue;
+                        if (m.PlayerLife == 0 || !state.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
                         var at = m.Walk.Position(now);
                         await BreachHive.DamageMonstersNear(runner, state.Monsters, state.PendingKills, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Fortress walls near its bearer down too.
@@ -1272,8 +1274,9 @@ public sealed class BreachFortress
                     BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, slowSeconds: 2.0);
                 break;
             case 6: // Gain an Enhanced Flame: burns around the players while it lasts
-                state.AuraUntil = now + 12.0;
-                state.NextAuraTickAt = now + 0.5;
+                if (state.AuraUntilByPlayer.Count == 0)
+                    state.NextAuraTickAt = now + 0.5;
+                state.AuraUntilByPlayer[player.Id] = now + 12.0;
                 break;
             case 7: // Summons Grasping Hands (its daemon's skill is the freeze pulse)
                 await BreachHive.DamageMonstersNear(player, state.Monsters, state.PendingKills, origin, 55,

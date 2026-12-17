@@ -237,7 +237,14 @@ public static partial class Game
                 var liveSource = SupportedSkill(Player, gem.Id);
                 double now = ProjectileWorldTime(Player);
                 var centre = VoltaxicBurstTargetsCursor(liveCaster) ? aim : Player.Walk.Position(now);
-                int radius = VoltaxicBurstRadius(Player, gem.Effect, liveSource.Stats, liveCaster);
+                int RepeatAreaStat(uint stat) => liveSource.Stats.GetValueOrDefault(stat)
+                    + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? liveCaster.GetValueOrDefault(stat) : 0);
+                int repeatArea = RepeatSpellAreaIncrease(RepeatAreaStat, repeat, repeat == SpellRepeats(Player, gem.Id, gem.Effect));
+                IReadOnlyDictionary<uint, int> areaStats = liveSource.Stats;
+                if (repeatArea != 0)
+                    areaStats = new Dictionary<uint, int>(areaStats)
+                    { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+                int radius = VoltaxicBurstRadius(Player, gem.Effect, areaStats, liveCaster);
                 double stackMore = VoltaxicBurstStackMore(remainingStacks, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,

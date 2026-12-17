@@ -18,7 +18,7 @@ public sealed class AnarchyModule : IModule
     const int MostExiles = 40;
 
     /// <summary>An exile placed in this instance, for its drops.</summary>
-    sealed record Exile(uint Id, string VarietyId, bool Exceptional, bool Special);
+    sealed record Exile(uint Id, string VarietyId, bool Exceptional, bool Special, bool Bodyguard);
 
     sealed class Placed { public readonly Dictionary<uint, Exile> Exiles = []; }
     static readonly RuleTable<InstanceState, Placed> PlacedExiles = new();
@@ -57,8 +57,7 @@ public sealed class AnarchyModule : IModule
         var ids = new List<uint>();
         for (int i = 0; i < Math.Clamp(count, 0, MostExiles); i++)
         {
-            bool paired = stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubled) > 0
-                || rng.Next(100) < stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubledChancePct);
+            bool paired = stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubled) > 0;
             for (int n = 0; n < (paired ? 2 : 1); n++)
             {
                 if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return ids;
@@ -143,8 +142,7 @@ public sealed class AnarchyModule : IModule
         List<(int X, int Y)> bosses = [];
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values)
-            if (m.Hostile && !m.Dead && m.Rarity == MonsterRarity.Unique && m.Variety is { BossHealthBar: true }
-                && !RogueExiles.Current.IsExile(m.Variety.Id))
+            if (m.Hostile && !m.Dead && AtlasKeystoneMechanics.IsMapBoss(player, m))
                 bosses.Add(m.Walk.Position(now));
         foreach (var boss in bosses)
         {
@@ -182,6 +180,7 @@ public sealed class AnarchyModule : IModule
         Dictionary<uint, int> effects = [];
         void Add(uint name, int value) { if (value != 0) effects[name] = effects.GetValueOrDefault(name) + value; }
         Add(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((more - 1) * 100));
+        if (bodyguard) Add(Stat.RogueExileBodyguardDamageTakenPlusPctFinal, -50);
         Add(Stat.MaximumLifePlusPct, S(Stat.MapRogueExilesMaximumLifePlusPct));
         Add(Stat.DamagePlusPct, S(Stat.MapRogueExilesDamagePlusPct));
         int speed = S(Stat.MapRogueExileAttackCastAndMovementSpeedPlusPct);
@@ -201,7 +200,7 @@ public sealed class AnarchyModule : IModule
         var mods = new MonsterModSet([], [], new MonsterModEffects(effects));
         void Keep(uint id)
         {
-            lock (placed) placed.Exiles[id] = new(id, exile.Id, exceptional, special);
+            lock (placed) placed.Exiles[id] = new(id, exile.Id, exceptional, special, bodyguard);
         }
         uint id = await SpawnMonster(player, exile, level, MonsterRarity.Unique, at.X, at.Y,
             log: true, alone: true, extraMods: mods, extraStats: extraStats, bulk: bulk,
@@ -246,11 +245,28 @@ public sealed class AnarchyModule : IModule
         if (player.Instance is null || !PlacedExiles.TryGetValue(player.Instance, out var placed)) return;
         Exile? exile;
         lock (placed)
-        {
             if (!placed.Exiles.TryGetValue(roll.Monster.ObjectId, out exile) || exile.VarietyId != roll.Monster.VarietyId) return;
-            placed.Exiles.Remove(exile.Id);
+        roll.OnAward(() =>
+        {
+            lock (placed) placed.Exiles.Remove(exile.Id);
+        });
+        roll.EquipmentSlots.AddRange(["Body Armour", "Helmet", "Gloves", "Boots", "Belt", "Amulet", "Ring", "Ring"]);
+        if (Monsters.Find(exile.VarietyId) is { } variety
+            && ClientTables.TableOrNull("MonsterVarieties") is { } varieties && (uint)variety.Row < (uint)varieties.Count
+            && ClientTables.TableOrNull("ItemClasses") is { } classes)
+        {
+            var native = varieties[variety.Row];
+            string? main = HandClass("MainHand_ItemClassesKey"), off = HandClass("OffHand_ItemClassesKey");
+            if (main is not null && ItemDrops.EquipmentClasses.Contains(main)) roll.EquipmentSlots.Add(main);
+            if (off is not null && ItemDrops.EquipmentClasses.Contains(off)) roll.EquipmentSlots.Add(off);
+            else if (main == "Bow" && native.IntOrNull("Back_ItemVisualIdentityKey") is int back
+                && ClientTables.TableOrNull("ItemVisualIdentity") is { } visuals && (uint)back < (uint)visuals.Count
+                && visuals[back].Text("Id")?.Contains("Quiver", StringComparison.OrdinalIgnoreCase) == true)
+                roll.EquipmentSlots.Add("Quiver");
+
+            string? HandClass(string key) => native.IntOrNull(key) is int row && (uint)row < (uint)classes.Count
+                ? classes[row].Text("Id") : null;
         }
-        if (exile is null) return;
         // An exile drops as a rare monster does, more richly: increased × final rarity multipliers (never summed).
         roll.Rarity *= Math.Max(0, 1 + S(Stat.MapWildRogueExileDroppedItemRarityPlusPct) / 100.0)
             * Math.Max(0, 1 + S(Stat.MapLeaguestoneRogueExilesDroppedItemRarityPlusPctFinal) / 100.0);
@@ -266,6 +282,8 @@ public sealed class AnarchyModule : IModule
             roll.Made.Add(qualityGem.Item with { Quality = (byte)rng.Next(5, 21) });
         // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
         if (exile.Special) roll.Rarity *= 2;
+        // shortcut: bodyguard bonus quantity is estimated until retail reward weights are known.
+        if (exile.Bodyguard) roll.Quantity *= 1.5;
         if (exile.Exceptional) { roll.Quantity *= 2; roll.Rarity *= 2; }
         // The Anarchy scarabs' and leaguestones' rewards: additional jewels, rolled as the exile's own drops are.
         var jewels = JewelBases(player);

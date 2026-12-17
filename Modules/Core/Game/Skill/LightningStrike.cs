@@ -231,9 +231,9 @@ static partial class Game
     }
 
     internal static uint LightningStrikeTarget(Player player, (int X, int Y) from, (int X, int Y) aim,
-        uint targetId, double now, int extraReach = 0)
+        uint targetId, double now, int extraReach = 0, int? contactReach = null)
     {
-        int range = WeaponFor(player).Range + extraReach;
+        int range = contactReach ?? WeaponFor(player).Range + extraReach;
         return player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
                 && (targetId == 0 || e.Key == targetId)
                 && SwingInReach(player, e.Value, from, e.Value.Walk.Position(now), range + 2)

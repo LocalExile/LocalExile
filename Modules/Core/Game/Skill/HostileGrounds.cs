@@ -128,7 +128,7 @@ public static partial class Game
                 uint ground = player.TakeObjectId();
                 if (count == 0) first = ground;
                 grounds[ground] = new(ground, owner, kind.BuffRow, stats, point,
-                    radius, now + seconds, drawn, kind.UseEffectObject);
+                    radius, now + seconds, drawn, kind.UseEffectObject) { CombatParticipants = source?.CombatParticipants };
                 count++;
                 if (!drawn) continue;
                 if (kind.UseEffectObject)
@@ -452,7 +452,7 @@ public static partial class Game
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
             foreach (var ground in liveGrounds)
             {
-                if (now >= ground.Until) continue;
+                if (now >= ground.Until || ground.CombatParticipants?.Contains(CharacterName(player)) == false) continue;
                 if (consecrationRow != 0 && ground.BuffRow == consecrationRow
                     && ground.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct) > 0)
                 {
