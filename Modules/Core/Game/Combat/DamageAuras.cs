@@ -37,6 +37,8 @@ public sealed class DamageAura
     public required Func<bool> SourceCurrent { get; init; }
     /// <summary>The damage over <paramref name="seconds"/> and the owner's stats it was made with, in the area's frame.</summary>
     public required Func<double, (DamageOverTime Damage, IReadOnlyDictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
+    /// <summary>Damage per second for a rival comparison; must not consume timed support changes.</summary>
+    public Func<double, double>? CompareDps { get; init; }
     /// <summary>Line of sight from the owner to a monster (null: none checked): false means a wall blocks this frame's damage.</summary>
     public Func<(int X, int Y), (int X, int Y), bool>? Sees { get; init; }
 
@@ -177,7 +179,8 @@ public static partial class Game
                 var rivalFires = aura.RighteousFireOwner is not null && AreaDamageAuras.TryGetValue(player.Area, out var auras)
                     ? auras.Where(other => !ReferenceEquals(aura, other) && other.RighteousFireOwner is not null
                             && other.Marks.Count > 0 && other.SourceCurrent() && other.Active())
-                        .Select(other => (Aura: other, Dps: other.Damage(seconds).Damage.DamagePerSecond)).ToArray()
+                        .Select(other => (Aura: other, Dps: other.CompareDps is { } compare
+                            ? compare(seconds) : other.Damage(seconds).Damage.DamagePerSecond)).ToArray()
                     : [];
                 foreach (var id in zone.Inside)
                 {
