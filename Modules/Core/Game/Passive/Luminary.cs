@@ -412,6 +412,7 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
                 if (CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now))
@@ -595,7 +596,7 @@ public static partial class Game
         bool attackHit = !attack.Spell && !attack.Secondary;
         bool melee = attackHit && !attack.Ranged && attack.Projectile is null && !projectileContact;
         if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
-        if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
+        if (attackHit && !attack.GuaranteedAccuracy && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));

@@ -16,6 +16,20 @@ public static partial class Game
     internal static int StormOrbLimit(IReadOnlyDictionary<uint, int> stats) =>
         1 + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalStormCloudsAllowed));
 
+    /// <summary>A monster that fights one of the player's allies casts its orb there. False when the attack is no orb.</summary>
+    static bool ReleaseStormOrbAtAlly(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        (int X, int Y) at, double now)
+    {
+        if (!MonsterStormOrb(attack.Effect)) return false;
+        ProjectilesFor(player).ReleaseHostileStormOrb(id, monster, attack, at);
+        // An order against an ally repeats the attack last chosen, and a new orb would take this one away.
+        BossKits.Consume(monster, attack, now);
+        if (monster.Kit.Count > 0)
+            monster.Attack = MonsterAbilitySelection.Select(
+                new(player, id, monster, now, Dist(monster.Walk.Position(now), at), CachedAreaLists: true));
+        return true;
+    }
+
     static bool OrbOfStormsEffect(string? effect) => effect is "OrbOfStorms" or "OrbOfStormsAltX";
 
     public sealed partial class ProjectileSession
@@ -103,9 +117,8 @@ public static partial class Game
                 {
                     if (!CanStrike(owner)) continue;
                     if (owner.PlayerLife > 0) targets.Add(new(owner, owner.Id, owner.Walk.Position(now), null));
-                    foreach (var fighter in StormOrbFighters(owner).DistinctBy(fighter => fighter.Id))
-                        if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
-                            targets.Add(new(owner, fighter.Id, fighter.Monster.Walk.Position(now), fighter));
+                    foreach (var ally in StormOrbAllies(owner, now).DistinctBy(ally => ally.Id))
+                        targets.Add(new(owner, ally.Id, ally.Body.Walk.Position(now), ally));
                 }
                 var primary = targets.Where(target => Dist(at, target.At) <= radius && MeleeArcSight(Player, at, target.At))
                     .OrderBy(target => Dist(at, target.At)).ThenBy(target => target.Id).FirstOrDefault();
@@ -132,8 +145,8 @@ public static partial class Game
                         Enqueue(() => target.Owner.Frames.Run(() => StrikePeer(target, from, sequence)));
                         return;
                     }
-                    if (target.Fighter is { } fighter)
-                        GolemTakeHitLocked(Player, fighter, caster, monster, hit, now);
+                    if (target.Ally is { } ally)
+                        ally.Hit(caster, monster, hit, now);
                     else if (CommitMonsterHitLocked(Player, caster, monster, hit, now, target.At, from,
                             checkRange: false, sequence: sequence) is { } outcome)
                     {
@@ -157,10 +170,10 @@ public static partial class Game
                     if (!Active || !Standing()
                         || !MonsterPresent(Player, caster, monster) || !monster.Hostile || !CanStrike(owner)) return null;
                     double now = Math.Max(AreaTime(owner), ProjectileWorldTime(owner));
-                    if (target.Fighter is { } fighter)
+                    if (target.Ally is { } struck)
                     {
-                        if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && StormOrbFighters(owner).Contains(fighter))
-                            minionHit = GolemTakeHitLocked(owner, fighter, caster, monster, hit, now);
+                        if (StormOrbAllies(owner, now).FirstOrDefault(ally => ally.Id == struck.Id) is { } ally)
+                            minionHit = ally.Hit(caster, monster, hit, now);
                         return null;
                     }
                     if (owner.PlayerLife == 0) return null;
@@ -173,10 +186,33 @@ public static partial class Game
             }
         }
 
-        sealed record HostileStormOrbTarget(Player Owner, uint Id, (int X, int Y) At, GolemState.Golem? Fighter);
+        sealed record HostileStormOrbTarget(Player Owner, uint Id, (int X, int Y) At, StormOrbAlly? Ally);
 
-        static IEnumerable<GolemState.Golem> StormOrbFighters(Player owner) =>
-            owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values).Concat(owner.Summons.Fighters.Values);
+        sealed record StormOrbAlly(uint Id, SpawnedMonster Body, Func<uint, SpawnedMonster, MonsterAttack, double, bool> Hit);
+
+        // Whom a monster's area hit finds beside this player.
+        static List<StormOrbAlly> StormOrbAllies(Player owner, double now)
+        {
+            List<StormOrbAlly> allies = [];
+            foreach (var fighter in owner.Golems.All.Values.Concat(owner.Reservations.Fighters.Values).Concat(owner.Summons.Fighters.Values))
+                if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
+                    allies.Add(new(fighter.Id, fighter.Monster, (caster, monster, hit, at) =>
+                        GolemTakeHitLocked(owner, fighter, caster, monster, hit, at)));
+            if (owner.Companion is { } companion && CompanionAliveInArea(owner, companion))
+                allies.Add(new(companion.EntityId, companion.Monster, (caster, monster, hit, at) =>
+                    CompanionTakeEnemyHitLocked(owner, companion, caster, monster, hit, at)));
+            if (DarkEffigies.TryGetValue(owner, out var effigy) && DarkEffigyCurrent(effigy, now))
+                allies.Add(new(effigy.Id, effigy.Body, (caster, monster, hit, at) =>
+                    DarkEffigyEnemyHitLocked(effigy, caster, monster, hit, at)));
+            foreach (var entry in ObservedAllies(owner))
+                if (entry.TryGetTarget(out var ally) && ally.Owner == owner && ally.Current(owner))
+                    allies.Add(new(ally.Id, ally.Body, (caster, _, _, at) =>
+                    {
+                        ally.Hit(caster, at);
+                        return false;
+                    }));
+            return allies;
+        }
 
         public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
