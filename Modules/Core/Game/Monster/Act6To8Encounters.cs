@@ -294,9 +294,14 @@ internal static class Act6To8Driver
         if (sent) onStarted?.Invoke(seq);
         if (sent && SkillsFor(actor).IsChannelled(effect))
             SendAfter(actor, Math.Max(0.35, duration), () =>
-                !boss.Dead && boss.ActionGeneration == gen
-                    ? SendWorldRecord(ActionActor(actor), id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae boss 0x{id:x} channel 0x{seq:x4} ended")
-                    : Task.CompletedTask);
+            {
+                if (boss.Dead || boss.ActionGeneration != gen) return Task.CompletedTask;
+                // SendAfter inherits the area runner's output guard, even if a survivor cast the skill.
+                var sender = Program.ActingPlayer.Value ?? runner;
+                if (!ContinueMonsterAction(ref sender, ActionActor(actor))) return Task.CompletedTask;
+                return SendWorldRecord(sender, id, InstanceProtocol.ChannelFinished(id, seq),
+                    $"0x01ae boss 0x{id:x} channel 0x{seq:x4} ended");
+            });
         return sent ? gen : null;
     }
 
