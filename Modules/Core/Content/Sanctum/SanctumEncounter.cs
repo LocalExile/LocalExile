@@ -3005,7 +3005,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// ones deeper in the Sanctum.</summary>
     static SanctumRun.DeferredOffer? NowOffer(int floor, int category, Random rng)
     {
-        if (!SanctumTables.OfferedOnFloor(category, floor) || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
+        if (!SanctumTables.OfferedOnFloor(category, floor, existingPreview: true)
+            || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
         var tiers = SanctumTables.NowRewards.Where(n => n.RewardCategoryRow == category).OrderBy(n => n.StackCount).ToArray();
         if (tiers.Length == 0) return null;
         var chosen = tiers[Math.Clamp(floor + rng.Next(0, 2), 0, tiers.Length - 1)];
@@ -3021,7 +3022,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     static SanctumRun.DeferredOffer? OfferOfCategory(int floor, int category, bool endOfSanctum, Random rng)
     {
-        if (!SanctumTables.OfferedOnFloor(category, floor) || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
+        if (!SanctumTables.OfferedOnFloor(category, floor, existingPreview: true)
+            || !SanctumTables.DeferredCategories.TryGetValue(category, out var cat)) return null;
         int want = endOfSanctum ? SanctumTables.CategoryDeferredSanctum : SanctumTables.CategoryDeferredFloor;
         var rows = SanctumTables.DeferredRewards.Where(r => r.RewardCategoryRow == category).ToArray();
         var tiers = rows.Where(r => r.EffectCategory == want).OrderBy(r => r.StackCount).ToArray();
