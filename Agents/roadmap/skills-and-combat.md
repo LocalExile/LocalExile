@@ -181,6 +181,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 ### Auras: reservation and effects
 
+- Check which Smite aura a party member receives as the stronger source expires or moves out of range.
+
 - **Known:** [11](../docs/protocol/11-skills.md) §13 covers reservation exemptions, aura effects and the own-aura lifecycle.
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
