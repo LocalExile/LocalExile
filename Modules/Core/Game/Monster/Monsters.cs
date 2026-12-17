@@ -4618,6 +4618,18 @@ public static partial class Game
         if (summon.Effect >= 0 && acts is null) return;
         IReadOnlyList<GrantedSkill>? skills = acts is null ? null
             : BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(summon.Effect, acts, 0)]);
+        IReadOnlyList<MonsterKitSkill>? doubleKit = null;
+        IReadOnlyList<VisibleItem>? doubleLooks = null;
+        if (summon.Variety == MercenaryDoubleVariety)
+        {
+            var melee = BossKits.AttackFor(player, variety, m.Level, DoubleMeleeEffect, 0x4000);
+            doubleKit = [new(DoubleMeleeEffect, melee, 0)];
+            if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                doubleLooks = origin.Object.Equipped;
+        }
+        var holyRelic = summon.Variety == MercenaryHolyRelicVariety ? MercenaryRelicNovaAttack(player, variety, m.Level) : null;
+        if (holyRelic is not null)
+            skills = BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(MercenaryRelicNova, holyRelic, 0)]);
         var falling = summon.FallsOnSpawn ? FallingMercenaryZombieAttack(player, variety, m.Level) : null;
         if (falling is not null)
             skills = BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(FallingMercenaryZombieImpact, falling, 0)]);
@@ -4690,7 +4702,9 @@ public static partial class Game
                     RegisterProtectorTotemLocked(player, m, id, summoned, spawnedId, summon);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
-                    if (falling is not null || hurricane || healing) summonBody = summoned;
+                    if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
+                    if (holyRelic is not null)
+                        RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
                 });
             if (spawnedId == 0) continue;
             created++;
