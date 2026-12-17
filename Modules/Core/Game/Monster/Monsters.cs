@@ -3939,6 +3939,13 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
+        if (a.Effect == MercenaryChaosCascadeEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    EncounterProjectiles(player).ReleaseMercenaryChaosCascade(id, m, a, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect == MercenaryVoidSphereEffect)
         {
             using (ProjectileMutation(player))

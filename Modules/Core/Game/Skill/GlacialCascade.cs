@@ -3,6 +3,9 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int MercenaryChaosCascadeEffect = 3306;
+    const string MercenaryChaosCascade = "ChaosGlacialCascadeMercenary";
+
     public enum CascadeBurst { None, Early, Final }
 
     sealed class CascadeKnockback
@@ -14,7 +17,7 @@ public static partial class Game
 
     static bool GlacialCascadeEffect(string? effect) => effect is "GlacialCascade" or "GlacialCascadeAltX" or "GlacialCascadeRoyale";
     static bool GlacialCascadeHasFinalBurst(string? effect) =>
-        effect is "GlacialCascade" or "GlacialCascadeRoyale" or "ChaosGlacialCascadeMercenary";
+        effect is "GlacialCascade" or "GlacialCascadeRoyale" or "ChaosGlacialCascadeMercenary" or MercenaryChaosCascade;
 
     // The number of bursts and travel speed come from the skill data. These collision values are local estimates.
     const int CascadeBaseSpacing = 12;
@@ -62,6 +65,27 @@ public static partial class Game
                     contact(new(centre, radius, direction, final ? finalMore : 1, burst));
                 });
             }
+        }
+
+        internal void ReleaseMercenaryChaosCascade(uint id, SpawnedMonster source, MonsterAttack attack,
+            (int X, int Y) from, (int X, int Y) aim, ushort sequence)
+        {
+            var own = GolemData.Skill(SkillsFor(Player), MercenaryChaosCascadeEffect, source.Level).Stats;
+            int Own(uint key) => own.GetValueOrDefault(key);
+            int conversion = Own(Stat.SkillPhysicalDamagePctToConvertToChaos);
+            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, conversion));
+            double areaScale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
+            int radius = (int)Math.Round(SkillArea.Radius(SkillArea.BaseRadius(MercenaryChaosCascade, Own), Own, spell: true) * areaScale);
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area);
+            System.Diagnostics.Debug.Assert(radius > 0 && Own(Stat.UpheavalNumberOfSpikes) > 1);
+            ScheduleGlacialCascade(MercenaryChaosCascade, from, aim, own, new Dictionary<uint, int>(), () => radius, Current, pulse =>
+            {
+                var part = attack with { Damage = damage.Scale(pulse.DamageMore) };
+                var peers = AreaPlayers(Player).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
+                    part, pulse.Centre, pulse.Radius, sequence, current: Current))));
+            });
         }
 
         internal void ReleaseTotemGlacialCascade(string effect, TotemState.Totem totem, (int X, int Y) aim,
