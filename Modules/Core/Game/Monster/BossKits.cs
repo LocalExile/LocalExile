@@ -1383,6 +1383,18 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == MercenaryForbiddenRiteTotem && body)
+        {
+            if (catalog.Projectile(ForbiddenRitePrimary) is not { } riteMortar) return null;
+            int radius = Get(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            var shot = new SkillCatalog.MonsterProjectileInfo(riteMortar.Id, riteMortar.Speed, true, catalog.ProjectileContactCells(riteMortar.Id) ?? 2)
+                { AreaRadius = SkillArea.Radius(radius > 0 ? radius : 8, Get, spell: true) };
+            return attack with
+            {
+                Summon = null, Projectile = shot, ReleaseEffect = effect, StationaryAttack = true, Ranged = true,
+                Release = MonsterReleaseFor(player, variety, effect, level, shot),
+            };
+        }
         if (effect is MercenaryReapEffect or MercenaryVaalReapEffect)
             return attack with { Ranged = true, Projectile = null, AreaHitsAllPlayers = true,
                 AreaRadius = SkillArea.Radius(SkillArea.BaseRadius(effect == MercenaryVaalReapEffect ? VaalReapEffect : null, Get),

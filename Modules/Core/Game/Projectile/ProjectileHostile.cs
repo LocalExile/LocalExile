@@ -1103,11 +1103,20 @@ public static partial class Game
         }
         var session = ProjectilesFor(player);
         session.Advance();
+        int backlash = 0;
+        bool forbiddenRite = a.Effect == MercenaryForbiddenRiteTotem && m.SummonerId is not null;
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () =>
             {
-                var use = MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
+                var shot = a;
+                if (forbiddenRite)
+                {
+                    var cast = CaptureMercenaryForbiddenRite(player, m);
+                    shot = a with { Damage = a.Damage.Add(DamageType.Chaos, new(cast.AddedChaos, cast.AddedChaos)) };
+                    backlash = cast.Backlash;
+                }
+                var use = MonsterProjectileUse(session, id, m, shot, projectile, action, orderedAim: orderedAim, sequence: sequence,
                     turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll,
                     lancingSteelSpent: lancingSteelSpent, lancingSteelHits: lancingSteelHits);
                 if (a.Effect is (MercenaryVaalIceShot or MercenaryIceShot) && m.SummonerId is null)
@@ -1116,7 +1125,7 @@ public static partial class Game
                     OnMercenaryIceShotRelease(session, id, m, a, projectile, aim);
                 }
                 return use;
-            });
+            }, forbiddenRite ? () => ApplyMercenaryForbiddenRiteBacklash(session, id, m, backlash) : null);
         if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
