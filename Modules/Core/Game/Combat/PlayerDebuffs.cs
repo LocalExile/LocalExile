@@ -68,6 +68,7 @@ public static partial class Game
         public readonly Dictionary<ushort, PlayerDebuff> ActiveCurses = [];
         public readonly Dictionary<ushort, PlayerDebuff> ActiveExposures = [];
         public double HinderImmuneUntil = double.NegativeInfinity, MaimImmuneUntil = double.NegativeInfinity;
+        public double SiphonUntil = double.NegativeInfinity;
     }
 
     static readonly ConditionalWeakTable<Player, PlayerDebuffSet> DebuffsOf = new();
@@ -400,6 +401,12 @@ public static partial class Game
             || row == HinderedBuffRow && PlayerStatValues(player) is var own
                 && (own.GetValueOrDefault(Stat.YouCannotBeHindered) != 0 || own.GetValueOrDefault(Stat.ImmuneToHinder) != 0))
             return false;
+        if (siphon is not null && row == EssenceDrainBuffRow)
+        {
+            if (MercenaryEssenceDrainDebuff(player, siphon.Caster) is not { } drain) return false;
+            stats = drain.Stats;
+            seconds = drain.Seconds;
+        }
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
         if (isCurse) stats = SanitizePlayerCurseStats(row, stats);
@@ -488,6 +495,7 @@ public static partial class Game
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];
         ushort? stacks = null;
+        ushort? reusedRayInstance = null;
         ushort instance;
         if (!ReferenceEquals(set.Area, player.Layout))
         {
@@ -497,6 +505,7 @@ public static partial class Game
             set.ActiveExposures.Clear();
             set.BlightShownSource = null;
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
+            set.SiphonUntil = double.NegativeInfinity;
         }
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
         {
@@ -582,8 +591,11 @@ public static partial class Game
                 foreach (var same in set.Active.Where(d => d.Row == row && d.Holder is null
                     && ((!isCurse && rayStages == 0) || caster != 0 && d.Caster == caster)).ToArray())
                 {
-                    replaced.Add(same);
                     set.Active.Remove(same);
+                    // Scorching Ray keeps one layer per caster: update that layer in place instead of removing and
+                    // re-adding a new instance (client icon flicker/churn every pulse).
+                    if (rayStages > 0 && reusedRayInstance is null) reusedRayInstance = same.Instance;
+                    else replaced.Add(same);
                 }
             }
         }
@@ -592,7 +604,7 @@ public static partial class Game
         bool cancelOnDeath = endsOnDeath || info?.CancelOnDeath == true;
         for (int i = 0; i < toAdd; i++)
         {
-            instance = player.NextBuff++;
+            instance = reusedRayInstance ?? player.NextBuff++;
             set.Active.Add(new(instance, row, caster, stats, until, holder)
             {
                 EndsOnDeath = cancelOnDeath,
@@ -612,7 +624,10 @@ public static partial class Game
             if (row is not (0 or BlightBuffRow) && !isCurse && !exposure)
             {
                 var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
-                player.Area.Buffs.Set(player.Id, (rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count ? buff with { Stacks = count } : buff);
+                if ((rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count)
+                    buff = buff with { Stacks = (ushort)count };
+                if (reusedRayInstance is not null && rayStages > 0) buff = buff with { KeepInstance = true };
+                player.Area.Buffs.Set(player.Id, buff);
             }
         }
         if (row != 0)
@@ -722,6 +737,7 @@ public static partial class Game
             set.ActiveExposures.Clear();
             set.BlightShownSource = null;
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
+            set.SiphonUntil = double.NegativeInfinity;
         }
         else if (removeCurses > 0)
         {
@@ -1029,29 +1045,43 @@ public static partial class Game
     /// a minute, less the player's resistance to it (none for physical; nothing of a type the player is immune to).</summary>
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)
     {
-        if (!ReferenceEquals(set.Area, player.Layout)) { player.Degens[set] = 0; return; }
+        if (!ReferenceEquals(set.Area, player.Layout))
+        {
+            player.Degens[set] = 0;
+            set.SiphonUntil = double.NegativeInfinity;
+            return;
+        }
         double now = AreaTime(player);
+        double siphonUntil = double.NegativeInfinity;
         var damage = DamagePacket.Empty;
         for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
             var (type, stat) = DebuffDegenStats[s];
-            double perMinute = 0, strongestRay = 0;
+            double perMinute = 0;
             for (int i = 0; i < set.Active.Count; i++)
-                if (set.Active[i].Until > now && set.Active[i].Siphon is null)
+            {
+                var active = set.Active[i];
+                if (active.Until <= now) continue;
+                if (active.Siphon is not null)
                 {
-                    var debuff = set.Active[i];
-                    var values = debuff.Stats;
-                    if (debuff.RayStages > 0)
-                        strongestRay = Math.Max(strongestRay, values.GetValueOrDefault(stat));
-                    else
-                        perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
-                            type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                    if (s == 0 && active.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute) > 0)
+                        siphonUntil = Math.Max(siphonUntil, active.Until);
+                    continue;
                 }
-            perMinute += strongestRay;
+                var debuff = active;
+                var values = debuff.Stats;
+                if (debuff.RayStages > 0)
+                    // A separate Scorching Ray layer per caster: every caster's burn contributes.
+                    perMinute += values.GetValueOrDefault(stat);
+                else
+                    perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                        type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+            }
             if (perMinute <= 0) continue;
             double rate = perMinute / 60;
             damage = damage.Add(type, new(rate, rate));
         }
+        set.SiphonUntil = siphonUntil;
         if (damage.IsZero) { player.Degens[set] = 0; return; }
 
         // The recovery loop receives mitigated rates. Shift while the original damage types and rates are still available.

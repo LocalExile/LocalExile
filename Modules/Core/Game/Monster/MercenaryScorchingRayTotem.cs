@@ -19,11 +19,17 @@ public static partial class Game
             * Math.Max(0, 1 + Get(Stat.FireBeamRotationSpeedPlusPct) / 100d);
         int maximum = Math.Max(1, Own(Stat.DisplayMaxFireBeamStacks));
         double extraStage = DamageFactor(Own(Stat.FireBeamAdditionalStackDamagePlusPctFinal));
+        // effects.OverTime already adds the monster's global/fire/elemental/DoT increases and burn/DoT multipliers;
+        // only the skill's own copies, the beam/with-spells increases and spell damage (if it applies to the DoT) remain.
         int inc = Own(Stat.DamagePlusPct) + Own(Stat.DamageOverTimePlusPct) + Own(Stat.FireDamagePlusPct)
-            + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-            + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+            + Own(Stat.BurnDamagePlusPct) + Own(Stat.ElementalDamagePlusPct) + Own(Stat.FireDamageOverTimePlusPct)
+            + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) inc += Get(Stat.SpellDamagePlusPct);
-        double baseDamage = effects.OverTime(Own(Stat.BaseFireDamageToDealPerMinute), DamageType.Fire, inc);
+        double baseDamage = effects.OverTime(Own(Stat.BaseFireDamageToDealPerMinute), DamageType.Fire, inc)
+            * OverTimeDotCorrection(effects, DamageType.Fire,
+                (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells))
+            * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
         int exposure = Own(Stat.BaseFireDamageResistancePct);
         var exposureStats = new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = exposure };
         var origin = totem.Walk.Position(startedAt);

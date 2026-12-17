@@ -16,8 +16,11 @@ public static partial class Game
             + Get(Stat.DamageOverTimePlusPctWithSpells) + modifiers[Stat.DamageOverTimePlusPctWithSpells];
         double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => modifiers[key], Get,
             effect == MercenaryVaalReapEffect ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
-        int damage = (int)Math.Clamp(modifiers.OverTime(Get(Stat.BasePhysicalDamageToDealPerMinute), DamageType.Physical, increased),
-            0, int.MaxValue);
+        double dotMultiplier = (double)Get(Stat.DotMultiplierPlus) + modifiers[Stat.DotMultiplierPlus]
+            + Get(Stat.PhysicalDotMultiplierPlus) + modifiers[Stat.PhysicalDotMultiplierPlus]
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells) + modifiers[Stat.DamageOverTimeMultiplierPlusWithSpells];
+        int damage = (int)Math.Clamp(modifiers.OverTime(Get(Stat.BasePhysicalDamageToDealPerMinute), DamageType.Physical, increased)
+            * OverTimeDotCorrection(modifiers, DamageType.Physical, dotMultiplier), 0, int.MaxValue);
         return damage > 0 && seconds > 0 ? new(ReapDamageRow,
             new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, seconds) : null;
     }

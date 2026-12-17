@@ -1637,11 +1637,15 @@ public static class BossKits
             double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), _ => 0,
                 key => Get(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.FrostBoltNovaDurationPlusPct) : 0));
             int radius = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
-            var ground = new MonsterGroundSpec("Maelstorm", Get(Stat.GroundMaelstromArtVariation), new Dictionary<uint, int>
+            var groundStats = new Dictionary<uint, int>
             {
                 [Stat.BaseColdDamageTakenPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute),
                 [Stat.ActionSpeedMinusPctFromChill] = 10,
-            }, Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration, ClientDrawn: setOff);
+            };
+            // The mercenary's trap ground is recomputed from the caster's effects when it detonates (HostileGrounds).
+            if (effect == MercenaryVortexTrapEffect) groundStats[Stat.BaseColdDamageToDealPerMinute] = Get(Stat.BaseColdDamageToDealPerMinute);
+            var ground = new MonsterGroundSpec("Maelstorm", Get(Stat.GroundMaelstromArtVariation), groundStats,
+                Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), duration, ClientDrawn: setOff);
             System.Diagnostics.Debug.Assert(effect != MercenaryVortexTrapEffect || ground.Radius > 0 && ground.Seconds > 0);
             return attack with { AreaRadius = radius, AreaAtSelf = true, Ground = ground };
         }

@@ -12,16 +12,36 @@ public static partial class Game
         double now = AreaTime(player);
         var catalog = SkillsFor(player);
         var own = GolemData.Skill(catalog, MercenaryBaneEffect, monster.Level).Stats;
-        int Get(uint key) => own.GetValueOrDefault(key);
+        int Own(uint key) => own.GetValueOrDefault(key);
         var effects = monster.Effects;
-        int increased = Get(Stat.SpellDamagePlusPct) + effects[Stat.SpellDamagePlusPct]
-            + Get(Stat.AreaDamagePlusPct) + effects[Stat.AreaDamagePlusPct];
+        var merged = MergeSkillStats(effects.Stats, own);
+        int Get(uint key) => merged.GetValueOrDefault(key);
+        // Guard the whole application (including the per-target awaits below) against a dead/left caster or a
+        // superseded action generation.
+        int action = monster.ActionGeneration;
+        bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, monster, action);
+        if (!Current()) return;
+        int increased = (int)Math.Round(DamageStats.GlobalDamageIncrease(Own) + Own(Stat.ChaosDamagePlusPct)
+            + Own(Stat.DamageOverTimePlusPct) + Own(Stat.ChaosDamageOverTimePlusPct)
+            + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0)
+            + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.DarkRitualDamagePlusPct));
         double baseDamage = MonsterDamageSuppressed(monster, now) ? 0
-            : effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased);
+            : effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased)
+                * OverTimeDotCorrection(effects, DamageType.Chaos,
+                    (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                    + Get(Stat.DamageOverTimeMultiplierPlusWithSpells));
+        if (baseDamage > 0)
+        {
+            baseDamage = new SkillDamageContext(SkillHitKind.Spell, merged)
+                .OverTime(new(DamageType.Chaos, baseDamage, 1)).DamagePerSecond;
+            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+                baseDamage *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Chaos);
+        }
         double radius = attack.AreaRadius * effects.AreaScaleFactor;
         var hexes = monster.Kit.Where(k => catalog.HasType(k.Effect, "Hex")
             && k.Attack.Use is { Shape: MonsterSkillShape.Curse, BuffRow: > 0 })
-            .Select(k => k.Attack.Use!).DistinctBy(use => use.BuffRow).ToArray();
+            .Select(k => (Use: k.Attack.Use!, Effect: catalog.EffectId(k.Effect) ?? ""))
+            .DistinctBy(hex => hex.Use.BuffRow).ToArray();
         var targets = AreaPlayers(player).Where(target => !target.Closed && !target.LeavingArea && !target.Paused
             && ReferenceEquals(target.Area, area) && monster.CanFight(target) && target.PlayerLife > 0
             && !InGracePeriod(target) && Dist(centre, target.Walk.Position(now)) <= radius).ToArray();
@@ -33,13 +53,19 @@ public static partial class Game
             int applied = 0;
             foreach (var hex in hexes)
             {
-                if (!ReferenceEquals(target.Area, area)) return;
-                if (await ApplyPlayerDebuff(target, hex.BuffRow, id, MonsterSkills.CursePlayerStats(hex.Stats),
-                    hex.Seconds, holder: null)) applied++;
+                if (!Current() || !ReferenceEquals(target.Area, area)) return;
+                // Caster curse effect (mercenary gear/curse-effect stats) scales the hexes Bane applies.
+                int casterIncreased = CasterCurseEffect(hex.Effect, false, merged, hex.Use.Stats)
+                    + Get(Stat.DarkRitualLinkedCurseEffectPlusPct);
+                double casterMore = CurseSupportEffect(hex.Use.Stats)
+                    * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100d)
+                    * Math.Max(0, 1 + Get(Stat.SupportBaneCurseEffectPlusPctFinal) / 100d);
+                if (await ApplyPlayerDebuff(target, hex.Use.BuffRow, id, MonsterSkills.CursePlayerStats(hex.Use.Stats),
+                    hex.Use.Seconds, holder: null, casterIncreased: casterIncreased, casterMore: casterMore)) applied++;
             }
-            if (!ReferenceEquals(target.Area, area)) return;
-            double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => effects[key],
-                key => Get(key) + (key == SkillDurationModifiers.IncreasedDuration
+            if (!Current() || !ReferenceEquals(target.Area, area)) return;
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => effects[key],
+                key => Own(key) + (key == SkillDurationModifiers.IncreasedDuration
                     ? applied * Get(Stat.DarkRitualSkillEffectDurationPlusPctPerCurseApplied) : 0));
             int perMinute = (int)Math.Clamp(baseDamage * DamageFactor(applied * Get(Stat.DarkRitualDamagePlusPctFinalPerCurseApplied)),
                 0, int.MaxValue);

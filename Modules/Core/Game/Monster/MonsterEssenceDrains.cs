@@ -20,8 +20,42 @@ static partial class Game
 
     static bool HasHostileSiphon(Player player, double now) =>
         DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout)
-        && set.Active.Any(debuff => debuff.Siphon is not null && debuff.Until > now
-            && debuff.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute) > 0);
+        && set.SiphonUntil > now;
+
+    // The mercenary Essence Drain hit's debuff spec: scaled at hit time from the caster's effects (OverTime covers
+    // global, chaos, DoT and DoT-multiplier plus the monster's rarity/map modifiers; spell/area/with-spells terms
+    // are added here), with duration through SkillDurationModifiers.
+    internal static MonsterDebuffSpec? MercenaryEssenceDrainDebuff(Player player, SpawnedMonster monster)
+    {
+        var own = NativeMonsterSkillStats(SkillsFor(player), MercenaryEssenceDrainEffect, monster.Level);
+        if (own is null) return null;
+        int Own(uint key) => own.GetValueOrDefault(key);
+        int basis = Own(Stat.BaseChaosDamageToDealPerMinute);
+        if (basis <= 0) return null;
+        var effects = monster.Effects;
+        var merged = MergeSkillStats(effects.Stats, own);
+        int Get(uint key) => merged.GetValueOrDefault(key);
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return null;
+        int ownIncrease = (int)Math.Round(DamageStats.GlobalDamageIncrease(Own) + Own(Stat.ChaosDamagePlusPct)
+            + Own(Stat.DamageOverTimePlusPct) + Own(Stat.ChaosDamageOverTimePlusPct));
+        int increased = ownIncrease
+            + (int)Math.Round((Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0)
+                + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.EssenceDrainDamagePlusPct)
+                + (SkillsFor(player).HasType(MercenaryEssenceDrainEffect, "Area") ? Get(Stat.AreaDamagePlusPct) : 0));
+        double dps = effects.OverTime(basis, DamageType.Chaos, increased)
+            * OverTimeDotCorrection(effects, DamageType.Chaos,
+                (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells));
+        dps = new SkillDamageContext(SkillHitKind.Spell, merged).OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            dps *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Chaos);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => effects[key], Own) * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100d);
+        int perMinute = (int)Math.Clamp(Math.Round(dps), 0, int.MaxValue);
+        return perMinute > 0 && seconds > 0
+            ? new(EssenceDrainBuffRow, new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = perMinute }, seconds)
+            : null;
+    }
 
     static int StepHostileSiphonLocked(Player player, double from, double until, IReadOnlyDictionary<uint, int> stats,
         DamageTakenWindow lethe, int previousLifeDamage, out int dealt, out int chaosHealing)
@@ -29,7 +63,8 @@ static partial class Game
         dealt = chaosHealing = 0;
         if (player.Immune || InGracePeriod(player) || HardcoreProgressBlocked(player)
             || stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0
-            || !DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return 0;
+            || !DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)
+            || set.SiphonUntil <= from) return 0;
         int lifeDamage = 0;
         foreach (var debuff in set.Active)
         {
@@ -48,16 +83,23 @@ static partial class Game
             lifeDamage = ActorScale.Saturate((long)lifeDamage + life);
             var caster = siphon.Caster;
             if (creditedDamage <= 0 || siphon.RecoveryPermyriad <= 0
-                || !MonsterPresent(player, debuff.Caster, caster) || caster.Dead || caster.Life == 0
-                || caster.Effects[Stat.CannotRecoverLife] != 0) continue;
-            if (caster.Life >= caster.MaxLife) { siphon.RecoveryCarry = 0; continue; }
-            siphon.RecoveryCarry += creditedDamage * (siphon.RecoveryPermyriad / 10_000d);
-            uint recovered = (uint)Math.Min(caster.MaxLife - caster.Life, siphon.RecoveryCarry);
-            if (recovered == 0) continue;
-            caster.Life += recovered;
-            siphon.RecoveryCarry = caster.Life == caster.MaxLife ? 0 : siphon.RecoveryCarry - recovered;
-            System.Diagnostics.Debug.Assert(caster.Life <= caster.MaxLife);
-            ProjectilesFor(player).World(debuff.Caster, InstanceProtocol.LifeUpdate(debuff.Caster, caster.Life), null);
+                || !MonsterPresent(player, debuff.Caster, caster)) continue;
+            // Recovery loops run per damaged player; serialize the shared caster's life update and publish it to
+            // every client through the area's Life component instead of one connection's session.
+            lock (caster)
+            {
+                if (!MonsterPresent(player, debuff.Caster, caster) || caster.Dead || caster.Life == 0
+                    || caster.Effects[Stat.CannotRecoverLife] != 0) continue;
+                if (caster.Life >= caster.MaxLife) { siphon.RecoveryCarry = 0; continue; }
+                siphon.RecoveryCarry += creditedDamage * (siphon.RecoveryPermyriad / 10_000d);
+                long room = (long)caster.MaxLife - caster.Life;
+                uint recovered = (uint)Math.Min(Math.Max(0L, room), Math.Floor(siphon.RecoveryCarry));
+                if (recovered == 0) continue;
+                caster.Life = (uint)Math.Min(caster.MaxLife, (long)caster.Life + recovered);
+                siphon.RecoveryCarry = caster.Life >= caster.MaxLife ? 0 : Math.Max(0, siphon.RecoveryCarry - recovered);
+                System.Diagnostics.Debug.Assert(caster.Life <= caster.MaxLife);
+                player.Area.Life.Set(debuff.Caster, AreaLife.LifePool, caster.Life);
+            }
         }
         return lifeDamage;
     }
