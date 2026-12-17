@@ -280,7 +280,7 @@ placement algorithms remain unknown.
   future map-affix system may add more.
 - `Grounds` (Drowned on wet beach) is not checked; we have no ground-type grid.
 - Emerge packs (Gravel Eaters, Dripping Dead, the Strand's Drowned, Tide Striders …) are placed waiting and rise within
-  24 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
+  60 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
   AI files). The pack rule for the 161 varieties whose Id contains "Emerge": the 85 without a Transitionable are
   ordinary monsters and are placed now (before, every "Emerge" Id was skipped; e.g. PusElementalEmerge in 1_4_6_3
   stands as usual); the 63 whose type waits to rise are placed waiting; the 13 whose Transitionable is something else
@@ -500,8 +500,9 @@ areas (WorldAreas `IsUniqueMapArea`: The Shaper's Realm, Tower of Ordeals, The B
 pool; ordinary maps with an empty list (Map2Tier10_3) do get one. The draw's only filter is "has a variety this server can write", which every caller can apply, so no
 two of them draw differently; a pack's members are filtered again where they are placed.
 
-Strand Wake Drowned use a scoped 60-cell calibration, capped by a shorter aggro range. Eight opening events from
-the older 3.29.3b capture support that range. Other emerge types retain 24; general AI parity remains unproven.
+Emerge monsters wake within 60 cells, capped by a shorter aggro range. Eight opening events of the older 3.29.3b
+capture (the Strand's Drowned, whose MaxAgroRange is 60) support that distance; every other emerge family uses the
+same 60 by extrapolation, and general AI parity remains unproven.
 
 ## Essence monolith
 

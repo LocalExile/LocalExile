@@ -373,7 +373,7 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
        (`0x141e9afc0`, otherwise checked every 0.25 s). Lockstep starts directly. Both modes end Emerge with its clip
        (`0x141e99d50`), with no additional recovery tail; the monster then becomes eligible to chase and attack.
     Which monster rises when is the official server's (its `.ais` AI files are not in the client); the Gateway raises
-    one when the player comes within 24 cells, or its aggro range if shorter, or when a lurking one is hit. The clip's
+    one when the player comes within 60 cells, or its aggro range if shorter, or when a lurking one is hit. The clip's
     time is game time (a pause stops it). Rising does not depend on `/ai`: a `/spawn_mob` emerge monster rises next to
     the player at once. Types that list `num_states` (SpiderBoss, Tukohama's totem: 3) are created transitioned as
     before.
@@ -384,7 +384,7 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
     Dripping Dead (Mud Flats) and the Twilight Strand's Drowned rose the same way from their packs, and a risen monster
     kept by the instance came back standing (created in state 2).
     Tidal Island's 35 Tide Striders wait lurking: only their red life bars show over the water; a Fireball from 27
-    cells (beyond the 24) hit one, it rose at once, chased and attacked.
+    cells (then outside the 24-cell wake range) hit one, it rose at once, chased and attacked.
 - **Animated path.** Not sent (flags 0): the type supplies the animated object. `Game_MONSTER_AO=1` sends the variety's
   first `AOFiles` path instead (bit 0), which also works for plain monsters but is not needed.
 - **StateMachine** (live vtable `ClientInternalStateMachine` `0x1435e5358`, slot 17 `0x142198880` → base
