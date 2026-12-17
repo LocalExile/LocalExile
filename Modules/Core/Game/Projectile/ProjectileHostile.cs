@@ -51,6 +51,8 @@ public static partial class Game
     internal const int MercenaryShatteringSteel = 10038;
     internal const int MercenarySplittingSteel = 11456;
 
+    const int MercenaryFireball = 4, MercenaryFireballImpact = 6;
+    internal const int MercenaryCausticArrow = 690;
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
     // Match the native override's absolute percentage of the shared deceleration.
@@ -614,6 +616,14 @@ public static partial class Game
             };
         }
         if (nativeEffect == MercenaryChaoticShot)
+        if (nativeEffect == MercenaryFireball)
+        {
+            var fireball = GatewayProjectileSkillProfiles.Resolve("Fireball", projectile.Metadata, SkillStat, speed, attack: false);
+            double areaScale = effects.AreaScaleFactor;
+            fireball = GatewayProjectileSkillProfiles.ScaleAreas(fireball, "Fireball", SkillStat, spell: true,
+                areaMore: areaScale * areaScale);
+            profile = profile with { EndArea = fireball.EndArea, EndAreaReasons = fireball.EndAreaReasons };
+        }
             profile = ChaoticShotProfile(profile, SkillStat, distance);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
