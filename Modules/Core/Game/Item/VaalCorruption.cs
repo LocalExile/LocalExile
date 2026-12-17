@@ -602,17 +602,46 @@ public static class VaalCorruption
         return bricked with { Mods = [.. bricked.Mods.Where((m, i) => m.Section != ModSection.Implicit || i == keep)] };
     }
 
-    // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
+    // Replacing a socket-granting implicit (Stygian Vise, Unset Ring, or a Vestigial Abyss socket donor) removes
+    // empty implicit sockets whose granting stat is gone.
     static Item WithoutLostImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item replaced)
     {
-        if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.Gem is not null)
-            && (type.Id == AbyssJewels.StygianVise || type.HasOneSocket))
+        if (replaced.Sockets.Count == 0 || replaced.Sockets.Any(s => s.Gem is not null))
+            return replaced;
+        var local = ItemModStats.Local(replaced, catalog.Mods);
+        if (type.Id == AbyssJewels.StygianVise || type.HasOneSocket)
         {
-            var local = ItemModStats.Local(replaced, catalog.Mods);
             if (!local.ContainsKey(Stat.LocalHasXAbyssSockets) && !local.ContainsKey(Stat.LocalHasXSockets))
-                replaced = replaced with { Sockets = [], Links = null };
+                return replaced with { Sockets = [], Links = null };
+            return replaced;
         }
-        return replaced;
+        int abyssBefore = replaced.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+        if (abyssBefore == 0) return replaced;
+        int wantedAbyss = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXAbyssSockets), 0, SocketLayout.MaximumSockets);
+        if (wantedAbyss >= abyssBefore) return replaced;
+        var ordinary = replaced.Sockets.Where(s => s.Colour != SocketColour.Abyss).ToList();
+        var sockets = new List<ItemSocket>(ordinary.Count + wantedAbyss);
+        sockets.AddRange(ordinary);
+        for (int i = 0; i < wantedAbyss; i++) sockets.Add(new(SocketColour.Abyss));
+        if (sockets.Count == 0) return replaced with { Sockets = [], Links = null };
+        IReadOnlyList<byte>? links = null;
+        if (replaced.Links is { Count: > 0 } existingLinks)
+        {
+            var keptLinks = new List<byte>();
+            int cursor = 0;
+            foreach (byte size in existingLinks)
+            {
+                int end = Math.Min(cursor + size, replaced.Sockets.Count);
+                int nonAbyss = 0;
+                for (int i = cursor; i < end; i++)
+                    if (replaced.Sockets[i].Colour != SocketColour.Abyss) nonAbyss++;
+                cursor = end;
+                if (nonAbyss > 0) keptLinks.Add((byte)nonAbyss);
+            }
+            for (int i = 0; i < wantedAbyss; i++) keptLinks.Add(1);
+            links = keptLinks;
+        }
+        return replaced with { Sockets = sockets, Links = links };
     }
 
     static Item BrickEquipmentToRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
@@ -641,8 +670,25 @@ public static class VaalCorruption
     static Item EnchantedSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, int maxSockets, Random random)
     {
         var mods = catalog.Mods;
-        var sockets = item.Sockets.Take(Math.Max(1, maxSockets)).ToArray();
         var requirements = catalog.Requirements(type);
+        if (item.Sockets.Any(s => s.Colour == SocketColour.Abyss))
+        {
+            var abyss = item.Sockets.Where(s => s.Colour == SocketColour.Abyss).ToList();
+            int cap = Math.Max(abyss.Count, Math.Max(1, maxSockets));
+            var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss)
+                .Take(Math.Max(0, cap - abyss.Count)).ToArray();
+            for (int i = 0; i < ordinary.Length; i++)
+                if (CurrencyEffects.ColourBanned(item, mods, ordinary[i].Colour))
+                    ordinary[i] = ordinary[i] with { Colour = CurrencyEffects.AllowedColour(item, mods, requirements, random) };
+            var all = new ItemSocket[ordinary.Length + abyss.Count];
+            ordinary.CopyTo(all, 0);
+            abyss.CopyTo(all, ordinary.Length);
+            IReadOnlyList<byte>? abyssLinks = ordinary.Length > 1
+                ? [(byte)ordinary.Length, .. Enumerable.Repeat((byte)1, abyss.Count)]
+                : null;
+            return item with { Sockets = all, Links = abyssLinks };
+        }
+        var sockets = item.Sockets.Take(Math.Max(1, maxSockets)).ToArray();
         for (int i = 0; i < sockets.Length; i++)
             if (CurrencyEffects.ColourBanned(item, mods, sockets[i].Colour))
                 sockets[i] = sockets[i] with { Colour = CurrencyEffects.AllowedColour(item, mods, requirements, random) };
@@ -665,14 +711,27 @@ public static class VaalCorruption
 
     // A rare outcome's sockets and links, when nothing is socketed (never delete player gems): a base of two or more
     // sockets gets them rolled again as a drop's (the Vaal Orb's brick with a 1 in 36 chance of all sockets linked, when
-    // asked), the others keep only the sockets their remaining mods grant (a bricked Darkness Enthroned, Tombfist or
-    // Stygian Vise loses its unique's abyssal sockets).
+    // asked), while surviving Abyssal socket modifiers (e.g. Vestigial donors) and other special bases rebuild from
+    // their remaining local mods.
     static Item RerollSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item bricked, Random random, bool maxLinkChance)
     {
         if (!bricked.Sockets.Any(s => s.Gem is not null))
         {
+            var local = ItemModStats.Local(bricked, catalog.Mods);
+            int abyssSockets = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXAbyssSockets), 0, SocketLayout.MaximumSockets);
             int capacity = CurrencyEffects.SocketCapacity(bricked, type);
-            if (capacity >= 2 && !type.HasOneSocket && type.Id != AbyssJewels.StygianVise)
+            if (type.Id == AbyssJewels.StygianVise)
+            {
+                bricked = AbyssJewels.StygianSockets(bricked, local);
+            }
+            else if (abyssSockets > 0)
+            {
+                bricked = AbyssJewels.EquipmentSockets(bricked, type, catalog, local, random);
+                int maxSockets = Math.Min(CurrencyEffects.MaximumSockets(bricked, type), SocketLayout.MaximumSockets);
+                if (maxSockets > 0)
+                    bricked = EnchantedSockets(catalog, type, bricked, maxSockets, random);
+            }
+            else if (capacity >= 2 && !type.HasOneSocket)
             {
                 int maxSockets = Math.Min(CurrencyEffects.MaximumSockets(bricked, type), SocketLayout.MaximumSockets);
                 if (maxLinkChance && maxSockets >= 2 && random.Next(36) == 0)
@@ -692,31 +751,20 @@ public static class VaalCorruption
             }
             else
             {
-                // Reconcile single-socket, Stygian Vise, or socketless bases from surviving local mods so bricking
-                // uniques with extra/abyssal/custom sockets (e.g. Darkness Enthroned, Voidfletcher, Uul-Netol's Vow)
-                // strips sockets whose granting unique mods were removed.
-                var local = ItemModStats.Local(bricked, catalog.Mods);
-                if (type.Id == AbyssJewels.StygianVise)
+                // Reconcile single-socket or socketless bases from surviving local mods so bricking uniques with
+                // extra/custom sockets (e.g. Darkness Enthroned, Voidfletcher, Uul-Netol's Vow) strips sockets whose
+                // granting unique mods were removed.
+                int fixedSockets = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXSockets), 0, SocketLayout.MaximumSockets);
+                if (fixedSockets > 0 && type.Components.Contains("Sockets"))
                 {
-                    bricked = AbyssJewels.StygianSockets(bricked, local);
+                    var requirements = catalog.Requirements(type);
+                    var fixedList = new ItemSocket[fixedSockets];
+                    for (int i = 0; i < fixedSockets; i++)
+                        fixedList[i] = new(SocketColours.Roll(requirements, bricked.ItemLevel, bricked.Quality, random));
+                    bricked = bricked with { Sockets = fixedList, Links = ItemCatalog.RollSocketLinks(fixedSockets, random) };
                 }
                 else
-                {
-                    int abyssSockets = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXAbyssSockets), 0, SocketLayout.MaximumSockets);
-                    int fixedSockets = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXSockets), 0, SocketLayout.MaximumSockets);
-                    if (abyssSockets > 0)
-                        bricked = AbyssJewels.EquipmentSockets(bricked, type, catalog, local, random);
-                    else if (fixedSockets > 0 && type.Components.Contains("Sockets"))
-                    {
-                        var requirements = catalog.Requirements(type);
-                        var fixedList = new ItemSocket[fixedSockets];
-                        for (int i = 0; i < fixedSockets; i++)
-                            fixedList[i] = new(SocketColours.Roll(requirements, bricked.ItemLevel, bricked.Quality, random));
-                        bricked = bricked with { Sockets = fixedList, Links = ItemCatalog.RollSocketLinks(fixedSockets, random) };
-                    }
-                    else
-                        bricked = bricked with { Sockets = [], Links = null };
-                }
+                    bricked = bricked with { Sockets = [], Links = null };
             }
         }
         return bricked;
