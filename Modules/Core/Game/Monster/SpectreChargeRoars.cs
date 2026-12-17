@@ -47,7 +47,7 @@ public static partial class Game
             _ => null
         };
 
-    static void ReleaseSpectreChargeRoarLocked(Player player, (int X, int Y) at, ChargeType type,
+    static void ReleaseSpectreChargeRoarLocked(Player player, GolemState.Golem source, (int X, int Y) at, ChargeType type,
         GolemState.Ability ability, double now)
     {
         int amount = type switch
@@ -57,16 +57,20 @@ public static partial class Game
             _ => 1,
         };
         if (amount <= 0) return;
-        GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id), includeOwner: true);
+        bool sharesWithMinions = type != ChargeType.Endurance || source.Monster.Variety?.Row is not (10283 or 10284);
+        GrantMinionChargeLocked(player, source, type, amount, now);
+        GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id),
+            includeOwner: true, exceptFighter: source.Id, includeMinions: sharesWithMinions);
     }
 
     public static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
-        ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0)
+        ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0, bool includeMinions = true)
     {
         void Grant(Player recipient, (int X, int Y) playerAt, double recipientTime)
         {
             if ((includeOwner || !ReferenceEquals(player, recipient)) && recipient.PlayerLife > 0 && Dist(at, playerAt) <= radius)
                 ChargesOf(recipient).Enqueue(grant);
+            if (!includeMinions) return;
             foreach (var fighter in UtilityFighters(recipient))
                 if (fighter.Id != exceptFighter && GolemCurrent(recipient, fighter)
                     && Dist(at, fighter.Monster.Walk.Position(recipientTime)) <= radius)
@@ -125,19 +129,36 @@ public static partial class Game
     static void MinionGrantsNearbyChargesOnHitLocked(Player player, GolemState.Golem fighter,
         (int X, int Y) at, double now, Random random)
     {
-        int chance = fighter.Monster.Effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct];
-        if (GameServer.Core.World.RandomRolls.Chance(chance, 100, random))
-            GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius, new(ChargeType.Frenzy, 1, "minion hit"),
-                includeOwner: true, exceptFighter: fighter.Id);
+        AllyGrantsNearbyChargesLocked(player, fighter.Id, fighter.Monster.Effects, at, now, random, kill: false);
     }
 
     static void MinionGrantsNearbyChargesOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
         var body = fighter.Monster;
-        if (GameServer.Core.World.RandomRolls.Chance(body.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct],
-            100, AreaRng(player)))
-            GrantNearbyChargesLocked(player, body.Walk.Position(now), now, NearbyChargeRadius,
-                new(ChargeType.Power, 1, "minion kill"), includeOwner: true, exceptFighter: fighter.Id);
+        AllyGrantsNearbyChargesLocked(player, fighter.Id, body.Effects, body.Walk.Position(now), now, AreaRng(player), kill: true);
+    }
+
+    static void AllyGrantsNearbyChargesLocked(Player player, uint id, MonsterModEffects effects,
+        (int X, int Y) at, double now, Random random, bool kill, bool mercenary = false)
+    {
+        void Grant(uint key, ChargeType type)
+        {
+            if (!GameServer.Core.World.RandomRolls.Chance(effects[key], 100, random)) return;
+            string reason = mercenary ? (kill ? "mercenary kill" : "mercenary hit") : (kill ? "minion kill" : "minion hit");
+            GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius, new(type, 1, reason),
+                includeOwner: true, exceptFighter: id);
+        }
+
+        if (kill)
+        {
+            Grant(Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct, ChargeType.Power);
+            Grant(Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnKillPct, ChargeType.Frenzy);
+        }
+        else
+        {
+            Grant(Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct, ChargeType.Frenzy);
+            Grant(Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct, ChargeType.Endurance);
+        }
     }
 
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,
@@ -148,7 +169,7 @@ public static partial class Game
         ExpireMinionChargesLocked(owner, fighter, now);
         var monster = fighter.Monster;
         int Get(uint key) => monster.Effects[key];
-        if (ChargeTriggers.CannotGain(type, Get)) return;
+        if (ActorCannotGainCharge(type, Get)) return;
         var charges = fighter.CombatCharges ??= new();
         int maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : ChargeMaxima.Of(type, Get);
@@ -163,6 +184,7 @@ public static partial class Game
                 : (int)Math.Min(limits.Maximum, (long)charges.Effective(type, limits) + amount);
             limits = Charges.LimitsOf(type, Get, after, limits.Maximum);
         }
+        if (limits.DurationMs <= 0) return;
         var (before, count) = charges.Gain(type, Math.Min(amount, limits.Maximum), now, limits, toMaximum);
         // A successful gain refreshes the recent window even at cap. Inherited counts
         // and minimum charges do not enter this path.

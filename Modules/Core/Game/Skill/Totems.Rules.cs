@@ -597,7 +597,9 @@ public static partial class Game
         // its object names for the action, with the skill's stats and area radius and no pathing, so the client can play
         // what it does. A dedicated nova hits at the end of each cast (TotemNovaLocked).
         // A spell totem runs through SpellTotems.cs (Effect >= 0).
-        int radius = SkillRadius(player, own, spell: true, effect);
+        int radius = decoy
+            ? SkillRadius(player, (int)TotemTargetRange(player, skillId), own, spell: true, effect, playerStats)
+            : SkillRadius(player, own, spell: true, effect);
         GrantedSkill? action = proxy;
         TotemState.Strike? strike = null;
         if (!spellTotem && TotemProxy(player, skillId) is { } granted)
@@ -682,7 +684,7 @@ public static partial class Game
                 SkillElementalResistancePct = TotemElementalResistanceBonus(own),
                 SkillFireBurstPct = own.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit),
                 SourceHost = SupportedSkill(player, skillId).Host, SourceItem = SupportedSkill(player, skillId).SourceGem,
-                DecoyRadius = decoy && grantedId != 0 ? TotemTargetRange(player, skillId) : 0, BodySize = Math.Max(0, bodySize),
+                DecoyRadius = decoy && grantedId != 0 ? radius : 0, BodySize = Math.Max(0, bodySize),
                 PlacementGroup = placementGroup,
                 Movement = walkingCrab ? new(player.NewMonsterWalk(objectId, place.X, place.Y,
                     variety.MovementSpeed * Math.Max(0, 1 + movementPct / 100d), bodySize, unique: false),
@@ -1382,11 +1384,16 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
         bool reap = IsReap(effect);
-        var bloodDebuff = !attack && IsBloodSpell(effect)
-            ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
-                reap ? damageMore * BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault) : damageMore,
-                ProjectileWorldTime(player), totem: true)
-            : null;
+        BloodSpellCast? bloodDebuff = null;
+        if (!attack && IsBloodSpell(effect))
+        {
+            uint perTotem = Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem;
+            double bloodMore = damageMore * TotemDamageMorePerAllowance(player, skill.Effect, skill.Stats, ownerStats,
+                ActorScale.Add(perTotem, caster.GetValueOrDefault(perTotem), skill.Stats.GetValueOrDefault(perTotem)));
+            if (reap) bloodMore *= BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault);
+            bloodDebuff = CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
+                bloodMore, ProjectileWorldTime(player), totem: true);
+        }
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
@@ -1549,6 +1556,12 @@ public static partial class Game
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
+            if (accepted.Life == 0 && m.Rarity != MonsterRarity.Unique
+                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+            {
+                m.Ailments.Shatter();
+                m.RuleAilments.Clear();
+            }
             TotemKillLocked(m, accepted.Life);
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;

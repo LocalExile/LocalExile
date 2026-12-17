@@ -341,12 +341,17 @@ public static partial class Game
         hitIncrease += (long)get(Stat.DamageVsEnemiesOnLowLifePlusPct) + clawIncrease;
         double more = DamageFactor(get(Stat.DamageVsEnemiesOnLowLifePlusPctFinal))
             * DamageFactor(get(Stat.AxeMasteryHitAndAilmentDamagePlusPctFinalVsEnemiesOnLowLife));
-        int axeMore = get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe);
-        if (axeMore != 0 && (WeaponTypeDamage.FamilyOf(get(Stat.MainHandWeaponType)) == "axe"
-                || WeaponTypeDamage.FamilyOf(get(Stat.OffHandWeaponType)) == "axe"
-                || get(WeaponIdentity.MainAllOneHandMelee) != 0 || get(WeaponIdentity.OffAllOneHandMelee) != 0))
-            more *= DamageFactor(axeMore);
+        more *= GladiatorLowLifeAxeHitFactor(get);
         return new(hitIncrease, contact.AilmentIncrease + clawIncrease, more * contact.HitMore, more * contact.AilmentMore);
+    }
+
+    static double GladiatorLowLifeAxeHitFactor(Func<uint, int> get)
+    {
+        int more = get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe);
+        return more != 0 && (WeaponTypeDamage.FamilyOf(get(Stat.MainHandWeaponType)) == "axe"
+                || WeaponTypeDamage.FamilyOf(get(Stat.OffHandWeaponType)) == "axe"
+                || get(WeaponIdentity.MainAllOneHandMelee) != 0 || get(WeaponIdentity.OffAllOneHandMelee) != 0)
+            ? DamageFactor(more) : 1;
     }
 
     static int TargetHitStat(uint key, int value, TargetContact contact) => key switch

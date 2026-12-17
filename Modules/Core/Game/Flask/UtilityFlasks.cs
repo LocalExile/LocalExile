@@ -463,10 +463,18 @@ public static partial class Game
     public static void AdvanceUtilityFlasks(Player player, PlayerUpdatesState updates)
     {
         if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea
-            || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)) return;
+            || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)
+                && player.FlaskAutomation.MovedChargeBlocks.IsEmpty) return;
         bool dead = player.PlayerLife == 0;
         bool disabled = UtilityFlasksDisabled(player);
         double now = updates.Schedule.Now(player);
+        var moved = Automation(player).MovedChargeBlocks;
+        if (dead) moved.Clear();
+        else if (!moved.IsEmpty)
+            foreach (var entry in moved)
+                if (!ReferenceEquals(entry.Value.Instance, player.Instance) || entry.Value.Until <= now)
+                    moved.TryRemove(entry.Key, out _);
+        if (!player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)) return;
         if (dead || disabled) ClearUtilityFlaskDamage(player, now);
         else AccrueUtilityFlaskDamage(player, now);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask);
@@ -487,6 +495,9 @@ public static partial class Game
         {
             bool leftCell = UtilityFlasks.LeftItsCell(effect, bar);
             bool triggered = !dead && !disabled && !leftCell;
+            if (!dead && leftCell && effect.Ends > now
+                && effect.LocalStats?.GetValueOrDefault(FlaskEnchantments.CannotGain) > 0)
+                moved[effect.ItemId] = (player.Instance, effect.Ends);
             EndUtilityFlaskLocked(player, state, effect, now,
                 dead ? "death" : disabled ? "utility flasks are disabled" : triggered ? "its time is up" : "the flask left its cell", triggered);
         }

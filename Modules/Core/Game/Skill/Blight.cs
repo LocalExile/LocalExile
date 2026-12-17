@@ -14,7 +14,11 @@ public static partial class Game
         public readonly List<KeyValuePair<uint, SpawnedMonster>> Tick = [];
     }
 
-    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads);
+    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads, int ShieldedEnemyMore = 0, uint SourceId = 0)
+    {
+        public double DamagePerSecond(bool shielded) =>
+            shielded ? Dps * Math.Max(0, 1 + ShieldedEnemyMore / 100d) : Dps;
+    }
     readonly record struct BlightLayer(BlightCast Cast, double Until);
     sealed class BlightDebuff(double now)
     {
@@ -32,18 +36,20 @@ public static partial class Game
             if (now <= From) return;
             double damage = 0, strongest = 0;
             double before = -1, after = -1;
+            bool shielded = HasMonsterEnergyShield(monster);
             for (int i = Layers.Count - 1; i >= 0; i--)
             {
                 var layer = Layers[i];
                 double end = Math.Min(layer.Until, now);
                 if (layer.Until <= now) Layers.RemoveAt(i);
-                if (end <= From || layer.Cast.Dps <= 0) continue;
+                double dps = layer.Cast.DamagePerSecond(shielded);
+                if (end <= From || dps <= 0) continue;
                 if (before < 0) before = MonsterDotTaken(monster, DamageType.Chaos, From);
-                double amount = (end - From) * layer.Cast.Dps * before;
+                double amount = (end - From) * dps * before;
                 if (From < VaalHinderUntil && VaalHinderUntil < end)
                 {
                     if (after < 0) after = MonsterDotTaken(monster, DamageType.Chaos, VaalHinderUntil);
-                    amount += (end - VaalHinderUntil) * layer.Cast.Dps * (after - before);
+                    amount += (end - VaalHinderUntil) * dps * (after - before);
                 }
                 damage += amount;
                 if (amount > strongest)
@@ -56,22 +62,27 @@ public static partial class Game
             From = now;
         }
 
-        public void Add(BlightLayer layer)
+        public void Add(BlightLayer layer, SpawnedMonster monster)
         {
             int count = 0, replace = -1;
+            bool shielded = HasMonsterEnergyShield(monster);
+            double weakest = 0;
             for (int i = 0; i < Layers.Count; i++)
             {
                 var current = Layers[i];
                 if (ReferenceEquals(current.Cast, layer.Cast)) return;
                 if (current.Cast.Spreads != layer.Cast.Spreads) continue;
                 count++;
-                if (replace < 0 || current.Cast.Dps < Layers[replace].Cast.Dps
-                    || current.Cast.Dps == Layers[replace].Cast.Dps && current.Until < Layers[replace].Until)
+                double dps = current.Cast.DamagePerSecond(shielded);
+                if (replace < 0 || dps < weakest || dps == weakest && current.Until < Layers[replace].Until)
+                {
                     replace = i;
+                    weakest = dps;
+                }
             }
+            double incoming = layer.Cast.DamagePerSecond(shielded);
             if (count < layer.Cast.Limit) Layers.Add(layer);
-            else if (replace >= 0 && (layer.Cast.Dps > Layers[replace].Cast.Dps
-                || layer.Cast.Dps == Layers[replace].Cast.Dps && layer.Until > Layers[replace].Until))
+            else if (replace >= 0 && (incoming > weakest || incoming == weakest && layer.Until > Layers[replace].Until))
                 Layers[replace] = layer;
         }
     }
@@ -145,7 +156,7 @@ public static partial class Game
 
         double dps = BlightDamage(Own, caster, seconds, pact
             * FocusedChannelMore(elapsed, Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct)));
-        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
+        var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
 
@@ -169,7 +180,7 @@ public static partial class Game
                 if (state.Layers.Count == 0 && state.HinderUntil <= now)
                     ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct)
                         + Get(Stat.BlightHinderEnemyChaosDamageTakenPlusPct), now);
-                state.Add(new(cast, now + seconds / rate));
+                state.Add(new(cast, now + seconds / rate), monster);
                 PresentBlight(player.Area, id, state);
                 if (ServerTrace.Skills)
                     Console.WriteLine($"[gateway] {effectId} pulse target 0x{id:x} layers={state.Layers.Count} " +
@@ -215,22 +226,28 @@ public static partial class Game
             : unitDps * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-        var cast = new BlightCast(player, dps, limit, Spreads: false);
-        var origin = fighter.Monster.Walk.Position(now);
-        var direction = new AimedPulseChannel(ability.Skill, action.Generation, action.Aim).DirectionFrom(origin);
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
-        foreach (var (id, enemy) in player.Area.MonstersNear(origin, ability.Radius))
+        ApplyActorBlightPulse(player, fighter.Monster, action.Aim, ability.Radius, dps, limit, seconds, slow, hinder, now);
+    }
+
+    public static void ApplyActorBlightPulse(Player player, SpawnedMonster caster, (int X, int Y) aim,
+        double radius, double dps, int limit, double seconds, int slow, double hinder, double now)
+    {
+        var cast = new BlightCast(player, dps, limit, Spreads: false, SourceId: caster.ObjectId);
+        var origin = caster.Walk.Position(now);
+        var direction = new AimedPulseChannel(0, caster.ActionGeneration, aim).DirectionFrom(origin);
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, radius))
         {
             if (enemy is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null, WorldHidden: false }
                 || ArenaHazards.Untargetable(player, enemy)) continue;
             var at = enemy.Walk.Position(now);
-            if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > ability.Radius) continue;
+            if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > radius) continue;
             var state = BlightOn(player.Area, id, enemy, now);
             state.Accrue(enemy, now);
             double rate = Math.Max(.25, enemy.RecipientDebuffRate);
             if (state.Layers.Count == 0 && state.HinderUntil <= now)
                 ApplyBlightHinderLocked(enemy, state, slow, hinder / rate, 0, 0, now);
-            state.Add(new(cast, now + seconds / rate));
+            state.Add(new(cast, now + seconds / rate), enemy);
             PresentBlight(player.Area, id, state);
         }
     }
@@ -263,7 +280,7 @@ public static partial class Game
                 recipient = BlightOn(area, targetId, target, now);
                 recipient.Accrue(target, now);
             }
-            recipient.Add(layer);
+            recipient.Add(layer, target);
         }
         if (recipient is not null) PresentBlight(area, targetId, recipient);
     }
@@ -275,7 +292,11 @@ public static partial class Game
         if (count == 0) area.Buffs.Clear(id, BlightBuffRow, state.ShownSource);
         else
         {
-            if (state.ShownCount == 0) state.ShownSource = state.Layers[0].Cast.Caster.Id;
+            if (state.ShownCount == 0)
+            {
+                var cast = state.Layers[0].Cast;
+                state.ShownSource = cast.SourceId != 0 ? cast.SourceId : cast.Caster.Id;
+            }
             area.Buffs.Set(id, new(BlightBuffRow, state.ShownSource, Stacks: (ushort)count, KeepInstance: true));
         }
         state.ShownCount = count;

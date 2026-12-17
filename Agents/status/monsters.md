@@ -221,6 +221,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
@@ -272,6 +273,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   in-place duel body, rolled `0x8080+` skills with inline supports, owner links and full stats (offline only),
   and all Scion Luminary ascendancy passives (`Noble Blood`, `Oath of Fealty`, `Golden Glory`, `Loyal Bodyguard`,
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
+  Hired companions use independent projectile contacts, timed ground effects and minion offerings.
   Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan

@@ -453,6 +453,12 @@ public static partial class Game
     /// Champion First to Strike, Last to Fall low-life Adrenaline.</summary>
     public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, uint? lifeBefore = null)
     {
+        LoseGaleForceOnHitLocked(player, now, stats);
+        CheckLowLifeAdrenalineLocked(player, now, stats, lifeBefore);
+    }
+
+    static void LoseGaleForceOnHitLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
         if (stats.GetValueOrDefault(Stat.LoseAllGaleForceWhenHit) != 0
             && AscendancyBuffStates.TryGetValue(player, out var state) && state.GaleForceExpiries.Count > 0)
         {
@@ -460,7 +466,6 @@ public static partial class Game
             PresentGaleForceLocked(player, state, now);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-        CheckLowLifeAdrenalineLocked(player, now, stats, lifeBefore);
     }
 
     /// <summary>Champion First to Strike, Last to Fall: when reaching Low Life without Adrenaline, grants Adrenaline
@@ -481,7 +486,8 @@ public static partial class Game
             : state.ChampionWasLowLife ?? low;
         state.ChampionWasLowLife = low;
         if (!low || wasLow || player.WardBreak.Adrenaline(now)) return false;
-        if (!player.WardBreak.GrantAdrenaline(now, seconds * 1000, Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline))
+        double milliseconds = seconds * 1000d / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        if (!player.WardBreak.GrantAdrenaline(now, milliseconds, Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline))
             return false;
         ApplyOnGainAdrenalineEffectsLocked(player, now, stats);
         state.ChampionWasLowLife = CriticalOnLowLife(player, stats);
@@ -499,6 +505,7 @@ public static partial class Game
         {
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
+            RemovePlayerAlternateElementalAilments(player, now);
         }
         int recoverPct = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenGainingAdrenaline);
         if (recoverPct > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault))
@@ -530,6 +537,33 @@ public static partial class Game
     readonly record struct AllyPassiveAuras(bool HasTailwind, int TailwindActionSpeedMinusPct,
         int ImpaleMinPhys, int ImpaleMaxPhys, int ReplenishingLifeRegenPerMin, int ImpaledArmour);
 
+    static int MasterOfMetalSharedArmour(Player source, double now, IReadOnlyDictionary<uint, int>? stats, bool allowPassiveFallback)
+    {
+        if (!source.RecentEvents.Happened(ImpaledRecentEvent, now)) return 0;
+        const uint stat = Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently;
+        int armour = stats?.GetValueOrDefault(stat) ?? 0;
+        if (armour > 0 || !allowPassiveFallback || LeagueFor(source).HardMode) return armour;
+        var tree = PassivesFor(source);
+        foreach (ushort id in source.Character.MainAscendancy.Allocated)
+            if (tree.Find(id) is { } node)
+                foreach (var (key, value) in node.Stats)
+                    if (key == stat) armour = Math.Max(armour, value);
+        if (ForbiddenPassives.GrantedFor(source) is ushort forbidden && tree.Find(forbidden) is { } granted)
+            foreach (var (key, value) in granted.Stats)
+                if (key == stat) armour = Math.Max(armour, value);
+        return armour;
+    }
+
+    static int MasterOfMetalNearbyArmour(Player player, (int X, int Y) at, double now)
+    {
+        int armour = 0;
+        foreach (var source in AreaPlayers(player))
+            if (source.PlayerLife > 0 && Dist(at, source.Walk.Position(now)) <= MasterOfMetalArmourRadius)
+                armour = Math.Max(armour, MasterOfMetalSharedArmour(source, now, source.StatSourcesCache?.Sources,
+                    PlayerPassiveBuffAuras(source).Any(aura => aura.Template == MasterOfMetalTemplate)));
+        return armour;
+    }
+
     static AllyPassiveAuras CollectAllyPassiveAuras(Player player, double now, IReadOnlyDictionary<uint, int>? selfSources,
         (int X, int Y)? recipient = null)
     {
@@ -545,7 +579,6 @@ public static partial class Game
             if (source.PlayerLife == 0) return;
             bool relevant = HasRelevantPassiveBuffs(source);
             double dist = isSelf ? 0 : Dist(here, source.Walk.Position(now));
-            bool hardMode = LeagueFor(source).HardMode;
             bool hasMasterOfMetal = false;
             if (relevant)
             {
@@ -574,25 +607,9 @@ public static partial class Game
                     }
                 }
             }
-            if ((isSelf || dist <= MasterOfMetalArmourRadius) && source.RecentEvents.Happened(ImpaledRecentEvent, now))
-            {
-                var srcStats = isSelf ? selfSources : source.StatSourcesCache?.Sources;
-                int armour = srcStats?.GetValueOrDefault(Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently) ?? 0;
-                // When StatConditions folds this stat for the Champion himself, his cached sources no longer carry
-                // the conditional key; read the passive node directly so nearby party allies still receive the aura.
-                if (armour <= 0 && !isSelf && hasMasterOfMetal && !hardMode)
-                {
-                    var tree = PassivesFor(source);
-                    foreach (ushort nodeId in source.Character.MainAscendancy.Allocated)
-                        if (tree.Find(nodeId) is { } node)
-                            foreach (var (k, v) in node.Stats)
-                                if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
-                    if (ForbiddenPassives.GrantedFor(source) is ushort fg && tree.Find(fg) is { } fnode)
-                        foreach (var (k, v) in fnode.Stats)
-                            if (k == Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently && v > armour) armour = v;
-                }
-                if (armour > 0) impaledArmour = Math.Max(impaledArmour, armour);
-            }
+            if (isSelf || dist <= MasterOfMetalArmourRadius)
+                impaledArmour = Math.Max(impaledArmour, MasterOfMetalSharedArmour(source, now,
+                    isSelf ? selfSources : source.StatSourcesCache?.Sources, !isSelf && hasMasterOfMetal));
         }
 
         var pos = recipient ?? player.Walk.Position(now);
@@ -741,7 +758,8 @@ public static partial class Game
     /// to freeze each living hostile non-frozen enemy within 60 cells for 0.4s (base, modified by freeze duration).</summary>
     public static int PulseFrigidWakeLocked(Player player, double now, int chancePct, IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (player.PlayerLife == 0 || chancePct <= 0 || InTown(player)) return 0;
+        if (player.PlayerLife == 0 || chancePct <= 0 || InTown(player)
+            || MonsterElementalAilments.CannotInflict("freeze", playerStats.GetValueOrDefault)) return 0;
         var here = player.Walk.Position(now);
         var rng = AreaRng(player);
         double area = AilmentArea(playerStats.GetValueOrDefault, _ => 0, spell: false);
@@ -752,11 +770,16 @@ public static partial class Game
             if (Dist(here, m.Walk.Position(now)) > FrigidWakeRadius) continue;
             if (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) continue;
             if (!RandomRolls.Chance(chancePct, 100, rng)) continue;
-            if (m.Ailments.Freeze(FrigidWakeFreezeSeconds, now, playerStats.GetValueOrDefault,
+            bool cursed = m.HasCurses && m.Curses.HasActive(now);
+            int AttackerStat(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat)
+                + (cursed && stat == Stat.VirtualFreezeDurationPlusPct
+                    ? playerStats.GetValueOrDefault(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0));
+            if (m.Ailments.Freeze(FrigidWakeFreezeSeconds, now, AttackerStat,
                 name => m.Effects[name], area) is { } effect)
             {
                 InflictedLocked(player, m, effect);
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
+                ApplyPolaricFrostOnFreezeLocked(player, m, now);
                 frozen++;
             }
         }

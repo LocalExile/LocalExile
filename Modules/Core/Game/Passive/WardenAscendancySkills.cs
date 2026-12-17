@@ -186,7 +186,7 @@ public static partial class Game
         if (next == state.Stacks) return;
         state.StacksBeforeHit = next > 0 ? state.Stacks : 0;
         state.Stacks = next;
-        state.NextGainAt = now + BarkskinGainIntervalSeconds;
+        if (attackHit) state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -439,7 +439,7 @@ public static partial class Game
         state.Charges = 0;
         state.SkillId = skillId;
         state.UnboundActive = true;
-        state.UnboundUntil = now + state.DurationSeconds;
+        state.UnboundUntil = now + state.DurationSeconds / RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         HoldSkillCooldownLocked(player, skillId, SkillsFor(player).EffectRow(AilmentBearerEffect), now,
             out state.CooldownKey, out state.CooldownVersion);
         PresentUnboundBuffsLocked(player, state, now);
@@ -539,7 +539,7 @@ public static partial class Game
         SpawnedMonster _, DamagePacket rolled)
     {
         double factor = UnboundAvatarElementalMore(player, playerStats);
-        return factor == 1 ? rolled : rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
+        return factor == 1 ? rolled : rolled.ScaleElementalOrigin(factor);
     }
 
     static double UnboundAvatarElementalMore(Player player, IReadOnlyDictionary<uint, int> playerStats)

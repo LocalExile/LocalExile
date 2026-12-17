@@ -109,10 +109,19 @@ public static partial class Game
             foreach (var expired in fighter.Taunts.Where(t => t.Value <= now || !player.Area.Monsters.ContainsKey(t.Key)).ToArray())
                 fighter.Taunts.Remove(expired.Key);
         fighter.Taunts[id] = now + FlaskGrounds.TauntSeconds / target.RecipientDebuffRate;
-        MinionTauntSources.AddOrUpdate(target, fighter);
+        MinionTauntSources.AddOrUpdate(target, new(player.Area, id, fighter));
     }
 
-    static readonly RuleTable<SpawnedMonster, GolemState.Golem> MinionTauntSources = new();
+    sealed record MinionTaunt(GameArea Area, uint TargetId, GolemState.Golem Fighter);
+    static readonly RuleTable<SpawnedMonster, MinionTaunt> MinionTauntSources = new();
+
+    internal static bool IsTauntedForHit(SpawnedMonster monster, double now) =>
+        monster.TauntedUntil > now || DecoyTarget(monster, now) is not null
+        || MinionTauntSources.TryGetValue(monster, out var taunt) && LiveMinionTaunt(taunt, now);
+
+    static bool LiveMinionTaunt(MinionTaunt taunt, double now) =>
+        taunt.Fighter.Taunts.GetValueOrDefault(taunt.TargetId) > now && !taunt.Fighter.Monster.Dead
+        && ReferenceEquals(taunt.Area.Monsters.GetValueOrDefault(taunt.Fighter.Id), taunt.Fighter.Monster);
 
     static double TauntedHitAgainstMinion(Player player, uint attacker, SpawnedMonster source, GolemState.Golem target, double now)
     {
@@ -125,9 +134,17 @@ public static partial class Game
     }
 
     static GolemState.Golem? ActiveMinionTaunter(Player player, uint id, SpawnedMonster monster, double now) =>
-        MinionTauntSources.TryGetValue(monster, out var taunter)
-        && taunter.Taunts.GetValueOrDefault(id) > now && !taunter.Monster.Dead
-        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(taunter.Id), taunter.Monster) ? taunter : null;
+        MinionTauntSources.TryGetValue(monster, out var source)
+        && ReferenceEquals(source.Area, player.Area) && source.TargetId == id && LiveMinionTaunt(source, now)
+            ? source.Fighter : null;
+
+    static void RetimeMinionTaunt(Player player, uint id, SpawnedMonster target, double now, double oldRate, double rate)
+    {
+        if (ActiveMinionTaunter(player, id, target, now) is not { } fighter) return;
+        double until = RecipientEffectTime.RetimedDeadline(fighter.Taunts[id], now, oldRate, rate);
+        System.Diagnostics.Debug.Assert(until >= now);
+        fighter.Taunts[id] = until;
+    }
 
     internal static void FeedingFrenzyOnHitLocked(Player player, GolemState.Golem fighter, double now)
     {
@@ -135,6 +152,7 @@ public static partial class Game
         if (player.PlayerLife == 0 || chance <= 0 || player.Minions.Random.Next(100) >= chance) return;
         double duration = GolemStat(fighter.Own, Stat.PuppetMasterBaseDurationMs) / 1000d;
         if (duration <= 0) return;
+        duration /= RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
         bool starting = now >= player.Summons.FeedingFrenzyUntil;
         player.Summons.FeedingFrenzyUntil = now + duration;
         player.Area.Buffs.Set(player.Id, new(FeedingFrenzyBuffRow, player.Id, fighter.Source, U68: Buff.Seconds(duration)));

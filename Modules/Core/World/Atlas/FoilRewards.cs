@@ -17,8 +17,8 @@ internal static class FoilRewards
         if (variant > 0 && name.EndsWith(')') && uniques.Find(name) is { CreationVariant: not null } chosen
             && UniqueCatalog.NameKey(chosen.Name).Equals(UniqueCatalog.NameKey(name[..variant]), StringComparison.OrdinalIgnoreCase))
             return uniques.Create(chosen, random);
-        if (uniques.All.FirstOrDefault(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } exact)
-            return uniques.Create(exact, random);
+        var exact = uniques.All.Where(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact.Length > 0) return uniques.Create(exact[random.Next(exact.Length)], random);
         return uniques.NamedMap(name);
     }
 

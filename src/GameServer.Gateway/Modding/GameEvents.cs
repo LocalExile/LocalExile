@@ -947,6 +947,19 @@ public static class GameEvents
         foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
     }
 
+    public static readonly GameEvent<Func<Player, double, bool>> PreventDeferredDeath = new();
+
+    public static bool PreventsDeferredDeath(Player player, double due)
+    {
+        foreach (var (owner, run) in PreventDeferredDeath.Subscribers(player))
+        {
+            bool protectedAtDue = false;
+            if (GameEventOwners.Guard(owner, nameof(PreventDeferredDeath), () => protectedAtDue = run(player, due))
+                && protectedAtDue) return true;
+        }
+        return false;
+    }
+
     public static async Task RunShrineBuffGranted(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
     {
         foreach (var (owner, run) in ShrineBuffGranted.Subscribers(player))

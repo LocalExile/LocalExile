@@ -76,11 +76,13 @@ public static partial class Game
         ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : ++player.Twister.Sequence;
         var use = ClientDrawnVolley(player, session, gem.Id, gem,
             CaptureGemProjectile(player, session, gem.Id, gem, aim, CaptureSkillCriticalRoll(player, gem.Id), sequence), sequence, 0);
-        if (!state.TryUse(now, cooldown)) return null;
+        bool preventsCooldown = CooldownResetTriggered(player, gem.Effect, gem.Id, AreaRng(player));
+        if (!preventsCooldown && !state.TryUse(now, cooldown)) return null;
         gain.Consumed = true;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;
         session.Release(use);
-        state.ConfirmNativeUse(state.UseVersion, gem.Id, synchronizeProgress: true);
+        if (preventsCooldown) state.SynchronizeNativeReset(gem.Id, cooldown.BaseMilliseconds);
+        else state.ConfirmNativeUse(state.UseVersion, gem.Id, synchronizeProgress: true);
         Console.WriteLine($"[gateway] Twister gain={gain.Serial} seq={sequence} skill=0x{gem.Id:x4} source={grant.Host} "
             + $"metadata={use.Profile.Id} t={now:0.000000}");
         return InstanceProtocol.InstantAction(player.Id, gem.Id, aim.Item1, aim.Item2, sequence: sequence, flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);

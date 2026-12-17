@@ -234,11 +234,21 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
   Monster hits use the same defences for damage, shield bypass and ailment thresholds.
 
+- Server tests cover attack accuracy, critical hits, suppression and damage rolls against guardians and
+  hired companions. They also check reflected damage, exposure, Withered stacks and recovery after a hit.
+
+- Server checks cover shared charges on beasts and timed item bonuses on guardians and mercenaries.
+  Expired summons stop contributing to ally bonuses and damage sharing.
+
 - Mercenary duels and hired companions use equipment conditions and attribute bonuses. Server tests cover
   charge changes on combat events, timed recovery from hits and kills, and equipment effects that expire
   when the hireling stops moving or loses an ailment. Party transitions still need a live check.
 - Server checks cover minion attack range, conversion and ailment bonuses against changing targets.
   They also cover companion hits and guardian recovery from shield thresholds and overlapping ignites.
+
+- Server checks cover Abyss jewels on guardians, animated weapons and bow clones. Mercenaries use
+  their own skill events, Fortification and leech for timed item bonuses. Wild mercenaries now use
+  their equipped slots and encounter level for defensive stats and item bonuses.
 
 - Server checks cover guardian gear changes after hits, blocks and charge gains, plus leech, recoup and
   incoming ailments. Party play and client displays still need verification.

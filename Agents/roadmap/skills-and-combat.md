@@ -6,6 +6,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
+  damage and who receives each debuff when a projectile lands after its attacker leaves the area.
+
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
@@ -17,6 +20,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare a bow clone with and without inherited gloves that hold an Abyss jewel. Check the guardian's
+  attribute bonuses when the owner swaps shields with Necromantic Aegis active.
+
 - In a party, compare guardian recovery at each mask threshold with full and depleted energy shield.
   Check companion and bow clone hits as the target starts bleeding and recovers.
 
@@ -27,8 +33,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
-- Check guardian hits and life recovery as charges reach their cap and expire in a party.
-  Compare a hired mercenary with the same charge bonuses before and after changing equipment.
+- In a party, switch a mercenary's charge conversion belt while a guardian and a beast share charges.
+  Check hit recovery and ally bonuses as charges expire and the summons leave the area.
 
 - Compare a mercenary's equipment before and after hiring. Check that changing areas with a party clears
   temporary leech and recent hit bonuses without losing permanent equipment effects.

@@ -58,7 +58,12 @@ static partial class Game
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
         }
-        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
+        if (fromTotem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= TotemDamageMorePerAllowance(player, effect, own, CharacterPlayerStats(player),
+                Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
+        }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
@@ -85,7 +90,7 @@ static partial class Game
     }
 
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
-    internal static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
+    public static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
     {
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
@@ -228,10 +233,12 @@ static partial class Game
         var drain = m.EssenceDrain;
         if (m.Dead || m.Life == 0 || drain.Idle || drain.Active is not { } active)
             EndDot(player, id, ref drain.Buff, drain.BuffSource);
-        else if (drain.Buff is null || drain.Until > drain.BuffUntil)
+        else if (drain.Buff is null || drain.Until > drain.BuffUntil
+            || active.SourceId != 0 && active.SourceId != drain.BuffSource)
         {
             drain.BuffUntil = drain.Until;
-            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, active.Caster?.Id ?? player.Id,
+            uint source = active.SourceId != 0 ? active.SourceId : active.Caster?.Id ?? player.Id;
+            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, source,
                 active.SkillId, U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
         }
     }
@@ -317,6 +324,7 @@ static partial class Game
                 double damageToKill = before + (shieldProtects ? MonsterEnergyShieldOf(m).Current : 0);
                 MonsterEssenceDrain.Cast? winner = null, lastDamaging = null;
                 List<(MonsterEssenceDrain.Cast Cast, double Damage)>? losses = null;
+                List<(Action<double> Recover, double Life)>? recoveries = null;
                 var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
                     (cast, dealt, _) =>
                     {
@@ -331,9 +339,14 @@ static partial class Game
                         : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
                         {
                             // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
-                            CreditSiphonRegenerationLocked(player, cast.Caster, earned);
-                            regeneration += earned;
-                        });
+                            if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
+                            else
+                            {
+                                CreditSiphonRegenerationLocked(player, cast.Caster, earned);
+                                regeneration += earned;
+                            }
+                        }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
+                    ? RavenousDealtFactor(caster, m) : 1);
                 ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
@@ -351,6 +364,11 @@ static partial class Game
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 ApplyLosses(Math.Clamp((before - m.Life) / Math.Min(damage, before), 0, 1));
+                if (recoveries is not null && m.Life < before)
+                {
+                    double applied = sum > 0 ? Math.Clamp((before - m.Life) / sum, 0, 1) : 1;
+                    foreach (var (recover, life) in recoveries) recover(life * applied);
+                }
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {

@@ -130,7 +130,10 @@ public static partial class Game
         var intensity = CastingIntensity(player, skillId);
         var distiller = CastingMasterDistiller(player, skillId);
         var addedChaos = sacrifice.AddedChaos();
-        var use = new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
+        double dotMore = GhorrDotMore(player, skillId);
+        if (sacrifice.Triggered)
+            dotMore *= TriggerbotsDamageFactor(playerStats.GetValueOrDefault);
+        var use = new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, dotMore,
             CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead, brandedTarget, extraUnnerveOnHit);
         var marker = new StormCallMarkers.Marker(player.TakeObjectId(), skillId, at, now + duration, repeat,
             player.ProjectileEpoch, addedChaos, use);

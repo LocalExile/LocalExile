@@ -22,7 +22,7 @@ public static class AccuracyRating
 
     public static long Increased(WeaponProfile weapon, Func<uint, long> get) =>
         get(Stat.AccuracyRatingPlusPct)
-            + (weapon.DualWield || weapon.Unarmed ? get(Stat.AccuracyRatingWhileDualWieldingPlusPct) : 0)
+            + (weapon.DualWield ? get(Stat.AccuracyRatingWhileDualWieldingPlusPct) : 0)
             + (weapon.OneHandMelee ? get(Stat.OneHandedMeleeAccuracyRatingPlusPct) : 0)
             + (weapon.TwoHandMelee ? get(Stat.TwoHandedMeleeAccuracyRatingPlusPct) : 0)
             + Families(weapon).Sum(family => get(family.Increased));
