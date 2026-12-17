@@ -142,8 +142,8 @@ public sealed class MonsterEssenceDrain
             }
             if (Strongest(t, casterFactor: casterFactor) is { } strongest)
             {
-                double segment = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1)
-                    * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+                double dealtBasis = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1) * (next - t);
+                double segment = dealtBasis * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
@@ -164,8 +164,8 @@ public sealed class MonsterEssenceDrain
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);
-                if (strongest.Cast.LossPermyriad > 0)
-                    baseDamage?.Invoke(strongest.Cast, strongest.Cast.DamagePerSecond * (next - t));
+                if (segment > 0 && strongest.Cast.LossPermyriad > 0)
+                    baseDamage?.Invoke(strongest.Cast, dealtBasis);
             }
             t = next;
         }

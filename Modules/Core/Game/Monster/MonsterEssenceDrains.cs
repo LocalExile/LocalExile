@@ -363,7 +363,7 @@ static partial class Game
                             }
                         }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
                     ? RavenousDealtFactor(caster, m) : 1,
-                    (cast, basis) => (losses ??= []).Add((cast, basis)));
+                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)));
                 ShowEssenceDrain(player, id, m);
                 ApplyLosses();
                 if (damage <= 0) continue;
