@@ -110,7 +110,7 @@ public static partial class MonsterSkills
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
-        if (effect is 6193 or 6824) return MonsterSkillShape.Self;
+        if (TargetsMonsterAlly(effect)) return MonsterSkillShape.Self;
         if (SkillCatalog.ActionTypeId(effect) == "CastGroundEffect") return null;
         if (RallyChargeOf(skills, effect) is not null) return MonsterSkillShape.Self;
         if (ActionClasses.OfEffect(effect)?.SelfBuff is not null) return MonsterSkillShape.Self;
@@ -180,6 +180,11 @@ public static partial class MonsterSkills
             int count = Math.Max(1, raw.GetValueOrDefault(countStat));
             return new(MonsterSkillShape.Self, 0, Math.Max(seconds ?? 8.0, 4.0), stats, Radius: 45,
                 RallyCharge: rally, RallyCount: count);
+        }
+        if (effect == MercenaryFlameLink)
+        {
+            var linkStats = GolemData.Skill(skills, effect, level).Stats;
+            return new(shape, 0, linkStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, linkStats);
         }
         if (IsCorpseSkill(effect)) return CorpseUseOf(skills, effect, level, shape, stats, seconds);
         ushort row = shape == MonsterSkillShape.Curse && stats.ContainsKey(Stat.TemporalChainsActionSpeedPlusPctFinal)
@@ -375,7 +380,7 @@ public static partial class MonsterSkills
         && (a.Use is not { BuffRow: > 0 } || a.Effect is not int rage || !Enraged(m, rage, now))
         && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
         && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
-        && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
+        && (a.Effect is not int allyBuff || !TargetsMonsterAlly(allyBuff) || BuffRecipient(player, m, allyBuff, now) is not null)
         && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
             || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
@@ -404,7 +409,9 @@ public static partial class MonsterSkills
 
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, SpawnedMonster caster, int effect, double now)
     {
-        const int radius = MonsterAllyBuffRange;
+        bool flameLink = effect == MercenaryFlameLink;
+        if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
+        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
         double bestDistance = radius;
@@ -785,7 +792,7 @@ public static partial class MonsterSkills
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
-            if (a.Effect is (6193 or 6824) && (recipient = BuffRecipient(player, m, a.Effect.Value, now)) is null)
+            if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, m, allyEffect, now)) is null)
                 return null;
             bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
             (int X, int Y) preTarget = default;

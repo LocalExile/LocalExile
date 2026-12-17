@@ -171,8 +171,8 @@ public static partial class Game
             AddFlatDamage(DamageType.Lightning, Get(Stat.AttackMinimumAddedLightningDamage) + permanentMinLightning,
                 Get(Stat.AttackMaximumAddedLightningDamage) + permanentMaxLightning);
         }
-        if (spell)
-            AddFlatDamage(DamageType.Fire, Get(Stat.SpellMinimumAddedFireDamage), Get(Stat.SpellMaximumAddedFireDamage));
+        if (spell) AddFlatDamage(DamageType.Fire, Get(Stat.SpellMinimumAddedFireDamage), Get(Stat.SpellMaximumAddedFireDamage));
+        AddFlatDamage(DamageType.Fire, Get(Stat.GlobalMinimumAddedFireDamage), Get(Stat.GlobalMaximumAddedFireDamage));
         var conversion = new DamageConversion()
             .AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.PhysicalDamagePctToAddAsFire))
             .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.PhysicalDamagePctToAddAsCold))
