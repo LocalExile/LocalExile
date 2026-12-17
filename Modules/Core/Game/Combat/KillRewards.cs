@@ -309,8 +309,9 @@ public static partial class Game
                 bool fearedSirus = player.Layout.Id == "MavenHub"
                     && MapBossFights.Current.InvitationOf(MapRunOf(player)?.ItemRow ?? 0)?.Id == "Void5"
                     && boss.Id == MapBossFights.WalkingSirus;
-                if (!hasDedicatedDrops && (!fearedSirus || RollFearedBossUnique(rng)))
+                if (!hasDedicatedDrops)
                 {
+                    bool fearedUniques = !fearedSirus || RollFearedBossUnique(rng);
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
@@ -324,7 +325,8 @@ public static partial class Game
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     foreach (var reward in DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
                         snapshot: data, fragmentQuantityFactor: bossFragIiq, areaQuantityFactor: isUber ? 1 : loot.AreaQuantityFactor))
-                        if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
+                        if ((fearedUniques || reward.Item.Rarity != ItemRarity.Unique) && modded?.AllowsBossReward(reward.Type.Id) != false)
+                            drops.Add(reward);
                 }
                 if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
                     for (int i = drops.Count - 1; i >= bossDropStart; i--)
