@@ -16,6 +16,17 @@ public sealed class RageState
         public int MinimumBonus { get; init; }
         public int Minimum => Math.Clamp(MinimumBonus, 0, Maximum);
 
+        /// <summary>True when a hit can neither gain Rage nor advance any loss/regeneration/drain from these inputs.</summary>
+        public static bool HitIsInert(in Inputs inputs) =>
+            inputs.MaximumBonus == 0 && !inputs.HalfMaximum && inputs.EffectPercent == 0
+            && inputs.LossDelayMilliseconds == 0 && inputs.LossDelayRecoveryPercent == 0
+            && !inputs.NoInherentLoss && !inputs.CannotGain && !inputs.CannotGainDuringSoulGainPrevention
+            && inputs.MaximumOnHitGainChance == 0 && inputs.GainOnHit == 0 && inputs.GainOnAttackHit == 0
+            && inputs.GainOnMeleeHit == 0 && inputs.GainOnAttackCritical == 0 && inputs.GainOnMeleeCritical == 0
+            && inputs.GainWhenHit == 0 && inputs.LossRatePercent == 0 && inputs.RegenerationPerMinute == 0
+            && inputs.NonDelayingRegenerationPerMinute == 0 && inputs.ActiveDrainFractionPerUnitPerSecond == 0
+            && inputs.AdditionalLossPerMinute == 0 && inputs.MinimumBonus == 0;
+
         static readonly string[] s_rageMaximumInputs = ["maximum_bonus", "half_maximum"];
         static readonly string[] s_rageLossDelaySecondsInputs = ["loss_delay_ms", "recovery_pct"];
         static readonly string[] s_rageLossPerSecondInputs = ["loss_rate_pct"];
@@ -84,6 +95,8 @@ public sealed class RageState
     double nonDelayingRegenProgress;
     double pendingActiveDrain, activeDrainCarry;
     public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
+    /// <summary>The current Rage balance (read-only).</summary>
+    public int Current => current;
     Inputs previous;
 
     /// <summary>The Rage regeneration from mana and life regeneration that the last advance was given.</summary>

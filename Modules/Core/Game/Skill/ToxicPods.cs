@@ -24,9 +24,10 @@ public static partial class Game
         public int ResistancePods;
     }
     static readonly RuleTable<SpawnedMonster, ToxicVineSet> ToxicVines = new();
+    static volatile bool AnyToxicVines;
 
     static bool HasToxicWitherResistancePods(SpawnedMonster m) =>
-        ToxicVines.TryGetValue(m, out var vines) && Volatile.Read(ref vines.ResistancePods) > 0;
+        AnyToxicVines && ToxicVines.TryGetValue(m, out var vines) && Volatile.Read(ref vines.ResistancePods) > 0;
 
     static DegenLootSource? EarliestToxicPodLootAt(SpawnedMonster monster, double at)
     {
@@ -127,6 +128,7 @@ public static partial class Game
                     }
                     if (victims.Add(monster))
                     {
+                        AnyToxicVines = true;
                         var vines = ToxicVines.GetValue(monster, _ => new());
                         lock (vines.Pods)
                         {

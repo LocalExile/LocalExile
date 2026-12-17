@@ -13,7 +13,8 @@ public partial class Program
     {
         var output = player.Connection.WorldOutput;
         WorldObject[] dependencies = [.. requires], reservations = creates is null ? [] : [.. creates];
-        foreach (var target in dependencies.Concat(reservations)) output.CheckOwner(target);
+        for (int i = 0; i < dependencies.Length; i++) output.CheckOwner(dependencies[i]);
+        for (int i = 0; i < reservations.Length; i++) output.CheckOwner(reservations[i]);
         if (!quest && player.Area.Owned && output.Started)
             return ShareInFrame(player, dependencies, reservations, atGate, still, rules) ? Admitted : NotAdmitted;
         return SendRecordsAsync(player, dependencies, reservations, atGate, still, rules, quest);
@@ -28,8 +29,10 @@ public partial class Program
         var view = ViewOf.Value;
         try
         {
-            if (dependencies.Intersect(reservations).Any())
-                throw new ArgumentException("An output batch cannot wait on its own unadmitted birth.");
+            for (int i = 0; i < dependencies.Length; i++)
+                for (int j = 0; j < reservations.Length; j++)
+                    if (ReferenceEquals(dependencies[i], reservations[j]))
+                        throw new ArgumentException("An output batch cannot wait on its own unadmitted birth.");
             if (!await output.AwaitBirths(dependencies)) return false;
             var wire = player.Connection.Session;
             var gate = SendGates.GetValue(wire.Ciphers, _ => new(1, 1));
@@ -40,7 +43,8 @@ public partial class Program
                 try
                 {
                     if (player.Closed || player.LeavingArea || output.Closed) return false;
-                    if (dependencies.Any(t => !output.IsReady(t))) return false;
+                    for (int i = 0; i < dependencies.Length; i++)
+                        if (!output.IsReady(dependencies[i])) return false;
                     if (rules is not null && (!ReferenceEquals(GameLogicOrNull, rules) || !rules.WorldAdmissionActive)) return false;
                     if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
                     if (still is not null && !still()) return false;
@@ -55,8 +59,15 @@ public partial class Program
                     atGate = null!; still = null; rules = null;
                     foreach (var packet in immediate)
                         await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, packet.Bytes, packet.Log, packet).ConfigureAwait(false);
-                    output.Written(immediate.Select(p => p.Creates).OfType<WorldObject>().ToArray(),
-                        immediate.Select(p => p.Removes).OfType<WorldObject>().ToArray(), frameEnded: false);
+                    List<WorldObject>? created = null, removed = null;
+                    for (int i = 0; i < immediate.Count; i++)
+                    {
+                        var packet = immediate[i];
+                        if (packet.Creates is { } create) (created ??= []).Add(create);
+                        if (packet.Removes is { } remove) (removed ??= []).Add(remove);
+                    }
+                    output.Written(created is null ? Array.Empty<WorldObject>() : [.. created],
+                        removed is null ? Array.Empty<WorldObject>() : [.. removed], frameEnded: false);
                     return true;
                 }
                 catch { if (admitted) FailWorldOutput(player); throw; }
@@ -69,20 +80,145 @@ public partial class Program
 
     static void RecordDirectAreaObjects(Player player, OutputBatch batch)
     {
+        for (int i = 0; i < batch.Records.Count; i++) RecordDirectAreaObject(player, batch.Records[i]);
+    }
+
+    static void RecordDirectAreaObject(Player player, OutputRecord record)
+    {
+        if (record.Kind == OutputRecord.RecordKind.Immediate || record.Object is not { } target) return;
         var delta = player.Area.Delta;
-        var objects = player.Area.Objects;
-        foreach (var record in batch.Records)
+        if (delta.ViewerOf(target.Id, player) is not null) return;
+        var kind = record.Kind switch
         {
-            if (record.Kind == OutputRecord.RecordKind.Immediate || record.Object is not { } target) continue;
-            if (delta.ViewerOf(target.Id, player) is not null) continue;
-            var kind = record.Kind switch
+            OutputRecord.RecordKind.Create => AreaDelta.Kind.Create,
+            OutputRecord.RecordKind.Remove => AreaDelta.Kind.Remove,
+            _ => AreaDelta.Kind.World,
+        };
+        player.Area.Objects.RecordDirect(target.Id, record.Bytes, kind, player, record.Log);
+    }
+
+    static void RecordDirectAreaObject(Player player, uint entity, byte[] bytes, string? log)
+    {
+        // Shared monsters and players never have private viewers; skip the delta and object-record locks for hits.
+        if ((entity & 0xF8000000) == 0x08000000 || (entity & 0xF0000000) == 0x20000000) return;
+        var delta = player.Area.Delta;
+        if (delta.ViewerOf(entity, player) is not null) return;
+        player.Area.Objects.RecordDirect(entity, bytes, AreaDelta.Kind.World, player, log);
+    }
+
+    /// <summary>Single-record world send for a published object with no creates, still guard or atGate callback:
+    /// the same ordered gate, readiness, projection, direct-area recording and write as SendRecordsAsync, without the
+    /// batch/admission/list machinery every hit otherwise allocated.</summary>
+    public static Task<bool> SendSingleWorldRecord(Player player, WorldObject target, byte[] bytes, string? log) =>
+        SendSingleWorldRecord(player, target, bytes, log, owned: false);
+
+    public static Task<bool> SendSingleWorldRecord(Player player, WorldObject target, byte[] bytes, string? log, bool owned)
+    {
+        var output = player.Connection.WorldOutput;
+        if (!ReferenceEquals(target.Owner, output)) throw new ArgumentException("A World incarnation belongs to another connection.");
+        if (GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return NotAdmitted;
+        var wire = player.Connection.Session;
+        var wireBatch = CurrentWireBatch.Value;
+        if (wireBatch is not null && wireBatch.IsActiveFor(wire.Ciphers)
+            && wireBatch.OwnerThread == Environment.CurrentManagedThreadId)
+            return SendSingleWorldRecordBatched(wireBatch, player, target, bytes, log, owned, output, wire);
+        var gate = SendGates.GetValue(wire.Ciphers, static _ => new(1, 1));
+        if (!gate.Wait(0)) return SendSingleWorldRecordAsync(player, target, bytes, log, owned, wire, gate);
+        bool transferGate = false;
+        try
+        {
+            if (player.Closed || player.LeavingArea) return NotAdmitted;
+            if (ProjectileOutputGuard.Value is { } guard && !guard()) return NotAdmitted;
+            var order = new WorldOrder(
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+            OutputRecord? record = null;
+            if (owned) OutputRecord.ValidateWorld(target, order, bytes);
+            else record = OutputRecord.World(target, order, bytes, log);
+            if (!output.TryAdmitSingle(target)) return NotAdmitted;
+            if (ViewOf.Value is null)
             {
-                OutputRecord.RecordKind.Create => AreaDelta.Kind.Create,
-                OutputRecord.RecordKind.Remove => AreaDelta.Kind.Remove,
-                _ => AreaDelta.Kind.World,
-            };
-            objects.RecordDirect(target.Id, record.CopyBytes(), kind, player, record.Log);
+                if (record is not null) RecordDirectAreaObject(player, record);
+                else RecordDirectAreaObject(player, target.Id, bytes, log);
+            }
+            Task write = owned
+                ? WritePacketOwned(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log)
+                : WritePacket(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log);
+            if (!write.IsCompletedSuccessfully)
+            {
+                transferGate = true;
+                return FinishSingleWorldRecordAsync(write, output, gate);
+            }
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            return Admitted;
         }
+        finally { if (!transferGate) gate.Release(); }
+    }
+
+    // The unframed sweep/run already holds its send gate in the wire batch; queue the record into the batch's single write
+    // after the same readiness, projection, direct-area record and write side effects as the ordinary path.
+    static Task<bool> SendSingleWorldRecordBatched(WireBatch batch, Player player, WorldObject target, byte[] bytes,
+        string? log, bool owned, WorldOutput output, Session wire)
+    {
+        if (player.Closed || player.LeavingArea) return NotAdmitted;
+        if (ProjectileOutputGuard.Value is { } guard && !guard()) return NotAdmitted;
+        var order = new WorldOrder(
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+        OutputRecord? record = null;
+        if (owned) OutputRecord.ValidateWorld(target, order, bytes);
+        else record = OutputRecord.World(target, order, bytes, log);
+        if (!output.TryAdmitSingle(target)) return NotAdmitted;
+        if (ViewOf.Value is null)
+        {
+            if (record is not null) RecordDirectAreaObject(player, record);
+            else RecordDirectAreaObject(player, target.Id, bytes, log);
+        }
+        if (!batch.TryQueue(wire.Remote, record?.Bytes ?? bytes, log))
+            _ = owned
+                ? WritePacketOwned(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log)
+                : WritePacket(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log);
+        output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+        return Admitted;
+    }
+
+    static async Task<bool> SendSingleWorldRecordAsync(Player player, WorldObject target, byte[] bytes, string? log,
+        bool owned, Session wire, SemaphoreSlim gate)
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (player.Closed || player.LeavingArea) return false;
+            if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
+            var order = new WorldOrder(
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+            OutputRecord? record = null;
+            if (owned) OutputRecord.ValidateWorld(target, order, bytes);
+            else record = OutputRecord.World(target, order, bytes, log);
+            var output = player.Connection.WorldOutput;
+            if (!output.TryAdmitSingle(target)) return false;
+            if (ViewOf.Value is null)
+            {
+                if (record is not null) RecordDirectAreaObject(player, record);
+                else RecordDirectAreaObject(player, target.Id, bytes, log);
+            }
+            await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, record?.Bytes ?? bytes, log).ConfigureAwait(false);
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            return true;
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task<bool> FinishSingleWorldRecordAsync(Task write, WorldOutput output, SemaphoreSlim gate, bool releaseGate = true)
+    {
+        try
+        {
+            await write.ConfigureAwait(false);
+            output.Written(Array.Empty<WorldObject>(), Array.Empty<WorldObject>(), frameEnded: false);
+            return true;
+        }
+        finally { if (releaseGate) gate.Release(); }
     }
 
     static readonly Task<bool> Admitted = Task.FromResult(true), NotAdmitted = Task.FromResult(false);

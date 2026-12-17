@@ -53,13 +53,17 @@ sealed class MonsterBrain
 /// state stays in <c>Area</c>/<c>InstanceState</c> and is migrated in a later stage.</summary>
 static class MonsterBrains
 {
-    static readonly RuleTable<SpawnedMonster, MonsterBrain> Table = new();
+    static readonly Store<SpawnedMonster, MonsterBrain> Table = new();
+    static volatile bool Any;
 
-    public static MonsterBrain Of(SpawnedMonster monster) =>
-        Table.GetOrCreateValue(monster);
+    public static MonsterBrain Of(SpawnedMonster monster)
+    {
+        Any = true;
+        return Table.GetOrCreateValue(monster);
+    }
 
     public static MonsterBrain? Find(SpawnedMonster monster) =>
-        Table.TryGetValue(monster, out var brain) ? brain : null;
+        Any && Table.TryGetValue(monster, out var brain) ? brain : null;
 
     /// <summary>Writes aggro to the old field and to the brain. One setter keeps the two in step while reads still come
     /// from the field.</summary>

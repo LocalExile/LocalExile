@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 /// <summary>
 /// The events that happened to a character in the last four seconds, for the "recently" stats (issue #504). PoE's
 /// "recently" is a fixed four-second window, the same one <see cref="RecentEnemyHits"/> already uses for the hits
@@ -110,7 +111,7 @@ public sealed class RecentEvents
     }
 
     // Keep the event and its window together during each read and write. Notify stat consumers after releasing the gate.
-    readonly object gate = new();
+    readonly Lock gate = new();
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
     readonly Dictionary<string, double> windows = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(double At, long Amount)>> amounts = new(StringComparer.Ordinal);
@@ -247,16 +248,27 @@ public sealed class RecentEvents
     public void Record(string key, double now, double? seconds = null)
     {
         bool changed;
-        lock (gate) changed = RecordLocked(key, now, seconds);
+        lock (gate)
+        {
+            if (seconds is null && windows.Count == 0 && Volatile.Read(ref _extraWindows).Count == 0)
+            {
+                ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(last, key, out bool existed);
+                changed = !(existed && Recent(slot, now, WindowSeconds));
+                slot = now;
+            }
+            else changed = RecordLocked(key, now, seconds);
+        }
         if (changed) Changed?.Invoke();
     }
 
     bool RecordLocked(string key, double now, double? seconds)
     {
-        bool happened = HappenedLocked(key, now);
-        last[key] = now;
+        double window = windows.Count == 0 ? WindowSeconds : Window(key);
+        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(last, key, out bool existed);
+        bool happened = existed && Recent(slot, now, window);
+        slot = now;
         if (seconds is double duration && duration > 0) windows[key] = duration;
-        else windows.Remove(key);
+        else if (windows.Count != 0) windows.Remove(key);
         var extraMap = Volatile.Read(ref _extraWindows);
         if (extraMap.Count > 0 && extraMap.TryGetValue(key, out var extra))
             foreach (var w in extra)
@@ -329,7 +341,7 @@ public sealed class RecentEvents
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
 
-    double Window(string key) => windows.GetValueOrDefault(key, WindowSeconds);
+    double Window(string key) => windows.Count == 0 ? WindowSeconds : windows.GetValueOrDefault(key, WindowSeconds);
     // Checking both equivalent forms keeps exact deadlines stable whether the caller spelled them as at + window or
     // now - window, without a tolerance that would keep a just-expired count or cache input alive.
     static bool Recent(double at, double now, double window) => now < at + window && now - at < window;
@@ -340,7 +352,9 @@ public sealed class RecentEvents
         lock (gate) return HappenedLocked(key, now);
     }
 
-    bool HappenedLocked(string key, double now) => last.TryGetValue(key, out double at) && Recent(at, now, Window(key));
+    bool HappenedLocked(string key, double now) =>
+        last.TryGetValue(key, out double at)
+        && Recent(at, now, windows.Count == 0 ? WindowSeconds : windows.GetValueOrDefault(key, WindowSeconds));
 
     public (double From, double Until)? LastWindow(string key)
     {

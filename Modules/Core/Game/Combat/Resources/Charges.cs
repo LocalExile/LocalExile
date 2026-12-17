@@ -17,7 +17,13 @@ public static partial class Game
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
     public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges)> CarriedCharges = new();
 
-    public static ChargeSession ChargesOf(Player player) => ChargeSessions.GetValue(player, _ => new ChargeSession(player.PlayerChargeState,
+    public static ChargeSession ChargesOf(Player player)
+    {
+        if (ChargeSessions.TryGetValue(player, out var session)) return session;
+        return ChargeSessions.GetValue(player, static p => CreateChargeSession(p));
+    }
+
+    static ChargeSession CreateChargeSession(Player player) => new(player.PlayerChargeState,
         (type, at) => player.RecentEvents.Record(type switch
         {
             ChargeType.Frenzy => StatConditions.GainedFrenzyCharge,
@@ -34,7 +40,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Onslaught);
                 PresentStats(player);
             }
-        });
+        };
 
     const int ConduitRadius = 120;
 
@@ -66,7 +72,8 @@ public static partial class Game
 
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+        IReadOnlyDictionary<uint, int>? skillStats = null, Func<uint, int>? skillLookup = null,
+        bool skipHitEvent = false, bool skipNearbyCharges = false)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -74,7 +81,8 @@ public static partial class Game
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
         Func<uint, int>? skill = null;
-        if (skillStats is { Count: > 0 })
+        if (skillLookup is not null) skill = skillLookup;
+        else if (skillStats is { Count: > 0 })
         {
             var own = skillStats;
             skill = key => own.GetValueOrDefault(key);
@@ -89,32 +97,36 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             }, skills);
         }
-        double now = ProjectileWorldTime(player);
+        double now = double.NaN;
+        double Now() => double.IsNaN(now) ? now = ProjectileWorldTime(player) : now;
         if (skill is not null && (m.Dead || m.Life == 0))
         {
             KillingSkills.GetOrCreateValue(m).Stats = skill;
             if (player.PlayerLife > 0 && m.Hostile && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && RandomRolls.Chance(skill(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct), 100, AreaRng(player)))
-                player.SoulEater.GrantNearbyUntil(now + 20);
+                player.SoulEater.GrantNearbyUntil(Now() + 20);
         }
-        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
-        var facts = ChargeHitFacts(player, m, now);
-        RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
-            skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
+        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, Now());
+        if (!skipHitEvent)
         {
-            Monster = m,
-            NoArmour = facts.NoArmour,
-            CriticalUse = criticalUse,
-            NoEvasion = facts.NoEvasion,
-            Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
-            Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
-            Cursed = m.HasCurses && m.Curses.HasActive(now),
-            Taunted = m.TauntedUntil > now,
-        });
-        CurseCharges(player, m, death: false, now);
-        PlayerGrantsNearbyChargesLocked(player, kill: false, now);
+            var facts = ChargeHitFacts(player, m, Now());
+            RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
+                skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
+                SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
+            {
+                Monster = m,
+                NoArmour = facts.NoArmour,
+                CriticalUse = criticalUse,
+                NoEvasion = facts.NoEvasion,
+                Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
+                Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Now()) > 0,
+                Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Now()) > 0,
+                Cursed = m.HasCurses && m.Curses.HasActive(Now()),
+                Taunted = m.TauntedUntil > Now(),
+            });
+        }
+        if (m.HasCurses) CurseCharges(player, m, death: false, Now());
+        if (!skipNearbyCharges) PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
 
     // The player died (PlayerDied): every gained charge goes now, not at the ticker's next step, which a pause holds back.

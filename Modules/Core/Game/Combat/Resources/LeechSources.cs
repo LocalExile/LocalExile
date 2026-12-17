@@ -48,6 +48,19 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
 
+    /// <summary>No leech, gain on hit or on-hit condition can produce a recovery from this hit.</summary>
+    public bool IsZero => Life.IsZero && Mana.IsZero && EnergyShield.IsZero
+        && InstantLeechPerEnemyPower == 0 && ManaOnCursedSpellHit == 0 && LifeOnLeechingHit == 0 && LifeOnBlindedHit == 0
+        && ChanceToGain200LifeOnAttackHit == 0 && TotemLifeLeech == 0 && ElementalLifeLeechVsAilments == 0 && ShieldLeechOnFireHit == 0
+        && LifeLeechVsBleeding == 0 && LifeLeechOnAttackCritical == 0 && LifeLeechOnCritical == 0 && LifeAndManaLeechAfterKill == 0
+        && LifeLeechVsShocked == 0 && LifeLeechVsChilled == 0 && LifeLeechVsTaunted == 0 && LifeLeechVsFrozen == 0
+        && ManaLeechVsFrozen == 0 && EnergyShieldLeechVsFrozen == 0 && LifeLeechVsMaimed == 0 && LifeLeechVsCursed == 0
+        && ManaLeechVsPoisoned == 0 && EnergyShieldLeechFromSpellPerCurse == 0 && LifeOnBleedingHit == 0 && LifeOnIgnitedHit == 0
+        && ManaOnTauntedHit == 0 && LifeOnElementalAilmentHit == 0 && GainOnCursedAttackHit == default
+        && GainOnHit == default && OverkillLifePct == 0
+        // These flags only alter other leech sources; with all amounts zero they cannot recover anything.
+        && !LifeLeechUsesChaosDamage && !WeaponLifeLeechInstant && !WeaponManaLeechInstant && !NoLifeLeechOnCritical;
+
     // These stat IDs are shared by attacks, spells and secondary hits, including every corpse in an explosion chain.
     sealed class PoolStats(string pool)
     {

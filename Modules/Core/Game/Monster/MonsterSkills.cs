@@ -1481,6 +1481,8 @@ public static partial class MonsterSkills
         public double TrailSeconds;
     }
     static readonly ConditionalWeakTable<SpawnedMonster, Buffs> MonsterBuffs = new();
+    static volatile bool AnyMonsterBuffs;
+    internal static bool AnyBuffs => AnyMonsterBuffs;
 
     const double ArcticTrailRadius = 5;
     static readonly IReadOnlyDictionary<uint, int> ArcticTrailStats = new Dictionary<uint, int>
@@ -1533,7 +1535,7 @@ public static partial class MonsterSkills
 
     internal static IReadOnlyDictionary<uint, int>? ActiveSkillBuff(SpawnedMonster monster, int effect, double now)
     {
-        if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return null;
+        if (!AnyMonsterBuffs || !MonsterBuffs.TryGetValue(monster, out var buffs)) return null;
         for (int i = buffs.Active.Count - 1; i >= 0; i--)
             if (buffs.Active[i] is var buff && buff.Effect == effect && now < buff.Until)
                 return buff.Stats;
@@ -1542,6 +1544,7 @@ public static partial class MonsterSkills
 
     static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
+        AnyMonsterBuffs = true;
         var buffs = MonsterBuffs.GetValue(m, _ => new());
         ushort buff;
         double until;

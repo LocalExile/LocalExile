@@ -147,8 +147,10 @@ public static class LabyrinthDay
         return -1;
     }
 
+    static volatile bool anyTrinkets;
+
     public static bool HasAnyTrinket(string? character) =>
-        character is not null && Runs.TryGetValue(character, out var run) && run.HasTrinkets;
+        anyTrinkets && character is not null && Runs.TryGetValue(character, out var run) && run.HasTrinkets;
 
     public static bool ChangeTrinket(string? character, int row, bool grant)
     {
@@ -157,6 +159,7 @@ public static class LabyrinthDay
         {
             bool changed = grant ? run.Trinkets.Add(row) : run.Trinkets.Remove(row);
             run.HasTrinkets = run.Trinkets.Count > 0;
+            if (run.HasTrinkets) anyTrinkets = true;
             return changed;
         }
     }

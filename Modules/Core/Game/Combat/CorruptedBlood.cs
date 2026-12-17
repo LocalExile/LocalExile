@@ -79,8 +79,8 @@ public static partial class Game
 
     static void ApplyCorruptingRetaliationLocked(Player player, SpawnedMonster monster, double now)
     {
-        if (monster.Effects[Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack] is not (> 0 and var power)
-            || monster.Effects[Stat.CorruptedBloodOnHitDuration] is not (> 0 and var duration)
+        if (monster.Effects.CorruptBloodOnHitPower is not (> 0 and var power)
+            || monster.Effects.CorruptBloodOnHitDurationMs is not (> 0 and var duration)
             || monster.Variety is not { } variety || Monsters.BaseDamage(variety, monster.Level) is not { } damage) return;
         ApplyCorruptedBloodOnHit(player, new CorruptedBloodOnHit(1, duration / 1000d, 0, power),
             DamagePacket.Of(DamageType.Physical, damage.Min, damage.Max), false, now, CharacterPlayerStats(player));

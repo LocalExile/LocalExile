@@ -39,6 +39,21 @@ public sealed class Components
             return made;
         }
     }
+
+    /// <summary>The value in the slot, made by <paramref name="create"/> from <paramref name="state"/> on its first use.
+    /// Keeps the miss factory free of a per-call closure; <paramref name="created"/> is true only when this call made it.</summary>
+    public T GetOrAdd<TState, T>(int slot, TState state, Func<TState, T> create, out bool created) where T : class?
+    {
+        if (Get(slot) is T found) { created = false; return found; }
+        lock (this)
+        {
+            if (Get(slot) is T raced) { created = false; return raced; }
+            var made = create(state);
+            Set(slot, made);
+            created = true;
+            return made;
+        }
+    }
 }
 
 /// <summary>Something modules keep components on: a player, an area.</summary>

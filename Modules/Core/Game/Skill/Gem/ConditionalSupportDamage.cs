@@ -9,6 +9,35 @@ using GameServer.Core.World;
 // the skill's hit without them, once per cast; these scale each target's roll.
 public static partial class Game
 {
+    static readonly uint[] ConditionalSupportStats =
+    [
+        Stat.SupportDamageWhileOnFullLifePlusPctFinal,
+        Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal,
+        Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal,
+        Stat.SupportLifetapDamagePlusPctFinalWhileBuffed,
+        Stat.SupportDebilitateHitDamageMaxPoisonStacks,
+        Stat.SupportDebilitateHitDamagePlusPctFinalPerPoisonStack,
+        Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge,
+        Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge,
+        Stat.EnduranceChargeOnMeleeStunDamagePlusPctFinalPerEnduranceCharge,
+        Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies,
+        Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal,
+        Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum,
+        Stat.GlobalMinimumAddedFireDamageVsBurningEnemies,
+        Stat.GlobalMaximumAddedFireDamageVsBurningEnemies,
+        Stat.ElementalDamagePlusPctFinalPerRighteousCharge,
+    ];
+
+    /// <summary>Whether any conditional support stat this function reads is present on the skill. When false,
+    /// <see cref="WithConditionalSupportDamageLocked"/> is the identity and callers may skip it per hit.</summary>
+    public static bool AnyConditionalSupportStat(IReadOnlyDictionary<uint, int>? skill)
+    {
+        if (skill is null) return false;
+        for (int i = 0; i < ConditionalSupportStats.Length; i++)
+            if (skill.GetValueOrDefault(ConditionalSupportStats[i]) != 0) return true;
+        return false;
+    }
+
     public static double ConditionalSupportMore(IReadOnlyDictionary<uint, int>? skill, bool attack, bool chilled,
         bool lowLife, bool fullLife, bool lifetap, int poisonStacks = 0, bool bleeding = false, int powerCharges = 0,
         bool arcaneSurge = false, int recentIgnites = 0, int enduranceCharges = 0)
@@ -76,12 +105,24 @@ public static partial class Game
             && AttackSupportOnFullLife(player);
         int recentIgnites = controlledBlaze is not null
             ? ControlledBlazeIgnitesLocked(player, controlledBlaze, now)?.Count ?? 0 : 0;
-        double more = ConditionalSupportMore(skill, attack, target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            MonsterOnLowLife(target), fullLife,
-            Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: StandardChargeCount(player, ChargeType.Power),
-            arcaneSurge: Get(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) != 0
-                && ArcaneSurgeActive(player, now), recentIgnites: recentIgnites,
-            enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
+        // Only read each target/player condition when its support stat can actually use it: a plain spell spends nothing
+        // on charges, poison stacks, lifetap or low-life checks its skill has no multiplier for.
+        bool chilled = Get(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) != 0
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        bool lowLife = Get(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal) != 0
+            && MonsterOnLowLife(target);
+        bool lifetap = Get(Stat.SupportLifetapDamagePlusPctFinalWhileBuffed) != 0 && Lifetap.ActiveAt(player, now);
+        int poisonStacks = Get(Stat.SupportDebilitateHitDamageMaxPoisonStacks) > 0
+            && Get(Stat.SupportDebilitateHitDamagePlusPctFinalPerPoisonStack) != 0 ? target.Poisons.Stacks(now) : 0;
+        int powerCharges = Get(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge) != 0
+            ? StandardChargeCount(player, ChargeType.Power) : 0;
+        bool arcaneSurge = Get(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) != 0
+            && ArcaneSurgeActive(player, now);
+        int enduranceCharges = Get(Stat.EnduranceChargeOnMeleeStunDamagePlusPctFinalPerEnduranceCharge) != 0
+            ? StandardChargeCount(player, ChargeType.Endurance) : 0;
+        double more = ConditionalSupportMore(skill, attack, chilled, lowLife, fullLife, lifetap, poisonStacks,
+            powerCharges: powerCharges, arcaneSurge: arcaneSurge, recentIgnites: recentIgnites,
+            enduranceCharges: enduranceCharges);
         var packet = more == 1 ? rolled : rolled.Scale(more);
         if (attack && target.Bleeds.BurningAt(now) && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) is int bloodlust and not 0)
             packet = packet.ScalePhysicalOrigin(1 + bloodlust / 100.0);

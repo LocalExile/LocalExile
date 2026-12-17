@@ -278,6 +278,7 @@ public static partial class EffectRules
     {
         public readonly bool Empty = empty;
         public Table? Table;
+        internal volatile Table? EmptyTable;
         public LiveRule[][] ByWhat = NoRules;
         public int ConfigureVersion;
         // A rule's cooldown uses: how many are held and when the next comes back.
@@ -373,7 +374,7 @@ public static partial class EffectRules
     static readonly LiveRule[][] NoRules = [.. WhatNames.Select(_ => Array.Empty<LiveRule>())];
     static int _nextTableIdentity;
     [ThreadStatic] static HashSet<Player>? _configuring;
-    static readonly RuleTable<Player, Live> Lives = new();
+    static readonly Store<Player, Live> Lives = new();
     sealed record EquippedRules(PlayerInventories Items, long Changes);
     static readonly RuleTable<Player, EquippedRules> ConfiguredEquipment = new();
     static readonly Dictionary<string, Kind> Kinds = new(StringComparer.Ordinal);
@@ -1460,7 +1461,11 @@ public static partial class EffectRules
         bool hadExisting = Lives.TryGetValue(player, out var existing);
         if (lists is null && (!hadExisting || existing!.Empty))
         {
-            if (!ReferenceEquals(existing, table.EmptyLive)) Lives.AddOrUpdate(player, table.EmptyLive);
+            if (!ReferenceEquals(existing, table.EmptyLive))
+            {
+                table.EmptyLive.EmptyTable = table;
+                Lives.AddOrUpdate(player, table.EmptyLive);
+            }
             return;
         }
         var live = existing;
@@ -1513,7 +1518,14 @@ public static partial class EffectRules
     static Live? EnsureConfigured(Player player)
     {
         Lives.TryGetValue(player, out var live);
-        if (live?.Table is { } table && IsCurrent(player, table)) return live;
+        if (live is not null)
+        {
+            if (live.Empty)
+            {
+                if (live.EmptyTable is { } emptyTable && IsCurrent(player, emptyTable)) return live;
+            }
+            else if (live.Table is { } table && IsCurrent(player, table)) return live;
+        }
         return EnsureConfiguredSlow(player, live);
     }
 

@@ -394,16 +394,30 @@ public static class InstanceProtocol
         byte skillIndex = 0, ushort flags = 0, byte kind = 0x03, byte code = 0, byte angle = 0, ushort u34 = 0,
         ushort u3c = 0, ushort u3e = 0, uint orderKey = 0, ushort checkpoint = 0)
     {
-        var w = new LoginWriter().U16(ActionHitId).U32(objectId).U32(orderKey).U16(checkpoint)
-            .U16(sequence).U8(actionByte).U8(skillIndex).U32(targetObjectId).U16(flags).U8(kind);
+        int length = 23;
         if ((kind & 0x02) != 0)
         {
-            if ((flags & 0x400) != 0) w.U16(u34);
-            w.U8(code).U8(angle);
-            if ((kind & 0x04) != 0) w.U16(u3c);
-            if ((kind & 0x08) != 0) w.U16(u3e);
+            if ((flags & 0x400) != 0) length += 2;
+            length += 2;
+            if ((kind & 0x04) != 0) length += 2;
+            if ((kind & 0x08) != 0) length += 2;
         }
-        return w.ToArray();
+        var bytes = new byte[length];
+        int at = 0;
+        U16(ActionHitId); U32(objectId); U32(orderKey); U16(checkpoint);
+        U16(sequence); U8(actionByte); U8(skillIndex); U32(targetObjectId); U16(flags); U8(kind);
+        if ((kind & 0x02) != 0)
+        {
+            if ((flags & 0x400) != 0) U16(u34);
+            U8(code); U8(angle);
+            if ((kind & 0x04) != 0) U16(u3c);
+            if ((kind & 0x08) != 0) U16(u3e);
+        }
+        return bytes;
+
+        void U8(byte value) => bytes[at++] = value;
+        void U16(ushort value) { bytes[at++] = (byte)(value >> 8); bytes[at++] = (byte)value; }
+        void U32(uint value) { U16((ushort)(value >> 16)); U16((ushort)value); }
     }
 
     public const ushort FreezeActionsId = 0x00bb, ActionLockoutId = 0x00bc, PlaySoundEffectId = 0x01c9;

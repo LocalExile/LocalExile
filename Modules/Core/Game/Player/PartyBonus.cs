@@ -137,6 +137,8 @@ public static partial class Game
 
     static double PartyOutgoingDamageFactor(Player player)
     {
+        if (player.PartyId == 0 || !player.PartyLevelDownscaling || player.Instance is null
+            || !IsCampaignCombatArea(player.Layout.Id) || ServerLevels.AreaLevel(player.Layout.Id) > 67) return 1;
         int actual = player.Pools.Level, effective = EffectivePartyLevel(player);
         if (effective >= actual) return 1;
         // shortcut: use the native level damage curve until retail downscaled damage is measured.

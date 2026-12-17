@@ -178,7 +178,7 @@ static class UniqueBeltsFeature
             CorruptingHit = CorruptingRetaliation = null;
         }
     }
-    static readonly RuleTable<Player, StolenSpecialState> Specials = new();
+    static readonly Store<Player, StolenSpecialState> Specials = new();
 
     /// <summary>Headhunter's kill: the rare's affixes as stacks (StolenMods), when the killer has its stat. Replica
     /// Headhunter's: a magic monster's affixes, on its chance ("X% chance when you Kill a Magic Monster to gain its

@@ -19,7 +19,8 @@ public static partial class Game
     ];
 
     sealed record RavenousBuff(GameArea Area, int Category, int Magnitude);
-    static readonly RuleTable<Player, RavenousBuff> RavenousBuffOf = new();
+    static readonly Store<Player, RavenousBuff> RavenousBuffOf = new();
+    static volatile bool AnyRavenousBuffs;
 
     static int? RavenousCorpseCategory(SpawnedMonster corpse) =>
         corpse.Variety?.Category is int index && (uint)index < RavenousBuffs.Length ? index : null;
@@ -60,6 +61,7 @@ public static partial class Game
         if (RavenousBuffOf.TryGetValue(player, out var previous) && previous.Category != category)
             player.Area.Buffs.Clear(player.Id, RavenousBuffs[previous.Category].Row, player.Id);
         RavenousBuffOf.AddOrUpdate(player, new(player.Area, category, magnitude));
+        AnyRavenousBuffs = true;
         player.Area.Buffs.Set(player.Id, new(RavenousBuffs[category].Row, player.Id, skill));
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
@@ -92,10 +94,10 @@ public static partial class Game
     }
 
     static int RavenousMagnitude(Player player, SpawnedMonster? enemy) =>
-        enemy is { Hostile: true, Variety.Category: int category } ? RavenousMagnitude(player, category) : 0;
+        AnyRavenousBuffs && enemy is { Hostile: true, Variety.Category: int category } ? RavenousMagnitude(player, category) : 0;
 
     static int RavenousMagnitude(Player player, int? category) =>
-        category is not null && RavenousBuffOf.TryGetValue(player, out var buff) && buff.Category == category
+        category is not null && AnyRavenousBuffs && RavenousBuffOf.TryGetValue(player, out var buff) && buff.Category == category
         && ReferenceEquals(buff.Area, player.Area) && player.PlayerLife > 0 ? buff.Magnitude : 0;
 
     static DamagePacket RavenousOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> _, SpawnedMonster target, DamagePacket damage)

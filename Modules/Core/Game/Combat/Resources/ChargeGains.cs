@@ -287,6 +287,30 @@ public static class ChargeGains
 
     /// <summary>The original C# rules for an event: what <c>Game_EFFECT_RULES=0</c> rolls, and what the world rules
     /// must match.</summary>
+    internal static bool AnyLegacyHitStat(Func<uint, int> stats, Func<uint, int>? skill)
+    {
+        for (int i = 0; i < LegacyHitRules.Count; i++)
+        {
+            uint stat = LegacyHitRules[i].Stat;
+            if (stats(stat) != 0 || (skill is not null && skill(stat) != 0)) return true;
+        }
+        return false;
+    }
+
+    internal static bool AnyLegacyStunStat(Func<uint, int> stats, Func<uint, int>? skill)
+    {
+        for (int i = 0; i < OtherRules.Count; i++)
+        {
+            var rule = OtherRules[i];
+            if (rule.Stat is Stat.ChanceToGainEnduranceChargeWhenYouStunEnemyPct
+                or Stat.ChanceToGainPowerChargeOnStunPct or Stat.ChanceToGainFrenzyChargeOnStunPct
+                or Stat.ChanceToGainPowerChargeOnMeleeStunPct or Stat.GroundSlamChanceToGainEnduranceChargePctOnStun
+                or Stat.GainEnduranceChargeOnMeleeStunPct or Stat.GainEnduranceChargeOnMeleeStun)
+                if (stats(rule.Stat) != 0 || (skill is not null && skill(rule.Stat) != 0)) return true;
+        }
+        return false;
+    }
+
     internal static IReadOnlyList<Rule> LegacyRules(ChargeEvent e) => e switch
     {
         ChargeEvent.Kill => Rules,

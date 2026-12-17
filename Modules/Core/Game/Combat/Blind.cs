@@ -640,10 +640,13 @@ public static partial class Game
     // increase: a hit's chance against a Blinded target is recomputed from its base with it in the increased sum, never
     // the final chance scaled. Each site computes that second chance once (null without the stat) and picks it here.
     public static int CriticalChanceOn(Player player, uint target, int chance, int? vsBlinded, GroundCritical? vsGround = null,
-        bool applyTargetStateFactors = true)
+        bool applyTargetStateFactors = true) =>
+        CriticalChanceOn(player, player.Area.Monsters.GetValueOrDefault(target), target, chance, vsBlinded, vsGround,
+            applyTargetStateFactors, ProjectileWorldTime(player));
+
+    internal static int CriticalChanceOn(Player player, SpawnedMonster? monster, uint target, int chance, int? vsBlinded,
+        GroundCritical? vsGround, bool applyTargetStateFactors, double now)
     {
-        var monster = player.Area.Monsters.GetValueOrDefault(target);
-        double now = ProjectileWorldTime(player);
         var state = vsGround;
         if (vsGround?.Poisoned is { } poisoned && monster is not null && monster.Poisons.Stacks(now) > 0)
         {
@@ -658,9 +661,13 @@ public static partial class Game
             vsBlinded = chilled.Blinded ?? vsBlinded;
             vsGround = chilled.Ground;
         }
-        bool blinded = (vsBlinded is not null || vsGround is not null) && Blinded(player, target);
+        bool blinded = false;
+        if (vsBlinded is not null || state is { } candidate
+            && (candidate.BlindedProfane is not null || candidate.BlindedConsecrated is not null || candidate.BlindedBoth is not null))
+            blinded = Blinded(player, target);
         int baseChance = GroundCriticalOn(player, target, vsGround, blinded) ?? (blinded ? vsBlinded : null) ?? chance;
-        if (monster is not null && baseChance < 10_000 && IcicleMineCriticalChance(monster, now) is int mineCrit and > 0)
+        if (monster is not null && AnyEnemyMineAuraRecipient && baseChance < 10_000
+            && IcicleMineCriticalChance(monster, now) is int mineCrit and > 0)
         {
             if (state is { Per100Increase: > 0 } critScale)
                 baseChance = (int)Math.Clamp(baseChance + ((long)critScale.Per100Increase * mineCrit + 50) / 100, 0, 10_000);
@@ -670,7 +677,8 @@ public static partial class Game
         int additional = monster is null ? 0 : HitCurseStat(monster, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)
             + BrittleCriticalChance(monster, now);
         long result = (long)baseChance + additional;
-        if (applyTargetStateFactors && monster is not null && state is { } lifeState)
+        if (applyTargetStateFactors && monster is not null && state is { } lifeState
+            && (lifeState.MoreVsLowLife != 0 || lifeState.MoreVsOtherLife != 0))
         {
             long more = EnemyOnLowLife(monster) ? lifeState.MoreVsLowLife : lifeState.MoreVsOtherLife;
             if (more != 0) result = (long)(result * Math.Max(0, 1 + more / 100d));
@@ -761,7 +769,7 @@ public static partial class Game
     static int? GroundCriticalOn(Player player, uint target, GroundCritical? vsGround, bool blinded)
     {
         if (vsGround is not { } g) return null;
-        bool profane = player.FlaskGrounds.Profane(target);
+        bool profane = player.FlaskGrounds.HasProfane && player.FlaskGrounds.Profane(target);
         bool consecrated = g.Consecrated is not null && EnemyOnConsecratedGround(player, target);
         if (blinded)
             return profane && consecrated ? g.BlindedBoth ?? g.Both

@@ -17,6 +17,7 @@ public static partial class Game
     }
 
     static readonly Store<Player, HeraldHiveState> HeraldHive = new();
+    static volatile bool AnyHeraldHive;
 
     static void ClearHeraldHiveLocked(Player player)
     {
@@ -27,7 +28,7 @@ public static partial class Game
 
     static void GainHeraldHivePressureLocked(Player player, int amount = 1)
     {
-        if (!HeraldHive.TryGetValue(player, out var state) || player.PlayerLife == 0) return;
+        if (!AnyHeraldHive || !HeraldHive.TryGetValue(player, out var state) || player.PlayerLife == 0) return;
         double now = AreaTime(player);
         UpdateHeraldHivePressure(state, now);
         if (state.Pressure >= state.Maximum) return;
@@ -76,6 +77,7 @@ public static partial class Game
             if (limit <= 0 || interval <= 0) return;
             state = new(aura.SkillId, aura.Buff, limit, frequency, interval / 1000d, now);
             HeraldHive.Add(player, state);
+            AnyHeraldHive = true;
         }
         UpdateHeraldHivePressure(state, now);
         ReservationStackBuffLocked(player, ref state.PressureBuff, ref state.ShownPressure, state.Pressure, HivePressureBuff);

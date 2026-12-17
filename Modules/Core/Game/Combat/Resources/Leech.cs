@@ -7,11 +7,16 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
-    public static LeechSession LeechOf(Player player) =>
-        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects)
-        {
-            LifeRemovedByFilling = (now, adrenaline, onslaught) => OnLeechFilledLocked(owner, now, adrenaline, onslaught),
-        });
+    public static LeechSession LeechOf(Player player)
+    {
+        if (LeechSessions.TryGetValue(player, out var session)) return session;
+        return LeechSessions.GetValue(player, static owner => CreateLeechSession(owner));
+    }
+
+    static LeechSession CreateLeechSession(Player owner) => new(owner.UtilityFlaskEffects)
+    {
+        LifeRemovedByFilling = (now, adrenaline, onslaught) => OnLeechFilledLocked(owner, now, adrenaline, onslaught),
+    };
 
     static void OnLeechFilledLocked(Player player, double now, int adrenaline, int onslaught)
     {
@@ -175,10 +180,14 @@ public static partial class Game
         LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0, critical: critical);
 
     static void LeechOnHitTargetLocked(Player player, SpawnedMonster target, DamagePacket taken,
-        int directDamage, LeechSources sources, uint targetId, bool critical = false)
+        int directDamage, LeechSources sources, uint targetId, bool critical = false, bool? sourcesZero = null)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+        bool zeroAndIdle = (sourcesZero ?? sources.IsZero)
+            && (!LeechSessions.TryGetValue(player, out var idle) || idle.IsIdle);
+        if (zeroAndIdle && player.Links.All.Count == 0) return;
         double now = ProjectileWorldTime(player);
+        if (zeroAndIdle && !HasVampiricRecipient(player, now)) return;
         var (extraLife, extraMana, extraEs) = sources.TargetBonuses(target, now);
         var gain = sources.GainOnHit;
         if (sources.Attack && target.HasCurses)

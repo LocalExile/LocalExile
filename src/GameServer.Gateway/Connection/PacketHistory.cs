@@ -15,9 +15,10 @@ public sealed class PacketHistory
     // Dump files kept in the folder; older ones are deleted at each new dump.
     public const int KeptDumps = 60;
 
-    readonly record struct Entry(DateTime At, bool Sent, ushort Id, int Length, byte[] Head);
+    readonly record struct Entry(DateTime At, bool Sent, ushort Id, int Length);
 
     readonly Entry[] entries = new Entry[Capacity];
+    readonly byte[] heads = new byte[Capacity * KeptBytes];
     readonly Lock gate = new();
     int next;
     long count;
@@ -42,11 +43,14 @@ public sealed class PacketHistory
     void Add(bool sent, ushort id, ReadOnlySpan<byte> bytes)
     {
         if (!Kept(sent, id)) return;
-        var entry = new Entry(DateTime.UtcNow, sent, id, bytes.Length, bytes[..Math.Min(bytes.Length, KeptBytes)].ToArray());
+        var entry = new Entry(DateTime.UtcNow, sent, id, bytes.Length);
+        int kept = Math.Min(bytes.Length, KeptBytes);
         lock (gate)
         {
-            entries[next] = entry;
-            next = (next + 1) % Capacity;
+            int slot = next;
+            bytes[..kept].CopyTo(heads.AsSpan(slot * KeptBytes));
+            entries[slot] = entry;
+            next = (slot + 1) % Capacity;
             count++;
         }
     }
@@ -54,15 +58,24 @@ public sealed class PacketHistory
     /// <summary>The last <paramref name="last"/> messages, oldest first: "12:34:56.789 => 0x01ab 34 B 01AB…".</summary>
     public IReadOnlyList<string> Lines(int last = Capacity)
     {
-        Entry[] copy;
+        (Entry Entry, int Slot)[] copy;
         lock (gate)
         {
             int n = (int)Math.Min(Math.Min(count, Capacity), Math.Max(0, last));
-            copy = new Entry[n];
-            for (int i = 0; i < n; i++) copy[i] = entries[((next - n + i) % Capacity + Capacity) % Capacity];
+            copy = new (Entry, int)[n];
+            for (int i = 0; i < n; i++)
+            {
+                int slot = ((next - n + i) % Capacity + Capacity) % Capacity;
+                copy[i] = (entries[slot], slot);
+            }
         }
-        return copy.Select(e => $"{e.At.ToLocalTime():HH:mm:ss.fff} {(e.Sent ? "=>" : "<=")} 0x{e.Id:x4} {e.Length,5} B " +
-                                Convert.ToHexString(e.Head) + (e.Length > e.Head.Length ? "…" : "")).ToList();
+        return copy.Select(p =>
+        {
+            var e = p.Entry;
+            int kept = Math.Min(e.Length, KeptBytes);
+            return $"{e.At.ToLocalTime():HH:mm:ss.fff} {(e.Sent ? "=>" : "<=")} 0x{e.Id:x4} {e.Length,5} B " +
+                   Convert.ToHexString(heads.AsSpan(p.Slot * KeptBytes, kept)) + (e.Length > kept ? "…" : "");
+        }).ToList();
     }
 
     /// <summary>Writes the log lines "[gateway] {remote} last packets (why): …" for the last <paramref name="last"/> messages.</summary>

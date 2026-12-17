@@ -157,6 +157,7 @@ public readonly record struct TargetStateSnapshot(
 
     internal static bool HasPlayerAura(SpawnedMonster target, ushort definition)
     {
+        if (target.PlayerAuras.Count == 0) return false;
         foreach (var entry in target.PlayerAuras)
             if (entry.Key.Definition == definition) return true;
         return false;

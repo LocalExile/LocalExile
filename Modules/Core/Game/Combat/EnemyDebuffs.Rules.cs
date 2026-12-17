@@ -415,8 +415,10 @@ public static partial class Game
     internal static int NearbyExposureOn(SpawnedMonster target, DamageType type)
     {
         int index = ExposureIndex(type);
-        return index >= 0 && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
+        return index >= 0 && AnyNearbyExposures && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
     }
+
+    static volatile bool AnyNearbyExposures;
 
     static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied)
     {
@@ -424,6 +426,7 @@ public static partial class Game
         if (!NearbyExposuresOf.TryGetValue(target, out var exposure))
         {
             if (value == 0) return false;
+            AnyNearbyExposures = true;
             exposure = NearbyExposuresOf.GetOrCreateValue(target);
         }
         var map = exposure.BySource[index];
@@ -478,13 +481,16 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, HashSet<uint>> NearbyAshSourcesOf = new();
 
     internal static bool HasNearbyAsh(SpawnedMonster target) =>
-        NearbyAshSourcesOf.TryGetValue(target, out var sources) && sources.Count > 0;
+        AnyNearbyAsh && NearbyAshSourcesOf.TryGetValue(target, out var sources) && sources.Count > 0;
+
+    static volatile bool AnyNearbyAsh;
 
     static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active)
     {
         if (!NearbyAshSourcesOf.TryGetValue(target, out var sources))
         {
             if (!active) return false;
+            AnyNearbyAsh = true;
             sources = NearbyAshSourcesOf.GetOrCreateValue(target);
         }
         bool changed = active ? sources.Add(source) : sources.Remove(source);
@@ -1514,10 +1520,11 @@ public static partial class Game
     // Algor Mortis: the players of an area whose Chilling Areas also grant increased Lightning Damage taken. A hit or a
     // burn asks where the monster stands then, so a monster that enters or leaves a Chilling Area needs no step.
     static readonly RuleTable<GameArea, ConcurrentDictionary<Player, int>> ChillingAreaLightning = new();
+    static volatile bool AnyChillingAreaLightning;
 
     static void KeepChillingAreaLightning(Player player, int pct)
     {
-        if (pct > 0) ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct;
+        if (pct > 0) { AnyChillingAreaLightning = true; ChillingAreaLightning.GetOrCreateValue(player.Area)[player] = pct; }
         else if (ChillingAreaLightning.TryGetValue(player.Area, out var players)) players.TryRemove(player, out _);
     }
 
@@ -1525,7 +1532,7 @@ public static partial class Game
     /// same modifier from each of them, so only the strongest counts.</summary>
     static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
     {
-        if (monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
+        if (!AnyChillingAreaLightning || monster.ActiveArea is not { } area || !ChillingAreaLightning.TryGetValue(area, out var players) || players.Count == 0
             || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
         int taken = 0;
         foreach (var (player, pct) in players)

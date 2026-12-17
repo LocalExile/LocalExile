@@ -1589,6 +1589,35 @@ public static class GameEvents
             if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
+    public sealed class PlayerHitMonsterCache
+    {
+        internal GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static void RunPlayerHitMonsterCached(Player player, uint targetId, SpawnedMonster monster, double now,
+        ref PlayerHitMonsterCache? cache)
+    {
+        var snapshot = PlayerHitMonster.Snapshot;
+        if (snapshot.IsEmpty) return;
+        if (GameEventOwners.HasLeagueModOverrides)
+        {
+            RunPlayerHitMonster(player, targetId, monster, now);
+            return;
+        }
+        var league = Program.LeagueFor(player);
+        long revision = PlayerHitMonster.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Action<Player, uint, SpawnedMonster, double>>.Subscriber>(snapshot.Length);
+            for (int i = 0; i < snapshot.Length; i++) list.Add(snapshot[i]);
+            cache = new PlayerHitMonsterCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) runs[i].Run(player, targetId, monster, now);
+    }
+
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
     {
         var snapshot = MonsterHitTaken.Snapshot;
@@ -1696,7 +1725,44 @@ public static class GameEvents
 
     public static DamagePacket WithOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
     {
-        foreach (var run in OutgoingDamage.For(player)) rolled = run(player, playerStats, monster, rolled);
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (subscriber.AppliesTo(league, player))
+                rolled = subscriber.Run(player, playerStats, monster, rolled);
+        }
+        return rolled;
+    }
+
+    /// <summary>Applicable OutgoingDamage subscribers captured for a sweep snapshot. Rebuilt when the event's
+    /// subscriptions change; league-mod overrides that depend on player state fall back to the per-hit path.</summary>
+    public sealed class OutgoingDamageCache
+    {
+        internal GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber[] Subscribers = [];
+        internal LeagueRuntime? League;
+        internal long Revision = -1;
+    }
+
+    public static DamagePacket WithOutgoingDamageCached(ref OutgoingDamageCache? cache, Player player,
+        IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster monster, DamagePacket rolled)
+    {
+        var subscribers = OutgoingDamage.Snapshot;
+        if (subscribers.IsEmpty) return rolled;
+        if (GameEventOwners.HasLeagueModOverrides) return WithOutgoingDamage(player, playerStats, monster, rolled);
+        var league = Program.LeagueFor(player);
+        long revision = OutgoingDamage.Revision;
+        if (cache is null || cache.Revision != revision || !ReferenceEquals(cache.League, league))
+        {
+            var list = new List<GameEvent<Func<Player, IReadOnlyDictionary<uint, int>, SpawnedMonster, DamagePacket, DamagePacket>>.Subscriber>(subscribers.Length);
+            for (int i = 0; i < subscribers.Length; i++)
+                if (subscribers[i].AppliesTo(league, player)) list.Add(subscribers[i]);
+            cache = new OutgoingDamageCache { Subscribers = [.. list], League = league, Revision = revision };
+        }
+        var runs = cache.Subscribers;
+        for (int i = 0; i < runs.Length; i++) rolled = runs[i].Run(player, playerStats, monster, rolled);
         return rolled;
     }
 

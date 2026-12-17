@@ -129,8 +129,8 @@ public sealed class Store<TKey, TValue> : IEnumerable<KeyValuePair<TKey, TValue>
     public TValue GetValue(TKey key, Func<TKey, TValue> create)
     {
         if (emptied) return create(key);
-        bool made = false;
-        var value = key.Components.GetOrAdd(slot, () => { made = true; return create(key); });
+        if (key.Components.Get(slot) is TValue existing) return existing;
+        var value = key.Components.GetOrAdd(slot, (key, create), static state => state.create(state.key), out bool made);
         if (made) Held(key);
         return value;
     }

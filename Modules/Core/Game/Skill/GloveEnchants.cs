@@ -40,6 +40,9 @@ public static partial class Game
             || GloveOnKillEffects.Contains(effectId)
             || GloveWhenHitEffects.Contains(effectId));
 
+    internal static bool GloveEnchantsOnHitPossible(Player player) =>
+        HasWornGloveEnchant(player, GloveOnHitEffects, UniqueInfernoOnCritEffect);
+
     static bool HasWornGloveEnchant(Player player, FrozenSet<string> family, string? extra = null)
     {
         var worn = AllWornGrantedSkillsOf(player);

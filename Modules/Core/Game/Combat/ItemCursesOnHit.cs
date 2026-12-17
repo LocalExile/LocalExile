@@ -112,13 +112,13 @@ public static partial class Game
     }
 
     static void ApplySocketedHitHexesLocked(Player player, SpawnedMonster target, double now,
-        IReadOnlyDictionary<uint, int> hitStats, Random random)
+        IReadOnlyDictionary<uint, int> hitStats, Random random, SocketedHitHex[]? capturedHitHexes = null)
     {
         // Mark of Submission's own support carries the Hex's chance. Cache the compatible sockets, including
         // the empty result, for the lifetime of the current active skills.
-        var active = CurrentActiveSkills(player);
-        var hexes = active is null ? CaptureSocketedHitHexes(player, null)
-            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active));
+        var active = capturedHitHexes is null ? CurrentActiveSkills(player) : null;
+        var hexes = capturedHitHexes ?? (active is null ? CaptureSocketedHitHexes(player, null)
+            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active)));
         foreach (var hex in hexes)
             if (RandomRolls.Chance(hex.Chance, 100, random))
                 ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);

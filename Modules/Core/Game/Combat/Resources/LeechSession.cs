@@ -19,6 +19,9 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     bool lifeRecoveryRedirected;
     double routedAt, pendingLifeRecovery, pendingShieldRecovery;
     public bool ConvertsLifeToEnergyShield => convertLifeToEnergyShield;
+    /// <summary>No leech instance, carry or redirect is held: a hit with no leech sources is a no-op.</summary>
+    internal bool IsIdle => Count == 0 && LifeInstantCarry == 0 && ManaInstantCarry == 0
+        && pendingLifeRecovery == 0 && pendingShieldRecovery == 0 && !lifeRecoveryRedirected;
     double lifeInstant, manaInstant, shieldInstant, convertedLifeInstant;
     bool lifeInstantReplaced, manaInstantReplaced, shieldInstantReplaced;
     bool instantOnCritical;

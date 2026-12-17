@@ -9,25 +9,34 @@ using GameServer.Core.Protocol.Instance;
 public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, SpawnedMonster>
 {
     readonly ConcurrentDictionary<SpawnedMonster, byte> marked = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<uint, SpawnedMonster> byId = new();
 
-    // Adding, replacing or removing a body changes which monsters are alive, so the living-monster cache
-    // (GameArea.SyncLivingMonsters) must rebuild even when the table's count comes back to the same value.
     public new SpawnedMonster this[uint id]
     {
-        get => base[id];
+        get => byId[id];
         set
         {
             area.AssertOwner();
-            if (TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
+            if (byId.TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
             if (previous is not null) Detach(id, previous);
             base[id] = value;
+            byId[id] = value;
             Join(id, value);
             area.MonstersVersion++;
             previous?.OnLeftArea(area, id);
         }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { area.AssertOwner(); base.Add(id, monster); Join(id, monster); area.MonstersVersion++; }
+    public new bool TryGetValue(uint id, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out SpawnedMonster value) =>
+        byId.TryGetValue(id, out value!);
+
+    public new bool ContainsKey(uint id) => byId.ContainsKey(id);
+
+    public SpawnedMonster? GetValueOrDefault(uint id) => byId.GetValueOrDefault(id);
+
+    // Adding, replacing or removing a body changes which monsters are alive, so the living-monster cache
+    // (GameArea.SyncLivingMonsters) must rebuild even when the table's count comes back to the same value.
+    public new void Add(uint id, SpawnedMonster monster) { area.AssertOwner(); base.Add(id, monster); byId.Add(id, monster); Join(id, monster); area.MonstersVersion++; }
 
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
@@ -41,7 +50,8 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public bool Remove(uint id, out SpawnedMonster monster)
     {
         area.AssertOwner();
-        if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
+        if (!byId.TryGetValue(id, out monster!) || !base.Remove(id)) return false;
+        byId.Remove(id);
         Detach(id, monster);
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
@@ -59,6 +69,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
             area.Grid.Remove(new(id));
         }
         base.Clear();
+        byId.Clear();
         marked.Clear();
         area.MonstersVersion++;
         foreach (var (id, monster) in departing) monster.OnLeftArea(area, id);
