@@ -259,7 +259,8 @@ public static partial class MonsterSkills
 
     /// <summary>A skill that targets a corpse (ActiveSkills ActiveSkillTargetTypes 6: Detonate Dead, Raise Zombie,
     /// Volatile Dead, Cremation, Bodyswap). Without one it does nothing in the client.</summary>
-    public static bool IsCorpseSkill(int effect) => CorpseSkills.Contains(effect);
+    // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
+    public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
 
     // ExileCorpseWarp has both corpse and living-enemy target types.
     const int ExileCorpseWarp = 8874;

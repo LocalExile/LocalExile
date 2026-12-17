@@ -31,6 +31,8 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie)
+            return MercenaryZombieSummon(catalog, effect, level);
         if (effect == ParasiteTreeSummonEffect)
         {
             var treeStats = NativeMonsterSkillStats(catalog, effect, level);
@@ -156,7 +158,12 @@ public static partial class Game
     {
         if (monster.Variety?.Row is not int row) return false;
         if (summon.Variety is >= 6962 and <= 6964 && row is >= 6962 and <= 6964) return true;
-        if (row == summon.Variety) return true;
+        if (row == summon.Variety)
+        {
+            // Both mercenary zombie skills use the same body, but keep separate limits.
+            if (summon.FallsOnSpawn || summon.ActorScalePct != 0) return monster.Scripted == summon.FallsOnSpawn;
+            return true;
+        }
         if (summon.Groups is { } groups)
             foreach (var group in groups)
                 if (Array.IndexOf(group.Varieties, row) >= 0) return true;

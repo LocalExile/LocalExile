@@ -1809,6 +1809,8 @@ public sealed class SkillCatalog
         public int ParentActivationRange { get; init; }
         public bool DiesWithParent { get; init; }
         public bool DiesWhenParentDeleted { get; init; }
+        public int ActorScalePct { get; init; }
+        public bool FallsOnSpawn { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
         public bool KeepsAttack { get; init; }
     }

@@ -4514,7 +4514,15 @@ public static partial class Game
         if (summon.Effect >= 0 && acts is null) return;
         IReadOnlyList<GrantedSkill>? skills = acts is null ? null
             : BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(summon.Effect, acts, 0)]);
+        var falling = summon.FallsOnSpawn ? FallingMercenaryZombieAttack(player, variety, m.Level) : null;
+        if (falling is not null)
+            skills = BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(FallingMercenaryZombieImpact, falling, 0)]);
         var modifiers = EssenceSummonModifiers(variety);
+        if (summon.ActorScalePct != 0)
+        {
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.BaseActorScalePlusPct, summon.ActorScalePct) };
+        }
         if (summon.Effect >= 0 && m.Effects[Stat.TotemLifePlusPct] is int life and not 0)
         {
             modifiers ??= MonsterModSet.None;
@@ -4563,23 +4571,24 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: healing || hurricane || member.Row == EmpireBannerVariety, nonBlocking: hurricane, instanceOwned: hurricane || healing,
+                scripted: falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: falling is not null || hurricane, instanceOwned: hurricane || healing,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
-                owned: (childId, summoned) =>
+                owned: (spawnedId, summoned) =>
                 {
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
                     summoned.ExpiresAt = expires;
-                    RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
+                    RegisterProtectorTotemLocked(player, m, id, summoned, spawnedId, summon);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
-                    if (hurricane || healing) summonBody = summoned;
+                    if (falling is not null || hurricane || healing) summonBody = summoned;
                 });
             if (spawnedId == 0) continue;
             created++;
             if (summonBody is not null)
             {
-                if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
+                if (falling is not null) StartFallingMercenaryZombie(player, spawnedId, summonBody, falling);
+                else if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
                 else await StartIncursionHurricane(player, spawnedId, summonBody, member, spawnedAt, aim ?? playerAt);
             }
             if (onSpawn is not null) await onSpawn(spawnedId, spawnedAt);
