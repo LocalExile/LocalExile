@@ -144,7 +144,7 @@ public static partial class Game
             double multiplier = Tinctures.EffectMultiplier(current.Item, local, GetId, emptySlots,
                 highToxicity, usedLifeFlaskRecently, usingFlask: AnyFlaskEffect(player));
             var scaled = Tinctures.ScaledMods(current.Item, catalog.Mods, multiplier);
-            double interval = Tinctures.DebuffInterval(definition, local, GetId);
+            double interval = Tinctures.DebuffInterval(definition, local, GetId, current.Item.Quality);
             double cooldown = Tinctures.CooldownSeconds(definition, local, GetId);
             var buffs = catalog.TinctureBuffs;
             ushort buffRow = Tinctures.ResolveBuffRow(current.Item, catalog.Mods, definition, buffs);
