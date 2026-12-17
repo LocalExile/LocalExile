@@ -38,7 +38,7 @@ public static partial class Game
 
             double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true)
                 * Math.Max(0, 1 + Get(Stat.IceSiphonTrapDamagePlusPct) / 100d)
-                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * more;
+                * more;
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, dps, placed.EffectDurationSeconds)).DamagePerSecond;
             stats[Stat.VirtualChillEffectPlusPct] = ActorScale.Saturate((long)Get(Stat.VirtualChillEffectPlusPct)
