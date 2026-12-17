@@ -2991,7 +2991,8 @@ public static class BossKits
         // A boss whose other skills all reach across the room (Merveil's Ice Spear: her whole aggro range) would never
         // walk again: its melee swing is only a candidate in reach, and the spell always is. When the swing has waited
         // its turn, the boss walks up for it (the ordinary chase does, with the swing as its attack).
-        if (WalkUpFor(monster, now, distance) is { } walk) return walk;
+        if (WalkUpFor(monster, now, distance) is { } walk
+            && IsSkillUsable(player, monsterId, monster, walk, now, usable, cachedAreaLists)) return walk;
         // Specials take a ready turn, but not every one: with several cooldowns between them (Merveil, the Twisted, has
         // five) they would take every turn and the skills without one would never come. So after a special, a skill
         // without a cooldown goes next when one can, and after one of those a ready special does.
@@ -3147,14 +3148,14 @@ public static class BossKits
 
     // When no kit skill is both in reach and off cooldown, never return the last-used special in monster.Attack (which
     // would be an InPlace ranged skill on cooldown and immediately re-fire, bypassing its cooldown). Only skills that
-    // pass SkillUsable, the ranged block and the minimum range are candidates; a max-range failure only keeps a
-    // pathing melee (which walks into reach) or an InPlace ranged/spell (which PlanMonsterMeleeChase approaches), and
-    // prefer a zero-cooldown pathing melee or in-range skill over a special still on cooldown.
+    // pass SkillUsable, the ranged block and the minimum range are candidates; a max-range failure keeps a pathing
+    // melee (which walks into reach) or an InPlace skill (approached by PlanMonsterMeleeChase or surround), and
+    // ready-now skills outrank specials still on cooldown.
     static MonsterAttack? FallbackCore(SpawnedMonster monster, double now, double distance, Player? player, uint monsterId,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool isArakaali, bool rangedBlocked)
     {
-        MonsterAttack? pathingMelee = null, inRangeNoCooldown = null, inRangeSoonest = null,
-            approachNoCooldown = null, pathingMeleeSoonest = null, approachSoonest = null;
+        MonsterAttack? inRangeNoCooldown = null, pathingMeleeReady = null, approachReady = null,
+            inRangeSoonest = null, pathingMeleeSoonest = null, approachSoonest = null;
         double inRangeReadyAt = double.PositiveInfinity, pathingMeleeReadyAt = double.PositiveInfinity,
             approachReadyAt = double.PositiveInfinity;
         var kit = monster.Kit;
@@ -3176,12 +3177,14 @@ public static class BossKits
             if (minRange > 0 && distance < minRange) continue;
             bool noCooldown = entry.CooldownSeconds <= 0;
             bool pathing = !atk.InPlace;
+            if (pathing && noCooldown) return atk;
             double readyAt = noCooldown ? 0 : (useSlots ? slots![i] : monster.KitReadyAt.GetValueOrDefault(entry.Effect));
             if (!noCooldown && entry.CooldownGroup > 0 && cdGroups is not null)
                 readyAt = Math.Max(readyAt, cdGroups.GetValueOrDefault(entry.CooldownGroup));
+            bool readyNow = noCooldown || readyAt <= now;
             if (pathing)
             {
-                if (noCooldown) pathingMelee ??= atk;
+                if (readyNow) pathingMeleeReady ??= atk;
                 else if (readyAt < pathingMeleeReadyAt) { pathingMeleeReadyAt = readyAt; pathingMeleeSoonest = atk; }
             }
             if (atk.Range >= distance)
@@ -3189,13 +3192,13 @@ public static class BossKits
                 if (noCooldown) inRangeNoCooldown ??= atk;
                 else if (readyAt < inRangeReadyAt) { inRangeReadyAt = readyAt; inRangeSoonest = atk; }
             }
-            else if (atk.Ranged || atk.Spell)
+            else if (atk.InPlace)
             {
-                if (noCooldown) approachNoCooldown ??= atk;
+                if (readyNow) approachReady ??= atk;
                 else if (readyAt < approachReadyAt) { approachReadyAt = readyAt; approachSoonest = atk; }
             }
         }
-        return pathingMelee ?? inRangeNoCooldown ?? approachNoCooldown
+        return inRangeNoCooldown ?? pathingMeleeReady ?? approachReady
             ?? inRangeSoonest ?? pathingMeleeSoonest ?? approachSoonest;
     }
 

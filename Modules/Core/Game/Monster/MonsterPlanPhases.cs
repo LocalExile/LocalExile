@@ -153,15 +153,11 @@ public static partial class Game
         if (m.Aggro && m.Kit.Count > 0 && !(m.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
             && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
-            var context = new MonsterAbilityContext(player, id, m, now, distance, CachedAreaLists: true);
-            var chosen = MonsterAbilitySelection.Select(context);
-            if (chosen is not null && BossKits.SkillUsable(context, chosen))
-            {
-                if (chosen.SkillId != m.Attack?.SkillId) m.ClientChase = null;
-                m.Attack = chosen;
-            }
-            else if (m.Attack is null && m.Kit.Count > 0)
-                m.Attack = m.Kit[0].Attack;
+            var chosen = MonsterAbilitySelection.Select(
+                new(player, id, m, now, distance, CachedAreaLists: true));
+            if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
+            if (chosen is null && m.Attack is not null) m.ActionGeneration++;
+            m.Attack = chosen;
         }
     }
 
@@ -199,11 +195,13 @@ public static partial class Game
         // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
         // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
         // then walk back to SpawnAnchor. Bosses keep engaging within an arena-sized leash while recently damaged.
-        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
-            && ((MonsterCanTargetOrdinaryTotem(m)
-                    ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
-                    : distance) > MonsterEngagementLeash(m, now)
-                || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))))
+        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied))
+            return false;
+        double leashDist = MonsterCanTargetOrdinaryTotem(m)
+            ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
+            : distance;
+        if (!((leashDist > MonsterLeashRange(m) && leashDist > MonsterEngagementLeash(m, now))
+            || (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange))))
             return false;
         MonsterBrains.SetAggro(m, false);
         MonsterBrains.SetTarget(m, null);
@@ -250,8 +248,10 @@ public static partial class Game
     static double MonsterEngagementLeash(SpawnedMonster m, double now)
     {
         double leash = MonsterLeashRange(m);
-        if (!BossKits.IsBossLike(m)) return leash;
-        if (!BossKits.IsCampaignBoss(m.Variety) && now - m.PlayerHitAt > BossEngagementLeashSeconds) return leash;
+        bool hitRecently = now - m.PlayerHitAt <= BossEngagementLeashSeconds;
+        if (!((hitRecently && (m.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique || m.Variety is { BossHealthBar: true }))
+            || BossKits.IsCampaignBoss(m.Variety)))
+            return leash;
         double arena = Math.Min(BossEngagementLeashCap, 2.0 * Math.Max(60, m.AggroRange));
         return Math.Max(leash, arena);
     }
@@ -655,16 +655,21 @@ public static partial class Game
         }
         // A boss with an in-place ranged or spell attack selected out of its reach walks toward the player with a
         // Move (never a chase attack: its skill does not path, so the client would not close the distance). Stop inside
-        // its reach, with room for the lockstep Move admission (within 2 cells is refused).
-        if (m.Hostile && m.Attack is { InPlace: true } inPlace && (inPlace.Ranged || inPlace.Spell)
+        // its reach, with room for Move admission (within 2 cells is refused in both modes).
+        if (m.Hostile && !m.ContentFollows && m.Attack is { InPlace: true } inPlace && (inPlace.Ranged || inPlace.Spell)
             && !inReach && distance > inPlace.Range && BossKits.IsBossLike(m)
             && m.Variety is not { MovementSpeed: 0 } and not { Immobile: true })
         {
-            double stopRange = Math.Max(0, inPlace.Range - (player.Connection.LockstepClient ? 4.0 : 1.0));
+            double stopRange = Math.Max(0, inPlace.Range - 4.0);
             double f = distance > 0 ? stopRange / distance : 0;
             (int X, int Y) to = ((int)Math.Round(px + (mx - px) * f), (int)Math.Round(py + (my - py) * f));
-            if (to == (mx, my) || !player.Layout.WalkableFor(to.X, to.Y, Math.Max(0, LivingCollision.Size(m)))
-                || player.Barrier.Contains(to)) to = (px, py);
+            int size = LivingCollision.Size(m);
+            if (!LockstepTakesMove((mx, my), to)
+                || !player.Layout.WalkableFor(to.X, to.Y, Math.Max(0, size))
+                || player.Barrier.Contains(to)
+                || (size >= 0 && !m.Movement.ThroughBodies
+                    && GameServer.Core.World.ClientPathfinder.ObjectBlocks(player.MonsterBlockers(id), to.X, to.Y, size + 1, size + 4)))
+                to = (px, py);
             bool walkingNow = now < m.Walk.ArrivesAt;
             bool onLeg = m.Leg is { } legCell && (walkingNow || (mx, my) == legCell);
             if (!onLeg && m.Leg is not null) m.Leg = null;

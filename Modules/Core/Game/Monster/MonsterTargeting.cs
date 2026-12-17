@@ -53,7 +53,7 @@ public static partial class Game
             if (MonsterCanTargetOrdinaryTotem(m))
             {
                 double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);
-                if (totemDist <= (m.Aggro ? MonsterEngagementLeash(m, now) : noticeRange))
+                if (double.IsFinite(totemDist) && totemDist <= (m.Aggro ? MonsterEngagementLeash(m, now) : noticeRange))
                     best = Math.Min(best, totemDist);
             }
             return (best, taunted);
