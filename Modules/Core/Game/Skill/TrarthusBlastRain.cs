@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const string TrarthusBlastRain = "BlastRainAltX";
+    internal const int MercenaryTrarthusBlastRain = 5270;
     const ushort TrarthusBurnBuff = 2613;
     const double TrarthusWaveFirstQuery = .1;
     const double TrarthusWaveDuration = .25;
@@ -57,6 +58,86 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Fire, Get);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
+    }
+
+    static void ReleaseMercenaryTrarthusBlastRain(Player player, uint id, SpawnedMonster monster,
+        MonsterAttack attack, (int X, int Y) origin, (int X, int Y) centre, ushort sequence, double startedAt)
+    {
+        var session = ProjectilesFor(player);
+        var own = GolemData.Skill(SkillsFor(player), MercenaryTrarthusBlastRain, monster.Level).Stats;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        var effects = monster.Effects;
+        double radius = attack.AreaRadius * effects.AreaScaleFactor;
+        int waveRadius = (int)Math.Ceiling(SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius),
+            Get, spell: false) * effects.AreaScaleFactor);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => effects[key], Get);
+        int increased = Get(Stat.ProjectileDamagePlusPct) + effects[Stat.ProjectileDamagePlusPct];
+        int perMinute = (int)Math.Clamp(effects.OverTime(Get(Stat.BaseFireDamageToDealPerMinute), DamageType.Fire, increased),
+            0, int.MaxValue);
+        var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = perMinute };
+        var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+            Get(Stat.SkillPhysicalDamagePctToConvertToFire));
+        var impact = attack with { Damage = attack.Damage.Convert(conversion) };
+        var at = ProjectileSession.Vector(centre);
+        var direction = (at - ProjectileSession.Vector(origin)).Unit;
+        var area = player.Area;
+        var seen = new HashSet<uint>();
+        bool Current() => session.Active && ReferenceEquals(player.Area, area) && MonsterPresent(player, id, monster)
+            && monster.Hostile;
+
+        // Match the release and fall intervals of the player action.
+        long fall = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(startedAt + .325));
+        long land = fall + ProjectileRuntime.Time(.33);
+        double landedAt = land / (double)ProjectileRuntime.QuantaPerSecond;
+        System.Diagnostics.Debug.Assert(waveRadius >= radius);
+        session.ScheduleContact(land, Current, () =>
+        {
+            bool burns = perMinute > 0 && seconds > 0 && !MonsterDamageSuppressed(monster, ProjectileWorldTime(player));
+            var payload = burns ? impact with { Debuffs = [.. impact.Debuffs, new(TrarthusBurnBuff, stats, seconds)] } : impact;
+            var peers = AreaPlayers(player).ToArray();
+            session.Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, monster,
+                payload, centre, radius, sequence, current: Current))));
+            if (burns && waveRadius > 0)
+                ScheduleTrarthusWave(session, land, waveRadius, reach => TouchWave(reach, peers));
+        });
+
+        void TouchWave(int reach, Player[] peers)
+        {
+            if (!Current()) return;
+            double now = ProjectileWorldTime(player);
+            foreach (var target in peers)
+            {
+                if (!ReferenceEquals(target.Area, area) || target.Closed || target.LeavingArea || target.Paused
+                    || target.PlayerLife == 0 || InGracePeriod(target) || !monster.CanFight(target)) continue;
+                var point = target.Walk.Position(now);
+                var offset = ProjectileSession.Vector(point) - at;
+                double distance = offset.Length;
+                if (distance > reach || offset.Dot(direction) < distance * TrarthusWaveEdge
+                    || !MeleeArcSight(target, centre, point) || target.PlayerUpdatesState is not PlayerUpdatesState updates
+                    || !seen.Add(target.Id)) continue;
+                session.Enqueue(() => AsPlayer(target, updates, async () =>
+                {
+                    if (!ReferenceEquals(target.Area, area) || !Current()) return;
+                    if (ActivePlayerDebuffs(target, AreaTime(target)).Any(debuff => debuff.Row == TrarthusBurnBuff
+                        && debuff.Caster == id && debuff.Until >= landedAt + seconds)) return;
+                    await AddPlayerDebuff(target, TrarthusBurnBuff, id, stats, seconds, endsOnDeath: true);
+                }));
+            }
+        }
+    }
+
+    static void ScheduleTrarthusWave(ProjectileSession session, long landAt, int waveRadius, Action<int> touch)
+    {
+        long waveTime = ProjectileRuntime.Time(TrarthusWaveDuration);
+        long firstQuery = ProjectileRuntime.Time(TrarthusWaveFirstQuery);
+        long tick = ProjectileRuntime.Time(TickSeconds);
+        for (long elapsed = firstQuery; ; elapsed += tick)
+        {
+            long step = Math.Min(elapsed, waveTime);
+            int reach = (int)(waveRadius * step / waveTime);
+            session.Runtime.Schedule(landAt + step, () => touch(reach));
+            if (step == waveTime) break;
+        }
     }
 
     static bool HasTrarthusBurn(GameArea area) =>
@@ -134,17 +215,8 @@ public static partial class Game
         void ScheduleWave()
         {
             var seen = new HashSet<uint>();
-            long waveTime = ProjectileRuntime.Time(TrarthusWaveDuration);
-            long firstQuery = ProjectileRuntime.Time(TrarthusWaveFirstQuery);
-            long tick = ProjectileRuntime.Time(TickSeconds);
             var centre = ((int)at.X, (int)at.Y);
-            for (long elapsed = firstQuery; ; elapsed += tick)
-            {
-                long step = Math.Min(elapsed, waveTime);
-                int reach = (int)(waveRadius * step / waveTime);
-                session.Runtime.Schedule(landAt + step, () => TouchWave(reach));
-                if (step == waveTime) break;
-            }
+            ScheduleTrarthusWave(session, landAt, waveRadius, TouchWave);
 
             void TouchWave(int reach)
             {

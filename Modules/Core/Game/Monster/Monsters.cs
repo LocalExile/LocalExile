@@ -3839,6 +3839,31 @@ public static partial class Game
             }
             return false;
         }
+        if (a.Effect == MercenaryTrarthusBlastRain)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseMercenaryTrarthusBlastRain(player, id, m, a, beamOrigin, areaAim, seq, startedAt);
+            return false;
+        }
+        if (a.Effect == MercenaryBladeVortexEffect)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseMercenaryBladeVortex(id, m, a);
+            return false;
+        }
+        if (a.Effect == MercenaryBaneEffect)
+        {
+            await ApplyMercenaryBane(player, id, m, a, areaAim);
+            return false;
+        }
+        if (a.Effect == MercenaryFlameWallEffect)
+        {
+            await PlaceMercenaryFlameWall(player, id, m, beamOrigin, areaAim,
+                () => MonsterActionCurrent(player, id, m, action));
+            return false;
+        }
         if (MonsterBlastRain(a.Effect) && a.AreaRadius > 0)
         {
             if (MonsterActionCurrent(player, id, m, action))
