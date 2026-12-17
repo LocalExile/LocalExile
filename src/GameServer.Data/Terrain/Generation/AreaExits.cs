@@ -91,12 +91,12 @@ public static class AreaExits
     public static List<PlacedTileObject> Objects(TerrainCache files, GenerationResult result)
     {
         var objects = AreaObjects.Transitions(files, result).Where(o => o.Type != WaypointType && !AreaObjects.IsEffect(o.Type)).ToList();
-        HashSet<PlacedRoom>? incursionRooms = null;
+        HashSet<PlacedRoom>? isolatedRooms = null;
         foreach (var record in result.Records)
-            if (record.FeatureRow == IncursionPastGeneration.FeatureRow)
-                foreach (var room in record.Rooms) (incursionRooms ??= new(ReferenceEqualityComparer.Instance)).Add(room);
+            if (record.FeatureRow is IncursionPastGeneration.FeatureRow or AzmeriGeneration.FeatureRow)
+                foreach (var room in record.Rooms) (isolatedRooms ??= new(ReferenceEqualityComparer.Instance)).Add(room);
         objects.AddRange(AreaObjects.RoomObjects(result, t => t != WaypointType && files.IsTransitionType(t))
-            .Where(o => incursionRooms is null || o.SourceRoom is null || !incursionRooms.Contains(o.SourceRoom)));
+            .Where(o => isolatedRooms is null || o.SourceRoom is null || !isolatedRooms.Contains(o.SourceRoom)));
         return objects;
     }
 
@@ -110,8 +110,8 @@ public static class AreaExits
     public static (List<PlacedExit> Exits, List<EntrancePoint> Entrances) Resolve(TerrainCache files, IReadOnlyList<DoodadRecord> records,
         IReadOnlyList<PlacedTileObject> objects, Func<int, int, bool>? usable = null)
     {
-        var exitRecords = records.Any(r => r.FeatureRow == IncursionPastGeneration.FeatureRow)
-            ? records.Where(r => r.FeatureRow != IncursionPastGeneration.FeatureRow).ToList() : records;
+        var exitRecords = records.Any(r => r.FeatureRow is IncursionPastGeneration.FeatureRow or AzmeriGeneration.FeatureRow)
+            ? records.Where(r => r.FeatureRow is not (IncursionPastGeneration.FeatureRow or AzmeriGeneration.FeatureRow)).ToList() : records;
         var links = Links(exitRecords);
         var rooms = Rooms(files, exitRecords.SelectMany(r => r.Rooms), links);
         return (Resolve(rooms, objects, usable), Entrances(rooms, objects, usable));
@@ -249,7 +249,7 @@ public static class AreaExits
         // are not marked unpaired.
         var unlinkedFeatures = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
-            if (record.FeatureRow is { } row && row != IncursionPastGeneration.FeatureRow && record.FeatureWorldArea >= 0
+            if (record.FeatureRow is { } row && row is not (IncursionPastGeneration.FeatureRow or AzmeriGeneration.FeatureRow) && record.FeatureWorldArea >= 0
                 && !record.Rooms.Any(r => r.Feature is null && LinkLabel(r.Descriptions) is not null)
                 && records.Any(pr => pr.Rooms.Any(r => r.Feature == row && LinkLabel(r.FeatureDescriptions) is null)))
                 unlinkedFeatures.Add(row);
