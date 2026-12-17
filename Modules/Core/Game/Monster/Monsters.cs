@@ -3319,6 +3319,18 @@ public static partial class Game
             await ScoutQuicksand.Play(player, id, m, a, snipe, action, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (a.Effect == MercenaryVaalFlameblastEffect)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            using (ProjectileMutation(player))
+            {
+                var session = EncounterProjectiles(player);
+                session.ScheduleContact(GameServer.Core.Projectiles.ProjectileRuntime.Time(contact),
+                    () => MonsterActionCurrent(player, id, m, action),
+                    () => session.ReleaseMercenaryVaalFlameblast(id, m, a, areaAim, seq, seconds));
+            }
+            return false;
+        }
         if (KaruiDashSlam.Handles(m.Variety, a.Effect))
         {
             await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
