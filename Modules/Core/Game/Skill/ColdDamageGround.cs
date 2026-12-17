@@ -181,7 +181,7 @@ public static partial class Game
         }
 
         internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster)
+            IReadOnlyDictionary<uint, int> caster, double damageMore)
         {
             var area = SkillAreaStats(Player, own, effect, caster);
             int Own(uint key) => own.GetValueOrDefault(key);

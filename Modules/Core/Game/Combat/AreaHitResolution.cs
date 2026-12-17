@@ -1271,7 +1271,8 @@ public static partial class Game
                 if (state.PestilentStrike && !isSplashVictim)
                     MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
                 if (IsFrostBladesOfKatabasis(gem.Effect) && !isSplashVictim)
-                    PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, state.AdmittedGem.Stats, playerStats, m.Walk.Position(at));
+                    PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, state.AdmittedGem.Stats, playerStats,
+                        m.Walk.Position(at), state.DamageMore);
                 state.HammerTargets?.Add((id, m.Walk.Position(at)));
                 snap.SweepKillLoot.Record(m);
                 if (state.OwnerContact) SoulEaterHit(player, m);
