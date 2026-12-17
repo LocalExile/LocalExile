@@ -309,6 +309,20 @@ public static partial class Game
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
             HideVisual = profile.HideVisual || hideVisual,
         };
+        if (nativeEffect == MercenarySpark)
+        {
+            origin = from;
+            target = aim;
+            double life = SkillDurationModifiers.Seconds(SkillStat(Stat.BaseSkillEffectDuration), EffectStat, SkillStat);
+            int randomDuration = SkillStat(Stat.SparkRandomDurationPct);
+            profile = profile with
+            {
+                ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata),
+                HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+                Legs = index => new SparkLegs(sequence, index, id, life, randomDuration, speed),
+                LegLeash = 150,
+            };
+        }
         if (m.Variety?.Row == 1572 && nativeEffect == 2297)
             profile = profile with
             {
