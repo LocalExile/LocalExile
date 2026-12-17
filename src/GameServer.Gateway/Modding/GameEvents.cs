@@ -1089,13 +1089,16 @@ public static class GameEvents
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
     public static DropRoll? RunDrops(Player player, MonsterInfo monster) => RunDrops(player, monster, null);
 
-    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount)
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount) =>
+        RunDrops(player, monster, monsterAffixCount, null);
+
+    public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount, DropContext? context)
     {
         if (!Drops.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
-            roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount };
+            roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount, Context = context };
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
         return roll;

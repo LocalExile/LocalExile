@@ -1256,12 +1256,11 @@ internal static class DeepwaterLoot
             {
                 var capturedRules = cr;
                 var catalog = ItemsFor(roll.Player);
-                var uniques = UniquesFor(roll.Player);
-                var uniqueWeight = DropsFor(roll.Player).UniqueWeight;
+                var roller = DropsFor(roll.Player);
                 int monsterLevel = roll.Monster.Level;
-                var monsterRarity = roll.Monster.Rarity;
+                bool inMap = MapRunOf(roll.Player)?.Area.Tier > 0;
                 roll.AddTransform(drops => DeepwaterChartStats.ApplyDropTransforms(
-                    drops, catalog, uniques, in capturedRules, monsterLevel, monsterRarity, rng, uniqueWeight));
+                    drops, catalog, roller, in capturedRules, monsterLevel, rng, inMap, roll.Context));
             }
         }
         if (roll.Monster.Rarity == MonsterRarity.Unique)

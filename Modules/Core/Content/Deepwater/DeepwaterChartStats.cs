@@ -59,8 +59,6 @@ public readonly record struct DeepwaterCellRules(
 public static class DeepwaterChartStats
 {
     public const string StackedDeckId = "Metadata/Items/DivinationCards/DivinationCardDeck";
-    const string SulphurItemId = "Metadata/Items/Currency/CurrencyDeepwater";
-    const string DeepwaterItemPrefix = "Metadata/Items/Deepwater/";
 
     // Exact 11 currency-orb stats from Domain 40 (Mods WHERE Domain = 40, DeepwaterBorderRareMonster*).
     static readonly (uint Stat, string ItemId)[] RareCurrencyStats =
@@ -88,15 +86,6 @@ public static class DeepwaterChartStats
                 list.Add(t);
         SupportGems = [.. list];
     }
-
-    // Cached droppable uniques per jewellery class for chart_{ring,amulet,belt}_to_unique_*_%_chance.
-    sealed record JewelleryUniques(
-        IReadOnlyList<UniqueCatalog.Definition> Source,
-        ItemCatalog Catalog,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
-    static volatile JewelleryUniques? _jewelleryUniques;
 
     /// <summary>Builds <see cref="DeepwaterCellRules"/> for one cell from its effective stats (cell + global) and,
     /// on a Voyage, its cell-only stats (so stats already applied via <c>MapModsOf</c> on 1×1 Charts are never
@@ -227,12 +216,12 @@ public static class DeepwaterChartStats
     public static void ApplyDropTransforms(
         List<ItemDrops.Drop> drops,
         ItemCatalog catalog,
-        UniqueCatalog? uniques,
+        ItemDrops roller,
         in DeepwaterCellRules rules,
-        int monsterLevel,
-        MonsterRarity monsterRarity,
+        int dropLevel,
         Random rng,
-        Func<string, double>? uniqueWeight = null)
+        bool inMap,
+        DropContext? context)
     {
         if (drops.Count == 0 || !rules.HasTransforms) return;
 
@@ -283,7 +272,7 @@ public static class DeepwaterChartStats
         }
 
         // 4. Ring / Amulet / Belt → Unique jewellery conversion.
-        if (uniques is not null && (rules.RingToUniquePct > 0 || rules.AmuletToUniquePct > 0 || rules.BeltToUniquePct > 0))
+        if (rules.RingToUniquePct > 0 || rules.AmuletToUniquePct > 0 || rules.BeltToUniquePct > 0)
         {
             for (int i = 0; i < drops.Count; i++)
             {
@@ -299,7 +288,8 @@ public static class DeepwaterChartStats
                     _ => 0,
                 };
                 if (chance <= 0 || (chance < 100 && rng.Next(100) >= chance)) continue;
-                if (RollUniqueJewellery(catalog, uniques, d.Type.Class, d.Item.ItemLevel > 0 ? d.Item.ItemLevel : monsterLevel, rng, uniqueWeight) is { } uniqueDrop)
+                if (roller.UniqueDrop(dropLevel, rng, type => type.Class == d.Type.Class,
+                    d.Item.ItemLevel > 0 ? d.Item.ItemLevel : dropLevel, inMap, context) is { } uniqueDrop)
                     drops[i] = uniqueDrop;
             }
         }
@@ -331,59 +321,5 @@ public static class DeepwaterChartStats
         // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
         if (rules.DropCorrupted)
             global::Game.CorruptDrops(drops, rng);
-    }
-
-    static ItemDrops.Drop? RollUniqueJewellery(ItemCatalog catalog, UniqueCatalog uniques, string itemClass, int itemLevel, Random rng, Func<string, double>? uniqueWeight)
-    {
-        var all = uniques.All;
-        var index = _jewelleryUniques;
-        if (index is null || !ReferenceEquals(index.Source, all) || !ReferenceEquals(index.Catalog, catalog))
-        {
-            var rings = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
-            var amulets = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
-            var belts = new List<(UniqueCatalog.Definition Def, int DropLevel)>();
-            foreach (var def in all)
-            {
-                if (def.EncounterOnly) continue;
-                if (catalog.Find(def.BaseTypeId) is not { Supported: true } baseType) continue;
-                if (baseType.Class == "Ring") rings.Add((def, baseType.DropLevel));
-                else if (baseType.Class == "Amulet") amulets.Add((def, baseType.DropLevel));
-                else if (baseType.Class == "Belt") belts.Add((def, baseType.DropLevel));
-            }
-            _jewelleryUniques = index = new(all, catalog, [.. rings], [.. amulets], [.. belts]);
-        }
-        var pool = itemClass switch
-        {
-            "Ring" => index.Rings,
-            "Amulet" => index.Amulets,
-            "Belt" => index.Belts,
-            _ => [],
-        };
-        if (pool.Length == 0) return null;
-        double total = 0;
-        for (int i = 0; i < pool.Length; i++)
-        {
-            if (pool[i].DropLevel > itemLevel) continue;
-            double w = uniqueWeight is null ? 1.0 : uniqueWeight(pool[i].Def.Name);
-            if (double.IsFinite(w) && w > 0) total += w;
-        }
-        UniqueCatalog.Definition? picked = null;
-        if (total > 0)
-        {
-            double roll = rng.NextDouble() * total;
-            for (int i = 0; i < pool.Length; i++)
-            {
-                if (pool[i].DropLevel > itemLevel) continue;
-                double w = uniqueWeight is null ? 1.0 : uniqueWeight(pool[i].Def.Name);
-                if (!double.IsFinite(w) || w <= 0) continue;
-                picked = pool[i].Def;
-                if ((roll -= w) < 0) break;
-            }
-        }
-        if (picked is null) return null;
-        byte ilvl = (byte)Math.Clamp(itemLevel, 1, 100);
-        if (uniques.Create(picked with { ItemLevel = ilvl }, rng) is not { } created) return null;
-        var type = catalog.ByHash(created.TypeHash);
-        return type is null ? null : new ItemDrops.Drop(created with { Identified = false }, type);
     }
 }
