@@ -88,19 +88,21 @@ public sealed partial class BetrayalEncounter
     const string SaveKey = "Betrayal.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
+    Saved Snapshot(Live live) => new(live.Run.Save(), live.Reinforcement, live.Kneel)
+    {
+        Pending = live.Pending,
+        FailurePending = live.Run.Failed && live.Run.Current != BetrayalRun.Stage.Done,
+        Revive = live.Revive,
+        Beams = live.Beams,
+        Caravans = live.Caravans,
+        Rage = live.Rage,
+        Callout = live.Callout,
+        Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
+    };
+
     void Persist(Player player, Live live)
     {
-        live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel)
-        {
-            Pending = live.Pending,
-            FailurePending = live.Run.Failed && live.Run.Current != BetrayalRun.Stage.Done,
-            Revive = live.Revive,
-            Beams = live.Beams,
-            Caravans = live.Caravans,
-            Rage = live.Rage,
-            Callout = live.Callout,
-            Waves = live.Waves.Length == 0 ? null : [.. live.Waves]
-        };
+        live.Snapshot = Snapshot(live);
         if (!lives.TryGetValue(player.Instance, out var all)) return;
         lock (all) player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(l => l.Snapshot).OfType<Saved>().ToArray(), Json);
     }
@@ -328,9 +330,6 @@ public sealed partial class BetrayalEncounter
         var reserved = new HashSet<int>();
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
         var taken = area.Taken.ToList();
-        lives.AddOrUpdate(instance, scheduledLives);
-        instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
-        instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.PrisonTerms());
         foreach (var job in scheduled)
         {
             if (BetrayalPlan.Pick(board, rng, job, reserved) is not { } member) continue;
@@ -372,8 +371,19 @@ public sealed partial class BetrayalEncounter
                 byte[] cart = BetrayalWire.Create(id, BetrayalWire.CartType, BetrayalWire.CartBody(cell, BetrayalPlan.CartRotation(plan.Angle)));
                 await SendWorldCreate(player, id, () => cart, $"0x02bb Betrayal cart 0x{id:x}", wake: false, awaitBirth: false);
             }
-            Persist(player, live);
             Console.WriteLine($"[betrayal] {layout.Id}: {plan.Job} with {member.Id} at ({plan.Spot.X}, {plan.Spot.Y}), level {area.Level}");
+        }
+        // Build the whole mission before publishing it: readers either see no encounter (this table entry and no saved
+        // snapshot) or the complete one, never an empty list being filled or a half-spawned setup. A throw in the loop
+        // leaves the instance unregistered so Place can be retried instead of keeping a partial mission.
+        lock (scheduledLives)
+        {
+            foreach (var live in scheduledLives) live.Snapshot = Snapshot(live);
+            instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
+            instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.PrisonTerms());
+            instance.ContentState[SaveKey] = JsonSerializer.Serialize(
+                scheduledLives.Select(l => l.Snapshot).OfType<Saved>().ToArray(), Json);
+            lives.AddOrUpdate(instance, scheduledLives);
         }
     }
 

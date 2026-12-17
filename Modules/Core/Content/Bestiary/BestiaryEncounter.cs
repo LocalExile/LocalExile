@@ -808,16 +808,19 @@ public sealed partial class BestiaryEncounter
         var random = AreaRng(player);
         var clients = Clients(player).ToArray();
         var host = clients.FirstOrDefault(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase));
-        var party = host ?? player;
+        // A stale/missing map owner (left, disconnected, or a reused run) must not orphan the capture: the capturer is
+        // the fallback host and is credited outright, while their nearby party members still roll the party share chance.
+        var creditedHost = host ?? player;
+        var party = creditedHost;
         int shareChance = (int)Math.Round((PartyFactorsOf(party, cell).Quantity - 1.0) * 100);
-        var recipients = clients.Where(peer => ReferenceEquals(peer, host)
+        var recipients = clients.Where(peer => ReferenceEquals(peer, creditedHost)
             || party.PartyId != 0 && peer.PartyId == party.PartyId && Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
         var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)>();
         Saves.Atomically(() =>
         {
             foreach (var peer in recipients)
             {
-                bool own = CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase);
+                bool own = ReferenceEquals(peer, creditedHost);
                 if (!own && random.Next(100) >= shareChance) continue;
                 int copies = random.Next(100) < duplication ? 2 : 1;
                 var account = WorldOf(PlayerOf(peer)).AccountData;

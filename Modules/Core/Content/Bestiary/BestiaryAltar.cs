@@ -300,9 +300,15 @@ public static class BestiaryAltar
     public static Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts) =>
         Captured(player, beasts, []);
 
-    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a synced client.</summary>
+    /// <summary>Compatibility overload for callers compiled before species-progress refreshes.</summary>
+    public static Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
+        IReadOnlyList<BestiaryCaptures.Beast> evicted) =>
+        Captured(player, beasts, evicted, refreshSpecies: false);
+
+    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a synced client,
+    /// refreshing the species/recipe progress when <paramref name="refreshSpecies"/> is true.</summary>
     public static async Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
-        IReadOnlyList<BestiaryCaptures.Beast> evicted, bool refreshSpecies = false)
+        IReadOnlyList<BestiaryCaptures.Beast> evicted, bool refreshSpecies)
     {
         if (player.Closed) return;
         bool synced = IsSynced(player);

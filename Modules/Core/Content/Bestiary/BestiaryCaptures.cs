@@ -31,8 +31,8 @@ public static class BestiaryCaptures
 
     internal static bool RememberSpecies(Player player, IEnumerable<Beast> beasts)
     {
-        var rows = beasts.Where(b => !b.Capture.Contains("/restored/", StringComparison.Ordinal)
-            && b.CapturableRow is >= 0 and < InstanceBestiary.MaxCapturableRows).Select(b => b.CapturableRow).ToArray();
+        var rows = beasts.Where(b => b.CapturableRow is >= 0 and < InstanceBestiary.MaxCapturableRows)
+            .Select(b => b.CapturableRow).ToArray();
         if (rows.Length == 0) return false;
         return SpeciesStore(player).ChangeModuleData(SpeciesKey, raw =>
         {

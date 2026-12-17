@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Core.Accounts;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
@@ -148,13 +149,37 @@ internal sealed partial class BetrayalBoard
     static AccountStash? LeagueStash(string owner)
     {
         if (CharacterSaves.LookupCharacter(owner) is not { } character || CharacterSaves.AccountOf(owner) is not { } account) return null;
-        return AccountStash.For(AccountStash.Key(account, character.League), Items);
+        // AccountStash.For binds the first catalog to the cached stash key: a Ruthless/HardMode league must be opened
+        // with the HardMode catalog (same rule as Game.ItemsFor and BetrayalModule.PlanTerrain's stash read).
+        bool hardMode = LeagueCatalog.Startup.ResolveSavedLeague(character.League)?.DataSet == "HardMode";
+        if (hardMode) LoadHardModeData();
+        return AccountStash.For(AccountStash.Key(account, character.League), hardMode ? HardModeItems : Items);
+    }
+
+    // First-access migration order for the account+league board:
+    // 1. the shared league stash's SaveKey (canonical once any character has used the new storage);
+    // 2. the accessing character's legacy per-character SaveKey;
+    // 3. another character of the same account in the same league with a legacy SaveKey, newest last-played first,
+    //    so a fresh character cannot shadow existing progress by creating a default shared board;
+    // 4. the legacy per-character rank save ("Betrayal.ranks.v1"), same character order.
+    static string? LegacyModule(string owner, string key)
+    {
+        if (CharacterSaves.ModuleData(owner, key) is { } own) return own;
+        if (CharacterSaves.LookupCharacter(owner) is not { } character || CharacterSaves.AccountOf(owner) is not { } account) return null;
+        foreach (var other in CharacterSaves.GetLeagueCharacters(account, character.League, includeDead: true)
+            .OrderByDescending(c => c.LastPlayedUtc).ThenBy(c => c.CreatedUtc).ThenBy(c => c.Name, StringComparer.Ordinal))
+        {
+            if (string.Equals(other.Name, owner, StringComparison.OrdinalIgnoreCase)) continue;
+            if (CharacterSaves.ModuleData(other.Name, key) is { } saved) return saved;
+        }
+        return null;
     }
 
     static BetrayalBoard Load(string owner)
     {
-        string? saved = LeagueStash(owner)?.ModuleData(SaveKey) ?? CharacterSaves.ModuleData(owner, SaveKey);
-        return Read(saved, saved == null ? CharacterSaves.ModuleData(owner, LegacyKey) : null);
+        if (LeagueStash(owner)?.ModuleData(SaveKey) is { } saved) return Read(saved, null);
+        string? legacy = LegacyModule(owner, SaveKey);
+        return Read(legacy, legacy == null ? LegacyModule(owner, LegacyKey) : null);
     }
 
     public static BetrayalBoard Load(Player owner) => Load(CharacterName(owner));
@@ -208,11 +233,13 @@ internal sealed partial class BetrayalBoard
 
     static bool Change(string owner, Func<BetrayalBoard, bool> apply)
     {
-        string? legacy = CharacterSaves.ModuleData(owner, LegacyKey);
         if (LeagueStash(owner) is not { } stash) return false;
+        bool shared = stash.ModuleData(SaveKey) is not null;
+        string? legacyBoard = shared ? null : LegacyModule(owner, SaveKey);
+        string? legacyRanks = !shared && legacyBoard == null ? LegacyModule(owner, LegacyKey) : null;
         return stash.ChangeModuleData(SaveKey, old =>
         {
-            var board = Read(old ?? CharacterSaves.ModuleData(owner, SaveKey), legacy);
+            var board = Read(old ?? legacyBoard, old == null && legacyBoard == null ? legacyRanks : null);
             if (board.Roster.Count != Slots || !apply(board)) return null;
             board.Revision++;
             return JsonSerializer.Serialize(board);
