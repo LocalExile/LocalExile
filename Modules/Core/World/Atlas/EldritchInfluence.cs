@@ -438,9 +438,12 @@ public static class EldritchInfluence
                 int chance = boss == PrimordialBoss.Tangle ? mods?.Get(Stat.MapTangleDoubleProgressChancePct) ?? 0 : 0;
                 if (chance > 0)
                 {
-                    ctx.EldritchMonsters[id] = packIndex;
-                    spawnedInPack++;
-                    totalSpawned++;
+                    lock (ctx.Gate)
+                        if (ctx.TrackerDelta == 0) ctx.TrackerDelta = rng.Next(100) < chance ? 2 : 1;
+                    if (ctx.TrackerDelta == 2)
+                        await TryAdvanceRepeatableTrack(player, ctx, boss, run.Area.Tier,
+                            new MonsterInfo("", "Etched by Acid", monsterLevel, MonsterRarity.Normal, center.X, center.Y),
+                            EldritchAltars.InstanceClients(player), rng, deferInvitationToBoss: true);
                 }
             }
             totalSpawned += spawned;

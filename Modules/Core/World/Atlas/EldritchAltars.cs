@@ -1188,7 +1188,7 @@ public static class EldritchAltars
         }
     }
 
-    static List<Player> InstanceClients(Player player)
+    internal static List<Player> InstanceClients(Player player)
     {
         var peers = InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance)
             && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).ToList();
