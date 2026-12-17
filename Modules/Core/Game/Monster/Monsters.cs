@@ -5430,6 +5430,7 @@ public static partial class Game
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
+        if (MercenaryChainHookContact(player, id, m, a, here, now, sequence)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
         bool projectile = a.Projectile is not null;
         bool meleeHit = attackHit && !a.Ranged && !projectile;
@@ -5891,6 +5892,12 @@ public static partial class Game
             RandomHexWhenHitLocked(player, m, now, stats);
         }
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
+        if (attackHit && !blocked && !damageSuppressed)
+        {
+            MercenaryRelicOnAttackHitLocked(player, m, now);
+            GainEnemyTraumaLocked(player, id, m, a, now);
+            GainMercenaryChainRage(player, id, m, a, player.Id, here, now);
+        }
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         int debilitateMs = StatOf(Stat.DebilitateWhenHitMs);

@@ -30,6 +30,7 @@ public static partial class Game
         RemoveMercenaryImmolationOnUnload();
         RemoveMercenaryStaticStrikeOnUnload();
         RemoveMercenaryBladeVorticesOnUnload();
+        RemoveMercenaryChainsOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)

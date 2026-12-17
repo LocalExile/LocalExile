@@ -502,6 +502,7 @@ public static partial class Game
     {
         double clock = AreaTime(player);
         if (!totem.Alive(clock) || FriendlyCastShieldBlocksLocked(player, attacker, totem.At, now)) return false;
+        if (MercenaryChainHookContact(player, attackerId, attacker, attack, totem.At, now)) return false;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         var snapshot = player.Instance?.PlayersSnapshot;
