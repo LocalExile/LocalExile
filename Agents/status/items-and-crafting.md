@@ -96,10 +96,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str
   all-resistance, Bramblejack melee physical reflect, block lightning return, Matua Tupuna block tar ground,
   and The Supreme Truth's Hallowing Flame on the attack hits of its own hand.
-  all-resistance, Bramblejack melee physical reflect, block lightning return, and Matua Tupuna block tar ground.
-- Ambu's Charge: a party member within 6 metres (our choice, the tables name no radius) has the wearer's maximum
-  Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers each keep
-  their own. Hired mercenaries and minions get nothing, and a wearer whose own maximum is 0 shares none.
+- Ambu's Charge: a party member within 6 metres (the tables omit a radius; PoEDB/wiki gives 6 m) has the wearer's
+  maximum Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers
+  each keep their own. Hired mercenaries and minions get nothing; a wearer whose own maximum is 0 shares 0.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.

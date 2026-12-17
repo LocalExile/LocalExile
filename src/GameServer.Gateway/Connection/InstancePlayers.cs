@@ -328,8 +328,9 @@ public sealed partial class Player
     public volatile bool PartyLevelDownscaling;
     public byte PartyDownscaledLevelSent;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
-    /// <summary>The maximum Endurance Charges of a party member nearby who wears Ambu's Charge, which is this player's too (0: none).</summary>
-    public volatile int PartyMaximumEnduranceCharges;
+    /// <summary>The maximum Endurance Charges of a party member nearby who wears Ambu's Charge, which is this player's too
+    /// (-1: none; 0: the wearer's maximum is 0).</summary>
+    public volatile int PartyMaximumEnduranceCharges = -1;
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;
     public uint TradeRequestTo;

@@ -159,6 +159,7 @@ public static partial class Game
     static async Task ReservationFightersTick(Player player, double now)
     {
         var state = player.Reservations;
+        IReadOnlyDictionary<uint, int>? playerStats = null;
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
@@ -183,7 +184,7 @@ public static partial class Game
             GolemIncomingContactsLocked(player, now);
             bool refresh = now >= state.RefreshFightersAt;
             if (refresh) state.RefreshFightersAt = now + .5;
-            var playerStats = refresh && state.Fighters.Count > 0 ? CharacterPlayerStats(player) : null;
+            if (refresh && state.Fighters.Count > 0) playerStats = CharacterPlayerStats(player);
             if (playerStats is not null)
             {
                 foreach (var family in state.Fighters.Values.GroupBy(fighter => fighter.Definition.Kind).ToArray())
@@ -225,7 +226,7 @@ public static partial class Game
         {
             await SummonReservationFighter(player, skitter, "SkitterCold");
             await SummonReservationFighter(player, skitter, "SkitterLightning");
-            if (GolemStat(CharacterPlayerStats(player), Stat.SummonFireSkitterbot) != 0)
+            if (GolemStat(playerStats ?? CharacterPlayerStats(player), Stat.SummonFireSkitterbot) != 0)
                 await SummonReservationFighter(player, skitter, "SkitterFire");
         }
     }

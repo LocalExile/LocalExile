@@ -18,7 +18,8 @@ public static partial class Game
     {
         "SkitterCold" => MonsterElementalAilments.Kind.Chill,
         "SkitterLightning" => MonsterElementalAilments.Kind.Shock,
-        _ => null,
+        "SkitterFire" => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(fighter), fighter.Definition.Kind, "unknown Skitterbot kind"),
     };
 
     static SkitterHex? SkitterHexFor(Player player, bool cold)
@@ -54,6 +55,11 @@ public static partial class Game
         return SkillArea.Radius(30,
             n => n == SkillArea.BaseIncreased ? ActorScale.Saturate(increased) : Get(n), spell: true);
     }
+
+    // Auras and self-ailments are held for a second and renewed only when less than a quarter second remains; explicit
+    // release still clears them at once when the bot, range or stat ends.
+    const double SkitterHoldSeconds = 1.0;
+    const double SkitterRenewWithinSeconds = .25;
 
     static void SkitterAuraTickLocked(Player player, GolemState.Golem fighter, double now)
     {
@@ -94,7 +100,8 @@ public static partial class Game
             {
                 double magnitude = monster.EntranceGrace ? 0 : SkitterScorch(scorch, AilmentStat, n => monster.Effects[n]);
                 if (magnitude <= 0) continue;
-                monster.RuleAilments.Hold((int)scorch.Kind, fighter.Id, now, now + .5, magnitude, player.Id);
+                monster.RuleAilments.Hold((int)scorch.Kind, fighter.Id, now, now + SkitterHoldSeconds, magnitude,
+                    player.Id, SkitterRenewWithinSeconds);
             }
             state.Current.Add(monster);
         }
@@ -114,7 +121,8 @@ public static partial class Game
         CannotInflictAlternate(scorch, bot) || AlternateImmune(scorch, target) ? 0
             : Math.Min(scorch.Cap, Math.Floor(scorch.WithoutHit * AlternateEffectModifier(scorch, bot, target)));
 
-    // The aura on the bot's own player, held half a second at a time, so that a bot that stops leaves nothing behind.
+    // The aura on the bot's own player, held a second at a time and renewed only near its end, so that a bot that
+    // stops leaves nothing behind.
     static void SkitterOwnerTickLocked(Player player, GolemState.Golem fighter, SkitterAuraState state, SkitterHex? hex, bool inRange, double now)
     {
         bool reached = inRange && SkitterAurasReachOwner(player);
@@ -135,7 +143,7 @@ public static partial class Game
                 * Math.Max(0, 1 + Bot(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100d);
         }
         else magnitude = SkitterScorch(AlternateAilmentOf(AlternateKind.Scorch), Bot, stats.GetValueOrDefault);
-        if (magnitude == state.OwnerMagnitude && state.OwnerUntil > now + .25) return;
+        if (magnitude == state.OwnerMagnitude && state.OwnerUntil > now + SkitterRenewWithinSeconds) return;
         bool renewing = state.OwnerMagnitude > 0 && state.OwnerUntil > now;
         if (magnitude <= 0 || !renewing && !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, stats.GetValueOrDefault, now))
         {
@@ -143,9 +151,13 @@ public static partial class Game
             return;
         }
         bool changed = magnitude != state.OwnerMagnitude || !renewing;
-        (state.OwnerMagnitude, state.OwnerUntil) = (magnitude, now + .5);
-        HoldSkitterOwnerLocked(player, fighter, magnitude, now + .5, now);
-        if (changed && SkitterAilment(fighter) is null) MarkPlayerAlternateAilmentStats(player, AlternateKind.Scorch);
+        // Scorch may have been cleansed while the bot still holds it; re-applying it still marks its resistance stats.
+        bool wasScorched = SkitterAilment(fighter) is null && player.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0;
+        double until = now + SkitterHoldSeconds;
+        (state.OwnerMagnitude, state.OwnerUntil) = (magnitude, until);
+        HoldSkitterOwnerLocked(player, fighter, magnitude, until, now);
+        if ((changed || !wasScorched) && SkitterAilment(fighter) is null)
+            MarkPlayerAlternateAilmentStats(player, AlternateKind.Scorch);
     }
 
     static void HoldSkitterOwnerLocked(Player player, GolemState.Golem fighter, double magnitude, double until, double now)

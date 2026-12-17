@@ -1025,7 +1025,7 @@ public static partial class Game
     {
         if (player.Auras.Count == 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || InTown(player) || InGracePeriod(player)) return false;
-        if (SkitterOwnerHexes(player).Any()) return true;
+        if (HasSkitterOwnerHex(player)) return true;
         foreach (var aura in player.Auras.Values)
             if (CurseCatalog.Hex(aura.EffectId) && !ExternalTemporalChains(player, aura.EffectId)
                 && SupportedSkill(player, aura.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) != 0)
@@ -1033,10 +1033,16 @@ public static partial class Game
         return false;
     }
 
-    static IEnumerable<SkitterHex> SkitterOwnerHexes(Player player)
+    // Whether one of the player's Skitterbots currently puts a Profane Proxy hex on them (optionally a specific skill).
+    static bool HasSkitterOwnerHex(Player player, ushort? skill = null)
     {
-        foreach (var fighter in player.Reservations.Fighters.Values)
-            if (SkitterAuras.TryGetValue(fighter, out var state) && state.OwnerHex is { } hex) yield return hex;
+        var fighters = player.Reservations.Fighters;
+        if (fighters.Count == 0) return false;
+        foreach (var fighter in fighters.Values)
+            if (SkitterAuras.TryGetValue(fighter, out var state) && state.OwnerHex is { } hex
+                && (skill is null || hex.Skill == skill))
+                return true;
+        return false;
     }
 
     sealed class SelfCurseAura(ushort skill, IReadOnlyDictionary<uint, int> source, double multiplier)
@@ -1065,11 +1071,10 @@ public static partial class Game
         if (PlayerRejectsCurse(player, now, stats)) return RemoveAllSelfCurseAuras(set);
 
         bool changed = false;
-        SkitterHex[] hexes = [.. SkitterOwnerHexes(player)];
         for (int i = set.Active.Count - 1; i >= 0; i--)
         {
             if (set.Active[i].Holder is not SelfCurseAura source) continue;
-            if (hexes.Any(hex => hex.Skill == source.Skill)) continue;
+            if (HasSkitterOwnerHex(player, source.Skill)) continue;
             if (!player.Auras.TryGetValue(source.Skill, out var live)
                 || !CurseCatalog.Hex(live.EffectId) || ExternalTemporalChains(player, live.EffectId)
                 || SupportedSkill(player, live.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0)
@@ -1085,7 +1090,10 @@ public static partial class Game
             if (curse.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0) continue;
             Hold(aura.SkillId, aura.EffectId, curse, aura.PerAuraEffectPct);
         }
-        foreach (var hex in hexes) Hold(hex.Skill, hex.Effect, hex.Gem.Stats, 0);
+        var fighters = player.Reservations.Fighters;
+        foreach (var fighter in fighters.Values)
+            if (SkitterAuras.TryGetValue(fighter, out var state) && state.OwnerHex is { } hex)
+                Hold(hex.Skill, hex.Effect, hex.Gem.Stats, 0);
         return changed;
 
         void Hold(ushort skill, string effectId, IReadOnlyDictionary<uint, int> curse, int perAura)

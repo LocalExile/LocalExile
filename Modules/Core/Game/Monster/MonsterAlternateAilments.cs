@@ -423,7 +423,11 @@ public static partial class Game
     {
         if (kind == AlternateKind.Sap || player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regeneration and not 0)
             MarkPlayerStats(player, PlayerStatStep.Sources);
-        if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
+        if (kind == AlternateKind.Scorch)
+        {
+            MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
+            MarkPlayerStats(player, PlayerStatStep.ClassAttributes);   // the published resistances include Scorch
+        }
     }
 
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with
