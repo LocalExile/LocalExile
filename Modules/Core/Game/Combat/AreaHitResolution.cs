@@ -1103,11 +1103,12 @@ public static partial class Game
                 if (flameSurgeGroundDps > 0)
                     ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
                         flameSurgeGroundDps, skillStats, playerStats);
-                if (m.Life == 0 && profile.Ignite.CanIgnite(rolled))
-                    KillIgnitedLocked(player, m, profile.Ignite, critical, at, playerIgnite: state.OwnerContact,
+                var hitIgnite = StunningMeleeIgnite(profile.Ignite, stun);
+                if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
+                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerIgnite: state.OwnerContact,
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed);
-                if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
-                    && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, at,
+                if (m.Life > 0 && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                    && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
                         out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)

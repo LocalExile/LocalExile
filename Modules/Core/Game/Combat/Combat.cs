@@ -1081,11 +1081,12 @@ public static partial class Game
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
-                if (life == 0 && prehit.Ignite.CanIgnite(ownRolled))
-                    KillIgnitedLocked(player, m, prehit.Ignite, critical, at, playerStats: playerStats,
+                var hitIgnite = StunningMeleeIgnite(prehit.Ignite, stun);
+                if (life == 0 && hitIgnite.CanIgnite(ownRolled))
+                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerStats: playerStats,
                         skillStats: ownPenetration, cursedBeforeHit: preCursed);
-                if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
-                    && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
+                if (life > 0 && hitIgnite.CanIgnite(ownRolled)
+                    && IgniteOnHitLocked(player, targetId, m, hitIgnite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
