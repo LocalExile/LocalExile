@@ -1838,7 +1838,7 @@ public sealed partial class MercenaryModule
                 commonMore = MulMore(commonMore, selfBuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) ?? 0);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
-                commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
+                commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(merc.Level, computed.EquippedUniqueCount);
 
             static double MulMore(double acc, int pct) => pct != 0 ? acc * Math.Max(0.0, 1.0 + pct / 100.0) : acc;
 
@@ -7232,7 +7232,7 @@ public sealed partial class MercenaryModule
     }
 
     static double CompanionLuminaryDamageMore(Player player, CompanionRuntime comp) =>
-        comp.Mercenary.IsPermanent ? LuminaryBonusesOf(player).MercenaryDamageMoreFactor(comp.Computed.EquippedUniqueCount) : 1;
+        comp.Mercenary.IsPermanent ? LuminaryBonusesOf(player).MercenaryDamageMoreFactor(comp.Mercenary.Level, comp.Computed.EquippedUniqueCount) : 1;
 
     static bool CompanionContactCurrent(Player player, ProjectileSession session, CompanionRuntime comp) =>
         CurrentGameWork && !player.Closed && !player.LeavingArea
@@ -9247,7 +9247,7 @@ public sealed partial class MercenaryModule
         if (target is { } aim)
         {
             double luminaryMore = comp.Mercenary.IsPermanent
-                ? LuminaryBonusesOf(player).MercenaryDamageMoreFactor(comp.Computed.EquippedUniqueCount) : 1;
+                ? LuminaryBonusesOf(player).MercenaryDamageMoreFactor(comp.Mercenary.Level, comp.Computed.EquippedUniqueCount) : 1;
             PulseTotemScorchingRayLocked(player, totem.RaySourceId, totem.At, own, caster, aim, now, luminaryMore);
         }
     }
