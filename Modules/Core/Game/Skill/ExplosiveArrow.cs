@@ -222,7 +222,7 @@ public static partial class Game
                 target = enemy;
                 id = key.Id;
             }
-            else if (waterSphere is { } sphere && value.HitTarget == sphere.Actor?.Key && HydroCurrent(sphere, value.At))
+            else if (waterSphere is { Actor: { } sphereActor } sphere && value.HitTarget == sphereActor.Key && HydroCurrent(sphere, value.At))
                 attachedPosition = at => HydroCurrent(sphere, at) ? sphere.Position(at) : value.Position;
             else if (value.Reason != ProjectileEndReason.Terrain) return;
             if (target is { Invulnerable: true }) return;
