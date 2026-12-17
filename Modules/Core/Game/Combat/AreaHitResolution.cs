@@ -902,6 +902,7 @@ public static partial class Game
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress, weaponResistance: weaponResistance);
             byte hitCode = HitCode(mitigated);
             var taken = MonsterTakenComponents(m, mitigated, state.Spell, at, takenRules);
+            double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
             if (!splitDualStrike && critical)
                 damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
             double more = (overlay.InfernalBlast is null ? state.DamageMore : 1) * state.BloodMore;
@@ -986,7 +987,9 @@ public static partial class Game
                 }
                 return default;
             }
-            if (state.OwnerContact) LeechOnHitTargetLocked(player, m, taken, damage, snap.Leech!, id, critical);
+            if (state.OwnerContact)
+                LeechOnHitTargetLocked(player, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(damage, arctic), snap.Leech!, id, critical);
             bool impaledBeforeBowHit = snap.WeaponAttack && !state.Spell && snap.SweepWeaponClass == "Bow"
                 && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
@@ -1002,7 +1005,7 @@ public static partial class Game
                 stun = default;
             else
             {
-                stun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill, state.Spell, critical,
+                stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, snap.IsMeleeSkill, state.Spell, critical,
                     playerStats, skillStats, localStunReduction: overlay.OffHandWeapon ? 0 : null, weaponClass: snap.SweepWeaponClass);
                 if (state.RuthlessMelee && state.Ruthless.BaseStunSeconds > 0)
                     stun = stun with { BaseSeconds = state.Ruthless.BaseStunSeconds };
@@ -1078,7 +1081,7 @@ public static partial class Game
                 }
                 if (state.OwnerContact && (applied.Value.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore))
                     RecordResonanceHitLocked(player, m, skillStats, rolled, at);
-                if (state.OwnerContact) CrueltyOnHitLocked(player, skillId, damage, lifeBefore, m.MaxLife, skillStats, at);
+                if (state.OwnerContact) CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skillStats, at);
                 if (!state.Spell)
                 {
                     ReleaseCriticalTrigger(player, ProjectilesFor(player),
@@ -1303,12 +1306,13 @@ public static partial class Game
                     HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,
+                ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, at, playerStats, skillStats,
                     spell: state.Spell, secondary: state.HitPlan.Kind == SkillHitKind.Secondary);
                 if (snap.IsAttackSkill && m.Hostile && !m.Invulnerable)
                     ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical, monster: m);
             }
-            return new(applied, hitCode, damage, critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback,
+            return new(applied, hitCode, MonsterArcticInt(damage, arctic), critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback,
                 StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0);
         }
     }

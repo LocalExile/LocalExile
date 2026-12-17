@@ -22,6 +22,8 @@ public static partial class Game
     }
     static readonly RuleTable<GameArea, AreaMarkers> MonsterMarkers = new();
 
+    internal static bool IsMercenaryEarthquake(int effect) => effect is 5463 or 5464;
+
     internal static void RemoveMonsterMarkersOnUnload()
     {
         RemoveMercenaryConflagrationOnUnload();
@@ -71,6 +73,9 @@ public static partial class Game
             if (action is int generation ? !MonsterActionCurrent(player, id, m, generation)
                 : !MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
+            if (IsMercenaryEarthquake(effect) && markers.Markers.Values.Any(pending => pending.Marker.Owner == id
+                && pending.Marker.Effect == effect && ReferenceEquals(pending.Marker.Monster, m) && pending.Marker.StrikeAt > now))
+                return null;
             uint marker = player.TakeObjectId();
             var payload = a with { Strike = null };
             if (strike.PulseSeconds > 0)
@@ -193,8 +198,9 @@ public static partial class Game
     static Task StrikeMarker(Player peer, GameArea area, PendingStrike pending)
     {
         var (marker, sequence, hitOnce) = pending;
-        bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
-            && MarkerOwnerPresent(area, marker);
+        bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
+            && ReferenceEquals(peer.Area, area) && MarkerOwnerPresent(area, marker)
+            && (!IsMercenaryEarthquake(marker.Effect) || marker.Monster.CanFight(peer));
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, marker.Owner, marker.Monster,
@@ -248,7 +254,8 @@ public static partial class Game
         double now = area.Time;
         if (monster.SwingGeneration == action && monster.Attack is { InPlace: true } && !monster.Ailments.Idle
             && MonsterActionFactor(monster, now) == 0) return false;
-        return now >= monster.FlinchUntil && MonsterSummonMayActForArea(area, monster, now);
+        return now >= monster.FlinchUntil && !MonsterArcticArmourActive(monster, now)
+            && MonsterSummonMayActForArea(area, monster, now);
     }
 
     static bool MonsterSummonMayActForArea(GameArea area, SpawnedMonster child, double now)
