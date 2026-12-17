@@ -1765,10 +1765,6 @@ public sealed class BreachHive
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, (hive.CentreX, hive.CentreY), gift, "Breach Hive completion Wombgift");
             }
-            // Hivebrain Gland drop chance (30% in T1-T13, 50% in T14+)
-            double glandChance = level >= 81 ? 0.50 : 0.30;
-            if (rng.NextDouble() < glandChance && MakeHivebrainGland(m, level) is { } gland)
-                await DropGroundItem(m, (hive.CentreX, hive.CentreY), gland, "Breach Hive Hivebrain Gland");
             if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
             {
                 await DropGroundItem(m, (hive.CentreX, hive.CentreY), bodyPart, "Breach Hive quest body part");
