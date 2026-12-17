@@ -53,6 +53,8 @@ public static partial class Game
     {
         var bosses = (Packs.For(area)?.Bosses ?? []).Select(row => Monsters.Find(row.ToString()))
             .OfType<MonsterCatalog.Variety>().ToArray();
+        if (area == BossForms.PortArea)
+            return [.. bosses.Where(b => b.Id == BossForms.PortLast).Select(b => b.Row)];
         // LaterForms places a second form only when its first flees or falls. Only the terminal form has to die;
         // multiple distinct bosses (Strand, for example) must all die. Other unique monsters are irrelevant.
         return [.. bosses.Where(first => !bosses.Any(last => last.Id == first.Id + "2" && last.Name == first.Name))
@@ -135,7 +137,8 @@ public static partial class Game
         // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
         if (player.Layout.Id == TwilightTemple.Area && TwilightTemple.UsesEncounter(player))
             return !alive && progress.Killed.Contains(TwilightTemple.SelectedBoss(player));
-        return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
+        return !alive && progress.Bosses.IsSubsetOf(progress.Killed)
+            && (player.Layout.Id != BossForms.PortArea || !BossForms.PortShellRemaining(player.Area));
     }
 
     const string PendingSoulsKey = "pantheon.pendingSouls";

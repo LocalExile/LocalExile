@@ -70,6 +70,7 @@ public static class AtlasProgress
     {
         if (!CompletesMap(node, monster)) return false;
         if (area is null) return true;
+        if (monster.VarietyId == BossForms.PortLast && BossForms.PortShellRemaining(area)) return false;
         foreach (var remaining in area.Monsters.Values.Concat(area.DormantMonsters.Values))
         {
             if (!remaining.Hostile || remaining.Dead || remaining.Life <= 0) continue;
@@ -575,6 +576,7 @@ public static class AtlasProgress
                 string area = areaRows[i].Id;
                 if (area == BossForms.MaelstromArea && list.Any(b => b.Id == BossForms.MaelstromSecond))
                     finals.Add(BossForms.MaelstromSecond);
+                else if (area == BossForms.PortArea) finals.Add(BossForms.PortLast);
                 else if (IsPhasedBossList(area, list)) finals.Add(list[^1].Id);
                 else foreach (var b in list) finals.Add(b.Id);
             }

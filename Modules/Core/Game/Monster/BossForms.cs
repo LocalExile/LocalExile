@@ -11,6 +11,21 @@ public static class BossForms
     internal const string MaelstromFirst = "Metadata/Monsters/seawitchillusion/MapBossMerveilMaelstrom";
     internal const string MaelstromSecond = "Metadata/Monsters/Seawitch/MapBossMerveilMaelstrom";
 
+    internal const string PortArea = "MapWorldsPort";
+    internal const string PortFirst = "Metadata/Monsters/MassSkeleton/MassSkeletonMapBoss";
+    internal const string PortSecond = PortFirst + "2";
+    internal const string PortThird = PortFirst + "3";
+    internal const string PortFourth = PortFirst + "4";
+    internal const string PortLast = PortFirst + "5";
+
+    internal static bool IsPortShell(string? id) => id is PortFirst or PortSecond or PortThird or PortFourth;
+
+    // In a Twinned Port one chain may already be on its last form. A dead shell still counts until Finish
+    // removes it: the kill hooks can run before the next form has spawned.
+    internal static bool PortShellRemaining(GameArea area) =>
+        area.Monsters.Values.Any(m => m.Hostile && IsPortShell(m.Variety?.Id))
+        || area.DormantMonsters.Values.Any(m => m.Hostile && IsPortShell(m.Variety?.Id));
+
     /// <summary>How long the change takes (seconds, fallback when a form has no emerged/transform clip length).</summary>
     public static double TransformSeconds = 2;
 

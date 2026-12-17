@@ -297,6 +297,7 @@ public static partial class Game
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
         if (m.AnimatedStrongboxWeapon is null && (MonsterGivesNoItems(m)
+            || player.Layout.Id == BossForms.PortArea && BossForms.IsPortShell(m.Variety?.Id)
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
             || mapMods?.Get(Stat.MapMonsterNoDrops) > 0) || !GameEvents.AllowsLoot(player))
         {

@@ -133,6 +133,11 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 ## In this server today
 
+- **Port.** The five Unravelling Horror entries in `WorldAreas` form a sequence.
+  Their `MonsterVarieties` model sizes fall from 120% to 60% in steps of 15%.
+  Each kill brings out the next smaller form. Only the last drops items.
+  With Twinned, both chains must finish for Atlas credit and the portal label.
+
 - **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.
   Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
   In Olmec's Sanctum the fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.

@@ -172,6 +172,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `HideoutCatalog.cs`, `InstanceHideouts.cs`, `WorldAreaHideouts.cs`, Gateway (`WarpToHideout`,
   `SpawnHideoutDoodads`, `UseMapDevice`, `ActivateMapDevice`, `UseMapPortal`), `MapDevice.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Port tracks all five forms of Unravelling Horror, including Twinned runs ([maps](../docs/game/maps.md)).
 - Map device portal labels (2026-11-14, live): a portal's floating label names its area and appends "(Completed)" once
   that run's map boss is dead (S→C 0x008f flags bit 1, which the Portal component's nametag reads). The mark follows the
   exact shared map run across area changes and guest kills. Every declared terminal boss must die; unrelated uniques
