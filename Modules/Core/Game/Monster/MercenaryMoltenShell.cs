@@ -14,7 +14,7 @@ public static partial class Game
         public readonly ushort Skill = skill;
         public readonly int Armour = armour, Percent = percent;
         public readonly double Until = until;
-        public int Remaining;
+        public int Remaining, InitialRemaining;
         public AreaTimer? Timer;
     }
 
@@ -29,17 +29,20 @@ public static partial class Game
         if (duration <= 0 || percent == 0) return;
         ClearMercenaryMoltenShell(area, caster);
 
-        int armour = Own(Stat.BasePhysicalDamageReductionRating);
+        long selfEffect = Math.Max(0L, 100L + caster.Effects[Stat.BuffEffectOnSelfPlusPct]
+            + Own(Stat.SkillBuffEffectPlusPct));
+        int armour = ActorScale.Saturate(Own(Stat.BasePhysicalDamageReductionRating) * selfEffect / 100);
         if (armour != 0)
             caster.SetTemporaryStats(MercenaryMoltenShellStats,
                 new Dictionary<uint, int> { [Stat.BasePhysicalDamageReductionRating] = armour });
         // The area normally rebuilds dirty stats on the next frame. This pool snapshots the new armour now.
         caster.RebuildStats();
         int currentArmour = caster.Effects.Armour(Monsters.BaseArmour(caster.Variety, caster.Level) ?? 0);
+        int remaining = (int)Math.Min(Own(Stat.MoltenShellMaxDamageAbsorbed),
+            (long)currentArmour * Own(Stat.MoltenShellDamageAbsorbLimitPctOfArmour) / 100);
         var shell = new MercenaryShell(id, area, skill, armour, percent, now + duration)
         {
-            Remaining = (int)Math.Min(Own(Stat.MoltenShellMaxDamageAbsorbed),
-                (long)currentArmour * Own(Stat.MoltenShellDamageAbsorbLimitPctOfArmour) / 100),
+            Remaining = remaining, InitialRemaining = remaining,
         };
         MercenaryMoltenShells.Add(caster, shell);
         if (armour != 0)
@@ -53,9 +56,15 @@ public static partial class Game
         }, source: CombatLifetime);
     }
 
-    static void PresentMercenaryMoltenShell(GameArea area, MercenaryShell shell, double now) =>
+    static void PresentMercenaryMoltenShell(GameArea area, MercenaryShell shell, double now)
+    {
+        uint remaining = (uint)Math.Max(0, shell.Remaining);
         area.Buffs.Set(shell.Id, new(MercenaryMoltenShellBuff, shell.Id, shell.Skill,
-            U68: Buff.Seconds(shell.Until - now), List: [(uint)shell.Remaining], KeepInstance: true));
+            U68: Buff.Seconds(shell.Until - now),
+            Stacks: (ushort)Math.Min(ushort.MaxValue, remaining),
+            List: [remaining, (uint)Math.Max(0, shell.InitialRemaining), (uint)Math.Clamp(shell.Percent, 0, 100), 0, 0],
+            KeepInstance: true));
+    }
 
     internal static void RemoveMercenaryMoltenShellsOnUnload()
     {

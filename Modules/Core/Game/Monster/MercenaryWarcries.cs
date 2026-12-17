@@ -37,8 +37,8 @@ public static partial class Game
         [Stat.IsIntimidated] = 1,
     };
 
-    static int MercenaryWarcryRadius(SpawnedMonster source, Func<uint, int> own) =>
-        (int)Math.Ceiling(SkillArea.Radius(WarcryRadius, own, spell: false) * source.Effects.AreaScaleFactor);
+    static int MercenaryWarcryRadius(Player player, SpawnedMonster source, IReadOnlyDictionary<uint, int> own, int effect) =>
+        NonPlayerSkillRadius(player, WarcryRadius, own, spell: false, effect, source.Effects.Stats);
 
     internal static async Task ApplyMercenaryIntimidatingCry(Player player, uint id, SpawnedMonster source, int action)
     {
@@ -55,8 +55,8 @@ public static partial class Game
             var own = GolemData.Skill(SkillsFor(player), MercenaryIntimidatingCry, source.Level).Stats;
             int Get(uint key) => own.GetValueOrDefault(key);
             var origin = source.Walk.Position(now);
-            int radius = MercenaryWarcryRadius(source, Get);
-            double tauntSeconds = TauntSeconds(key => source.Effects[key]);
+            int radius = MercenaryWarcryRadius(player, source, own, MercenaryIntimidatingCry);
+            double tauntSeconds = TauntSeconds(key => ActorScale.Saturate((long)source.Effects[key] + Get(key)));
             tauntUntil = now + tauntSeconds;
             intimidates = Get(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0;
             int power = 0;
@@ -94,7 +94,8 @@ public static partial class Game
             foreach (var (allyId, ally) in area.MonstersNear(origin, radius))
             {
                 if (!ally.Hostile || ally.Dead || ally.Life == 0 || ally.Asleep || ally.EntranceGrace || ally.WorldHidden
-                    || !ally.CanFight(player) || Dist(origin, ally.Walk.Position(now)) > radius) continue;
+                    || !ally.CanFight(player) || !MercenaryAllyInParty(source, id, ally, allyId)
+                    || Dist(origin, ally.Walk.Position(now)) > radius) continue;
                 MinionCryGifts.GetOrCreateValue(ally).Add(gift);
                 area.Buffs.Set(allyId, new(IntimidatingCryBuffRow, id, U68: Buff.Seconds(duration)));
                 RecordMercenaryWarcryBuff(area, allyId, IntimidatingCryBuffRow, id, now + duration, now);
@@ -154,11 +155,12 @@ public static partial class Game
 
         var area = player.Area;
         var origin = source.Walk.Position(now);
-        int radius = MercenaryWarcryRadius(source, Get);
+        int radius = MercenaryWarcryRadius(player, source, own, MercenaryRallyingCry);
         var allies = area.MonstersNear(origin, radius).Where(entry =>
-            entry.Key != id && entry.Value is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Asleep: false }
+            entry.Value is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Asleep: false, WorldHidden: false }
             && entry.Value.TemporaryAllyUntil <= now && entry.Value.CanFight(player)
-            && (entry.Value.SummonerId == id && !entry.Value.WorldHidden || RallyingCryAlly(entry.Value))
+            && MercenaryAllyInParty(source, id, entry.Value, entry.Key)
+            && (entry.Key == id || RallyingCryAlly(entry.Value))
             && Dist(origin, entry.Value.Walk.Position(now)) <= radius).ToArray();
         if (allies.Length == 0) return;
 

@@ -125,9 +125,13 @@ public static partial class Game
 
     // Pending hits against allies are built from the attacker's kit template, so effects whose native skill selects its
     // element or converts on release must resolve the action's recipe before the damage roll and its follow-up.
-    static MonsterAttack MonsterAttackForAllyHit(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence) =>
-        attack.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect or VaalFallenElementalHit
+    static MonsterAttack MonsterAttackForAllyHit(Player player, SpawnedMonster monster, MonsterAttack attack, ushort sequence, double now)
+    {
+        if (attack.Effect == MercenaryGlacialHammer)
+            attack = MercenaryGlacialHammerContact(player, monster, attack, now);
+        return attack.Effect is VaalGargantuanWildStrike or MercenaryWildStrikeEffect or VaalFallenElementalHit
             ? MonsterAttackForSequence(player, monster, attack, sequence) : attack;
+    }
 
     sealed class AllyIncomingSequence(ushort value)
     {
@@ -159,7 +163,7 @@ public static partial class Game
                 QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation);
                 continue;
             }
-            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence);
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence, now);
             if (attack.Projectile is { } projectile)
             {
                 var session = ProjectilesFor(player);

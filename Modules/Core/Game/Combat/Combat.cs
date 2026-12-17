@@ -4933,11 +4933,12 @@ public static partial class Game
                 breakdown = breakdown?.Scale(multiplier / 100d);
             }
         }
-        if (playerSource && allyAt is null && (ownHit ?? true) && EnemySigils.TryGetValue(player.Area, out var zones))
+        if (playerSource && EnemySigils.TryGetValue(player.Area, out var zones))
         {
             int less = 0;
+            var attackerAt = allyAt ?? player.Walk.Position(hitNow);
             foreach (var zone in zones)
-                if (zone.Full && zone.Source.CanFight(player) && zone.Contains(player.Walk.Position(hitNow), hitNow))
+                if (zone.Full && zone.Source.CanFight(player) && zone.Contains(attackerAt, hitNow))
                     less = Math.Min(less, zone.Stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages));
             if (less < 0)
             {

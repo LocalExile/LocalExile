@@ -479,13 +479,15 @@ public static partial class Game
         if (value != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
     }
 
-    sealed class EnemySigil(SpawnedMonster source, GameArea area, uint id, (int X, int Y) centre, double at, MonsterSkillUse use)
+    sealed class EnemySigil(SpawnedMonster source, GameArea area, uint id, (int X, int Y) centre, double at,
+        double radius, double duration, IReadOnlyDictionary<uint, int> stats)
     {
         public readonly SpawnedMonster Source = source;
         public readonly GameArea Area = area;
         public readonly uint Id = id;
-        public readonly double Until = at + use.Seconds;
-        public readonly IReadOnlyDictionary<uint, int> Stats = use.Stats;
+        public readonly double Radius = radius;
+        public readonly double Until = at + duration;
+        public readonly IReadOnlyDictionary<uint, int> Stats = stats;
         public int Stage = 1;
         public long Mana;
         public double Next = at + 1;
@@ -493,7 +495,7 @@ public static partial class Game
         public bool Contains((int X, int Y) cell, double now)
         {
             double dx = cell.X - centre.X, dy = cell.Y - centre.Y;
-            return now < Until && !Source.Dead && Source.Life > 0 && dx * dx + dy * dy <= use.Radius * use.Radius;
+            return now < Until && !Source.Dead && Source.Life > 0 && dx * dx + dy * dy <= Radius * Radius;
         }
     }
 
@@ -512,11 +514,19 @@ public static partial class Game
     internal static async Task PlaceEnemySigil(Player player, SpawnedMonster source, MonsterSkillUse use)
     {
         double now = AreaTime(player);
+        if (!source.Hostile || !source.CanFight(player) || MonsterDamageSuppressed(source, now)) return;
+        var stats = use.Stats;
+        int baseMs = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        if (baseMs <= 0) baseMs = (int)Math.Round(Math.Max(0, use.Seconds) * 1000);
+        double duration = SkillDurationModifiers.Seconds(baseMs, key => source.Effects[key], key => stats.GetValueOrDefault(key));
+        double baseRadius = Math.Max(1, use.Radius);
+        double radius = NonPlayerSkillRadius(player, (int)Math.Round(baseRadius), stats, spell: true, 11461, source.Effects.Stats);
+        if (duration <= 0 || radius <= 0) return;
         var centre = source.Walk.Position(now);
         var zones = EnemySigils.GetValue(player.Area, _ => new());
         zones.RemoveAll(z => z.Until <= now || z.Source == source);
         uint id = player.TakeObjectId();
-        var zone = new EnemySigil(source, player.Area, id, centre, now, use);
+        var zone = new EnemySigil(source, player.Area, id, centre, now, radius, duration, stats);
         zones.Add(zone);
         var visual = new EffectObject(centre.X, centre.Y, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao");
         var instance = player.Instance;
@@ -524,7 +534,7 @@ public static partial class Game
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), null, wake: true, awaitBirth: false);
         _ = AreaFrames.Start(async () =>
         {
-            await AreaDelay(player, use.Seconds);
+            await AreaDelay(player, duration);
             if (!CurrentGameWork) return;
             zones.Remove(zone);
             if (LiveAreaPlayer(player, instance) is { } peer) await SendWorldRemoval(peer, id, null);
@@ -535,13 +545,14 @@ public static partial class Game
     {
         if (!attacker.Hostile || !EnemySigils.TryGetValue(player.Area, out var zones)) return hit;
         int min = 0, max = 0;
+        int effect = attacker.Effects[Stat.BuffEffectOnSelfPlusPct];
         foreach (var zone in zones)
         {
             if (!zone.Source.CanFight(player) || !zone.Contains(attacker.Walk.Position(now), now)) continue;
-            int high = zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
+            int high = ScaleReceivedBuff(zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage), effect);
             if (high <= max) continue;
             max = high;
-            min = zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
+            min = ScaleReceivedBuff(zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage), effect);
         }
         return max > 0 ? hit.Add(DamagePacket.Of(DamageType.Lightning, min, max)) : hit;
     }

@@ -344,7 +344,7 @@ public static partial class Game
                 StartMonsterWarpTrap(player, placed, trap, warp, sequence);
                 continue;
             }
-            var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence);
+            var payload = MonsterAttackForAllyHit(target, trap.Monster, trap.Payload, sequence, AreaTime(target));
             if (JeineiCloneArrows.IsTrap(trap.Monster.Variety, payload.Effect))
             {
                 if (Owner()) await JeineiCloneArrows.Summon(player, trap.Owner, trap.Monster, JeineiCloneArrows.Trap, trap.At);

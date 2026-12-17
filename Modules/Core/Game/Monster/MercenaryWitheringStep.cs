@@ -7,11 +7,21 @@ public static partial class Game
     const string MercenarySlitherStats = "mercenary Withering Step";
     static readonly RuleTable<GameArea, Dictionary<SpawnedMonster, MercenarySlither>> MercenarySlithers = new();
 
-    sealed record MercenarySlither(uint Id, MonsterAttack Attack, double Until, double Decay,
+    sealed record MercenarySlither(uint Id, MonsterAttack Attack, double Started, double Until,
+        double Initial, double Decay, double Minimum, double Rising,
         int Radius, double WitherSeconds, int Stacks, IReadOnlyDictionary<uint, int> Withered)
     {
         public readonly HashSet<uint> Affected = [];
         public int Movement = -1, Avoidance = -1;
+
+        public double EffectAt(double now)
+        {
+            double age = Math.Max(0, now - Started);
+            double rise = Math.Min(age, Rising);
+            double effect = Initial + Decay * rise - Decay * Math.Max(0, age - Rising);
+            return effect > Minimum || (Rising > 0 && age < Rising && Initial + Decay * Rising > Minimum && effect > 0)
+                ? Math.Max(0, effect) : 0;
+        }
     }
 
     internal static void StartMercenaryWitheringStep(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
@@ -23,14 +33,16 @@ public static partial class Game
         int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + effects[stat]);
         double initial = Math.Max(0, 100d + Get(Stat.ElusiveEffectPlusPct) + Get(Stat.SlitherElusiveEffectPlusPct)
             + Get(Stat.ElusiveEffectOnSelfPlusPct) + Get(Stat.BuffEffectOnSelfPlusPct));
-        double decay = 20 / Math.Max(.01, 1 + Get(Stat.ElusiveLossRatePlusPct) / 100d);
-        if (initial == 0) return;
+        double minimum = Math.Max(0, Get(Stat.ElusiveMinimumEffectPct));
+        double decay = 20 * Math.Max(.01, 1 + Get(Stat.ElusiveLossRatePlusPct) / 100d);
+        double rising = Math.Max(0, Get(Stat.ElusiveTicksUpInsteadForXMs)) / 1000d;
+        double seconds = Math.Max(0, 2 * rising + (initial - minimum) / decay);
+        if (initial <= 0 || seconds <= 0) return;
         double now = AreaTime(player);
-        double seconds = initial / decay;
         double wither = WitherDurationSeconds(SkillDurationModifiers.Seconds(
             Own(Stat.ActiveSkillWitheredBaseDurationMs), key => effects[key], Own), Get);
         int magnitude = (int)Math.Clamp(WitheredPct * (1 + Get(Stat.WitheredEffectPlusPct) / 100d), 0, int.MaxValue);
-        var slither = new MercenarySlither(id, attack, now + seconds, decay,
+        var slither = new MercenarySlither(id, attack, now, now + seconds, initial, decay, minimum, rising,
             SkillArea.Radius(WitheringStepBaseRadius, Get, spell: true), wither, Own(Stat.SlitherWitherStacks),
             new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = magnitude });
         MercenarySlithers.GetOrCreateValue(player.Area).Add(monster, slither);
@@ -42,7 +54,7 @@ public static partial class Game
 
     static void PresentMercenarySlither(SpawnedMonster monster, MercenarySlither slither, double now)
     {
-        double effect = Math.Max(0, (slither.Until - now) * slither.Decay);
+        double effect = slither.EffectAt(now);
         int movement = (int)Math.Min(int.MaxValue, effect * .30);
         int avoidance = (int)Math.Min(int.MaxValue, effect * .15);
         if (slither.Movement == movement && slither.Avoidance == avoidance) return;

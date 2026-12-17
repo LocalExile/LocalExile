@@ -390,6 +390,9 @@ public static partial class Game
         };
         var hit = MonsterTemporaryHit(source, attack, random, nearbyStats: null,
             altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now));
+        hit = EnemySigilBonus(player, source, hit, now);
+        if (!attack.Spell && !attack.Secondary && !attack.Damage.IsZero)
+            hit = WithMercenaryRallyingDamage(player.Area, source, hit, now);
         hit = ApplyEnemyAttackResources(player.Area, source.ObjectId, source, attack, hit, now);
         int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
             : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)

@@ -416,7 +416,7 @@ public static partial class Game
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }
             list.RemoveAt(i);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
-            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence);
+            var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, hit.Sequence, now);
             if (attack.Projectile is { } projectile)
             {
                 ShootAtAlly(player, hit, attack, projectile, now);
