@@ -120,7 +120,8 @@ public static partial class Game
     }
 
     static void SpreadPoisonFromKill(Player player, SpawnedMonster dead, (int X, int Y) at, double now,
-        bool bino, bool regenerates, Func<uint, int> stats, bool playerInflicted, bool masterToxicist = false, IReadOnlyDictionary<uint, int>? sources = null)
+        bool bino, bool regenerates, Func<uint, int> stats, bool playerInflicted, bool masterToxicist = false,
+        IReadOnlyDictionary<uint, int>? sources = null, KillLootSupport loot = default)
     {
         if (dead.Poisons.Strongest(now) is not var (dps, _)) return;
         double seconds = SpreadPoisonSeconds(stats);
@@ -135,8 +136,8 @@ public static partial class Game
             int avoid = AvoidPoisonPct(m.Effects);
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double lasts = seconds * MonsterPoisons.SelfDuration(name => m.Effects[name]);
-            if (m.Poisons.Add(now, dps, lasts, default, player, preventsLifeRegeneration:
-                stats(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0))
+            if (m.Poisons.Add(now, dps, lasts, loot, player, preventsLifeRegeneration:
+                stats(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0, sourceIsPlayer: playerInflicted))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 if (playerInflicted) InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
