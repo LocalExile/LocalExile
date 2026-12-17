@@ -660,6 +660,7 @@ public static class DeepwaterCrafting
                 CurrencyEffects.EldritchChaosOrb => CurrencyEffects.EldritchChaos(effective, rolls, random),
                 CurrencyEffects.EldritchExaltedOrb => CurrencyEffects.EldritchExalted(effective, rolls, random),
                 CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(effective, rolls, random),
+                CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(effective, rolls, random),
                 CurrencyEffects.FracturingOrb => CurrencyEffects.Fracture(effective, rolls, random),
                 CurrencyEffects.FoulbornOrbOfAugmentation => CurrencyEffects.FoulbornAugmentation(effective, rolls, random),
                 CurrencyEffects.FoulbornRegalOrb => CurrencyEffects.FoulbornRegal(effective, rolls, random),
