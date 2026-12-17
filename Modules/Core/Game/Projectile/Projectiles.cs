@@ -1798,7 +1798,8 @@ public static partial class Game
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
-                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
+                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed,
+                    ailmentOwned: playerAilmentOwned);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
                     || !shot.Spell && (CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)

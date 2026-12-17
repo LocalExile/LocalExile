@@ -116,7 +116,7 @@ public static partial class Game
 
         int thrillPct = stats.GetValueOrDefault(Stat.LifeEsAndManaRecoveryPlusPctFor4SecondsOnKillingEnemiesAffectedByYourDegen);
         if (thrillPct <= 0) return;
-        bool Mine(AilmentType type) => slain.SourceMarked(player.Id, InflictedKeys[(int)type], now);
+        bool Mine(AilmentType type) => AilmentMarked(slain, player.Id, type, own: false, now);
         if (((slain.Ignites.Burning || slain.Ignites.DiedBurning) && Mine(AilmentType.Ignite))
             || ((slain.Poisons.DiedPoisoned || slain.Poisons.Stacks(now) > 0) && Mine(AilmentType.Poison))
             || slain.BleedSourcesAtDeath?.Contains(player.Id) == true

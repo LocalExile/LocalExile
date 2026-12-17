@@ -242,7 +242,8 @@ public static partial class Game
     {
         if (settings.Seconds <= 0 || !settings.CanIgnite(hitPacket)) return;
         IgniteOnHitLocked(player, targetId, target, settings, critical, now, default(AttackAilmentGains), out _,
-            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats);
+            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats,
+            ailmentOwned: playerOwned);
     }
 
     // Call it before the hit is applied.

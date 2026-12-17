@@ -579,6 +579,7 @@ public static partial class Game
                     : ignite;
                 if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
+                hitIgnite = StunningMeleeIgnite(hitIgnite, stun);
                 int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
                 if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
                     KillIgnitedLocked(player, m, hitIgnite, critical, now, playerStats: playerStats, skillStats: skillStats);

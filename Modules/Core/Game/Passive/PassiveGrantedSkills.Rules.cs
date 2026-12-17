@@ -236,11 +236,16 @@ public static partial class Game
                 || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
                     or ShadeFormWhenHitEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
-                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
-            .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
-                    or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
-                    || IsPassiveSpectralCompanion(g.EffectId))];
+                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId)))];
+        // A descendancy skill the main list already grants stays one skill: a Warden's Mother's Teachings and Wildwood
+        // Blessing both grant Barkskin.
+        var descendancy = catalog.For(player.Character.DescendancyNodes)
+            .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
+                or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
+                or BarkskinEffect
+                || IsPassiveSpectralCompanion(g.EffectId));
+        foreach (var g in descendancy)
+            if (!grants.Exists(main => main.Effect == g.Effect)) grants.Add(g);
         if (BuiltInDetonateMines(player) is { } detonate) grants.Add(detonate);
         return grants;
     }

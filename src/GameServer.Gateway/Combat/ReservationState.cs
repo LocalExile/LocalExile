@@ -4,7 +4,11 @@ public sealed class ReservationState
 {
     public sealed record Echo(double At, int X, int Y, uint Life, uint Mana, double Shield);
     public sealed record Proc(ushort Skill, (int X, int Y) At, uint Target = 0);
-    public sealed record Ice((int X, int Y) At, double Until, uint? Object = null, int Radius = 4, int? Epoch = null);
+    public sealed record Ice((int X, int Y) At, double Until, uint? Object = null, int Radius = 4, int? Epoch = null)
+    {
+        // An ally's ice on the player's trail (a minion's Cyclone): it chills for them, but not as their own chill.
+        public bool Ally { get; init; }
+    }
     public enum CatPhase { None, Stealth, Agility }
     public readonly record struct CatAspectOwner(ushort Skill, ushort RootBuff);
     public enum AvianPhase { None, Might, Flight }

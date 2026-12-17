@@ -83,7 +83,7 @@ public static partial class Game
     /// and client burning visual) on nearby living hostile enemies within 2 m (20 cells).</summary>
     internal static int IgniteOnKillProliferateLocked(
         Player player, SpawnedMonster killed, IReadOnlyDictionary<uint, int> playerStats, double now,
-        List<uint>? deferredIgniteIds = null)
+        List<uint>? deferredIgniteIds = null, bool ownAilment = true)
     {
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
@@ -113,7 +113,9 @@ public static partial class Game
                 other.LastHitBy ??= player;
                 if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
                 else player.Area.ActiveIgniteMonsters.Add(mid);
-                InflictedLocked(player, other, AilmentType.Ignite, other.Ignites.Until);
+                // Marked for the ignite just added (the deadline Add gave it), not the latest of all of them.
+                InflictedLocked(player, other, AilmentType.Ignite, now + duration / other.Ignites.ExpiryRate,
+                    countAsInflicted: true, ownAilment: ownAilment);
                 ShowDotBuffLocked(player, mid, other.Ignites, IgnitedBuffRow, now);
                 ignited++;
             }
