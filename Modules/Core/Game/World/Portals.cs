@@ -61,6 +61,20 @@ public static partial class Game
             .Select(b => b.Row)];
     }
 
+    /// <summary>Records a map boss's death by its variety row before its corpse can leave the roster (shatter, devour,
+    /// Void Sphere, projectile commits). Also marks a Port shell's pending successor so completion waits for the spawn.</summary>
+    public static void RecordMapBossKill(Player player, string varietyId, uint objectId)
+    {
+        if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return;
+        if (Monsters.Find(varietyId) is not { } variety) return;
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        lock (progress)
+            if (progress.Bosses.Contains(variety.Row)) progress.Killed.Add(variety.Row);
+        if (run.Area.Id == BossForms.PortArea && BossForms.IsPortShell(variety.Id)
+            && QuestsOf(player).SecondForm(run.Area.Id, variety.Id) is not null)
+            BossForms.RecordPortShellKill(player.Area, objectId);
+    }
+
     public static async Task TickMapRunBoss(Player player, bool force = false)
     {
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is not { } instance

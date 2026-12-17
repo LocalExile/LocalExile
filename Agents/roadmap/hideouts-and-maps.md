@@ -47,7 +47,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Twice Tempted and Paranormal Meeting, and Inspired Learning after a Mirage Archer kills a rare monster.
 - Flask meteors passed a solo Ziggurat run with a mercenary. Party coverage for companion hits remains open.
 - **Port:** both chains of a Twinned Unravelling Horror now finish independently.
-  The exact transformation timing remains unverified against the realm.
+  The 2 s transformation matches `monster_takehit`'s 2000 ms emerge clip (index 8); live realm timing
+  remains unverified.
 - **Boss placement** now follows the markers in Precinct, Whakawairua Tuahu, Olmec's Sanctum and The Coward's Trial.
   See [map encounters](../docs/game/maps.md#in-this-server-today). The Ancient Seal interaction remains to be checked.
 

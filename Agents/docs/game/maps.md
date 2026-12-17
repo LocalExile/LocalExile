@@ -135,7 +135,9 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 - **Port.** The five Unravelling Horror entries in `WorldAreas` form a sequence.
   Their `MonsterVarieties` model sizes fall from 120% to 60% in steps of 15%.
-  Each kill brings out the next smaller form. Only the last drops items.
+  Each kill brings out the next smaller form; the client `.ot` files set `set_monster_has_second_form`
+  and `set_monster_no_drops_or_experience` on the first four forms, so only the last drops items and
+  grants experience. `monster_takehit` gives each transformation its 2 s emerge clip (index 8).
   With Twinned, both chains must finish for Atlas credit and the portal label.
 
 - **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.

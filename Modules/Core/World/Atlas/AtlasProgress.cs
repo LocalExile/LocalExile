@@ -576,7 +576,7 @@ public static class AtlasProgress
                 string area = areaRows[i].Id;
                 if (area == BossForms.MaelstromArea && list.Any(b => b.Id == BossForms.MaelstromSecond))
                     finals.Add(BossForms.MaelstromSecond);
-                else if (area == BossForms.PortArea) finals.Add(BossForms.PortLast);
+                else if (area == BossForms.PortArea && list.Any(b => b.Id == BossForms.PortLast)) finals.Add(BossForms.PortLast);
                 else if (IsPhasedBossList(area, list)) finals.Add(list[^1].Id);
                 else foreach (var b in list) finals.Add(b.Id);
             }
