@@ -1468,8 +1468,11 @@ public static partial class Game
                 if (!friendly && player.Layout.Id.StartsWith("MapWorldsElder_", StringComparison.Ordinal))
                     ElderGuardianSpawned(player, id, added);
                 if (!friendly) ApplyPackLeaderMinionModsLocked(player.Area, added);
+                if (!friendly) GameHooks.RunMonsterSpawned(player, id, added);
                 register?.Invoke(id);
             }
+            else if (!friendly && player.Area.DormantMonsters.TryGetValue(id, out var dormantMonster))
+                GameHooks.RunMonsterSpawned(player, id, dormantMonster);
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
@@ -1707,7 +1710,13 @@ public static partial class Game
             body.Life = newLife;
             body.Walk.SetSpeed(walkSpeed, now);
             IReadOnlyList<int>? ownedEffects = kit is { Count: > 0 } ? [.. kit.Select(k => k.Effect)] : null;
-            body.SetCombatMode(hostile: true, isScripted: false, nextKit: kit, ownedEffects: ownedEffects);
+            // A mercenary's own kit (supplied or already on the friendly body) was built from raw skill data with only
+            // the native skill conversion; apply the hostile map/aura modifiers once without converting again.
+            var nextKit = kit ?? (body.Kit.Count > 0 ? body.Kit : null);
+            if (nextKit is { Count: > 0 } && mods.Effects.Ids.Count > 0)
+                nextKit = MonsterKits.ApplyMods(nextKit, mods.Effects, body.Level, 1, nativeConverted: true);
+            body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
+            GameHooks.RunMonsterSpawned(player, id, body);
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
             RegisterMonsterAuraCarrier(player.Area, body);
             RegisterForScheduler(player.Area, id, body, now);
@@ -5286,7 +5295,7 @@ public static partial class Game
         // The King's Mystic Fetishes leave Portent Vapors: 10% increased damage taken per stack from his hits only.
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
         var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
-            EldritchAltarAuraStats(player, m, stats, now));
+            nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now));
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
             baseDamage = baseDamage.Scale(DamageFactor(bonus));
         if (a.DamageMoreVsBurning != 0 && (player.OnBurningGround
@@ -6123,7 +6132,9 @@ public static partial class Game
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
         // A Deserter's Touch or Grip (5% / 25%): Debilitate for one second.
         bool debilitate = GameServer.Core.World.RandomRolls.Chance(e[Stat.DebilitateEnemiesFor1SecondOnHitPctChance], 100, random);
-        bool coveredInFrost = e[Stat.CoverInFrostOnHit] > 0;
+        bool coveredInFrost = e[Stat.CoverInFrostOnHit] > 0
+            || e[Stat.CoverInFrostOnHitPct] > 0
+                && GameServer.Core.World.RandomRolls.Chance(e[Stat.CoverInFrostOnHitPct], 100, random);
         if (!coveredInFrost && !crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0 && !debilitate)
         {

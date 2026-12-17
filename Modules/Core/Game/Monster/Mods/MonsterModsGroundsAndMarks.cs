@@ -13,6 +13,7 @@ public static partial class Game
 {
     const double MonsterDeathGroundRadius = 14.0;
     const double MonsterDeathGroundDuration = 6.0;
+    // ESTIMATE: the client data gives no radius for the altar consecration ground.
     const double AltarConsecrationRadius = 10;
     const double MonsterTrailGroundRadius = 9.0;
     const double MonsterTrailGroundDuration = 4.0;
@@ -152,8 +153,11 @@ public static partial class Game
         PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
             owner, MonsterGroundEffectKind.Consecrated, at, AltarConsecrationRadius, ConsecratedGroundDuration, MonsterConsecratedGroundStats));
 
+    // Kept for compiled mods: derive a deterministic roll from the area seed and monster id instead of Random.Shared,
+    // so replays and saves stay reproducible; internal callers pass the area RNG explicitly.
     public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at) =>
-        QueueMonsterDeathGroundLocked(area, id, dead, at, Random.Shared);
+        QueueMonsterDeathGroundLocked(area, id, dead, at,
+            new Random(unchecked((int)(area.Seed ^ (area.Seed >> 32) ^ id))));
 
     public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at, Random random)
     {

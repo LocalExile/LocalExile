@@ -23,6 +23,7 @@ public static partial class Game
     const double TemporalBubbleRadius = 32.0;
     const double AlliedAuraRadius = 50.0;
     const int UndyingTotemRow = 1079;
+    // AltarHinderAuraRadius is an ESTIMATE: the client data gives the -40% movement stat but no radius.
     const double HinderAuraRadius = 30.0, AltarHinderAuraRadius = 28.0;
     const int HinderAuraMovementPct = -30;
     const double ManaSiphonInnerRadius = 12.0;

@@ -190,7 +190,7 @@ public static partial class Game
         foreach (string query in modded.RolledItems)
             if (ItemsFor(player).Find(query) is { } type
                 && DropsFor(player).RollBase(type, level, rarity, rng, increasedRarity, rarityMultiplier * modded.Rarity,
-                    modded.Context.GetValueOrDefault() with { RollStrands = modded.RollStrands }) is { } rolled)
+                    modded.Context.GetValueOrDefault(), rollStrands: modded.RollStrands) is { } rolled)
                 drops.Add(rolled);
             else Console.WriteLine($"[mods] a rolled drop \"{query}\" is no item type the server can create");
         foreach (string slot in modded.BonusEquipmentSlots)

@@ -1164,7 +1164,16 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
-        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers, bool areaCardPack = false)
+        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers, bool areaCardPack = false) =>
+        Roll(monsterLevel, rarity, rng, increasedRarity, quantityMultiplier, rarityMultiplier, mapTier, mods, areaId,
+            scarabQuantity, characterLevel, areaLevel, weights, context, equipmentLevelBonus, secondaryCardArea,
+            categoryMultipliers, areaCardPack, rollStrands: null);
+
+    public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
+        double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
+        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers, bool areaCardPack,
+        Func<Random, byte>? rollStrands)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);
@@ -1196,7 +1205,8 @@ public sealed class ItemDrops
             {
                 if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty,
                     noRarityShare: noRarityShare,
-                    weights: weights, equipmentLevelBonus: equipmentLevelBonus, mods: mods, quantityScale: quantity) is { } d)
+                    weights: weights, equipmentLevelBonus: equipmentLevelBonus, mods: mods, quantityScale: quantity,
+                    rollStrands: rollStrands) is { } d)
                 {
                     if (d.Type.Class == "StackableCurrency" && totalCurrencyScale != 1.0)
                     {
@@ -1284,7 +1294,7 @@ public sealed class ItemDrops
                     drops.Add(new Drop(ItemCatalog.Create(gr.Type) with { ItemLevel = (byte)Math.Clamp(monsterLevel, 1, 100) }, gr.Type));
             }
         }
-        AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity);
+        AppendChanceOverlays(state, drops, monsterLevel, itemLevel, chances, rng, ctx, quantity, rollStrands: rollStrands);
         return drops;
     }
 
@@ -1494,13 +1504,19 @@ public sealed class ItemDrops
         return drops;
     }
 
-    /// <summary>Whether this base belongs to the core currency drop tables.</summary>
+    /// <summary>Whether this base belongs to the resolved enabled core currency drop pool. Specialist GlobalRare
+    /// drops, disabled rows, Deepwater/Sulphur currency and Stacked Decks are not basic currency.</summary>
     public bool IsBasicCurrency(ItemCatalog.BaseType type)
     {
-        if (type.Class != "StackableCurrency") return false;
+        if (type.Class != "StackableCurrency"
+            || type.Id == "Metadata/Items/DivinationCards/DivinationCardDeck"
+            || type.Id.Contains("Deepwater", StringComparison.OrdinalIgnoreCase)
+            || type.Id.Contains("Sulphur", StringComparison.OrdinalIgnoreCase)) return false;
         var state = CurrentState();
-        return state.DropData.CurrencyWeights.ContainsKey(type.Id) || Currency.Any(entry => entry.Id == type.Id)
-            || state.Pools.GlobalRareDrops.Any(entry => entry.Type.Id == type.Id);
+        var pool = state.Pools.Currency;
+        for (int i = 0; i < pool.Count; i++)
+            if (pool[i].Type.Id == type.Id) return true;
+        return false;
     }
 
     /// <summary>A weighted currency drop using this instance's resolved, DropDataProvider-backed currency pool
@@ -2293,7 +2309,7 @@ public sealed class ItemDrops
     Drop? RollOne(PoolState state, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
         bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null, int equipmentLevelBonus = 0,
         MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, double quantityScale = 1.0,
-        double noRarityShare = 1.0)
+        double noRarityShare = 1.0, Func<Random, byte>? rollStrands = null)
     {
         var settings = SystemSettings.Default;
         double currencyWeight = settings.DropWeightCurrency * settings.DropMultiplier("currency") * (weights?.Currency ?? 1);
@@ -2342,17 +2358,18 @@ public sealed class ItemDrops
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight + generalWeight && generalWeighted is { Count: > 0 })
         {
             return PickWeightedOverlay(generalWeighted, rng) is { } chosen
-                ? CreateOverlayDrop(chosen, level, itemLevel, chances, rng, in context)
+                ? CreateOverlayDrop(chosen, level, itemLevel, chances, rng, in context, rollStrands)
                 : null;
         }
         else if (bossWeighted is { Count: > 0 })
         {
             return PickWeightedOverlay(bossWeighted, rng) is { } chosen
-                ? CreateOverlayDrop(chosen, level, itemLevel, chances, rng, in context)
+                ? CreateOverlayDrop(chosen, level, itemLevel, chances, rng, in context, rollStrands)
                 : null;
         }
         return type is null ? null : Rolled(state, type, level, itemLevel, chances, rng, in context, inMap: inMap,
-            useCategoryUniquePool: true, acceptsUniqueBase: acceptsUniqueBase, mods: mods, equipmentBases: equipmentBases);
+            useCategoryUniquePool: true, acceptsUniqueBase: acceptsUniqueBase, mods: mods, equipmentBases: equipmentBases,
+            rollStrands: rollStrands);
     }
 
     IReadOnlyList<ResolvedOverlayEntry> MatchingWeightedOverlays(IReadOnlyList<ResolvedOverlayEntry> overlays, int level, in DropContext context)
@@ -2386,7 +2403,8 @@ public sealed class ItemDrops
         return list[^1];
     }
 
-    Drop? CreateOverlayDrop(ResolvedOverlayEntry overlay, int level, int itemLevel, Chances chances, Random rng, in DropContext context)
+    Drop? CreateOverlayDrop(ResolvedOverlayEntry overlay, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
+        Func<Random, byte>? rollStrands = null)
     {
         if (overlay.Unique is { } uq && uniques is not null)
         {
@@ -2402,11 +2420,12 @@ public sealed class ItemDrops
                 StackSize = ClampStack(type, overlay.Entry.StackSize),
                 ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100),
             }, type);
-        return Rolled(CurrentState(), type, level, itemLevel, chances, rng, in context);
+        return Rolled(CurrentState(), type, level, itemLevel, chances, rng, in context, rollStrands: rollStrands);
     }
 
     void AppendChanceOverlays(PoolState state, List<Drop> target, int level, int itemLevel, Chances chances, Random rng,
-        DropContext context, double quantity, Func<ItemCatalog.BaseType, bool>? accepts = null)
+        DropContext context, double quantity, Func<ItemCatalog.BaseType, bool>? accepts = null,
+        Func<Random, byte>? rollStrands = null)
     {
         void Eval(IReadOnlyList<ResolvedOverlayEntry> list)
         {
@@ -2425,7 +2444,7 @@ public sealed class ItemDrops
                     ? Math.Min(1.0, baseChance * quantity)
                     : Math.Min(1.0, baseChance);
                 if (effective <= 0 || rng.NextDouble() >= effective) continue;
-                if (CreateOverlayDrop(ov, level, itemLevel, chances, rng, in context) is { } drop
+                if (CreateOverlayDrop(ov, level, itemLevel, chances, rng, in context, rollStrands) is { } drop
                     && (accepts is null || accepts(drop.Type)))
                     target.Add(drop);
             }
@@ -2752,13 +2771,18 @@ public sealed class ItemDrops
     /// flasks a rarity by the kill's chances (as <see cref="Roll"/>: unique, rare, magic, else normal). Null when it is
     /// none the server can create.</summary>
     public Drop? RollBase(ItemCatalog.BaseType type, int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity = 0,
-        double rarityMultiplier = 1, DropContext? context = null)
+        double rarityMultiplier = 1, DropContext? context = null) =>
+        RollBase(type, monsterLevel, rarity, rng, increasedRarity, rarityMultiplier, context, rollStrands: null);
+
+    public Drop? RollBase(ItemCatalog.BaseType type, int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double rarityMultiplier, DropContext? context, Func<Random, byte>? rollStrands)
     {
         if (!type.Supported) return null;
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity);
         var chances = KillChances(rarity, increasedRarity, rarityMultiplier);
-        return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx);
+        return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx,
+            rollStrands: rollStrands);
     }
 
     /// <summary>One bonus equipment slot using eligible level-weighted bases and the kill's rarity chances.</summary>
@@ -2798,8 +2822,9 @@ public sealed class ItemDrops
     Drop? Rolled(PoolState state, ItemCatalog.BaseType type, int level, int itemLevel, Chances chances, Random rng,
         in DropContext context, bool inMap = false, bool useCategoryUniquePool = false,
         Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null,
-        IReadOnlyList<ItemCatalog.BaseType>? equipmentBases = null)
+        IReadOnlyList<ItemCatalog.BaseType>? equipmentBases = null, Func<Random, byte>? rollStrands = null)
     {
+        bool strandsAttempted = false;
         if (context.AdjustItemLevel is { } adjust && catalog.Gem(type) is null && !type.Stackable)
             itemLevel = Math.Clamp(adjust(itemLevel, rng), 1, 100);
         Item CreateBase(ItemCatalog.BaseType type)
@@ -2837,17 +2862,20 @@ public sealed class ItemDrops
                 var rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare
                     : type.Class is "Jewel" or "AbyssJewel" || rng.NextDouble() < chances.Magic
                         ? ItemRarity.Magic : ItemRarity.Normal;
-                if (!item.Corrupted && CurrencyEffects.MemoryStrandEquipment(type)
-                    && context.RollStrands?.Invoke(rng) is > 0 and byte strands)
+                if (!item.Corrupted && CurrencyEffects.MemoryStrandEquipment(type) && rollStrands is not null)
                 {
-                    // shortcut: 3.28 specifies a higher base bias, but gives no weights; keep the higher of two eligible rolls.
-                    if (equipmentBases is { Count: > 1 } && PickLevelWeighted(equipmentBases, level, rng) is { } next
-                        && next.DropLevel > type.DropLevel)
+                    strandsAttempted = true;
+                    if (rollStrands(rng) is > 0 and byte strands)
                     {
-                        type = next;
-                        item = CreateBase(type);
+                        // shortcut: 3.28 specifies a higher base bias, but gives no weights; keep the higher of two eligible rolls.
+                        if (equipmentBases is { Count: > 1 } && PickLevelWeighted(equipmentBases, level, rng) is { } next
+                            && next.DropLevel > type.DropLevel)
+                        {
+                            type = next;
+                            item = CreateBase(type);
+                        }
+                        item = item with { MemoryStrands = strands };
                     }
-                    item = item with { MemoryStrands = strands };
                 }
                 if (rarity != ItemRarity.Normal)
                     item = rolls.RollStrandedDrop(item, rarity, rng) with { Identified = false };
@@ -2877,7 +2905,7 @@ public sealed class ItemDrops
             else
                 item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         }
-        return new Drop(item, type) { StrandsRolled = context.RollStrands is not null };
+        return new Drop(item, type) { StrandsRolled = strandsAttempted };
     }
 
     Drop? RollUniqueOutcome(PoolState state, ItemCatalog.BaseType type, int level, int itemLevel, bool inMap,

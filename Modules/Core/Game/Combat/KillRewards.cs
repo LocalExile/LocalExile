@@ -321,7 +321,6 @@ public static partial class Game
         var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
             areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount, killContext);
-        killContext = killContext with { RollStrands = modded?.RollStrands };
         int areaLevel = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -419,7 +418,7 @@ public static partial class Game
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
-                areaCardPack: m.DropsAreaCard));
+                areaCardPack: m.DropsAreaCard, rollStrands: modded?.RollStrands));
             // A preview must account for the current bank without depositing or spending the map's equity.
             var equity = player.Instance is not { } lootInstance ? null
                 : award ? LootStateOf(lootInstance).Equity

@@ -889,6 +889,29 @@ public static class EldritchAltars
         }
     }
 
+    /// <summary>Applies the current altar combat downsides to a monster the moment it is created or activated, so
+    /// held-back, later-spawned and scripted monsters/bosses receive the same penalties as the ones alive when the
+    /// altar was selected.</summary>
+    public static void ApplyCombatStatsToMonster(Player player, uint monsterId, SpawnedMonster monster)
+    {
+        if (player.Area is null || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        if (EldritchInfluence.ContextOf(player) is not { } ctx) return;
+        var node = AtlasProgress.OfArea(player.Layout.Id);
+        bool isBoss = monster.Rarity == MonsterRarity.Unique
+            && (node is null || node.Bosses.Contains(monster.Variety?.Id ?? ""));
+        bool isMinion = EldritchInfluence.IsEldritchMonster(ctx, monsterId, monster.Variety?.Id ?? "");
+        if (!isBoss && !isMinion) return;
+        IReadOnlyDictionary<uint, int>? stats = null;
+        lock (ctx.Gate)
+        {
+            if (isBoss && ctx.ActiveBossCombatStats.Count > 0)
+                stats = new Dictionary<uint, int>(ctx.ActiveBossCombatStats);
+            else if (isMinion && ctx.ActiveMinionCombatStats.Count > 0)
+                stats = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
+        }
+        if (stats is not null) monster.SetTemporaryStats("eldritch.altar", stats);
+    }
+
     // ---- S→C 0x02c9 Ruleset 99 HUD Helper ----
 
     /// <summary>Builds the current <c>S→C 0x02c9</c> Ruleset 99 sub-id 0 payload for the player's instance
