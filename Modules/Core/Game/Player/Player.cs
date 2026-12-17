@@ -432,7 +432,12 @@ public static partial class Game
         await SendRage(player);
         await ClearDeathDebuffs(player);
         await EndAurasOnDeath(player);
-        decimal xpPenalty = await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
+        int nominalPenalty = DeathExperiencePenaltyPercent(player);
+        uint experience = player.Character.Experience;
+        int deathLevel = GameServer.Core.World.Progression.LevelFor(experience, CharacterStats.LevelStarts);
+        decimal xpPenalty = nominalPenalty > 0 && deathLevel >= 1 && deathLevel < CharacterStats.LevelStarts.Count
+            && experience > CharacterStats.LevelStarts[deathLevel - 1]
+            ? await GameEvents.ResolveDeathPenaltyPct(player, nominalPenalty) : 0;
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
         ClearLinkTargetDeathXpWaiver(player);
         if (xpAfter != xpBefore)
@@ -1158,6 +1163,20 @@ public static partial class Game
     {
         foreach (var record in plan.Packets)
             player.Minions.OutputQueue.Add(new(record.Packet, log, WorldId: record.Id, RemovesObject: record.RemovesObject));
+    }
+
+    // Leaving the area ends the fire. The ring is an area object whose create the area keeps for later joiners, and a
+    // kept instance (a hideout, a map portalled back into) would replay it, unowned, to the returning player: forget it
+    // there, with the burning marks on the area's monsters.
+    internal static void EndRighteousFireOnLeave(Player player)
+    {
+        if (player.Area is not { } area) return;
+        RighteousFireDetachPlan? plan;
+        using (LevelUpdatesFor(player).Gate.EnterScope())
+            plan = PlanRighteousFireDetachLocked(player, expected: null);
+        if (plan is null) return;
+        foreach (var record in plan.Packets)
+            if (record.RemovesObject) PurgeAuraRing(player, area, record.Id, "righteous_fire");
     }
 
     // The skill_art_variation of the skill effects worn in a gem type's Cosmetics tab slots (0: none), which picks the

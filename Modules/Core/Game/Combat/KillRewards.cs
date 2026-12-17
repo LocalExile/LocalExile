@@ -13,6 +13,17 @@ public static partial class Game
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
         m.NoRewards || BossMods.NoRewards(m.Variety);
 
+    // shortcut: the invitation rate is unpublished, replace this estimate when a measured rate is available.
+    internal static bool RollFearedBossUnique(Random rng) => rng.Next(10) == 0;
+
+    internal static ItemDrops.Drop? RollCortexReward(Player player, int level, Random rng)
+    {
+        // shortcut: this encounter-only chance is estimated, replace it when a measured rate is available.
+        if (rng.Next(20) != 0 || UniquesFor(player).NamedMap("Cortex", rng) is not { } item
+            || ItemsFor(player).ByHash(item.TypeHash) is not { } type) return null;
+        return new(item with { Identified = false, ItemLevel = (byte)Math.Clamp(level + 2, 80, 100) }, type);
+    }
+
     static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
@@ -295,8 +306,12 @@ public static partial class Game
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
+                bool fearedSirus = player.Layout.Id == "MavenHub"
+                    && MapBossFights.Current.InvitationOf(MapRunOf(player)?.ItemRow ?? 0)?.Id == "Void5"
+                    && boss.Id == MapBossFights.WalkingSirus;
                 if (!hasDedicatedDrops)
                 {
+                    bool fearedUniques = !fearedSirus || RollFearedBossUnique(rng);
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
@@ -309,14 +324,18 @@ public static partial class Game
                     bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     foreach (var reward in DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: data, fragmentQuantityFactor: bossFragIiq))
-                        if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq, areaQuantityFactor: isUber ? 1 : loot.AreaQuantityFactor))
+                        if ((fearedUniques || reward.Item.Rarity != ItemRarity.Unique) && modded?.AllowsBossReward(reward.Type.Id) != false)
+                            drops.Add(reward);
                 }
                 if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
                     for (int i = drops.Count - 1; i >= bossDropStart; i--)
                         if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
                             && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
                             drops.RemoveAt(i);
+                if (player.Layout.Id is "Synthesis_MapGuardian1" or "Synthesis_MapGuardian2" or "Synthesis_MapGuardian3" or "Synthesis_MapGuardian4"
+                    && IsMapBoss(player, m) && RollCortexReward(player, m.Level, rng) is { } cortex)
+                    drops.Add(cortex);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));

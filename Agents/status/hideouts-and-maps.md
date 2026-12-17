@@ -55,6 +55,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (until Kitava earns it, only in a hideout and the maps, so the Epilogue's gates stay shut; checked offline).
   Live 2026-10-29: selecting Estuary opened Estuary; Cells is the default.
   Monster map drops use a local approximation. Previews preserve equity, and final bosses roll each reward once.
+  Tier 14+ map bosses roll the base 3% Shaper/Elder Guardian and 2% Conqueror map drops ([maps](../docs/game/maps.md)).
   Atlas passive tree foundation (2026-10-30): the three saved presets are sent with their node lists and point budget
   (S→C 0x3d); C→S 0x3e/0x3f allocate/refund nodes and save them; `/atlas_tree` opens the tree and
   `/atlas_points <n>` sets the dev budget. Live: with 30 points, three "Map Drop Chance" nodes allocated and the
@@ -199,8 +200,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
-- Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
-  `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
+- Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29, 1 with
+  Variable Costs), and `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
@@ -290,6 +291,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
+- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones and Pack/Gang; not checked live
+  ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness (not checked in the client).
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.

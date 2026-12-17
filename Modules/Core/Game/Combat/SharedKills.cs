@@ -39,7 +39,7 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now)
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null)
     {
         var instance = host.Instance;
         if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
@@ -65,6 +65,11 @@ public static partial class Game
             });
         }
         var monster = ModMonster(m, at);
+        if (gravebindRecipient is { } recipient && ClaimGravebindPartyKill(m))
+        {
+            int epoch = recipient.ProjectileEpoch;
+            recipient.KillShares.Enqueue(_ => ApplyGravebindPartyKill(recipient, host, id, m, variety, at, epoch));
+        }
         foreach (var share in shares)
         {
             if (ReferenceEquals(share.Player, host)) continue;
@@ -86,24 +91,6 @@ public static partial class Game
                     if (MonsterGrantsKillFlaskCharges(m))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
                             BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
-                    if (!other.Closed && !other.LeavingArea && ReferenceEquals(instance, other.Instance)
-                        && other.PlayerLife > 0 && !m.CorpseConsumed
-                        && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
-                        && ClaimGravebindPartyKill(m))
-                    {
-                        using (ProjectileMutation(other, advance: false))
-                        {
-                            RampageOnKillLocked(other, m);
-                            KillstreakOnKillLocked(other, m);
-                        }
-                        if (ChargesOnKillEvent(other, m, skillStats: null) is { } killEvent && other.PlayerLife > 0)
-                            GainAfterKillRecovery(other, killEvent);
-                        var sources = ReadEquippedLocalKillFlags(other);
-                        QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
-                        if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);
-                        await GameEvents.RunMonsterKilled(new(other, monster));
-                        await ExplodeOnKill(other, id, m, at);
-                    }
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)
@@ -131,6 +118,53 @@ public static partial class Game
                     await DropQuestItemsForKill(other, variety.Id, at, $"{m.Label} (party kill)");
                     await ShareQuestKillEffects(other, m, variety, at);
                 });
+    }
+
+    static async Task ApplyGravebindPartyKill(Player recipient, Player source, uint id, SpawnedMonster monster,
+        MonsterCatalog.Variety variety, (int X, int Y) position, int epoch)
+    {
+        int? deathEpoch;
+        bool onslaught, wardBreak, corpseConsumed;
+        double now;
+        using (ProjectileMutation(recipient, advance: false))
+        {
+            if (!recipient.ProjectileActive(epoch) || !ReferenceEquals(recipient.Instance, source.Instance)
+                || HardcoreProgressBlocked(recipient) || recipient.PlayerLife == 0) return;
+            now = ProjectileWorldTime(recipient);
+            RampageOnKillLocked(recipient, monster);
+            KillstreakOnKillLocked(recipient, monster);
+            WitchbaneOnKill(recipient, monster, now);
+            GainMaddeningPresenceOnKill(recipient, monster, now);
+            IndexExistingHitMarksLocked(recipient);
+            if (HitMarkedMonsters.TryGetValue(monster, out _))
+                HitSummonsOnDeathLocked(recipient, id, monster, now);
+            QueueItemKillImpaleReflectionLocked(recipient, monster, now);
+            onslaught = OnslaughtOnKill(recipient, now, monster.TauntedAtDeath, monster);
+            GainChaoticMightOnKill(recipient, now);
+            wardBreak = GrantKillBuffsLocked(recipient, monster, meleeKill: false, now, AreaRng(recipient));
+            var killEvent = ChargesOnKillEvent(recipient, monster, skillStats: null);
+            deathEpoch = RecoverOnKill(recipient, monster, tincture: null);
+            if (deathEpoch is null && recipient.PlayerLife > 0)
+            {
+                if (killEvent is not null) GainAfterKillRecovery(recipient, killEvent);
+                else GainPhasingOnKill(recipient);
+            }
+            QueueEquipmentKillTriggersLocked(recipient, monster, position);
+            corpseConsumed = !monster.CorpseConsumed && ConsumeCorpseOnKillLocked(recipient, id, monster, now);
+            SporeguardOnKillLocked(recipient, position, now);
+        }
+        if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
+            await ApplyMapDeathMarkOnKill(recipient, markMs);
+        if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
+        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)));
+        if (onslaught) await SendKillOnslaught(recipient);
+        if (wardBreak) await SendWardBreak(recipient);
+        await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
+        if (deathEpoch is int died) await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died);
+        if (corpseConsumed)
+            await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
+        await ExplodeOnKill(recipient, id, monster, position);
+        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true });
     }
 
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.

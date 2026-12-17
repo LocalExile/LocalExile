@@ -1226,7 +1226,8 @@ public static partial class Game
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
         bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
-        byte transitionState = BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)));
+        byte transitionState = DominusEncounter.StartState(player, variety,
+            BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))));
         var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
             CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
@@ -1369,6 +1370,7 @@ public static partial class Game
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
                 LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine && player.Layout.Id == BrineKing.Area ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
+                    || player.Layout.Id == DominusEncounter.Area && variety.Id == DominusEncounter.DominusP1 && !DominusEncounter.IsP1Started(player)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
@@ -5665,7 +5667,7 @@ public static partial class Game
             code: HitCode(mitigated), angle: hitAngle, u3c: pushSpeed, u3e: pushDistance);
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
-        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim) : null;
+        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim, now) : null;
         // Defender-side when-hit penalties still trigger on a block. Use normal debuff admission for immunities.
         if (life > 0)
         {
@@ -5891,7 +5893,7 @@ public static partial class Game
     }
 
     static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(Player player, MonsterAttack attack, MonsterModEffects e, Random random,
-        IReadOnlyDictionary<uint, int> playerStats, int conditionalMaim)
+        IReadOnlyDictionary<uint, int> playerStats, int conditionalMaim, double now)
     {
         var baseDebuffs = attack.Debuffs;
         var hitDebuffs = attack.HitDebuffs;
@@ -5913,10 +5915,15 @@ public static partial class Game
         bool maim = GameServer.Core.World.RandomRolls.Chance(maimChance, 100, random);
         bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random)
-            || (playerStats?.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) ?? 0) != 0;
+            || playerStats.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) != 0;
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
-        int petrifySeconds = (playerStats?.GetValueOrDefault(Stat.ImmuneToPetrification) ?? 0) != 0
+        int uncursedChance = e[Stat.RandomCurseOnHitPctAgainstUncursedEnemies];
+        if (randomCurses == 0 && uncursedChance > 0 && !HasAnyPlayerCurse(player, now)
+            && !playerStats.Any(stat => stat.Value != 0 && IsCurseFlagStat(stat.Key))
+            && GameServer.Core.World.RandomRolls.Chance(uncursedChance, 100, random))
+            randomCurses = 1;
+        int petrifySeconds = playerStats.GetValueOrDefault(Stat.ImmuneToPetrification) != 0
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
         if (!crush && !suppressingFire && wither <= 0 && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)

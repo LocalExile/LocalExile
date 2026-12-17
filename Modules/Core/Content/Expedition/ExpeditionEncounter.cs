@@ -1776,7 +1776,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
     readonly record struct SpecializedStatSet(
         uint Currency, uint Scarabs, uint StackedDecks, uint Maps, uint Divination,
-        uint Essences, uint Fossils, uint BlightOils, uint BreachSplinters, uint DeliriumSplinters,
+        uint Essences, uint BlightOils, uint BreachSplinters, uint DeliriumSplinters,
         uint RitualSplinters, uint AtziriFragments, uint MetamorphCatalysts, uint HeistContracts,
         uint Uniques, uint Gems, uint Gems2, uint Talisman, uint RareArmour, uint RareJewellery,
         uint RareWeapon, uint InfluencedItem, uint FracturedItem);
@@ -1788,7 +1788,6 @@ public sealed class ExpeditionEncounter : IDisposable
         Maps: Stat.ExpeditionChestPctToDropMaps,
         Divination: Stat.ExpeditionChestPctToDropDivination,
         Essences: Stat.ExpeditionChestPctToDropEssences,
-        Fossils: Stat.ExpeditionChestPctToDropFossils,
         BlightOils: Stat.ExpeditionChestPctToDropBlightoils,
         BreachSplinters: Stat.ExpeditionChestPctToDropBreachsplinters,
         DeliriumSplinters: Stat.ExpeditionChestPctToDropDeliriumsplinters,
@@ -1813,7 +1812,6 @@ public sealed class ExpeditionEncounter : IDisposable
         Maps: Stat.ExpeditionElitePctToDropMaps,
         Divination: Stat.ExpeditionElitePctToDropDivination,
         Essences: Stat.ExpeditionElitePctToDropEssences,
-        Fossils: Stat.ExpeditionElitePctToDropFossils,
         BlightOils: Stat.ExpeditionElitePctToDropBlightoils,
         BreachSplinters: Stat.ExpeditionElitePctToDropBreachsplinters,
         DeliriumSplinters: Stat.ExpeditionElitePctToDropDeliriumsplinters,
@@ -1909,8 +1907,6 @@ public sealed class ExpeditionEncounter : IDisposable
         });
         ForChance(stats.Essences, () =>
             PickFrom(pools.Essences, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
-        ForChance(stats.Fossils, () =>
-            PickFrom(pools.Fossils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(stats.BlightOils, () =>
             PickFrom(pools.BlightOils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(stats.BreachSplinters, () =>
@@ -2118,7 +2114,7 @@ public sealed class ExpeditionEncounter : IDisposable
         RollSpecializedRemnantDrops(player, catalog, drops, rolls, pools, mapMods, context,
             s => StatOf(mods, s), ChestSpecializedStats, level, currencyScale, leagueDropMult, rng, rolled);
 
-        // Typed Logbook chest thematic drops (Currency, Armour, DivinationCards, Essence, Fossils, Blight, Breach, etc.).
+        // Typed Logbook chest thematic drops (Currency, Armour, DivinationCards, Essence, Blight, Breach, etc.).
         if (chestKind.Length > 0 && leagueDropMult > 0)
         {
             int themedCount = Math.Max(1, ScaledCount(tier == ExpeditionTables.ChestTier.High ? 3 : 2, currencyScale * Math.Max(0.2, leagueDropMult), rng));
@@ -2157,9 +2153,6 @@ public sealed class ExpeditionEncounter : IDisposable
                     break;
                 case "Essence":
                     for (int c = 0; c < themedCount; c++) PickFrom(pools.Essences, t => AddStackable(t, 1));
-                    break;
-                case "Fossils":
-                    for (int c = 0; c < themedCount; c++) PickFrom(pools.Fossils, t => AddStackable(t, 1));
                     break;
                 case "Blight":
                     for (int c = 0; c < themedCount; c++) PickFrom(pools.BlightOils, t => AddStackable(t, 1));
@@ -2204,7 +2197,7 @@ public sealed class ExpeditionEncounter : IDisposable
         }
 
         // Dedicated Ward armour base drop chance from excavated chests. Specialized currency, Stacked Deck, Scarab,
-        // Essence, Fossil and Divination Card drops come from remnants (RollSpecializedRemnantDrops) and typed Logbook chests.
+        // Essence and Divination Card drops come from remnants (RollSpecializedRemnantDrops) and typed Logbook chests.
         double wardChestChance = (tier == ExpeditionTables.ChestTier.High ? 0.10 : tier == ExpeditionTables.ChestTier.Mid ? 0.05 : 0.02) * leagueDropMult;
         if (pools.WardBases.Length > 0 && rng.NextDouble() < wardChestChance)
             RollWardEquipment(catalog, rolls, pools, level, rng, rolled);

@@ -1252,6 +1252,7 @@ public static partial class Game
     static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
+        if (!double.IsFinite(now)) return default;
         int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
@@ -1301,7 +1302,7 @@ public static partial class Game
         if (spell)
             return m.UnnervedUntil > now || (m.HasCurses && m.Curses.UnnerveUntil(now) > now)
                 || TargetStateSnapshot.HasPlayerAura(m, UnnervedBuffRow) ? HitDebuffTakenPct : 0;
-        if (m.IntimidatedUntil <= now)
+        if (!(m.IntimidatedUntil > now))
             return TargetStateSnapshot.HasPlayerAura(m, IntimidatedBuffRow) ? HitDebuffTakenPct : 0;
         return HitDebuffTakenPct + (IntimidateAttackTaken.TryGetValue(m, out var effect) ? effect.Strongest(now) : 0);
     }

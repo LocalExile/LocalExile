@@ -770,8 +770,15 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
-        if (source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
-            rolled = rolled.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion));
+        int fireConversion = source.Ignites.ActivePhysicalConversion(now);
+        int coldConversion = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+        int lightningConversion = source.Ailments.ShockPhysicalConversion(now);
+        if (fireConversion > 0 || coldConversion > 0 || lightningConversion > 0)
+        {
+            var conversions = new Dictionary<uint, int>();
+            AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
+            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+        }
         rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;
         bool suppressed = false;

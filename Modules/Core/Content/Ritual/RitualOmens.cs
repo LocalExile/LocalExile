@@ -120,6 +120,7 @@ public static class RitualOmens
 
     public static async Task<Item?> OnCurrencyCrafting(Player player, Item target, uint currencyTypeHash, Random random)
     {
+
         // Compatibility for callers of the standalone hook. Ordinary currency use commits the cost with the orb.
         if (PrepareCraft(player, target, currencyTypeHash, random) is not { } craft
             || ItemsFor(player).ByHash(craft.Cost.Item.TypeHash) is not { } omen) return null;
@@ -302,6 +303,7 @@ public static class RitualOmens
         if (st.NextStatExpiry > 0 && now >= st.NextStatExpiry)
         {
             st.NextStatExpiry = 0;
+            MarkPlayerStats(player, PlayerStatStep.Subscribers);
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
 
@@ -316,7 +318,7 @@ public static class RitualOmens
         if (!st.HasLowLifeOmen) return;
         if (player.PlayerMaxLife == 0 || player.PlayerLife * 4 > player.PlayerMaxLife) return;
 
-        // Priority order: Resurgence -> Refreshment -> Adrenaline -> Death's Door -> Death-dancing.
+        // Priority order: Resurgence -> Refreshment -> Adrenaline -> Death-dancing -> Death's Door.
         if (await TryConsumeOmen(player, Resurgence))
         {
             st.NextStatExpiry = st.ResurgenceUntil = now + 4;
@@ -330,17 +332,17 @@ public static class RitualOmens
         {
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
+        else if (await TryConsumeOmen(player, DeathDancing))
+        {
+            st.NextStatExpiry = st.DeathDancingUntil = now + 4;
+            await SendCharacterStats(player, PlayerStatChange.Build);
+        }
         else if (await TryConsumeOmen(player, DeathsDoor))
         {
             st.NextStatExpiry = st.ShadeFormUntil = now + 3;
             player.Area.Buffs.Set(player.Id, new(1018, player.Id, U68: Buff.Seconds(3)));
             await SendCharacterStats(player, PlayerStatChange.Build);
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + 3.0);
-        }
-        else if (await TryConsumeOmen(player, DeathDancing))
-        {
-            st.NextStatExpiry = st.DeathDancingUntil = now + 4;
-            await SendCharacterStats(player, PlayerStatChange.Build);
         }
     }
 
@@ -373,7 +375,11 @@ public static class RitualOmens
             await GameServer.Modules.Shrines.ShrineManager.SpawnReward(player, "Acceleration");
         else if (await TryConsumeOmen(player, Brilliance))
         {
-            st.NextStatExpiry = st.BrillianceUntil = now + 60;
+            int mapRate = MapModsOf(player)?.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory) ?? 0;
+            double duration = 60 / RecipientEffectTime.Rate(1, stat => stat == Stat.BuffTimePassedPlusPctOnlyBuffCategory ? mapRate : 0);
+            st.NextStatExpiry = st.BrillianceUntil = now + duration;
+            MarkPlayerStats(player, PlayerStatStep.Subscribers);
+            player.Area.Buffs.Set(player.Id, new(2298, player.Id, U68: Buff.Seconds(duration)));
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
     }

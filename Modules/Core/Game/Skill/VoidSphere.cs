@@ -18,6 +18,7 @@ public static partial class Game
 
     static int VoidSphereHinder(GameArea area, SpawnedMonster target, double now)
     {
+        if (!double.IsFinite(now)) return 0;
         if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null
             || target.Effects[Stat.ImmuneToHinder] != 0 || target.Effects[Stat.YouCannotBeHindered] != 0) return 0;
@@ -32,6 +33,7 @@ public static partial class Game
     // The enchantment follows distance like the slow, but does not require the target to be hindered.
     static int VoidSphereDamageTaken(SpawnedMonster target, double now)
     {
+        if (!double.IsFinite(now)) return 0;
         if (target.ActiveArea is not { } area || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || target is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null }) return 0;
         double taken = 0;
@@ -44,6 +46,7 @@ public static partial class Game
     static HinderModifiers VoidSphereHinderModifiers(GameArea area, SpawnedMonster target, double now)
     {
         HinderModifiers strongest = default;
+        if (!double.IsFinite(now)) return strongest;
         if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
             || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null) return strongest;
         double effect = Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d);

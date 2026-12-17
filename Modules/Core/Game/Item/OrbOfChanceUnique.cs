@@ -166,7 +166,6 @@ public static class OrbOfChanceUnique
 
         if (catalog.Find(definition.BaseTypeId) is not { Supported: true, Unmodifiable: false } baseType
             || !baseType.Components.Contains("Mods")
-            || baseType.Components.Contains("Flask")
             || baseType.Components.Contains("Tincture")
             || baseType.Class == "MapKey")
             return false;
@@ -211,7 +210,6 @@ public static class OrbOfChanceUnique
                     string variantBaseId = variant.BaseTypeId ?? definition.BaseTypeId;
                     if (catalog.Find(variantBaseId) is not { Supported: true, Unmodifiable: false } variantBase
                         || !variantBase.Components.Contains("Mods")
-                        || variantBase.Components.Contains("Flask")
                         || variantBase.Components.Contains("Tincture"))
                         continue;
 
@@ -263,7 +261,6 @@ public static class OrbOfChanceUnique
             || item.Mirrored
             || item.Vestigial
             || !item.Components.Contains("Mods")
-            || item.Components.Contains("Flask")
             || item.Components.Contains("Tincture")
             || rolls.HasEldritchImplicit(item))
             return false;

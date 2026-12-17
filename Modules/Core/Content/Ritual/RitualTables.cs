@@ -127,7 +127,7 @@ public static partial class RitualTables
     public const string RitualVesselId = "Metadata/Items/Currency/CurrencyRitualStone";
     public const string BloodFilledVesselId = "Metadata/Items/MapFragments/RitualFragment";
     public const string AudienceWithTheKingId = "Metadata/Items/MapFragments/RitualBossFragment";
-    public const string NamelessRingId = "Metadata/Items/Rings/RingRitual1";
+    public const string NamelessRingId = "Metadata/Items/Rings/RingR1";
 
     /// <summary>The tribute of a revived monster killed, by rarity: normal 10, magic 26, rare 135, unique 400 [capture]
     /// × (100 - MonsterFirstReviveLessPoints - MonsterRepeatReviveLessPoints × (revives - 1)) %, floor 0.</summary>
@@ -311,7 +311,12 @@ public static partial class RitualTables
     public static MonsterModSet? RuneModSet(Rune rune, int level)
     {
         var mods = rune.Mods.Count > 0 ? rune.Mods : RuneMods(rune);
-        return mods.Count == 0 ? null : MonsterModRolls.Create([.. mods], [], MonsterRarity.Normal, level);
+        var set = mods.Count == 0 ? MonsterModSet.None : MonsterModRolls.Create([.. mods], [], MonsterRarity.Normal, level);
+        var effects = set.Effects;
+        foreach (var (stat, value) in rune.BuffStats)
+            if (stat is Stat.CurseEffectOnSelfPlusPct or Stat.RandomCurseOnHitPctAgainstUncursedEnemies)
+                effects = effects.Plus(stat, value);
+        return set == MonsterModSet.None && effects == set.Effects ? null : set with { Effects = effects };
     }
 
     /// <summary>One guard pack's monsters (MonsterVarieties rows).</summary>
@@ -457,10 +462,14 @@ public static partial class RitualTables
             string id = Str(r, "Id");
             if (id.Contains("HiddenItem", StringComparison.Ordinal) && id.EndsWith("Ritual", StringComparison.Ordinal))
                 hiddenBySize[(Math.Max(1, Int(r, "Width", 1)), Math.Max(1, Int(r, "Height", 1)))] = id;
-            else if (id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) && id.Contains("Ritual", StringComparison.Ordinal))
+            else if (id == NamelessRingId || (id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) && id.Contains("Ritual", StringComparison.Ordinal)))
                 ritualArmours.Add(id);
             else if (id.StartsWith("Metadata/Items/Currency/AncestralOmen", StringComparison.Ordinal))
-                ritualOmens.Add(id);
+            {
+                if (id is not (global::GameServer.Modules.Ritual.RitualOmens.Acceleration or global::GameServer.Modules.Ritual.RitualOmens.Revenge
+                    or global::GameServer.Modules.Ritual.RitualOmens.Bequeathal or global::GameServer.Modules.Ritual.RitualOmens.Resurgence))
+                    ritualOmens.Add(id);
+            }
             else if (corpseClassRow >= 0 && r.IntOrNull("ItemClassesKey") == corpseClassRow)
                 corpses.Add(id);
         }
