@@ -972,7 +972,7 @@ public static partial class Game
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
-                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
+                HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
                 area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
             if (landed) HostileLightningArrowContact(session, contact, shot);
@@ -982,7 +982,7 @@ public static partial class Game
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
-                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
+                HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
                 area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
             if (landed) HostileLightningArrowContact(session, contact, shot);
@@ -992,8 +992,11 @@ public static partial class Game
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            var damage = shot.Attack.Damage;
+            if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
+                damage = damage.Add(DamageType.Fire, wall.AddedFire);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = shot.Attack.Damage.Scale(contact.Multiplier) }, now);
+                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1009,7 +1012,7 @@ public static partial class Game
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact));
+                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact));
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
@@ -1048,13 +1051,20 @@ public static partial class Game
         double now = Math.Max(contact.At / (double)ProjectileRuntime.QuantaPerSecond, AreaTime(player));
         var here = player.Walk.Position(now);
         var from = ((int)Math.Round(contact.Position.X), (int)Math.Round(contact.Position.Y));
-        return CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster, HostileContactAttack(shot, contact, shot.ContactMultiplier(contact)), now, here, from,
+        var outcome = CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster,
+            HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)), now, here, from,
             checkRange: false, sequence: shot.Sequence);
+        if (outcome is { Blocked: false, Spirit: false, Life: > 0 }
+            && HostileWallAugment(player, contact.Projectile) is { Damage: > 0, Seconds: > 0 } wall)
+            WallContact(player).Touch(wall, now);
+        return outcome;
     }
 
-    static MonsterAttack HostileContactAttack(HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
+    static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
     {
         var damage = contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
+        if (HostileWallAugment(player, contact.Projectile) is { } wall)
+            damage = damage.Add(DamageType.Fire, wall.AddedFire);
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),

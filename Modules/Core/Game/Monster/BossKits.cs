@@ -1223,7 +1223,9 @@ public static class BossKits
     /// debuff on the player, leaves a ground, or drives S3 combo child triggers.</summary>
     public static bool Acts(MonsterAttack a) => !a.Damage.IsZero || a.Summon is not null || a.Projectile is not null
         || a.Storm is not null || a.Trap is not null || a.Debuffs.Count > 0 || a.Ground is not null
-        || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 };
+        || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 }
+ || a.Effect is MercenaryFlameWallEffect or MercenaryBaneEffect or MercenaryBlightEffect
+            or MercenaryScorchingRayTotemEffect;
 
     /// <summary>A unique's skill as it plays, by what the skill is (its ActiveSkillTypes) and what its client action
     /// class does (<see cref="ActionClasses"/>), in this order:
@@ -1312,6 +1314,9 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == Game.MercenaryFlameWallEffect)
+            return attack with { Ranged = true, Projectile = null, Damage = DamagePacket.Empty,
+                AreaRadius = Game.FlameWallHalfWidth };
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         if (effect == Game.MercenaryDivineIreEffect)
             return attack with { AreaRadius = SkillArea.Radius(Game.DivineIreBaseRadius, Get, spell: true) };

@@ -108,7 +108,7 @@ public static partial class Game
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-                || !ReferenceEquals(player.Area, area)) return null;
+                || !ReferenceEquals(player.Area, area) || expectedArea is not null && !ReferenceEquals(area, expectedArea)) return null;
             double now = AreaTime(player);
             if (player.Area.Monsters.TryGetValue(owner, out var source) && MonsterDamageSuppressed(source, now))
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
@@ -402,6 +402,7 @@ public static partial class Game
     /// holds each kind's buff with the strongest one's stats.</summary>
     static async Task HostileGroundsTick(Player player)
     {
+        await TickMercenaryFlameWalls(player);
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);

@@ -25,6 +25,9 @@ public static partial class Game
     {
         RemoveMercenaryConflagrationOnUnload();
         DefiledExtractorSawblade.RemoveOnUnload();
+        RemoveMercenaryFlameWallsOnUnload();
+        RemoveMercenaryImmolationOnUnload();
+        RemoveMercenaryStaticStrikeOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)
@@ -97,6 +100,8 @@ public static partial class Game
     {
         await TickMercenaryConflagration(player);
         await DefiledExtractorSawblade.Tick(player);
+        await TickMercenaryImmolation(player);
+        await TickMercenaryStaticStrike(player);
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;
