@@ -45,7 +45,7 @@ public static class MonsterFlight
     public static bool IsMeleeReachable(SpawnedMonster monster)
     {
         ArgumentNullException.ThrowIfNull(monster);
-        return !monster.MeleeUntargetable;
+        return !monster.WorldHidden && !monster.MeleeUntargetable;
     }
 
     /// <summary>

@@ -727,33 +727,45 @@ public static class MonsterKitHooks
     }
 
     /// <summary>Notifies registered part-damaged observers; isolates per-observer exceptions.</summary>
-    public static void NotifyPartDamaged(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    public static void NotifyPartDamaged(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now) =>
+        NotifyPartDamaged(() => player, monsterId, monster, hit, now);
+
+    internal static void NotifyPartDamaged(Func<Player?> resolve, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
         var list = Parts.Damaged;
         for (int i = 0; i < list.Length; i++)
         {
+            if (resolve() is not { } player) return;
             try { list[i](player, monsterId, monster, hit, now); }
             catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartDamagedObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }
     }
 
     /// <summary>Notifies registered part-staggered observers; isolates per-observer exceptions.</summary>
-    public static void NotifyPartStaggered(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    public static void NotifyPartStaggered(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now) =>
+        NotifyPartStaggered(() => player, monsterId, monster, hit, now);
+
+    internal static void NotifyPartStaggered(Func<Player?> resolve, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
         var list = Parts.Staggered;
         for (int i = 0; i < list.Length; i++)
         {
+            if (resolve() is not { } player) return;
             try { list[i](player, monsterId, monster, hit, now); }
             catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartStaggeredObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }
     }
 
     /// <summary>Notifies registered part-broken observers; isolates per-observer exceptions.</summary>
-    public static void NotifyPartBroken(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    public static void NotifyPartBroken(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now) =>
+        NotifyPartBroken(() => player, monsterId, monster, hit, now);
+
+    internal static void NotifyPartBroken(Func<Player?> resolve, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
         var list = Parts.Broken;
         for (int i = 0; i < list.Length; i++)
         {
+            if (resolve() is not { } player) return;
             try { list[i](player, monsterId, monster, hit, now); }
             catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartBrokenObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }

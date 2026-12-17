@@ -5,10 +5,12 @@ public static partial class Game
 {
     const int MaxSeveredPropsPerArea = 256;
 
+    readonly record struct SeveredProp(AreaTimer? Timer, List<WeakReference<Player>>? Direct);
+
     sealed class AreaSeveredProps
     {
         public readonly Lock Gate = new();
-        public readonly OrderedDictionary<uint, AreaTimer?> Props = [];
+        public readonly OrderedDictionary<uint, SeveredProp> Props = [];
     }
 
     static volatile bool retiringPartProps;
@@ -51,11 +53,11 @@ public static partial class Game
     static void RetirePartProp(GameArea area, uint id)
     {
         if (!SeveredPartProps.TryGetValue(area, out var table)) return;
-        AreaTimer? timer;
+        SeveredProp prop;
         lock (table.Gate)
-            if (!table.Props.Remove(id, out timer)) return;
-        timer?.Cancel();
-        RetireSharedPartObject(area, id);
+            if (!table.Props.Remove(id, out prop)) return;
+        prop.Timer?.Cancel();
+        RetireSharedPartObject(area, id, prop.Direct);
     }
 
     /// <summary>
@@ -130,14 +132,21 @@ public static partial class Game
         };
         byte[] blob = obj.Blob();
         var table = SeveredPartProps.GetOrCreateValue(area);
+        List<WeakReference<Player>>? direct = null;
         bool created;
         try
         {
-            created = await SendMonsterUpdate(player, area, instance, id, viewer => SendWorldCreate(viewer, id,
-                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-                still: () => !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
-                wake: true, awaitBirth: false));
+            created = await SendMonsterUpdate(player, area, instance, id, async viewer =>
+            {
+                bool unframed = !viewer.Connection.WorldOutput.Started && !viewer.Connection.LockstepClient;
+                bool sent = await SendWorldCreate(viewer, id,
+                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                    log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
+                    still: () => !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
+                    wake: true, awaitBirth: false);
+                if (sent && unframed) (direct ??= []).Add(new(viewer));
+                return sent;
+            });
         }
         catch
         {
@@ -153,7 +162,7 @@ public static partial class Game
         }
 
         uint retire = 0;
-        AreaTimer? cancelled = null;
+        SeveredProp cancelled = default;
         lock (table.Gate)
         {
             // Unload either sees this registration or we retire the late create ourselves.
@@ -165,25 +174,19 @@ public static partial class Game
                     (retire, cancelled) = table.Props.GetAt(0);
                     table.Props.RemoveAt(0);
                 }
-                table.Props.Add(id, lifetimeSeconds is double seconds
-                    ? SchedulePartExpiry(area, table, id, seconds) : null);
+                table.Props.Add(id, new(lifetimeSeconds is double seconds
+                    ? SchedulePartExpiry(area, id, seconds) : null, direct));
             }
         }
-        cancelled?.Cancel();
+        cancelled.Timer?.Cancel();
         if (retire != 0) await RemoveAreaObjectAsync(player, area, instance, retire, null);
         return retire == id ? 0 : id;
     }
 
     // Area time pauses with the simulation. No player or connection survives in the timer.
-    static AreaTimer SchedulePartExpiry(GameArea area, AreaSeveredProps table, uint id, double seconds) =>
+    static AreaTimer SchedulePartExpiry(GameArea area, uint id, double seconds) =>
         area.Timers.After(area.Frame, AreaDelayFrames(seconds), _ =>
-        {
-            lock (table.Gate)
-            {
-                if (!table.Props.Remove(id)) return;
-            }
-            RetireSharedPartObject(area, id);
-        }, source: CombatLifetime);
+            RetirePartProp(area, id), source: CombatLifetime);
 
     /// <summary>Removes a previously spawned severed-part world prop from the area.</summary>
     public static async Task<bool> RemoveSeveredPartPropAsync(Player player, uint propObjectId)
@@ -192,12 +195,12 @@ public static partial class Game
         var area = player.Area;
         var instance = player.Instance;
         if (propObjectId == 0 || !SeveredPartProps.TryGetValue(area, out var table)) return false;
-        AreaTimer? timer;
+        SeveredProp prop;
         lock (table.Gate)
         {
-            if (!table.Props.Remove(propObjectId, out timer)) return false;
+            if (!table.Props.Remove(propObjectId, out prop)) return false;
         }
-        timer?.Cancel();
+        prop.Timer?.Cancel();
         await RemoveAreaObjectAsync(player, area, instance, propObjectId, null);
         return true;
     }
@@ -207,16 +210,16 @@ public static partial class Game
         retiringPartProps = true;
         foreach (var (area, table) in SeveredPartProps)
         {
-            KeyValuePair<uint, AreaTimer?>[] entries;
+            KeyValuePair<uint, SeveredProp>[] entries;
             lock (table.Gate)
             {
                 entries = [.. table.Props];
                 table.Props.Clear();
             }
-            foreach (var (id, timer) in entries)
+            foreach (var (id, prop) in entries)
             {
-                timer?.Cancel();
-                RetireSharedPartObject(area, id);
+                prop.Timer?.Cancel();
+                RetireSharedPartObject(area, id, prop.Direct);
             }
         }
     }
@@ -251,8 +254,13 @@ public static partial class Game
         foreach (var hit in hits)
         {
             if (!Current()) return;
-            if (ResolveLiveAreaViewer(player, area, instance) is not { } viewer) break;
-            NotifyPartHooks(viewer, id, monster, hit, now, Current);
+            Player? Resolve() => Current() ? ResolveLiveAreaViewer(player, area, instance) : null;
+            if (MonsterKitHooks.HasPartDamagedObservers)
+                MonsterKitHooks.NotifyPartDamaged(Resolve, id, monster, hit, now);
+            if (hit.Staggered && MonsterKitHooks.HasPartStaggeredObservers)
+                MonsterKitHooks.NotifyPartStaggered(Resolve, id, monster, hit, now);
+            if (hit.JustBroke && MonsterKitHooks.HasPartBrokenObservers)
+                MonsterKitHooks.NotifyPartBroken(Resolve, id, monster, hit, now);
         }
         foreach (var hit in hits)
         {
@@ -274,11 +282,22 @@ public static partial class Game
         if (current?.Invoke() != false) RetireSharedPartObject(area, objectId);
     }
 
-    static void RetireSharedPartObject(GameArea area, uint id)
+    static void RetireSharedPartObject(GameArea area, uint id, List<WeakReference<Player>>? direct = null)
     {
         void Remove(GameArea world)
         {
+            // Direct recipients without a running frame never drain the area delta.
+            if (direct is not null)
+                foreach (var weak in direct)
+                    if (weak.TryGetTarget(out var viewer)) _ = RemoveDirect(viewer);
             try { world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)); }
+            catch (Exception ex) { TracePartFailure(ex); }
+        }
+        async Task RemoveDirect(Player viewer)
+        {
+            bool Current() => !viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area)
+                && !viewer.Connection.WorldOutput.Started && !viewer.Connection.LockstepClient;
+            try { if (Current()) await TrySendWorldRemoval(viewer, id, still: Current); }
             catch (Exception ex) { TracePartFailure(ex); }
         }
         if (area.Driven && !area.Owned) area.Defer(Remove);
@@ -301,16 +320,6 @@ public static partial class Game
             dict[statKey] = (int)Math.Clamp((long)dict.GetValueOrDefault(statKey) + value, int.MinValue, int.MaxValue);
         }
         monster.SetTemporaryStats($"part_break:{hit.Part.Slot}", dict);
-    }
-
-    static void NotifyPartHooks(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now, Func<bool> current)
-    {
-        if (MonsterKitHooks.HasPartDamagedObservers)
-            MonsterKitHooks.NotifyPartDamaged(player, monsterId, monster, hit, now);
-        if (current() && hit.Staggered && MonsterKitHooks.HasPartStaggeredObservers)
-            MonsterKitHooks.NotifyPartStaggered(player, monsterId, monster, hit, now);
-        if (current() && hit.JustBroke && MonsterKitHooks.HasPartBrokenObservers)
-            MonsterKitHooks.NotifyPartBroken(player, monsterId, monster, hit, now);
     }
 
     static async Task ApplyPartBreakVisualsAsync(Player preferred, GameArea area, InstanceState? instance,
