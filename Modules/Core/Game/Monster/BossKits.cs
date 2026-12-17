@@ -1079,6 +1079,10 @@ public static class BossKits
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
             var scaled = Scaled(attack);
             var stats = GolemData.Skill(catalog, effect, level).Stats;
+            // Nor is an Orb of Storms while the caster has all it may keep: a new one takes the oldest away, and an orb
+            // replaced sooner than its first bolt never strikes.
+            if (MonsterStormOrb(effect))
+                cooldown = Math.Max(cooldown, stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d / StormOrbLimit(stats));
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range, stats);
             bool chargedBlast = SkillCatalog.ActionTypeId(effect) == "ChargedBlast";
             // Only hostile direct spells use ordinary engagement distance. The sweep, orb and charged blast
@@ -1088,7 +1092,7 @@ public static class BossKits
                     Summon: null, Storm: null, Strike: null, Trap: null }
                 && (scaled.Ground is null || effect == ArchitectBloodExplosion)
                 && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
-                && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
+                && effect != PietyBeamEffect && !MonsterStormOrb(effect))
             {
                 int distancePct = stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct);
                 double reach = MonsterSpellReach(catalog, variety, effect, distancePct);

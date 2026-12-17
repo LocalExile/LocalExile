@@ -4,7 +4,18 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    internal const int BeardedSkycallerOrbOfStorms = 5387;
+    // Goes out after a number of hits and has no duration: the mercenary module releases it.
+    const int MercenaryOrbOfStorms = 5385;
+
+    /// <summary>A monster's Orb of Storms, whoever casts it: the skills of the client's <c>StormCloud</c> action that stand
+    /// for a time of their own.</summary>
+    internal static bool MonsterStormOrb(int? effect) =>
+        effect is int row and not MercenaryOrbOfStorms && SkillCatalog.ActionTypeId(row) == "StormCloud";
+
+    /// <summary>How many orbs one caster keeps: one, and what the skill adds (the Guardian of the North: eight).</summary>
+    internal static int StormOrbLimit(IReadOnlyDictionary<uint, int> stats) =>
+        1 + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalStormCloudsAllowed));
+
     static bool OrbOfStormsEffect(string? effect) => effect is "OrbOfStorms" or "OrbOfStormsAltX";
 
     public sealed partial class ProjectileSession
@@ -29,7 +40,8 @@ public static partial class Game
         }
 
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
-        readonly Dictionary<uint, (uint Id, uint AreaId)> hostileStormOrbs = [];
+        // Oldest first: a caster over its limit loses the first of its own.
+        readonly List<(uint Caster, uint Id, uint AreaId)> hostileStormOrbs = [];
         readonly HashSet<uint> stormOrbBeams = [];
 
         // The orb table and projectile schedule are owned by the area's mutation gate.
@@ -37,7 +49,8 @@ public static partial class Game
 
         internal void ReleaseHostileStormOrb(uint caster, SpawnedMonster monster, MonsterAttack attack, (int X, int Y) at)
         {
-            var stats = GolemData.Skill(SkillsFor(Player), BeardedSkycallerOrbOfStorms, monster.Level).Stats;
+            if (attack.Effect is not int skill) return;
+            var stats = GolemData.Skill(SkillsFor(Player), skill, monster.Level).Stats;
             int Own(uint key) => stats.GetValueOrDefault(key);
             int duration = Own(Stat.BaseSkillEffectDuration);
             int interval = Own(Stat.OrbOfStormsBaseBoltFrequencyMs);
@@ -48,21 +61,26 @@ public static partial class Game
             int splits = Math.Max(0, Own(Stat.ProjectileNumberToSplit));
             if (radius <= 0) return;
 
-            if (hostileStormOrbs.TryGetValue(caster, out var previous)) Remove(previous.Id);
+            var standing = hostileStormOrbs.Where(o => o.Caster == caster).ToArray();
+            foreach (var oldest in standing.Take(standing.Length + 1 - StormOrbLimit(stats))) Remove(oldest.Id);
             uint orb = Player.TakeObjectId();
             uint area = Player.TakeObjectId();
-            hostileStormOrbs[caster] = (orb, area);
+            hostileStormOrbs.Add((caster, orb, area));
             ShowStormOrbObjects(orb, area, at, radius);
             long expires = Runtime.Now + ProjectileRuntime.Time(duration / 1000d);
             var hit = attack with { AreaRadius = 0 };
             SchedulePulse();
             Runtime.Schedule(expires, () => Remove(orb));
 
+            bool Standing() => hostileStormOrbs.Exists(o => o.Id == orb);
+
             void Remove(uint expected)
             {
-                if (!hostileStormOrbs.TryGetValue(caster, out var current) || current.Id != expected) return;
-                hostileStormOrbs.Remove(caster);
-                RemoveStormOrbObject(current.AreaId);
+                int index = hostileStormOrbs.FindIndex(o => o.Id == expected);
+                if (index < 0) return;
+                uint marker = hostileStormOrbs[index].AreaId;
+                hostileStormOrbs.RemoveAt(index);
+                RemoveStormOrbObject(marker);
                 RemoveStormOrbObject(expected);
             }
 
@@ -76,7 +94,7 @@ public static partial class Game
 
             void Pulse()
             {
-                if (hostileStormOrbs.GetValueOrDefault(caster).Id != orb) return;
+                if (!Standing()) return;
                 if (!Active || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
                 SchedulePulse();
                 double now = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
@@ -136,7 +154,7 @@ public static partial class Game
                 await SendWorldRecord(owner, caster, [], "hostile Orb of Storms hit", atGate: () =>
                 {
                     using var mutation = ProjectileMutation(owner, advance: false);
-                    if (!Active || hostileStormOrbs.GetValueOrDefault(caster).Id != orb
+                    if (!Active || !Standing()
                         || !MonsterPresent(Player, caster, monster) || !monster.Hostile || !CanStrike(owner)) return null;
                     double now = Math.Max(AreaTime(owner), ProjectileWorldTime(owner));
                     if (target.Fighter is { } fighter)
@@ -369,7 +387,7 @@ public static partial class Game
 
         void ClearStormOrbs()
         {
-            foreach (var orb in hostileStormOrbs.Values)
+            foreach (var orb in hostileStormOrbs)
             {
                 RetireSkillEffectObject(orb.AreaId);
                 RetireSkillEffectObject(orb.Id);
