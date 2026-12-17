@@ -35,6 +35,7 @@ public static partial class Game
     {
         if (effect is MercenaryGigaRaiseZombie or MercenaryRaiseFallingZombie)
             return MercenaryZombieSummon(catalog, effect, level);
+        if (effect == MercenarySummonSkitterbots) return MercenarySkitterbotSummon(catalog, effect, level);
         if (effect == ParasiteTreeSummonEffect)
         {
             var treeStats = NativeMonsterSkillStats(catalog, effect, level);

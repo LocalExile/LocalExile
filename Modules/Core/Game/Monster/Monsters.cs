@@ -4741,6 +4741,17 @@ public static partial class Game
             modifiers ??= MonsterModSet.None;
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
+        bool skitterbots = summon.Variety == MercenaryChillingSkitterbot && summon.Groups is not null;
+        if (skitterbots)
+        {
+            var catalog = SkillsFor(player);
+            int movement = NativeMonsterStat(NativeMonsterSkillStats(catalog, MercenarySummonSkitterbots, m.Level),
+                Stat.MinionMovementSpeedPlusPct);
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.BaseMovementVelocityPlusPct, movement) };
+            if (catalog.FindByRow(0x4000, MercenarySkitterbotDetonate, 1, []) is not { } detonate) return;
+            skills = [detonate];
+        }
         int created = 0;
         double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
         var member = variety;
@@ -4772,6 +4783,21 @@ public static partial class Game
                     (int)Math.Round(at.Y + radius * Math.Sin(bearing)));
                 if (player.Layout.WalkableFor(candidate.Item1, candidate.Item2, 0) && !player.Barrier.Contains(candidate))
                     spot = candidate;
+            }
+            if (skitterbots)
+            {
+                uint botId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y,
+                    alone: true, scripted: true, nonBlocking: true, extraMods: modifiers, ownedSkills: skills,
+                    extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)],
+                    ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
+                    owned: (key, bot) =>
+                    {
+                        RegisterMonsterSummonLocked(bot, id, m, summon);
+                        bot.ExpiresAt = expires;
+                        RegisterMercenarySkitterbot(player, id, m, key, bot);
+                    });
+                if (botId != 0) created++;
+                continue;
             }
             var spawnedAt = spot;
             bool hurricane = IsIncursionHurricane(member.Row);
