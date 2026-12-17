@@ -291,7 +291,7 @@ static class HeistTrip
                 && !HeistTravel.Keeps(player, kept.Token))
                 await Restore(module, player, kept);
         });
-        HeistContraband.Register(id);
+        HeistContraband.Register(id, missions);
         HeistBlueprintRolls.PlanAnomaly.Add(id, PlanAnomaly);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin

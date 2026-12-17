@@ -118,17 +118,64 @@ static class HeistExtraction
         return new(carried, dropped);
     }
 
-    public static bool Forfeit(Player p)
+    /// <summary>The wings a death now loses: the wing the player stands in, if it is in lockdown and not secured.
+    /// A wing whose target is taken with the alarm counts too (its choice list has no trailing comma, see
+    /// <see cref="Append"/>): the take raises that alarm only after a few awaits. Outside a wing nothing is lost:
+    /// the gate out of a wing already settled what was carried out of it. Only the owner's death uses this list; a
+    /// party member's death keeps the old rules.</summary>
+    internal static IReadOnlyList<HeistContractPlan> LockedDown(Player p, HeistMissionController missions) =>
+        p.Instance is not null && HeistTrip.IsOwner(p) && HeistTrip.WingAt(p) is { } wing
+            && !p.Instance.HasState(Secured(wing))
+            && (missions.For(p, wing).LockdownFinished
+                || p.Instance.ContentState.TryGetValue(Choice(wing), out var list) && !list.EndsWith(','))
+            ? [wing] : [];
+
+    // Both PlayerDied handlers must judge one death alike, but lockdown can finish while the first one awaits.
+    // Whichever handler asks first works the list out and keeps it here with the death's number; the second takes
+    // it. A list kept for an earlier death is never handed to a later one.
+    sealed class DeathWings { public int Death; public IReadOnlyList<HeistContractPlan>? Wings; }
+    static readonly Store<Player, DeathWings> AtDeath = new();
+
+    internal static IReadOnlyList<HeistContractPlan> LockedDownAtDeath(Player p, HeistMissionController missions)
     {
-        if (HeistTrip.WingAt(p) is not { } plan || !p.Instance.ContentState.ContainsKey(Choice(plan))) return false;
-        p.Instance.ClearState(Member(plan, p));
-        if (HeistTrip.IsOwner(p) && !p.Instance.HasState(Secured(plan)))
+        var kept = AtDeath.GetValue(p, _ => new());
+        lock (kept)
+            if (kept.Death == p.PlayerDeaths && kept.Wings is { } wings)
+            {
+                kept.Wings = null;
+                return wings;
+            }
+        var now = LockedDown(p, missions);
+        lock (kept)
         {
-            bool lost = p.Instance.SetState(Lost(plan));
-            if (plan.Quest != null) HeistQuest.Clear(p.Instance);
-            return lost;
+            kept.Death = p.PlayerDeaths;
+            kept.Wings = now;
         }
-        return false;
+        return now;
+    }
+
+    /// <summary>Whether a contraband reservation is one of this wing's taken targets.</summary>
+    internal static bool Claims(Player p, HeistContractPlan plan, string reservation) =>
+        p.Instance.ContentState.TryGetValue(Choice(plan), out var list)
+            && list.Split(',', StringSplitOptions.RemoveEmptyEntries).Contains(reservation);
+
+    // A death passes `lockedDown` (from LockedDown) and loses exactly those wings, even before their target is taken;
+    // before lockdown its dropped target keeps its claim and the wing stays open. A disconnect, a transfer or a
+    // party member's death passes null: the player leaves the wing it stands in once its target is taken, and the
+    // owner's departure also loses that wing.
+    public static bool Forfeit(Player p, IReadOnlyList<HeistContractPlan>? lockedDown = null)
+    {
+        List<HeistContractPlan> wings = lockedDown is not null ? [.. lockedDown]
+            : HeistTrip.WingAt(p) is { } at && p.Instance.ContentState.ContainsKey(Choice(at)) ? [at] : [];
+        bool lost = false;
+        foreach (var plan in wings)
+        {
+            p.Instance.ClearState(Member(plan, p));
+            if (!HeistTrip.IsOwner(p) || p.Instance.HasState(Secured(plan))) continue;
+            lost |= p.Instance.SetState(Lost(plan));
+            if (plan.Quest != null) HeistQuest.Clear(p.Instance);
+        }
+        return lost;
     }
 
     /// <summary>The owner has the wing's target in hand: taken and, when it is an item, picked up.</summary>

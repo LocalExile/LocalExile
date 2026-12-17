@@ -123,19 +123,23 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 ? encounter.Use(p, target, AreaTime(p), jobRequest: true) : Task.FromResult(false));
         GameEvents.VendorRecipe.Add(id, HeistRewards.SellObjective);
         GameEvents.VendorSaleCompleted.Add(id, HeistRewards.Sold);
-        GameEvents.PlayerDied.Add(id, (p, _) => Forfeit(p, died: true));
+        GameEvents.PlayerDied.Add(id, (p, _) => Forfeit(p, missions, died: true));
         // A failed transfer keeps the same player in the wing. Only a real
         // disconnect or accepted transfer can forfeit an unsecured target.
         GameEvents.PlayerLeaving.Add(id, (p, reason) =>
-            reason == "disconnected" ? Forfeit(p) : Task.CompletedTask);
+            reason == "disconnected" ? Forfeit(p, missions) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, response) =>
-            response.Ok || p.Closed || Volatile.Read(ref p.PendingCharacterSelectExit) ? Forfeit(p) : Task.CompletedTask);
+            response.Ok || p.Closed || Volatile.Read(ref p.PendingCharacterSelectExit)
+                ? Forfeit(p, missions) : Task.CompletedTask);
 
-        static Task Forfeit(Player p, bool died = false)
+        static Task Forfeit(Player p, HeistMissionController missions, bool died = false)
         {
+            // Take the death's lockdown list first, so none is left behind for a later death.
+            var lockedDown = died ? HeistExtraction.LockedDownAtDeath(p, missions) : null;
             if (HeistTrip.Current(p) is not { } plan) return Task.CompletedTask;
             var prompt = died && plan.Quest != null ? HeistQuest.RestorePrompt(p) : Task.CompletedTask;
-            bool lost = HeistExtraction.Forfeit(p);
+            // A party member's death keeps the old rule (leave the wing it stands in once its target is taken).
+            bool lost = HeistExtraction.Forfeit(p, HeistTrip.IsOwner(p) ? lockedDown : null);
             return (died || lost) && plan.Quest is null
                 ? HeistContractTracker.RefreshAll(p, plan, includeSelf: died) : prompt;
         }
