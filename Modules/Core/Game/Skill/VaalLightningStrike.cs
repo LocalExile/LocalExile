@@ -136,7 +136,7 @@ public static partial class Game
                     sequence: sequence, melee: strike, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: OrbCurrent,
                     hitAndAilmentMore: paid.PactDamageMore, scheduledSession: this, savedVaalPayment: paid,
                     singleStrikeTarget: id, contactTargets: [id], onHit: landed is null ? null : _ => landed(),
-                    allowMeleeSplash: strike, triggeredSpellSource: source);
+                    allowMeleeSplash: strike, triggeredSpellSource: source, projectileImpact: !strike);
                 if (!contact.IsCompleted) throw new InvalidOperationException("Scheduled Vaal Lightning Strike contact must not yield.");
                 contact.GetAwaiter().GetResult();
             }
