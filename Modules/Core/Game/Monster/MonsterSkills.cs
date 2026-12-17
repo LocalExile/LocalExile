@@ -235,7 +235,10 @@ public static partial class MonsterSkills
             ? new(MonsterSkillShape.TargetDebuff, row, spec.Seconds, new Dictionary<uint, int> { [spec.StatId] = spec.Value })
             : null;
     }
-    internal static ushort MonsterMark(int effect) => effect switch { 1181 => 74, 1216 => 78, _ => 0 };
+    internal static ushort MonsterMark(int effect) => effect switch
+    {
+        1181 => 74, 1216 => 78, MercenaryAlchemistsMark => AlchemistsMarkPlayerRow, _ => 0,
+    };
     internal static ushort AllyThornsRow(int effect) => effect switch { 2442 => 192, 2443 => 898, _ => 0 };
 
     // ---- Corpses --------------------------------------------------------------------------------------------------------
@@ -1683,8 +1686,13 @@ public static partial class MonsterSkills
 
     /// <summary>A curse on the player for its time: its look, and its stats on the player's sheet (Game.PlayerDebuffs). A
     /// curse of the same look replaces the one there.</summary>
-    static Task Curse(Player player, uint caster, MonsterSkillUse use) =>
-        AddPlayerDebuff(player, use.BuffRow, caster, CursePlayerStats(use.Stats), use.Seconds);
+    static Task Curse(Player player, uint caster, MonsterSkillUse use)
+    {
+        var stats = CursePlayerStats(use.Stats);
+        if (use.BuffRow == AlchemistsMarkPlayerRow)
+            stats.Remove(Stat.BaseDealNoDamage);
+        return AddPlayerDebuff(player, use.BuffRow, caster, stats, use.Seconds);
+    }
 
     /// <summary>A curse's stats as the player's: the reductions a curse names for its target are the player's own
     /// (physical_damage_taken_+%, the resistances); the curse's own mechanics without a player stat are left out.</summary>

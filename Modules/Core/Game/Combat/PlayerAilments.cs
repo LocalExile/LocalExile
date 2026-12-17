@@ -133,9 +133,13 @@ public static partial class Game
             ? (damagePerSecond, seconds) => TryRedirectIgniteToMinionLocked(player, attackerId, now, redirectChance,
                 damagePerSecond, seconds)
             : null;
+        bool marked = source is not null && Get(Stat.AlchemistsMarkIgniterCreatesBurningGroundPctIgniteDamage) > 0;
+        long igniteBefore = marked ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) : 0;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.Pools.LifeBasedHitThreshold, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor, canInflict: null, redirectIgnite: redirectIgnite), stats);
+        if (marked && source is uint igniter && player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > igniteBefore)
+            MercenaryAlchemistGroundOnAilmentLocked(player, igniter, DamageType.Fire, now, stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -639,7 +643,9 @@ public static partial class Game
             if (player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
                 * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source, reflected: false,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player),
-                sourceCategory: m.Hostile ? m.Variety?.Category : null);
+                sourceCategory: m.Hostile ? m.Variety?.Category : null)
+                && Player(Stat.AlchemistsMarkPoisonerCreatesCausticGroundPctPoisonDamage) > 0)
+                MercenaryAlchemistGroundOnAilmentLocked(player, source, DamageType.Chaos, now, playerStats);
         }
     }
 
