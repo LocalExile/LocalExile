@@ -13,6 +13,7 @@ public static partial class Game
     internal const int MercenaryVaalBurningArrow = 3377;
     const string HostileVaalBurningArrowBlast = "Vaal Burning Arrow explosion";
     internal const int AntalieIceShot = 2275;
+    internal const int MercenaryCobraLash = 10791;
     internal const int MercenaryVaalLightningArrow = 12345;
     internal static bool IsMercenaryLightningArrow(int? effect) => effect is 1943 or 1944 or MercenaryVaalLightningArrow;
     internal const int IncursionWaterVortex = 4395;
@@ -733,6 +734,7 @@ public static partial class Game
                         ProjectileDamagePct = effects[Stat.ProjectileDamagePlusPct],
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         SecondFormCriticalIncreasePct = secondFormCritical,
+                        RemainingChainDamagePercent = SkillStat(Stat.CobraLashHitAndAilmentDamagePlusPctFinalForEachRemainingChain),
                         OnEnd = chaoticBurst is not null ? chaoticBurst : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
@@ -1424,6 +1426,9 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    public double PriorDistance { get; init; }
+    public HashSet<uint>? CobraParticipants { get; init; }
+    public int RemainingChainDamagePercent { get; init; }
     public int LightningArrowTargets { get; init; }
     public double LightningArrowRadius { get; init; }
     internal static double CloseRangeFactor(int penaltyPct, double distance) =>

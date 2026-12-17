@@ -1974,6 +1974,9 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile end use={p.UseId} entity={p.Id}"
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
+            if (value.Kind == ProjectileEventKind.End && value.Reason == ProjectileEndReason.Enemy
+                && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryCobraLash } cobra)
+                ContinueMercenaryCobra(this, value, cobra, (x, y));
             if (value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense mortar
                 && (p.Profile.Lobbed || mortar.Attack.Effect is ExpeditionOrbBurst or MercenaryFireballImpact)
                 && StagedMortar(mortar.Monster, mortar.Attack))

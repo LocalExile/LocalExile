@@ -1396,6 +1396,33 @@ public static class BossKits
         if (effect == MercenaryPurifyingFlameEffect)
             return attack with { Ranged = true, Projectile = null,
                 AreaRadius = SkillArea.Radius(PurifyingFlameImpactRadius, Get, spell: true) };
+        if (effect == MercenaryBurrow)
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(attack.Range, Math.Min(variety.AggroRange, 45)),
+                AreaRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(16, Get, spell: false),
+                AreaAtSelf = false, AreaHitsAllPlayers = true, Projectile = null,
+            };
+        if (effect == MercenaryCobraLash)
+        {
+            var cobra = ArtShot(catalog, effect, level);
+            if (cobra is null && catalog.Projectile("Metadata/Projectiles/CobraLash") is { } native)
+                cobra = new(native.Id, native.Speed, false, catalog.ProjectileContactCells(native.Id) ?? 1);
+            if (cobra is null) return null;
+            return attack with
+            {
+                Ranged = true, Projectile = cobra, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, cobra),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToChaos))),
+            };
+        }
+        if (effect == MercenaryAshenFissure)
+            return attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
         if (effect == MercenaryWildStrikeEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0 };
         if (effect == MercenaryFrostBladesEffect)
