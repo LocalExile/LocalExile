@@ -13,6 +13,8 @@ public static partial class Game
 {
     const double MonsterDeathGroundRadius = 14.0;
     const double MonsterDeathGroundDuration = 6.0;
+    // ESTIMATE: the client data gives no radius for the altar consecration ground.
+    const double AltarConsecrationRadius = 10;
     const double MonsterTrailGroundRadius = 9.0;
     const double MonsterTrailGroundDuration = 4.0;
     const double MonsterTrailStepDistance = 8.0;
@@ -26,7 +28,7 @@ public static partial class Game
     const ushort MonsterSnipersMarkBuffRow = 78;
     const ushort MonsterPoachersMarkBuffRow = 80;
 
-    enum MonsterGroundEffectKind { None = 0, Burning = 1, Chilled = 2, Shocked = 3, BurningSanctum = 4 }
+    enum MonsterGroundEffectKind { None = 0, Burning = 1, Chilled = 2, Shocked = 3, BurningSanctum = 4, Consecrated = 5 }
 
     readonly record struct MonsterMarkDefinition(ushort BuffRow, string Id, IReadOnlyDictionary<uint, int> Stats);
 
@@ -147,15 +149,28 @@ public static partial class Game
         _ => new Dictionary<uint, int>(),
     };
 
-    public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at)
+    static void QueueMonsterConsecration(GameArea area, uint owner, (int X, int Y) at) =>
+        PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
+            owner, MonsterGroundEffectKind.Consecrated, at, AltarConsecrationRadius, ConsecratedGroundDuration, MonsterConsecratedGroundStats));
+
+    // Kept for compiled mods: derive a deterministic roll from the area seed and monster id instead of Random.Shared,
+    // so replays and saves stay reproducible; internal callers pass the area RNG explicitly.
+    public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at) =>
+        QueueMonsterDeathGroundLocked(area, id, dead, at,
+            new Random(unchecked((int)(area.Seed ^ (area.Seed >> 32) ^ id))));
+
+    public static bool QueueMonsterDeathGroundLocked(GameArea area, uint id, SpawnedMonster dead, (int X, int Y) at, Random random)
     {
         if (!dead.Hostile || (!dead.Dead && dead.Life > 0) || DeathGroundReceipts.TryGetValue(dead, out _)) return false;
         var kind = DeathGroundKindOf(dead);
-        if (kind == MonsterGroundEffectKind.None) return false;
+        bool consecrates = RandomRolls.Chance(dead.Effects[Stat.ConsecratedGroundOnDeath], 100, random);
+        if (kind == MonsterGroundEffectKind.None && !consecrates) return false;
 
         DeathGroundReceipts.Add(dead, new object());
-        PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
-            id, kind, at, MonsterDeathGroundRadius, MonsterDeathGroundDuration, BuildMonsterGroundStats(kind, dead.Level)));
+        if (kind != MonsterGroundEffectKind.None)
+            PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
+                id, kind, at, MonsterDeathGroundRadius, MonsterDeathGroundDuration, BuildMonsterGroundStats(kind, dead.Level)));
+        if (consecrates) QueueMonsterConsecration(area, id, at);
         return true;
     }
 
@@ -261,6 +276,16 @@ public static partial class Game
             while (CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
                 && groundQueue.Pending.TryDequeue(out var g))
             {
+                if (g.Kind == MonsterGroundEffectKind.Consecrated)
+                {
+                    InArea(player, target =>
+                    {
+                        if (!ReferenceEquals(target, area)) return;
+                        MonsterConsecratedGrounds.GetOrCreateValue(target).Add(
+                            CreateMonsterConsecrationLocked(target, [player], g.At, AreaTime(player), g.Radius, g.Duration));
+                    });
+                    continue;
+                }
                 string typeName = g.Kind switch
                 {
                     MonsterGroundEffectKind.Burning => "Fire",

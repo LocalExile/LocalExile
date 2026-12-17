@@ -25,9 +25,10 @@ Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItem
 - **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
   7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
   socketed into the Atlas. It is the tier-17 map item.
-- **Originator influence** can roll on non-unique Tier 16 and Nightmare map drops. The two Atlas passives multiply the
-  estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density roll into the area,
-  including on maps from Nessa.
+- **Originator influence** can roll on non-unique Tier 16 and Nightmare map drops only in Atlas maps after the Neglect,
+  Fear and Dread Incarnations are defeated (LQFs 704, 1488, 703); all map-drop paths share this gate. The two Atlas
+  passives multiply the estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density
+  roll into the area, including on maps from Nessa.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
 - **Guardian and Conqueror map drops:** a tier 14+ map's final boss drops a Shaper Guardian map at 3%, an Elder
   Guardian map at 3% and a Conqueror map at 2% (poewiki). Remnants of the Past adds its chance; Conquered Conquerors

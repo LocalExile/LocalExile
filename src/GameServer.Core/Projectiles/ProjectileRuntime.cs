@@ -721,7 +721,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             bool needsNearby = (!p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0)) || (!p.Profile.CannotChain && p.Chain > 0);
             if (Continue(p, needsNearby ? world.Actors(Now, Now) : [], splitBonus, targetPierces, target))
             {
-                if (p.Profile.EndEmission is { EmitOnContinueContact: true } emission)
+                if (p.Profile.EndEmission is { EmitOnContinueContact: true } emission
+                    && (emission.EmitIf?.Invoke(p) ?? true))
                     EmitAfterEnd(p, emission, emission.ExcludeImpactTarget ? target.Key : null);
                 return;
             }
@@ -1027,7 +1028,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing or ProjectileEndReason.Returned)
         {
             if (AllowsEndArea(p, reason) && p.Profile.EndArea is { } area) Area(p, area, victim);
-            if (p.Profile.EndEmission is { } emission && emission.EndReasons?.Contains(reason) != false)
+            if (p.Profile.EndEmission is { } emission && emission.EndReasons?.Contains(reason) != false
+                && (emission.EmitIf?.Invoke(p) ?? true))
                 EmitAfterEnd(p, emission, emission.ExcludeImpactTarget ? victim : null);
         }
         if (reason == ProjectileEndReason.Landing && p.GroundChains > 0)

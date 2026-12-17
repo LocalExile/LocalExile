@@ -202,7 +202,8 @@ public static partial class Game
         {
             EnemyPhysicalExtraRolls = effects[Stat.EnemiesExtraDamageRollsWithPhysicalDamage],
         };
-        var hit = MonsterTemporaryHit(source, attack, random);
+        var hit = MonsterTemporaryHit(source, attack, random, nearbyStats: null,
+            altarAura: EldritchAltarAuraStats(player, source, PlayerStatValues(player), now));
         int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
             : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)
             : MinionEffectiveCharges(minion, minion.Player, effects.Stats, ChargeType.Frenzy);

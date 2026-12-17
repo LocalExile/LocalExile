@@ -38,6 +38,8 @@ public readonly record struct DeepwaterCellRules(
         DropCorrupted: false, FracturedChancePct: 0, MaxQualityFlaskChancePct: 0,
         RingToUniquePct: 0, AmuletToUniquePct: 0, BeltToUniquePct: 0);
 
+    public bool MinimumMagic { get; init; }
+
     public bool HasTransforms =>
         EquipToGoldPct > 0 || CurrencyToStackedDecks || NoEquipment || NoFlask
         || DropCorrupted || FracturedChancePct > 0 || MaxQualityFlaskChancePct > 0
@@ -50,7 +52,7 @@ public readonly record struct DeepwaterCellRules(
 
     public bool Any =>
         ExpFactor != 1.0 || SulphurFoundPct != 0 || FreeLanterns || MagicExtraMods > 0
-        || RareTrappedInEssence || RareDropSulphur || HasDropHooks;
+        || MinimumMagic || RareTrappedInEssence || RareDropSulphur || HasDropHooks;
 }
 
 /// <summary>Parses Domain 39 (Chart) and Domain 40 (Voyage Border) stats into precomputed per-cell
@@ -61,6 +63,14 @@ public static class DeepwaterChartStats
     public const string StackedDeckId = "Metadata/Items/DivinationCards/DivinationCardDeck";
     const string SulphurItemId = "Metadata/Items/Currency/CurrencyDeepwater";
     const string DeepwaterItemPrefix = "Metadata/Items/Deepwater/";
+
+    sealed record JewelleryUniques(
+        IReadOnlyList<UniqueCatalog.Definition> Source,
+        ItemCatalog Catalog,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
+        (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
+    static volatile JewelleryUniques? _jewelleryUniques;
 
     // Exact 11 currency-orb stats from Domain 40 (Mods WHERE Domain = 40, DeepwaterBorderRareMonster*).
     static readonly (uint Stat, string ItemId)[] RareCurrencyStats =
@@ -88,15 +98,6 @@ public static class DeepwaterChartStats
                 list.Add(t);
         SupportGems = [.. list];
     }
-
-    // Cached droppable uniques per jewellery class for chart_{ring,amulet,belt}_to_unique_*_%_chance.
-    sealed record JewelleryUniques(
-        IReadOnlyList<UniqueCatalog.Definition> Source,
-        ItemCatalog Catalog,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Rings,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Amulets,
-        (UniqueCatalog.Definition Def, int DropLevel)[] Belts);
-    static volatile JewelleryUniques? _jewelleryUniques;
 
     /// <summary>Builds <see cref="DeepwaterCellRules"/> for one cell from its effective stats (cell + global) and,
     /// on a Voyage, its cell-only stats (so stats already applied via <c>MapModsOf</c> on 1×1 Charts are never
@@ -171,7 +172,10 @@ public static class DeepwaterChartStats
             MaxQualityFlaskChancePct: maxQualityFlaskPct,
             RingToUniquePct: ringUniquePct,
             AmuletToUniquePct: amuletUniquePct,
-            BeltToUniquePct: beltUniquePct);
+            BeltToUniquePct: beltUniquePct)
+        {
+            MinimumMagic = effective.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0,
+        };
     }
 
     /// <summary>Builds the per-cell rules array for a planned run (returns null when no cell has any active rule,
@@ -227,6 +231,117 @@ public static class DeepwaterChartStats
     public static void ApplyDropTransforms(
         List<ItemDrops.Drop> drops,
         ItemCatalog catalog,
+        ItemDrops roller,
+        in DeepwaterCellRules rules,
+        int dropLevel,
+        Random rng,
+        bool inMap,
+        DropContext? context)
+    {
+        if (drops.Count == 0 || !rules.HasTransforms) return;
+        bool monsterDrop = context is null || context.Value.Source == DropSourceMask.MonsterKill;
+
+        // 1. No-equipment / no-flask filters first so removed items are not converted or mutated.
+        if (monsterDrop && (rules.NoEquipment || rules.NoFlask))
+        {
+            for (int i = drops.Count - 1; i >= 0; i--)
+            {
+                string cls = drops[i].Type.Class;
+                if ((rules.NoEquipment && ItemDrops.EquipmentClasses.Contains(cls))
+                    || (rules.NoFlask && (IsFlaskClass(cls) || cls == "Tincture")))
+                {
+                    drops.RemoveAt(i);
+                }
+            }
+            if (drops.Count == 0) return;
+        }
+
+        // 2. Equipment → Gold conversion.
+        if (monsterDrop && rules.EquipToGoldPct > 0 && catalog.Find(ItemDrops.GoldId) is { Supported: true } goldType)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class)) continue;
+                if (rules.EquipToGoldPct < 100 && rng.Next(100) >= rules.EquipToGoldPct) continue;
+                drops[i] = global::Game.EquipmentGold(goldType, drops[i], dropLevel, rng);
+            }
+        }
+
+        // 3. Dropped basic currency → Stacked Decks. The stat names dropped currency, not monsters, so it also covers
+        // container/anchor loot; only the three _monsters_ rules above are monster-only.
+        if (rules.CurrencyToStackedDecks && catalog.Find(StackedDeckId) is { Supported: true } deckType)
+        {
+            int maxStack = Math.Max(1, (int)deckType.MaxStack);
+            int count = drops.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var d = drops[i];
+                if (d.Type.Id == StackedDeckId || !roller.IsBasicCurrency(d.Type)) continue;
+                int total = Math.Max(1, (int)d.Item.StackSize);
+                int first = Math.Min(total, maxStack);
+                drops[i] = new ItemDrops.Drop(ItemCatalog.Create(deckType) with { StackSize = (ushort)first }, deckType);
+                for (int left = total - first; left > 0; left -= maxStack)
+                    drops.Add(new ItemDrops.Drop(ItemCatalog.Create(deckType) with { StackSize = (ushort)Math.Min(left, maxStack) }, deckType));
+            }
+        }
+
+        // 4. Ring / Amulet / Belt → Unique jewellery conversion.
+        if (rules.RingToUniquePct > 0 || rules.AmuletToUniquePct > 0 || rules.BeltToUniquePct > 0)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (d.Item.Rarity == ItemRarity.Unique || d.Item.Mirrored || d.Item.Corrupted
+                    || d.Type.Components.Contains("Quest"))
+                    continue;
+                int chance = d.Type.Class switch
+                {
+                    "Ring" => rules.RingToUniquePct,
+                    "Amulet" => rules.AmuletToUniquePct,
+                    "Belt" => rules.BeltToUniquePct,
+                    _ => 0,
+                };
+                if (chance <= 0 || (chance < 100 && rng.Next(100) >= chance)) continue;
+                if (roller.UniqueDrop(dropLevel, rng, type => type.Class == d.Type.Class,
+                    d.Item.ItemLevel > 0 ? d.Item.ItemLevel : dropLevel, inMap, context) is { } uniqueDrop)
+                    drops[i] = uniqueDrop;
+            }
+        }
+
+        // 5. Flasks drop with maximum quality (20%).
+        if (rules.MaxQualityFlaskChancePct > 0)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (!IsFlaskClass(d.Type.Class) || d.Item.Quality >= 20) continue;
+                if (rules.MaxQualityFlaskChancePct < 100 && rng.Next(100) >= rules.MaxQualityFlaskChancePct) continue;
+                drops[i] = d with { Item = d.Item with { Quality = 20 } };
+            }
+        }
+
+        // 6. Fractured equipment drops (Magic or Rare equipment with at least one explicit mod).
+        if (rules.FracturedChancePct > 0)
+        {
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                if (!ItemDrops.EquipmentClasses.Contains(d.Type.Class)) continue;
+                if (rules.FracturedChancePct < 100 && rng.Next(100) >= rules.FracturedChancePct) continue;
+                if (ItemRolls.FractureDropped(d.Item, d.Type, rng) is { } fractured) drops[i] = d with { Item = fractured };
+            }
+        }
+
+        // 7. Items drop corrupted (uses Core/Game's shared CorruptDrops rule).
+        if (rules.DropCorrupted)
+            global::Game.CorruptDrops(drops, rng);
+    }
+
+    /// <summary>Compatibility overload for compiled mods: the pre-3.29.3c signature, with the old UniqueCatalog
+    /// jewellery roll and no drop source/in-map distinction.</summary>
+    public static void ApplyDropTransforms(
+        List<ItemDrops.Drop> drops,
+        ItemCatalog catalog,
         UniqueCatalog? uniques,
         in DeepwaterCellRules rules,
         int monsterLevel,
@@ -243,7 +358,7 @@ public static class DeepwaterChartStats
             {
                 string cls = drops[i].Type.Class;
                 if ((rules.NoEquipment && ItemDrops.EquipmentClasses.Contains(cls))
-                    || (rules.NoFlask && IsFlaskClass(cls)))
+                    || (rules.NoFlask && (IsFlaskClass(cls) || cls == "Tincture")))
                 {
                     drops.RemoveAt(i);
                 }
