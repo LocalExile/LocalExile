@@ -5,12 +5,10 @@ public static partial class Game
     // A debuff that a player gives nearby enemies one stack at a time. Per monster, whoever inflicts it: one shared list capped
     // at the buff's limit (as Withered), one temporary-stat key, one buff whose source is the monster. Each stack has its own
     // end and remembers the player that gave it, so that player leaving takes only his stacks off.
+    // radius: the buff's aura radius from its BuffTemplates row, or Slayer's "nearby enemies" distance when the client names none.
     // perStack: the buff row's stats in their order, each with the amount of one stack.
-    internal sealed class EnemyStacks(string buff, string key, int max, double seconds, params (uint Stat, int Amount)[] perStack)
+    internal sealed class EnemyStacks(string buff, string key, int radius, int max, double seconds, params (uint Stat, int Amount)[] perStack)
     {
-        // Client data names no radius; the code base's "nearby enemies" distance (Slayer's) stands in.
-        const int Radius = Slayer.NearbyRadius;
-
         sealed class State(GameArea area)
         {
             public readonly GameArea Area = area;
@@ -31,10 +29,10 @@ public static partial class Game
         {
             any = true;
             var here = player.Walk.Position(now);
-            foreach (var (id, m) in player.Area.MonstersNear(here, Radius))
+            foreach (var (id, m) in player.Area.MonstersNear(here, radius))
             {
                 if (!m.Hostile || m.Dead || m.Life == 0 || m.WorldHidden || m.Invulnerable
-                    || ArenaHazards.Untargetable(player, m) || Dist(here, m.Walk.Position(now)) > Radius) continue;
+                    || ArenaHazards.Untargetable(player, m) || Dist(here, m.Walk.Position(now)) > radius) continue;
                 var state = monsters.GetValue(m, _ => new(player.Area));
                 var list = state.Stacks;
                 for (int i = list.Count - 1; i >= 0; i--)

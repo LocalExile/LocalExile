@@ -4,7 +4,7 @@ public static partial class Game
     // one Mania stack. BuffDefinitions "maina" (row 1500): base_damage_taken_+%, action_speed_-%, life_recovery_rate_+% and
     // energy_shield_recovery_rate_+%, BuffLimit 15; the per-stack amounts and the 15 s are the passive's ReminderTextMania.
     const uint ManiaStat = Stat.InflictManiaOnNearbyEnemiesEverySecondWhileAffectedByGloriousMadness;
-    internal static readonly EnemyStacks Mania = new("maina", "glorious_madness_mania", max: 15, seconds: 15,
+    internal static readonly EnemyStacks Mania = new("maina", "glorious_madness_mania", radius: Slayer.NearbyRadius, max: 15, seconds: 15,
         (Stat.BaseDamageTakenPlusPct, 4), (Stat.ActionSpeedMinusPct, 2), (Stat.LifeRecoveryRatePlusPct, -10), (Stat.EnergyShieldRecoveryRatePlusPct, -10));
 
     // Per player: only the pulse clock.
