@@ -432,6 +432,7 @@ public static partial class Game
                         if (PlaceLockstepPlayerMove(player, target, gateAt, moveFromClient) is not { } placed) return null;
                         from = placed;
                         moved = true;
+                        player.LockstepActionStartedAt = gateAt;
                         RefreshBlinkOnMove(player);
                         player.Connection.Performance.LockstepMove(player.Connection.ServerFrame, sequence, from, target);
                         return LockstepActionStart(player, from, target, sequence);
@@ -473,7 +474,8 @@ public static partial class Game
         return player.Walk.Order(target.X, target.Y, at);
     }
 
-    static readonly double LockstepHoldLookaheadSeconds = FrameMs / 1000.0 + 0.005;
+    // GGG's player tick starts a held Move every two frames (~66 ms) while walking, whether or not a new 0x192 came.
+    static readonly double LockstepHeldMoveTickSeconds = 2 * FrameMs / 1000.0;
 
     static bool LockstepHeldDirection((int Dx, int Dy) off) => (long)off.Dx * off.Dx + (long)off.Dy * off.Dy >= 4;
 
@@ -494,17 +496,23 @@ public static partial class Game
     /// <summary>
     /// Chooses the lockstep Move target due at <paramref name="frameStart"/>. While held, stops cleanly on the
     /// character's feet (<c>|offset| &lt; 2</c>), extends very close offsets along their exact direction so walks last
-    /// across the 69–99 ms <c>0x0192</c> cadence without 33 ms integer-cell snaps or stutters, projects forward when
-    /// lagged <see cref="LockstepClientCell"/> lands shorter than <c>|offset|</c> or behind <c>here</c>, and extends
-    /// within 1 frame of arrival if <c>0x0192</c> is delayed.
+    /// across the 2-frame player tick without 33 ms integer-cell snaps or stutters, and projects forward when lagged
+    /// <see cref="LockstepClientCell"/> lands shorter than <c>|offset|</c> or behind <c>here</c>. A held walk starts
+    /// its next Move on the 2-frame tick (~66 ms) whether or not a fresh <c>0x0192</c> arrived: updates only move the
+    /// target (and a held walk blocked from stepping is retried every frame).
     /// </summary>
     public static (int X, int Y)? LockstepMoveDue(Player player, double frameStart)
     {
         var here = player.Walk.Position(frameStart);
         bool walking = player.Walk.Moving(frameStart);
+        bool held = player.LockstepHold.Held;
+        double nextHeldTick = player.LockstepActionStartedAt + LockstepHeldMoveTickSeconds;
+        // A fresh 0x192 on a walking held Move waits for the next 2-frame tick instead of echoing a frame after the
+        // last start (retail held Move echo intervals are all ~2 frames, p5 58 ms).
+        if (walking && held && frameStart < nextHeldTick - 1e-6) return null;
         if (player.LockstepHold.Due(walking, here) is { } due)
         {
-            if (player.LockstepHold.Held && player.LockstepHold.Offset is { } off)
+            if (held && player.LockstepHold.Offset is { } off)
             {
                 if (!LockstepHeldDirection(off)) return null;
                 double minDist = CloseHeldMoveMinDist(player);
@@ -520,9 +528,9 @@ public static partial class Game
             }
             return LockstepTakesMove(here, due) ? due : null;
         }
-        if (walking && player.LockstepHold.Held && player.LockstepHold.Offset is { } heldOff
-            && LockstepHeldDirection(heldOff)
-            && player.Walk.ArrivesAt - frameStart <= LockstepHoldLookaheadSeconds)
+        // No fresh 0x192: the player tick still restarts the held walk on its 2-frame tick with the latest cursor
+        // offset (retail sends those continuation echoes too, ~one per 0x192 while walking).
+        if (walking && held && player.LockstepHold.Offset is { } heldOff && LockstepHeldDirection(heldOff))
         {
             var projected = ExtendCloseHeldMove(player, here, heldOff);
             player.LockstepHold.SetTarget(projected);
