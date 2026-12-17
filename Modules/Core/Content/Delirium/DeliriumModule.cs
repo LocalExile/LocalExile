@@ -107,6 +107,7 @@ public sealed partial class DeliriumModule : IModule
     {
         AfflictionRuleset.LoadGameData();
         DeliriumScarabs.Load();
+        DeliriumTouches.Load();
         LoadRewardData();
     }
 
@@ -191,6 +192,7 @@ public sealed partial class DeliriumModule : IModule
             await Start(player); return true;
         });
         GameEvents.PauseChanged.Add(module.Manifest.Id, mirror.OnPauseChanged);
+        GameEvents.HitReceived.Add(module.Manifest.Id, mirror.OnHitReceived);
         GameEvents.Packet(AfflictionRuleset.EndEncounterPacketId).Add(module.Manifest.Id, async (player, _) =>
             await mirror.OnEndRequested(player));
         GameEvents.Drops.Add(module.Manifest.Id, (Action<DropRoll>)(drop =>
