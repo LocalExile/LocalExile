@@ -413,9 +413,11 @@ public sealed class WorldOutput
                 }
                 if (skip)
                 {
-                    filtered ??= new List<OutputRecord>(sourceRecords.Count);
-                    if (filtered.Count == 0)
+                    if (filtered is null)
+                    {
+                        filtered = new(sourceRecords.Count);
                         for (int j = 0; j < i; j++) filtered.Add(sourceRecords[j]);
+                    }
                     continue;
                 }
                 filtered?.Add(record);
