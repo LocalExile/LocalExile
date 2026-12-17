@@ -1784,8 +1784,14 @@ public static class BossKits
                 Count = SkillProjectileCount(stats),
                 SpreadRadians = Math.PI / 6,
             };
-            return attack with { Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
-                Release = MonsterReleaseFor(player, variety, effect, level, iceShot) };
+            return attack with
+            {
+                Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
+                Range = effect == AntalieIceShot ? attack.Range : Math.Max(45, attack.Range),
+                // Keep the mercenary's physical packet intact for the flight's distinct hit and cone conversions.
+                SkillPhysicalToCold = effect == AntalieIceShot ? attack.SkillPhysicalToCold : 0,
+                Release = MonsterReleaseFor(player, variety, effect, level, iceShot),
+            };
         }
         if (variety.Row == 7709 && effect == 1543)
             return attack with { Projectile = null, Range = 50, Ranged = true, StationaryAttack = true };

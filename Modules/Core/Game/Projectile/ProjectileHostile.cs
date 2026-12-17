@@ -113,6 +113,7 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
+        bool sharpshooter = grantedEffect == MercenaryVaalIceShot && m.Variety?.Row == MercenarySharpshooterVariety;
         bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
@@ -552,7 +553,7 @@ public static partial class Game
             System.Diagnostics.Debug.Assert(profile.Pierce == -1);
         }
         DamagePacket? coneDamage = null;
-        if (nativeEffect == AntalieIceShot)
+        if (IsHostileIceShot(nativeEffect))
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
             var ice = GatewayProjectileSkillProfiles.Resolve("IceShot", projectile.Metadata, Own, speed, attack: true, arrows: true);
@@ -974,8 +975,17 @@ public static partial class Game
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
-                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll));
+            () =>
+            {
+                var use = MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
+                    turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll);
+                if (a.Effect is (MercenaryVaalIceShot or MercenaryIceShot) && m.SummonerId is null)
+                {
+                    var aim = ((int)Math.Round(use.Aim.X), (int)Math.Round(use.Aim.Y));
+                    OnMercenaryIceShotRelease(session, id, m, a, projectile, aim);
+                }
+                return use;
+            });
         if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
