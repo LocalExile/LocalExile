@@ -2469,7 +2469,8 @@ public static partial class Game
             double increased = new[] { Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.FireDamagePlusPct, Stat.ElementalDamagePlusPct, Stat.DamageOverTimePlusPct,
                 Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.AreaDamagePlusPct }.Sum(Get);
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
-            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+            bool spellDamageApplies = Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
+            if (spellDamageApplies) increased += DamageStats.SpellIncrease(Get);
             double groundMore = new[] { "damage_+%_final", "fire_damage_+%_final", "elemental_damage_+%_final",
                 "damage_over_time_+%_final", "trap_damage_+%_final", "area_damage_+%_final" }
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
@@ -2478,6 +2479,12 @@ public static partial class Game
             foreach (uint stat in FireGroundMore)
                 groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, stat) / 100d);
             groundMore *= Math.Max(0, 1 + Get(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
+            if (spellDamageApplies)
+            {
+                int SpellStat(uint key) => effect == "FireTrap" && !placed.Mine && key == Stat.RighteousFireSpellDamagePlusPctFinal
+                    ? owner.GetValueOrDefault(key) : Get(key);
+                groundMore *= PlayerHitDamage.SpellDamageMore(SpellStat, DamageTypeHistory.Fire);
+            }
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
