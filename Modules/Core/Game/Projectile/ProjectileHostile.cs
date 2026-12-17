@@ -451,7 +451,7 @@ public static partial class Game
             };
         }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
-        if (secondFormCritical != 0)
+        if (IsMonsterIceSpear(grantedEffect))
             profile = IceSpearForms("IceSpear", profile, SkillStat);
         if (a.Effect is int effect && SkillsFor(player).EffectId(effect) is { } effectId && effectId.Contains("TornadoShot", StringComparison.Ordinal))
             profile = MonsterTornadoShot(profile, (aim - origin).Length,
