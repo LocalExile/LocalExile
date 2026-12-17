@@ -324,9 +324,7 @@ public sealed partial class MercenaryModule
         MonsterIgnites.Settings Bleed,
         MonsterPoisons.Settings Poison,
         IReadOnlyDictionary<uint, int>? WeaponLocal,
-        int WitherChancePct,
-        int CoverInAshChancePct,
-        int CrushChancePct,
+        int AdditionalWitherChance,
         int AdditionalChains,
         int PierceCount,
         bool AlwaysPierce,
@@ -1718,6 +1716,7 @@ public sealed partial class MercenaryModule
                     BleedMorePct = against.BleedMorePct,
                     BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
                     IgniteIncreased = against.IgniteIncreased,
+                    CapturePoisonAgainstVines = true,
                 };
                 int AilmentStat(uint key) => key switch
                 {
@@ -1741,17 +1740,38 @@ public sealed partial class MercenaryModule
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
                 if (attackHit && baseAttack.AlwaysBleedsOnHit) bleed = bleed with { Chance = 100 };
-                if (effect is 1087 or 10845 && attackHit)
+                // Equipment and supports can enable poison on other skills too.
+                var poisonLocal = attackHit ? hand?.LocalStats : null;
+                if (!MonsterPoisons.Prohibited(AilmentStat))
                 {
-                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, poisonLocal,
+                        projectileAttack: attackHit && isProjectile);
                     if (companion is not null && contact.ChaosMore != 0)
                         poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
                     {
                         Seconds = effect == 1087 ? poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds) : poison.Seconds,
                         Chance = ActorScale.Saturate((long)Get(Stat.BaseChanceToPoisonOnHitPct)
-                            + Get(Stat.ChanceToPoisonOnHitWithAttacksPct)),
+                            + (attackHit ? Get(Stat.ChanceToPoisonOnHitWithAttacksPct)
+                                : baseAttack.Secondary ? 0 : Get(Stat.SpellsChanceToPoisonOnHitPct))),
+                        MeleeAttack = attackHit && isMelee,
                     };
+                    if (attackHit && hand is { } armed && poisonLocal is not null)
+                    {
+                        long dagger = (long)AilmentStat(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct)
+                            + (AilmentStat(Stat.PoisonOnCriticalStrikeWithDagger) != 0 ? 100L : 0);
+                        long bow = (long)AilmentStat(Stat.ChanceToPoisonOnCriticalStrikeWithBowPct)
+                            + (AilmentStat(Stat.PoisonOnCriticalStrikeWithBow) != 0 ? 100L : 0);
+                        long criticalChance = armed.ItemClass == "Bow" ? bow
+                            : WeaponTypeDamage.FamilyOf(armed.ItemClass) == "dagger" || WeaponIdentity.AllOneHandMelee(poisonLocal)
+                                ? dagger : 0;
+                        poison = poison with
+                        {
+                            WeaponChance = poisonLocal.GetValueOrDefault(Stat.LocalPoisonOnHit) != 0
+                                ? ActorScale.Saturate(100L + poison.WeaponChance) : poison.WeaponChance,
+                            WeaponCriticalChance = ActorScale.Saturate((long)poison.WeaponCriticalChance + criticalChance),
+                        };
+                    }
                 }
             }
             // Hit-only additions must stay out of the ailment bases above.
@@ -2114,10 +2134,7 @@ public sealed partial class MercenaryModule
             Bleed: bleed,
             Poison: poison,
             WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
-            WitherChancePct: ActorScale.Saturate((long)Get(Stat.WitheredOnHitChancePct)
-                + (unholyMight ? 25 : 0)),
-            CoverInAshChancePct: Get(Stat.CoverInAshOnHitPct),
-            CrushChancePct: Get(Stat.ChanceToCrushOnHitPct),
+            AdditionalWitherChance: unholyMight ? 25 : 0,
             AdditionalChains: Math.Max(0, Get(Stat.NumberOfChains)),
             PierceCount: Math.Max(0, Get(Stat.ProjectileBaseNumberOfTargetsToPierce)),
             AlwaysPierce: Get(Stat.AlwaysPierce) != 0,
@@ -6687,7 +6704,7 @@ public sealed partial class MercenaryModule
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
         int avatarCrit = comp.Avatar.Read(now).Active ? effects[Stat.CriticalStrikeChancePlusPctWhileYouHaveAvatarOfFire] : 0;
-        if (avatarCrit != 0 || supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
+        if (avatarCrit != 0 || offence.AdditionalWitherChance != 0 || supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
             || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
@@ -6699,6 +6716,7 @@ public sealed partial class MercenaryModule
             if (supportStats is not null)
                 foreach (var (k, v) in supportStats)
                     AddStat(k, v);
+            AddStat(Stat.WitheredOnHitChancePct, offence.AdditionalWitherChance);
             AddStat(Stat.BaseChanceToIgnitePct, linkOff.Ignite);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
@@ -6915,26 +6933,9 @@ public sealed partial class MercenaryModule
                     flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance),
                 null, targetId, target, WorldId: comp.EntityId));
 
-            // Apply support/skill on-hit debuffs (Withered, Covered in Ash, Crushed, skill Debuffs)
+            // ScriptedAllyHitLocked has already rolled the shared contact debuffs.
             if (!target.Dead)
             {
-                int unnerve = effects[Stat.ChanceToUnnerveOnHitPct]
-                    + (offence.SkillStats?.GetValueOrDefault(Stat.ChanceToUnnerveOnHitPct) ?? 0)
-                    + (offence.Attack.Spell
-                        ? effects[Stat.ChanceToUnnerveOnHitWithSpellsPct]
-                            + (offence.SkillStats?.GetValueOrDefault(Stat.ChanceToUnnerveOnHitWithSpellsPct) ?? 0)
-                        : 0);
-                if (unnerve > 0 && RandomRolls.Chance(unnerve, 100, rng))
-                {
-                    target.UnnervedUntil = Math.Max(target.UnnervedUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);
-                    target.PresentationChanged?.Invoke();
-                }
-                if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
-                    ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
-                if (offence.CoverInAshChancePct > 0 && rng.Next(100) < offence.CoverInAshChancePct)
-                    target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + 4.0 / target.RecipientDebuffRate);
-                if (offence.CrushChancePct > 0 && rng.Next(100) < offence.CrushChancePct)
-                    target.CrushedUntil = Math.Max(target.CrushedUntil, now + 4.0 / target.RecipientDebuffRate);
                 foreach (var debuff in offence.Attack.Debuffs)
                     if (debuff.Row > 0 && debuff.Seconds > 0)
                         player.Area.Buffs.Set(targetId, global::BuffRows.Spec(debuff.Row, comp.EntityId, debuff.Stats, debuff.Seconds));

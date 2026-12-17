@@ -55,7 +55,7 @@ public static partial class Game
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * more * dotMultiplier * (shot?.Mirage == true ? MirageDamageFactor(own) : 1) * damageFactor
             * Game.SupportedDotMore(DamageType.Fire, Get);
-        if (DamageStats.Prohibited(DamageType.Fire, Get)) dps = 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }
 

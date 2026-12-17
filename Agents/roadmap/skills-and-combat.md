@@ -20,6 +20,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
+  the same enemy. Compare attack and spell poison when the enemy already has stacks.
+
 - Compare a bow clone with and without inherited gloves that hold an Abyss jewel. Check the guardian's
   attribute bonuses when the owner swaps shields with Necromantic Aegis active.
 
