@@ -176,7 +176,8 @@ public static class SkillArtBase
             return own is 1 or 2 ? own : id == "BitingBraidNova" ? 2 : 1;
         }
         if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
-        if (count is null) return proxy ? null : own;
+        // Doryani's Touch has a verified player base but no names list to validate arbitrary authored indices.
+        if (count is null) return proxy ? null : id == "DoryanisTouch" ? 1 : Fallback(skills, effectRow, offset, count);
         if (count == 0) return own < bound ? own : 0;
         if (contributed && !sweep)
         {
