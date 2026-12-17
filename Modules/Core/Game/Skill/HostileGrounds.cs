@@ -52,7 +52,7 @@ public static partial class Game
             for (int i = set.Active.Count - 1; i >= 0; i--)
             {
                 var debuff = set.Active[i];
-                if (debuff.Holder is null || !ReferenceEquals(debuff.Holder, holders.GetValueOrDefault(debuff.Row))) continue;
+                if (debuff.Holder is null || !ReferenceEquals(debuff.Holder, holders.GetValueOrDefault(debuff.Row == 0 ? MercenaryToxicPodBuff : debuff.Row))) continue;
                 ClearPlayerDebuff(player, debuff);
                 set.Active.RemoveAt(i);
             }
@@ -501,6 +501,7 @@ public static partial class Game
     /// holds each kind's buff with the strongest one's stats.</summary>
     static async Task HostileGroundsTick(Player player)
     {
+        await TickHostileVoidSphereHinder(player);
         if (HasMercenaryFlameWallState) await TickMercenaryFlameWalls(player);
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
@@ -676,7 +677,9 @@ public static partial class Game
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.LeavingArea || player.Closed) break;
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
-            else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            // The native vine aura expects a pod actor. These ground patches have no actor to tether to.
+            // Keep the holder and both stats server-side, without sending the actor-bound buff.
+            else await HoldPlayerDebuff(player, holder, row == MercenaryToxicPodBuff ? (ushort)0 : row, ground.Owner, ground.Stats);
             if (row == ShockedGroundBuff)
                 player.ElementalAilments.GroundShockPct = ground is not null && HasPlayerDebuff(player, row)
                     ? (int)Math.Truncate(ground.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)

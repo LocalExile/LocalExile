@@ -5,11 +5,12 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int MercenaryVoidSphereEffect = 11443;
     static bool VoidSphereEffect(string? effect) => effect is "VoidSphere" or "VoidSphereAltX" or "VoidSphereRoyale"
         or GravitySphereTriggeredEffect;
 
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
-        int Radius, int Hinder, int DamageTaken, HinderModifiers Modifiers, double Start, double End, Func<bool> Current)
+        int Radius, int Hinder, int DamageTaken, HinderModifiers Modifiers, double Start, double End, Func<bool> Current, SpawnedMonster? HostileCaster)
     {
         public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0 && Current();
     }
@@ -25,9 +26,49 @@ public static partial class Game
         var at = target.Walk.Position(now);
         double slow = 0;
         foreach (var sphere in spheres.Values)
-            if (sphere.Active(now))
+            if (sphere.HostileCaster is null && sphere.Active(now))
                 slow = Math.Max(slow, sphere.Hinder * (1 - Dist(at, sphere.Centre) / sphere.Radius));
         return (int)Math.Round(slow * Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d));
+    }
+
+    static readonly RuleTable<Player, object> HostileVoidSphereHolders = new();
+
+    static async Task TickHostileVoidSphereHinder(Player player)
+    {
+        var area = player.Area;
+        HostileVoidSphereHolders.TryGetValue(player, out var holder);
+        if (!VoidSpheres.TryGetValue(area, out var spheres) && holder is null) return;
+        uint caster = 0;
+        int slow = 0;
+        if (spheres is not null)
+            await SendWorldBatch(player, [], _ =>
+            {
+                if (!ReferenceEquals(player.Area, area) || player.PlayerLife == 0 || player.Paused || InGracePeriod(player)) return null;
+                double now = AreaTime(player);
+                var at = player.Walk.Position(now);
+                double strongest = 0;
+                foreach (var sphere in spheres.Values)
+                {
+                    if (sphere.HostileCaster is not { } enemy || !enemy.CanFight(player)
+                        || !sphere.Active(now) || !sphere.Current()) continue;
+                    double magnitude = sphere.Hinder * (1 - Dist(at, sphere.Centre) / sphere.Radius);
+                    if (magnitude <= strongest) continue;
+                    strongest = magnitude;
+                    caster = sphere.Caster;
+                }
+                if (strongest > 0 && PlayerStat(player, Stat.YouCannotBeHindered) == 0 && PlayerStat(player, Stat.ImmuneToHinder) == 0)
+                    slow = (int)Math.Clamp(Math.Round(strongest * (1 + PlayerStat(player, Stat.HinderEffectOnSelfPlusPct) / 100d)), 0, 100);
+                return null;
+            });
+        if (!ReferenceEquals(player.Area, area)) return;
+        if (slow > 0)
+            await HoldPlayerDebuff(player, holder ?? HostileVoidSphereHolders.GetValue(player, static _ => new()),
+                HinderedBuffRow, caster, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -slow, [Stat.IsHindered] = 1 });
+        else if (holder is not null)
+        {
+            HostileVoidSphereHolders.Remove(player);
+            await ReleasePlayerDebuff(player, holder);
+        }
     }
 
     // The enchantment follows distance like the slow, but does not require the target to be hindered.
@@ -69,7 +110,7 @@ public static partial class Game
         VoidSphere? consumer = null;
         var at = corpse.Walk.Position(now);
         foreach (var sphere in spheres.Values)
-            if (sphere.Active(now) && Dist(sphere.Centre, at) <= sphere.Radius && sphere.Current()
+            if (sphere.HostileCaster is null && sphere.Active(now) && Dist(sphere.Centre, at) <= sphere.Radius && sphere.Current()
                 && (consumer is null || sphere.Start > consumer.Start || sphere.Start == consumer.Start && sphere.Id < consumer.Id))
                 consumer = sphere;
         if (consumer is null) return false;
@@ -122,8 +163,33 @@ public static partial class Game
                 ReleaseVoidSphere(caster, pattern, centre, current, hit);
         }
 
+        internal void ReleaseMercenaryVoidSphere(uint caster, SpawnedMonster monster, MonsterAttack attack,
+            (int X, int Y) centre, ushort sequence)
+        {
+            var stats = GolemData.Skill(SkillsFor(Player), MercenaryVoidSphereEffect, monster.Level).Stats;
+            int Own(uint key) => stats.GetValueOrDefault(key);
+            int Source(uint key) => monster.Effects[key];
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
+            int milliseconds = Own(Stat.BaseBlackholeTickRateMs);
+            double scale = monster.Effects.AreaScaleFactor > 0 ? monster.Effects.AreaScaleFactor : 1;
+            int radius = (int)Math.Round(SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Own, spell: true) * scale);
+            int hinder = Math.Max(0, -Own(Stat.BlackholeHinderPct));
+            System.Diagnostics.Debug.Assert(duration > 0 && milliseconds > 0 && radius > 0 && hinder > 0);
+            if (duration <= 0 || milliseconds <= 0 || radius <= 0) return;
+            double rate = 1 + ((double)Own(Stat.BlackholePulseFrequencyPlusPct) + Source(Stat.BlackholePulseFrequencyPlusPct)) / 100d;
+            long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, caster, monster) && monster.Hostile;
+            ReleaseVoidSphere(caster, new VoidSpherePattern(duration, interval, radius, hinder, 0, default, false), centre, Current, (at, reach, _) =>
+            {
+                var peers = AreaPlayers(Player).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, caster, monster, attack,
+                    at, reach, sequence, current: Current))));
+            }, monster);
+        }
+
         long ReleaseVoidSphere(uint caster, VoidSpherePattern pattern, (int X, int Y) centre, Func<bool> current,
-            Action<(int X, int Y), int, double> hit)
+            Action<(int X, int Y), int, double> hit, SpawnedMonster? hostileCaster = null)
         {
             var (duration, interval, radius, hinder, damageTaken, modifiers, delayed) = pattern;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
@@ -132,7 +198,7 @@ public static partial class Game
             if (!VoidSpheres.TryGetValue(area, out var spheres)) VoidSpheres.AddOrUpdate(area, spheres = []);
             if (spheres.TryGetValue(caster, out var previous)) previous.Source.RemoveVoidSphere(spheres, previous, retire: false);
             var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, damageTaken, modifiers, ProjectileWorldTime(Player),
-                end / (double)ProjectileRuntime.QuantaPerSecond, current);
+                end / (double)ProjectileRuntime.QuantaPerSecond, current, hostileCaster);
             voidSphereArea = area;
             spheres.Add(caster, sphere);
             Player.TrackProjectileObject(id);
@@ -157,7 +223,9 @@ public static partial class Game
                     Console.WriteLine($"[void-sphere] actor={id:x} caster={caster:x} at={now:F3} centre={centre.X},{centre.Y} pulse={pulses + 1}");
                 // The first pulses draw enemies more strongly. Pull does not stagger or restart an enemy's attack.
                 double pull = pulses++ < 3 ? 4 : 1;
-                foreach (var (targetId, monster) in area.MonstersNear(centre, radius))
+                // shortcut: enemy spheres hinder players without pulling or consuming corpses until those paths are supported.
+                foreach (var (targetId, monster) in hostileCaster is null ? area.MonstersNear(centre, radius)
+                    : Enumerable.Empty<KeyValuePair<uint, SpawnedMonster>>())
                 {
                     if (monster is not { Hostile: true, WorldHidden: false, Dead: false, Life: > 0, OwnerId: null,
                             Scripted: false, StageRunning: false, Asleep: false, Rarity: not MonsterRarity.Unique }
