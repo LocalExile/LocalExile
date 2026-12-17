@@ -19,9 +19,10 @@ loading the game module that answers the uniques' `volatile` flag).
 | `pool` | `id`, `mods` (Mods.dat Ids) |
 | `mod` | `id`, `name` (the affix name: "Virile"), `generation` (Mods.dat GenerationType: 1 prefix, 2 suffix, 3 implicit, 5 corruption, 28/29 Eldritch …), `domain`, `level` (the item level it needs), `families`, `tags`, `unscalable` (Mods.dat IsUnscalable: Volatile Vaal Orb does not scale it), `sources` (the crafting systems that reference it: normal, bench, essence, beastcraft, incursion, veiled, delve, synthesis, elevated, recombinator, enchantment, map, special, legacy …), `legacy` (zero-weight prefix/suffix unreferenced by a 3.29 system), `stats` (`id`, `min`, `max`: the roll range; `scalable`: Stats.dat IsScalable) |
 | `source` | `id`, `name`: an extra crafting-source category whose mods are in the `mod` lines' `sources` lists. The existing base pools keep their own categories. |
-| `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `qualityTypes` (on jewellery and maps: the `quality` ids it can have), `implicits` (mod Ids), `enchanting` (what can enchant it, such as an Instilling Orb on a utility flask: `name` and the `pool` of outcomes; an item has one of them at a time), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch` |
+| `base` | `id` (BaseItemTypes Id), `name`, `class`, `width`, `height`, `dropLevel`, `requirements` (str, dex, int), `sockets` (the most it can have, 0 for none), `quality` (has the Quality component), `qualityTypes` (on jewellery and maps: the `quality` ids it can have), `implicits` (mod Ids), `enchanting` (what can enchant it, below), on a cluster jewel `enchants` and `cluster` (below), and pool ids: `pool` (prefixes and suffixes), `influence` (`shaper` … `warlord`: what each influence adds), `crafted` (the bench's mods for its class), `corrupted`, `eldritch` |
 | `unique` | one line per definition: `name` (what `UniqueCatalog.Find` accepts, including `Name (Variant)` and Forbidden jewel class/Uber variants), `base` (that definition's BaseItemTypes Id), `class`, `itemLevel`, `states` (inherent `corrupted`, `mirrored`, `split`, `synthesised` and influence names), `fractured`, `volatile` (whether a Volatile Vaal Orb accepts the item), `maxQuality` (only when it is not 20), `mods`: `id`, `section`, `values` (a representative roll), `ranges` (`[min, max]` per stat, the unique's own override or the mod's range; a value outside its range prints as that single value), and on an explicit mod with Foulborn counterparts `foulborn`: Foulborn replacement options `id`, `values` (the maximum), `ranges`; a mod drawn at random carries `roll` (index into `rolls`). `rolls` (only when the unique draws modifiers at random): the pools in draw order, each with `section`, `count` (how many options are drawn, without replacement unless `repeats`), `options` (`id`, `values` (the maximum), `ranges`, `weight` when not 1, `label` only for a passive/keystone choice), `distinct` (`family` or `stats`) when drawn entries also avoid sharing one, and `exclude_existing` when options already on the item (fixed mods and earlier pool draws) cannot be drawn again. A pool with `repeats` can draw one option several times, also one an earlier pool drew; an option's `excludes` then lists the mods it cannot be on the item with (its own id: at most once). A pool's options are chosen in proportion to `weight` (a real number: a Forbidden jewel without a class gives each class equal total weight, divided among its notables). A unique with several bases gets a line per base; no two lines share a `name` and `base`. A unique with variants has no unnamed line, only its `Name (Variant)` lines. |
 | `quality` | a quality type of a catalyst or a map chisel: `id` (AlternateQualityTypes Id), `name` (as the item shows it), `item` (the currency); for a jewellery type also what it raises by its percentage: `raises` (implicit, prefix, suffix, enchant; `explicit` for a modifier that is neither prefix nor suffix) of the modifiers with any of `tags` (empty for all) |
+| `passive` | a passive an anointment can allocate: `value` (its PassiveSkillGraphId), `name`, `oils` (the three that give it), `stats` (`id`, `value`) |
 | `desc` | `stats`, `variants`: `when` (one condition per stat), `text`, `handlers` (`[name, stat]`, stat 1-based) |
 | `word` | `list` (1 prefix, 2 suffix), `key` (Words.dat HASH32, what `/item_give` takes), `text` |
 
@@ -35,6 +36,19 @@ Temple, Veiled, Delve, Synthesis, elevated influence, Recombinator, enchantments
 tables that name mod rows), tagged with the source(s) that reference it. Zero-weight prefix/suffix rows no system
 references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still
 applied through the same `mods` list of `/item_give`.
+
+### Enchanting methods
+
+`enchanting` lists what can enchant a base, such as a flask's Instilling Orb, oils, a Tempering Orb or Harvest: `name`,
+the `pool` of outcomes and `max`, how many of them the item can have at once (1 when absent). The enchantments of one
+method replace those of another. The Gateway lists its own methods (`ItemEnchantings`) and each loaded module adds its
+own through `GameEvents.ItemEnchantingQuery`, from the pool its crafting uses. A `unique` line has an `enchanting` of its
+own when it differs from its base's: the Blight uniques take oils, a Cowl two and Stranglegasp four.
+
+With `passives` true the outcomes are the `passive` lines: the first enchantment is the pool's first mod, the second its
+second, with the passive's `value` as the only value. Its game text is "Allocates" and the passive's name.
+
+The client's data gives the Runesmithing enchantments no weight and no weapon class, so every weapon lists all of them.
 
 ### Cluster jewels
 

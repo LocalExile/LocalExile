@@ -73,9 +73,28 @@ public static class ItemCrafter
             return id;
         }
 
+        var passives = new SortedDictionary<ushort, IReadOnlyList<string>>();
+        var enchantingByBase = new Dictionary<string, string>(StringComparer.Ordinal);
+        JsonArray Enchanting(Item item, ItemCatalog.BaseType type)
+        {
+            var list = new JsonArray();
+            foreach (var method in ItemEnchantings.For(items, item, type))
+            {
+                var entry = new JsonObject { ["name"] = method.Name, ["pool"] = Pool(method.Mods) };
+                if (method.Maximum > 1) entry["max"] = method.Maximum;
+                if (method.Passives is { } allocated)
+                {
+                    entry["passives"] = true;
+                    foreach (var (graphId, oils) in allocated) passives.TryAdd(graphId, oils);
+                }
+                list.Add((JsonNode)entry);
+            }
+            return list;
+        }
+
         var crafted = bench.All.Where(r => r.Mod is { Domain: 9 }).ToList();
         var implicitMods = items.Mods.All.Where(m => m.GenerationType is CorruptedImplicit or ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit).ToList();
-        // Stats no mod has but a tool words too: what a cluster jewel's themes grant.
+        // Stats no mod has but a tool words too: what a cluster jewel's themes and the anointed passives grant.
         var themeStats = new List<string>();
         // Bases with the same domain, class and tags have the same pools.
         var byShape = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -120,11 +139,10 @@ public static class ItemCrafter
             };
             foreach (var (key, value) in shared) line[key] = value?.DeepClone();
             if (AlternateQuality.Of(t).Select(k => (JsonNode)k.Id).ToArray() is { Length: > 0 } qualities) line["qualityTypes"] = new JsonArray(qualities);
-            var enchanting = new JsonArray();
-            foreach (string orb in new[] { FlaskEnchantments.Instilling, FlaskEnchantments.Enkindling })
-                if (FlaskEnchantments.Pool(t, items.Mods, orb == FlaskEnchantments.Instilling) is { Count: > 0 } outcomes)
-                    enchanting.Add((JsonNode)new JsonObject { ["name"] = items.Find(orb)?.Name ?? orb, ["pool"] = Pool(outcomes.Select(o => o.Mod)) });
+            var withImplicits = created with { Mods = [.. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, new Random(0)))] };
+            var enchanting = Enchanting(withImplicits, t);
             if (enchanting.Count > 0) line["enchanting"] = enchanting;
+            enchantingByBase[t.Id] = enchanting.ToJsonString();
             if (t.Cluster is { } cluster)
             {
                 foreach (var mod in cluster.Sockets.Values.Prepend(cluster.Passives)) mods.TryAdd(mod.Id, mod);
@@ -275,6 +293,8 @@ public static class ItemCrafter
                         ["mods"] = uniqueMods,
                     };
                     if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    var uniqueEnchanting = Enchanting(template, type);
+                    if (uniqueEnchanting.ToJsonString() != enchantingByBase.GetValueOrDefault(type.Id, "[]")) uniqueLine["enchanting"] = uniqueEnchanting;
                     int maximumQuality = CurrencyEffects.MaximumQualityOf(template, items.Mods);
                     if (maximumQuality != CurrencyEffects.MaximumQuality) uniqueLine["maxQuality"] = maximumQuality;
                     uniqueLines.Add(uniqueLine);
@@ -318,6 +338,25 @@ public static class ItemCrafter
                     (rule.OtherExplicit, "explicit"), (rule.Enchant, "enchant") }.Where(r => r.Item1).Select(r => JsonValue.Create(r.Item2))]);
             }
             yield return quality;
+        }
+        if (passives.Count > 0)
+        {
+            var tree = new PassiveTree(folder);
+            var statNames = new StatCatalog().Names;
+            foreach (var (graphId, oils) in passives)
+            {
+                if (tree.Find(graphId) is not { } node) continue;
+                var granted = node.BaseStats.Where(s => s.Key > 0 && s.Key <= statNames.Count).Select(s => (Id: statNames[(int)s.Key - 1], s.Value)).ToList();
+                themeStats.AddRange(granted.Select(s => s.Id));
+                yield return new JsonObject
+                {
+                    ["type"] = "passive",
+                    ["value"] = graphId,
+                    ["name"] = node.Name,
+                    ["oils"] = new JsonArray([.. oils.Select(o => JsonValue.Create(o))]),
+                    ["stats"] = new JsonArray([.. granted.Select(s => (JsonNode)new JsonObject { ["id"] = s.Id, ["value"] = s.Value })]),
+                };
+            }
         }
         foreach (var b in baseLines) yield return b;
         foreach (var u in uniqueLines) yield return u;

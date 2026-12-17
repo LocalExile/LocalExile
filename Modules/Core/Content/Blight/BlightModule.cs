@@ -19,6 +19,7 @@ public sealed class BlightModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        GameEvents.ItemEnchantingQuery.Add(id, BlightAnointing.Enchantings);
         var encounter = new BlightEncounter();
         module.Lifetime.Own(new Cleanup(() =>
         {

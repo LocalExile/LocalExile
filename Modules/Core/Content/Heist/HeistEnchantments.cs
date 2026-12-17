@@ -29,23 +29,39 @@ static class HeistEnchantments
     internal static Item? Roll(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random rng, bool? multiple = null) =>
         Apply(catalog, type.Class == "Body Armour" ? ArmourAction : WeaponAction, item, type, rng, multiple);
 
+    static bool Takes(ItemCatalog.BaseType type, bool weapon) =>
+        weapon ? type.Components.Contains("Weapon") && type.Class != "Fishing Rod" : type.Class == "Body Armour";
+
+    static IEnumerable<ModCatalog.Mod> Pool(ModCatalog mods, bool weapon)
+    {
+        string prefix = weapon ? "WeaponEnchantmentHeist" : "ArmourEnchantmentHeist";
+        return mods.All.Where(mod => mod.Domain == 1 && mod.GenerationType == 3
+            && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod));
+    }
+
+    /// <summary>What the orb for this item can give, for the item crafter's catalog.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog catalog, Item item)
+    {
+        if (catalog.ByHash(item.TypeHash) is not { Unmodifiable: false } type) yield break;
+        if (Takes(type, weapon: true)) yield return new("Tempering Orb", [.. Pool(catalog.Mods, true)]);
+        if (Takes(type, weapon: false)) yield return new("Tailoring Orb", [.. Pool(catalog.Mods, false)]);
+    }
+
     static Item? Apply(ItemCatalog catalog, string action, Item item, ItemCatalog.BaseType type, Random random, bool? multiple = null)
     {
         var mods = catalog.Mods;
         bool weapon = action == WeaponAction;
         if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || item.Vestigial || type.Unmodifiable) return null;
-        if (weapon ? !type.Components.Contains("Weapon") || type.Class == "Fishing Rod" : type.Class != "Body Armour") return null;
+        if (!Takes(type, weapon)) return null;
         // Refuse items with socketed gems upfront so socket trimming, recolouring or relinking never corrupts them.
         if (item.Sockets.Any(s => s.Gem is not null)) return null;
 
-        string prefix = weapon ? "WeaponEnchantmentHeist" : "ArmourEnchantmentHeist";
         var currentEnchants = new HashSet<ushort>();
         foreach (var existing in item.Mods)
             if (existing.Section == ModSection.Enchant) currentEnchants.Add(existing.Hash);
         var pool = new List<ModCatalog.Mod>();
-        foreach (var mod in mods.All)
-            if (mod.Domain == 1 && mod.GenerationType == 3 && mod.Level <= item.ItemLevel
-                && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod)
+        foreach (var mod in Pool(mods, weapon))
+            if (mod.Level <= item.ItemLevel
                 && (multiple is null || multiple == (mod.Stats.Count > 1))
                 && !currentEnchants.Contains(mod.Hash))
                 pool.Add(mod);

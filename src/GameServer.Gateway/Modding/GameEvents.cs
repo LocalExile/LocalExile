@@ -1485,6 +1485,8 @@ public static class GameEvents
     /// <summary>Whether an item is accepted by the Volatile Vaal Orb (the item crafter catalog's "volatile" flag): a
     /// module decides the rule; the first subscriber answers, and null means no subscriber has an answer.</summary>
     public static readonly GameEvent<Func<ItemCatalog, Item, bool>> ItemVolatileCorruptionAccepted = new();
+    /// <summary>The methods of a module that can enchant an item, for the item crafter's catalog; every subscriber's are listed.</summary>
+    public static readonly GameEvent<Func<ItemCatalog, Item, IEnumerable<ItemEnchanting>>> ItemEnchantingQuery = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -2240,6 +2242,15 @@ public static class GameEvents
                 return accepted;
         }
         return null;
+    }
+
+    /// <summary>Every loaded module's methods that can enchant the item.</summary>
+    public static IReadOnlyList<ItemEnchanting> ResolveItemEnchantings(ItemCatalog catalog, Item item)
+    {
+        var found = new List<ItemEnchanting>();
+        foreach (var subscriber in ItemEnchantingQuery.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(ItemEnchantingQuery), () => found.AddRange(subscriber.Run(catalog, item).ToList()));
+        return found;
     }
 
     public static Task<bool> RunCurrencyUse(CurrencyUseContext context) =>

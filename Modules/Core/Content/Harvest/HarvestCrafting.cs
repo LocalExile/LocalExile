@@ -148,6 +148,18 @@ public sealed class HarvestCrafting
     }
 
     public IReadOnlyList<Recipe> All => _data.All;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, IReadOnlyList<Recipe>> EnchantRecipes = new();
+
+    /// <summary>The station's enchantments for this item, for the item crafter's catalog.</summary>
+    public static IEnumerable<ItemEnchanting> Enchantings(ItemCatalog catalog, Item item)
+    {
+        if (catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type) yield break;
+        var recipes = EnchantRecipes.GetValue(catalog, c =>
+            [.. new HarvestCrafting(c, new ItemRolls(c)).All.Where(r => r.Operation == Operation.AddEnchant && r.InMode(hardMode: false))]);
+        yield return new("Harvest", [.. recipes.Where(r => r.AllowedClasses.Contains(type.Class))
+            .Select(r => catalog.Mods.ById(r.EnchantModId!)).OfType<ModCatalog.Mod>()]);
+    }
+
     public Recipe? ByHash(ushort hash) => _data.ByHash.GetValueOrDefault(hash);
 
     /// <summary>Computes the effective lifeforce/Sacred/Rancour cost for applying <paramref name="recipe"/> to
