@@ -243,7 +243,9 @@ public sealed record BreachAtlas
         int playerBonus = CharacterPlayerStats(player).GetValueOrDefault(Stat.BrequelResourceGainedPlusPct);
         int spawnerBonus = brokenSpawners * HivebloodAndWombgiftPerBrokenSpawnerPct;
         int totalPct = HivebloodQuantityPct + playerBonus + spawnerBonus + (enragedBonus ? 30 : 0);
-        return Math.Max(1, (int)Math.Round(baseAmount * Math.Max(0.25, 1.0 + totalPct / 100.0)));
+        var (areaQuantity, _) = global::Game.AreaQuantityRarityPct(global::Game.MapModsOf(player), player.Instance);
+        double areaFactor = Math.Max(0.0, 100.0 + areaQuantity) / 100.0;
+        return Math.Max(1, (int)Math.Round(baseAmount * Math.Max(0.25, 1.0 + totalPct / 100.0) * areaFactor));
     }
 
     /// <summary>Multiplier applied to Wombgift drop chances from Atlas quantity + Adaptive Reaction + fortress chest bonus.</summary>
