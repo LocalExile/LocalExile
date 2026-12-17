@@ -174,6 +174,37 @@ public static partial class Game
             }
             return;
         }
+        string? effect = SkillsFor(player).EffectId(totem.Effect);
+        if (effect == "VolcanicFissure")
+        {
+            ReleaseEarthbreakerFissure(player, session, totem, skill, aim, radius, now, sequence, Current);
+            return;
+        }
+        if (IsConsecratedPath(effect))
+        {
+            double attackMore = 1;
+            if (effect == "ConsecratedPathAltX")
+            {
+                int charges = EffectiveEnduranceCharges(player);
+                int areaPerCharge = skill.Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
+                int damagePerCharge = skill.Stats.GetValueOrDefault(Stat.ActiveSkillAttackDamagePlusPctFinalPerEnduranceCharge);
+                radius = (int)Math.Round(radius * SkillArea.RadiusMultiplier(ActorScale.Saturate((long)areaPerCharge * charges)));
+                attackMore = Math.Max(0, 1 + damagePerCharge * (double)charges / 100);
+            }
+            const uint travel = Stat.HolyPathTeleportRangePlusPct;
+            int increased = ActorScale.Saturate((long)skill.Stats.GetValueOrDefault(travel)
+                + CharacterPlayerStats(player).GetValueOrDefault(travel));
+            var path = PlanConsecratedPath(player, origin, aim, targetId, radius, increased, now, totem.BodySize);
+            if (path.Landing != origin)
+            {
+                totem.Relocate(path.Landing);
+                player.SetObjectBlocker(totem.Id, path.Landing.X, path.Landing.Y, totem.BodySize, true, null, blocksPlayer: false);
+                session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, path.Landing.X, path.Landing.Y));
+            }
+            CreateConsecratedPathGroundLocked(player, path.Impact, skill.Stats, now);
+            TotemNovaLocked(player, session, totem, path.Impact, radius, sequence, damageMore: attackMore, ailmentDamageMore: 1);
+            return;
+        }
         double targetRange = TotemTargetRange(player, totem.SkillId);
         bool earthquake = skill.Stats.GetValueOrDefault(Stat.IsPlayerEarthquake) != 0;
         var centre = earthquake || Dist(origin, aim) > targetRange ? origin : aim;
