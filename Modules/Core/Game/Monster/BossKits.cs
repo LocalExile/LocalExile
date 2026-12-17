@@ -2729,6 +2729,7 @@ public static class BossKits
             DualWielding = HasOffHandWeapon(variety),
             CorruptedBlood = CorruptedBloodFor(Raw),
             HitDebuffs = MonsterSkillHitDebuffs(Raw),
+            UnnerveOnHitPct = Raw(Stat.ChanceToUnnerveOnHitPct),
             PoisonChance = (int)Math.Clamp((long)Raw(Stat.BaseChanceToPoisonOnHitPct)
                 + Raw(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct), 0, 100),
             PoisonSeconds = Raw(Stat.PoisonDurationIsSkillDuration) != 0

@@ -1116,6 +1116,7 @@ public static partial class Game
                 : [],
             Effect = effect >= 0 ? effect : null,
             HitDebuffs = nativeStats is null ? [] : MonsterSkillHitDebuffs(NativeMonsterStatReader(nativeStats)),
+            UnnerveOnHitPct = NativeMonsterStat(nativeStats, Stat.ChanceToUnnerveOnHitPct),
             CooldownSeconds = cooldownSeconds,
             Scripted = kingActor || brine || atlas,
             StationaryAttack = wheelDefault,
@@ -5776,6 +5777,8 @@ public static partial class Game
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
             + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now));
+        if ((attackHit && StatOf(Stat.IsIntimidated) != 0) || (spellHit && StatOf(Stat.IsUnnerved) != 0))
+            sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + 10);
         if (spellHit && StatOf(Stat.SpellDamageTakenPlusPctFromBlindedEnemies) is int blindedSpell and not 0
             && Blinded(player, id, now))
             sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + blindedSpell);
@@ -6439,6 +6442,9 @@ public static partial class Game
         }, 8);
 
     // shortcut: use the shared on-hit debuff duration until the altar-specific Frost duration is verified.
+    static readonly MonsterDebuffSpec MonsterHitUnnerve = new(UnnervedBuffRow,
+        new Dictionary<uint, int> { [Stat.IsUnnerved] = 1 }, HitDebuffSeconds);
+
     static readonly MonsterDebuffSpec MonsterHitCoveredInFrost = new(CoveredInFrostBuffRow, new Dictionary<uint, int>
     {
         [Stat.CoveredInFrostCriticalStrikeChancePlusPctFinal] = CoveredInFrostCriticalPct,
