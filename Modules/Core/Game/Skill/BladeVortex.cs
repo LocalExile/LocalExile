@@ -15,6 +15,9 @@ public static partial class Game
     static bool IsBladeVortex(string? effect) => effect is
         "BladeVortex" or "BladeVortexAltX" or "BladeVortexAltY" or "BladeVortexRoyale" or "NewNewBladeVortex";
 
+    internal const int MercenaryBladeVortexEffect = 5324;
+    internal const int MercenaryBladeVortexBaseRadius = 14;
+
     public sealed partial class ProjectileSession
     {
         sealed class BladeVortexRun(ushort skill, SupportedGem source)
@@ -111,6 +114,38 @@ public static partial class Game
                         if (hit) Enqueue(() => PublishMinionOutcomes(Player));
                     }, actorEffect: ability.Effect);
             });
+        }
+
+        internal void ReleaseMercenaryBladeVortex(uint actor, SpawnedMonster monster, MonsterAttack attack)
+        {
+            var catalog = SkillsFor(Player);
+            var stats = GolemData.Skill(catalog, MercenaryBladeVortexEffect, monster.Level).Stats;
+            int Get(uint key) => stats.GetValueOrDefault(key);
+            int cap = Get(Stat.MaximumNumberOfSpinningBlades);
+            double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => monster.Effects[key], Get);
+            ushort row = BuffRows.Find("new_new_blade_vortex");
+            if (cap <= 0 || duration <= 0 || row == 0 || attack.AreaRadius <= 0) return;
+
+            int interval = Get(Stat.BaseBladeVortexHitRateMs);
+            var pattern = new BladeVortexPattern(cap, ProjectileRuntime.Time(duration), (int)attack.AreaRadius,
+                Get(Stat.BladeVortexHitRatePlusPctPerBlade), Get(Stat.BladeVortexDamagePlusPctPerBladeFinal), 0,
+                0, interval > 0 ? interval : 600, 0, row);
+            var source = new SupportedGem(MercenaryBladeVortexEffect, monster.Level, 0, [], stats, Granted: true);
+            var area = Player.Area;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, actor, monster)
+                && monster.Hostile;
+            System.Diagnostics.Debug.Assert(attack.CorruptedBlood is not null);
+
+            ReleaseBladeVortex(actor, attack.SkillId, catalog.ArtVariation(MercenaryBladeVortexEffect), source,
+                pattern, 1, Current, (radius, scale, _, _) =>
+                {
+                    var at = monster.Walk.Position(ProjectileWorldTime(Player));
+                    ushort sequence = monster.NextSequence();
+                    var pulse = attack with { Damage = attack.Damage.Scale(scale) };
+                    var peers = AreaPlayers(Player).ToArray();
+                    Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, actor, monster,
+                        pulse, at, radius * monster.Effects.AreaScaleFactor, sequence, current: Current))));
+                }, actorEffect: MercenaryBladeVortexEffect);
         }
 
         long ReleaseBladeVortex(uint actor, ushort skill, int artVariation, SupportedGem source, BladeVortexPattern pattern,
