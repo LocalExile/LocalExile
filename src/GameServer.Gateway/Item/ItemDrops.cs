@@ -1394,7 +1394,7 @@ public sealed class ItemDrops
         var drops = new List<Drop>(rareCount + currencyCount);
         for (int i = 0; i < rareCount; i++)
         {
-            if (PickEquipmentBase(state, level, inMap: false, rng, in ctx) is not { } eqType) continue;
+            if (PickEquipmentBase(state, level, inMap: false, rng, in ctx, out _) is not { } eqType) continue;
             var (sockets, links) = catalog.DropSockets(eqType, itemLevel, rng);
             byte quality = RollNaturalQuality(eqType, rng);
             var item = ItemCatalog.Create(eqType, sockets, links, random: rng) with
@@ -2318,6 +2318,7 @@ public sealed class ItemDrops
         if (totalWeight <= 0) return null;
         double kind = rng.NextDouble() * totalWeight;
         ItemCatalog.BaseType? type = null;
+        IReadOnlyList<ItemCatalog.BaseType>? equipmentBases = null;
         if (kind < currencyWeight)
         {
             double keep = dropPenalty * noRarityShare;
@@ -2335,7 +2336,7 @@ public sealed class ItemDrops
         }
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight)
         {
-            type = PickEquipmentBase(state, level, inMap, rng, in context);
+            type = PickEquipmentBase(state, level, inMap, rng, in context, out equipmentBases);
             if (equipmentLevelBonus != 0) itemLevel = (int)Math.Clamp((long)itemLevel + equipmentLevelBonus, 1, 100);
         }
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight + generalWeight && generalWeighted is { Count: > 0 })
@@ -2351,7 +2352,7 @@ public sealed class ItemDrops
                 : null;
         }
         return type is null ? null : Rolled(state, type, level, itemLevel, chances, rng, in context, inMap: inMap,
-            useCategoryUniquePool: true, acceptsUniqueBase: acceptsUniqueBase, mods: mods);
+            useCategoryUniquePool: true, acceptsUniqueBase: acceptsUniqueBase, mods: mods, equipmentBases: equipmentBases);
     }
 
     IReadOnlyList<ResolvedOverlayEntry> MatchingWeightedOverlays(IReadOnlyList<ResolvedOverlayEntry> overlays, int level, in DropContext context)
@@ -2637,8 +2638,10 @@ public sealed class ItemDrops
         return PickUniformWithOverlays(pools.Tinctures, tinctureCount, tinctureOverlays, tinctureOvWeight, level, rng, wantUtility: null);
     }
 
-    ItemCatalog.BaseType? PickEquipmentBase(PoolState state, int level, bool inMap, Random rng, in DropContext context)
+    ItemCatalog.BaseType? PickEquipmentBase(PoolState state, int level, bool inMap, Random rng, in DropContext context,
+        out IReadOnlyList<ItemCatalog.BaseType>? equipmentBases)
     {
+        equipmentBases = null;
         var pools = state.Pools;
         var slots = Slots.Where(s => pools.Equipment.GetValueOrDefault(s.Class)?.Any(t => t.Type.DropLevel <= level && (inMap || !t.Atlas)) == true).ToList();
         var overlays = MatchingOverlays(state.EquipmentOverlays, level, in context);
@@ -2670,8 +2673,8 @@ public sealed class ItemDrops
             }
         }
         if (Pick(slots, rng) is not { } slot) return null;
-        var bases = pools.Equipment[slot].Where(t => t.Type.DropLevel <= level && (inMap || !t.Atlas)).Select(t => t.Type).ToList();
-        return bases.Count > 0 ? PickLevelWeighted(bases, level, rng) : null;
+        equipmentBases = pools.Equipment[slot].Where(t => t.Type.DropLevel <= level && (inMap || !t.Atlas)).Select(t => t.Type).ToList();
+        return equipmentBases.Count > 0 ? PickLevelWeighted(equipmentBases, level, rng) : null;
     }
 
     // Level-weighted base tiering: strongly favours bases within ~16 levels of the highest available tier and
@@ -2771,7 +2774,7 @@ public sealed class ItemDrops
         var chances = KillChances(rarity, increasedRarity, rarityMultiplier) with { Magic = 1 };
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity);
         return Rolled(state, type, monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, in ctx,
-            inMap: inMap, useCategoryUniquePool: true, acceptsUniqueBase: candidate => candidate.Class == itemClass);
+            inMap: inMap, useCategoryUniquePool: true, acceptsUniqueBase: candidate => candidate.Class == itemClass, equipmentBases: bases);
     }
 
     static bool RollsRarity(ItemCatalog.BaseType type) => EquipmentClasses.Contains(type.Class) || type.Class is "Jewel" or "AbyssJewel";
@@ -2794,25 +2797,32 @@ public sealed class ItemDrops
 
     Drop? Rolled(PoolState state, ItemCatalog.BaseType type, int level, int itemLevel, Chances chances, Random rng,
         in DropContext context, bool inMap = false, bool useCategoryUniquePool = false,
-        Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null)
+        Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null,
+        IReadOnlyList<ItemCatalog.BaseType>? equipmentBases = null)
     {
         if (context.AdjustItemLevel is { } adjust && catalog.Gem(type) is null && !type.Stackable)
             itemLevel = Math.Clamp(adjust(itemLevel, rng), 1, 100);
-        var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
-        byte quality = RollNaturalQuality(type, rng);
-        if (mods is not null && quality < 20)
+        Item CreateBase(ItemCatalog.BaseType type)
         {
-            if (IsFlask(type) && mods.Get(Stat.MapFlasksDropWithMaxQualityChancePct) is int fPct and > 0 && rng.Next(100) < fPct)
-                quality = 20;
-            else if (type.Components.Contains("Weapon") && mods.Get(Stat.MapWeaponsDrop20PctQualityPctChance) is int wPct and > 0 && rng.Next(100) < wPct)
-                quality = 20;
+            var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
+            byte quality = RollNaturalQuality(type, rng);
+            if (mods is not null && quality < 20)
+            {
+                if (IsFlask(type) && mods.Get(Stat.MapFlasksDropWithMaxQualityChancePct) is int fPct and > 0 && rng.Next(100) < fPct)
+                    quality = 20;
+                else if (type.Components.Contains("Weapon") && mods.Get(Stat.MapWeaponsDrop20PctQualityPctChance) is int wPct and > 0 && rng.Next(100) < wPct)
+                    quality = 20;
+            }
+            return ItemCatalog.Create(type, sockets, links, random: rng) with
+            {
+                // A dropped gem is unlevelled, like a vendor's: its level comes from its experience (ItemCatalog.GemLevel).
+                ItemLevel = catalog.Gem(type) is not null ? (byte)1 : (byte)Math.Clamp(itemLevel, 1, 100),
+                Quality = quality,
+            };
         }
-        var item = ItemCatalog.Create(type, sockets, links, random: rng) with
-        {
-            // A dropped gem is unlevelled, like a vendor's: its level comes from its experience (ItemCatalog.GemLevel).
-            ItemLevel = catalog.Gem(type) is not null ? (byte)1 : (byte)Math.Clamp(itemLevel, 1, 100),
-            Quality = quality,
-        };
+
+        var item = CreateBase(type);
+        byte quality = item.Quality;
         if (rolls is not null && RollsRarity(type))
         {
             // Magic, rare and unique items drop unidentified (a Scroll of Wisdom identifies them, C→S 0x71).
