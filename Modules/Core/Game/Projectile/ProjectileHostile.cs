@@ -145,7 +145,13 @@ public static partial class Game
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : IsMercenaryBarrage(grantedEffect) ? projectile.Count : MonsterVolleyCount(m, projectile.Count, skill);
+        bool mercenaryMagma = grantedEffect == 5101 && SkillStat(Stat.DisplayProjectilesChainWhenImpactingGround) != 0;
+        if (mercenaryMagma)
+            count = (int)Math.Clamp((long)Math.Max(1, SkillStat(Stat.BaseNumberOfProjectiles))
+                + SkillStat(Stat.NumberOfAdditionalProjectiles) + effects.AdditionalProjectiles
+                - m.Mods.Effects.AdditionalProjectiles, 1, 256);
+        projectile = projectile with { Count = count };
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -515,7 +521,19 @@ public static partial class Game
                 },
             };
         }
-        if (IsOrdinaryRollingMagma(m.Variety, nativeEffect))
+        if (mercenaryMagma && profile.Lobbed)
+        {
+            double radius = SkillArea.Radius(SkillArea.BaseRadius("RollingMagma", SkillStat),
+                SkillStat, spell: true) * effects.AreaScaleFactor;
+            profile = profile with
+            {
+                GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32),
+                GroundBounceDistance = GatewayProjectileSkillProfiles.RollingMagmaBounceCells,
+                EndArea = new("rolling-magma", radius, Scope: ProjectileHitScope.Emission),
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+            };
+        }
+        else if (IsOrdinaryRollingMagma(m.Variety, nativeEffect))
             profile = profile with
             {
                 GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32),
