@@ -414,7 +414,7 @@ public static partial class Game
         if (OffhandWeaponFor(player) is not null) bonus += Val(Stat.MeleeRangePlusWhileDualWielding);
         else if (ActiveOffHand(player)?.Type?.Class == "Shield") bonus += Val(Stat.MeleeRangePlusWhileWieldingShield);
         if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0
-            && HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius))
+            && SkillDynamic.RecordBool(SkillDynamicKey.NearbyEnemies, HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius)))
             bonus += nearbyBonus;
         return Math.Max(1, weapon.Range + bonus);
     }

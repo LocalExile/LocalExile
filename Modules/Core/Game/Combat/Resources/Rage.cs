@@ -301,6 +301,8 @@ public static partial class Game
         public int QuantityRevision { get; init; }
         public int WorldRevision { get; init; }
         public long CatalogRevision { get; init; }
+        public int EffectRulesRevision { get; init; }
+        internal SkillDynamicSnapshot Dynamic { get; init; } = SkillDynamicSnapshot.Empty;
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats)
         {
@@ -319,11 +321,11 @@ public static partial class Game
                 Descendancy = SortedNodes(character.DescendancyNodes), ClusterPassives = SortedNodes(character.ClusterPassives),
                 AscendancySelection = character.MainAscendancy.Selection, DescendancyRow = character.DescendancyRow,
                 TattooRevision = character.TattooRevision,
-                Inactive = inactive is null ? null : new HashSet<uint>(inactive),
+                Inactive = inactive is { Count: > 0 } ? new HashSet<uint>(inactive) : null,
                 RequirementExemptionsRevision = GameEvents.RequirementExemptions.Revision,
                 GrantedPassivesRevision = GameEvents.GrantedPassives.Revision,
                 QuantityRevision = Quantities.Version, WorldRevision = GameData.Current.Revision,
-                CatalogRevision = ItemsFor(player).Revision,
+                CatalogRevision = ItemsFor(player).Revision, EffectRulesRevision = EffectRules.Revision,
             };
         }
 
@@ -366,14 +368,14 @@ public static partial class Game
                 || RequirementExemptionsRevision != GameEvents.RequirementExemptions.Revision
                 || GrantedPassivesRevision != GameEvents.GrantedPassives.Revision
                 || QuantityRevision != Quantities.Version || WorldRevision != GameData.Current.Revision
-                || CatalogRevision != ItemsFor(player).Revision
+                || CatalogRevision != ItemsFor(player).Revision || EffectRulesRevision != EffectRules.Revision
                 || DescendancyRow != character.DescendancyRow || TattooRevision != character.TattooRevision
                 || !Equals(AscendancySelection, character.MainAscendancy.Selection)
                 || !SameNodes(Passives, character.Passives) || !SameNodes(Ascendancy, character.MainAscendancy.Allocated)
                 || !SameNodeSet(Descendancy, character.DescendancyNodes)
                 || !SameNodeSet(ClusterPassives, character.ClusterPassives)) return false;
             var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-            if (Inactive is null ? inactive is not null : inactive is null || !Inactive.SetEquals(inactive)) return false;
+            if (Inactive is null ? inactive is { Count: > 0 } : inactive is null || !Inactive.SetEquals(inactive)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot();
             if (equipment.Count != Equipment.Length) return false;
             for (int i = 0; i < equipment.Count; i++)
@@ -386,7 +388,7 @@ public static partial class Game
         }
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats) =>
-            StatsMatch(stats) && MatchesNonStat(player, stats);
+            StatsMatch(stats) && MatchesNonStat(player, stats) && Dynamic.Matches(player);
     }
 
     // Gem XP rewrites an equipped host on every kill. XP within the same gem level changes neither its requirements
@@ -431,6 +433,9 @@ public static partial class Game
             if (!CurrentGameWork) return Task.CompletedTask;
             var inputs = SkillSnapshotInputs.Capture(player, stats);
             var skills = PlayerSkills(player);
+            if (PlayerSkillsStates.TryGetValue(player, out var skillState)
+                && ReferenceEquals(player.PlayerSkillsCache, skillState.Container))
+                inputs = inputs with { Dynamic = skillState.Inputs.Dynamic };
             // A change during the build cannot be cached under the earlier inputs.
             if (inputs.Matches(player, new Dictionary<uint, int>(CharacterPlayerStats(player)))) prepared = new(next, skills, inputs);
         }

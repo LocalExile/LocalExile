@@ -153,12 +153,48 @@ public static partial class Game
     public static int StandardChargeCount(Player player, ChargeType type)
     {
         var session = ChargesOf(player);
+        int count = StandardChargeCountValue(session, type);
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, count));
+        return count;
+    }
+
+    static int StandardChargeCountValue(ChargeSession session, ChargeType type)
+    {
         var limits = session.Limits(type);
         // The two stats read directly: a method group here made a delegate on every call (twice per hit per target).
         if (limits.Maximum >= 0 && (session.ObservedStat(ChargeScaling.CountAsMaximumStat(type)) != 0
             || session.ObservedStat(ChargeScaling.AllCountAsMaximum) != 0))
             return limits.Maximum;
         return session.Converted(type) ? 0 : session.Effective(type);
+    }
+
+    static SkillDynamicKey ChargeDynamicKey(ChargeType type) => type switch
+    {
+        ChargeType.Endurance => SkillDynamicKey.ChargeEndurance,
+        ChargeType.Frenzy => SkillDynamicKey.ChargeFrenzy,
+        _ => SkillDynamicKey.ChargePower,
+    };
+
+    static long ChargeDynamicValue(ChargeSession session, ChargeType type, int standard) =>
+        ((long)session.State.Held(type) & 0x1FFFFFL)
+        | (((long)session.Effective(type) & 0x1FFFFFL) << 21)
+        | (((long)standard & 0x1FFFFFL) << 42);
+
+    internal static long ChargeSnapshotValue(Player player, ChargeType type)
+    {
+        var session = ChargesOf(player);
+        return ChargeDynamicValue(session, type, StandardChargeCountValue(session, type));
+    }
+
+    // Effective charge count for a skill calculation that reads it directly rather than through the standard count.
+    internal static int EffectiveChargeCount(Player player, ChargeType type)
+    {
+        var session = ChargesOf(player);
+        int count = session.Effective(type);
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, StandardChargeCountValue(session, type)));
+        return count;
     }
 
     // Expands per-charge stats residing on a skill/support gem (such as Ice Bite's cold damage and quality per Frenzy Charge),
@@ -170,6 +206,9 @@ public static partial class Game
         using var leagueScope = new GameEvents.ItemLeagueScope(player);
         if (!ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
         var session = ChargesOf(player);
+        if (SkillDynamic.Tracker is not null)
+            foreach (var type in Charges.Types)
+                SkillDynamic.Record(ChargeDynamicKey(type), ChargeDynamicValue(session, type, StandardChargeCountValue(session, type)));
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
         int MaxOf(ChargeType type) => ChargeMaxima.Of(type, PlayerStat);
         int HeldOf(ChargeType type) =>

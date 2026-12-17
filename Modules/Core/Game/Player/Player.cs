@@ -691,11 +691,14 @@ public static partial class Game
             petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
                 || NoManaCostFor(player, Read(Stat.NoManaCost))
             || CriticalOnLowLife(player, playerStats)
-                ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
+                ? 0 : PetrifiedBloodLifeCost(player, lifeBasis);
         }
         if (nativeLife > 0 && BloodCharges.Uses(Own))
+        {
+            int bloodCharges = SkillDynamic.RecordInt(SkillDynamicKey.BloodCharges, player.BloodCharges);
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
-                * BloodCharges.More(Own(BloodCharges.CostPerCharge), player.BloodCharges)));
+                * BloodCharges.More(Own(BloodCharges.CostPerCharge), bloodCharges)));
+        }
         if (focusedPercent != 100)
             nativeLife = ActorScale.Saturate((long)nativeLife * focusedPercent / 100);
         life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);

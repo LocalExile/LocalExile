@@ -218,6 +218,7 @@ public static partial class Game
             || Supports.Of(skillEffect)?.Types.Contains(7) != true) return;
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
+        SkillDynamic.Record(SkillDynamicKey.BloodAndSand, BloodAndSandToken(player));
         if (owner is null) return;
         var source = SupportedSkill(player, owner.SkillId);
         if (skillEffect == source.Effect) return;

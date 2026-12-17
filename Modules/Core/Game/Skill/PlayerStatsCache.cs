@@ -21,13 +21,22 @@ public static partial class Game
             : FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
                 ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
-    // The last Sources step is usable between rules while its inventory is current. A weapon swap can change it mid-frame.
+    // The last Sources step is usable between rules while its inventory is current and the Sources rule itself is not
+    // waiting for the next step. Other rules' pending marks (combat state read only by later steps) do not invalidate it.
     static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
     {
         if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
-            || frame.Graph is not { } graph || graph.MarksPending
-            || frame.Outputs.Sources is not { } sources
-            || frame.Outputs.SourcesRevision != PlayerSourceInputRevision(player)) return null;
+            || frame.Graph is not { } graph || graph.RulePending((int)PlayerStatStep.Sources)
+            || frame.Outputs.Sources is not { } sources) return null;
+        if (frame.Outputs.SourcesTattooRevision != player.Character.TattooRevision) return null;
+        long clock = SourceRevisionClock.Value;
+        if (Volatile.Read(ref frame.Outputs.SourcesRevisionClock) != clock)
+        {
+            long revision = PlayerSourceInputRevision(player);
+            if (revision != frame.Outputs.SourcesRevision) return null;
+            if (SourceRevisionClock.Value == clock) Volatile.Write(ref frame.Outputs.SourcesRevisionClock, clock);
+            else if (PlayerSourceInputRevision(player) != frame.Outputs.SourcesRevision) return null;
+        }
         var items = ItemsOfUnread(player);
         return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
     }
@@ -488,8 +497,9 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged
-            || frame.SkillsDirty || frame.Publish == PlayerStatChange.Build)
+        bool skillsFollow;
+        lock (frame) skillsFollow = frame.SkillsDirty || frame.Publish == PlayerStatChange.Build;
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsFollow)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);

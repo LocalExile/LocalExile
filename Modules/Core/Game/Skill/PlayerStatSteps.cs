@@ -75,6 +75,8 @@ public static partial class Game
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
         public IReadOnlyDictionary<uint, int>? Sources;
         internal long SourcesRevision;
+        internal long SourcesRevisionClock = -1;
+        internal int SourcesTattooRevision = -1;
     }
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
@@ -94,7 +96,10 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
+            long sourceClock = SourceRevisionClock.Value;
             outputs.SourcesRevision = PlayerSourceInputRevision(player);
+            outputs.SourcesRevisionClock = sourceClock;
+            outputs.SourcesTattooRevision = player.Character.TattooRevision;
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)

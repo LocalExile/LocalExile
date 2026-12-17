@@ -341,6 +341,20 @@ public sealed class RecentEvents
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
 
+    /// <summary>A fingerprint of the effects whose Elemental Overload window is open at <paramref name="now"/>: a
+    /// change of the open window set (not a mere refresh of the same window) changes it, for skill-record caches.</summary>
+    public long ActiveSkillCritFingerprint(double now)
+    {
+        lock (gate)
+        {
+            long hash = 0;
+            foreach (var (effect, at) in skillCrit)
+                if (Recent(at, now, EightSecondWindow))
+                    hash ^= (long)(StringComparer.Ordinal.GetHashCode(effect) & 0xffffffffL) << 1 | 1L;
+            return hash;
+        }
+    }
+
     double Window(string key) => windows.Count == 0 ? WindowSeconds : windows.GetValueOrDefault(key, WindowSeconds);
     // Checking both equivalent forms keeps exact deadlines stable whether the caller spelled them as at + window or
     // now - window, without a tolerance that would keep a just-expired count or cache input alive.

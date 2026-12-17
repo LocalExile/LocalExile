@@ -103,7 +103,11 @@ public static partial class Game
     {
         if (!melee) return 0;
         int more = SecondSightModifier(stats);
-        return more != 0 && PlayerBlindValue(player, stats).Less > 0 ? more : 0;
+        if (more == 0) return 0;
+        bool blind = PlayerBlindValue(player, stats).Less > 0;
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(SkillDynamicKey.PlayerBlind, PlayerBlindDynamicValue(player) ? 1 : 0);
+        return blind ? more : 0;
     }
 
     static int SecondSightModifier(IReadOnlyDictionary<uint, int> stats)
@@ -124,6 +128,10 @@ public static partial class Game
 
     static int EffectiveBlindPenalty(int less, IReadOnlyDictionary<uint, int>? stats) =>
         less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : less;
+
+    // Snapshot value for SkillDynamicKey.PlayerBlind: the raw blind state plus self-blind sources, with the player's
+    // current sources when available.
+    static bool PlayerBlindDynamicValue(Player player) => PlayerBlindValue(player).Less > 0;
 
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {

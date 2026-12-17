@@ -405,6 +405,7 @@ public static class Quantities
         Volatile.Write(ref _globalCache, null);
         Interlocked.Increment(ref _revision);
         Interlocked.Increment(ref _version);
+        SourceRevisionClock.Bump();
         Volatile.Write(ref _hasScoped, _scoped.Count > 0 ? 1 : 0);
         bool any = effective.Count > 0 || _scoped.Count > 0;
         Volatile.Write(ref _hasAny, any ? 1 : 0);

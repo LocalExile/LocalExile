@@ -85,6 +85,7 @@ public static partial class Game
             player.Character.Tattoos = next;
             player.Character.TattooKeystones = nextKeystones;
             player.Character.TattooRevision++;
+            SourceRevisionClock.Bump();
             using (new PlayerStatScope(player, fresh: true))
                 RecomputePoolsAndSpeed(player);
             ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);

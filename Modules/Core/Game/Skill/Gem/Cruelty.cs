@@ -58,5 +58,5 @@ public static partial class Game
     /// them granted, as the one buff on the character shows it (BuffDefinitions 1815: "Skills supported by Cruelty
     /// Support deal more damage over time"); 0 when none is running. The caller checks the skill's own support.</summary>
     public static int CrueltyActivePct(Player player, ushort skillId) =>
-        player.SupportGems.CrueltyActiveAt(AreaTime(player)).Pct;
+        SkillDynamic.RecordInt(SkillDynamicKey.CrueltyPct, player.SupportGems.CrueltyActiveAt(AreaTime(player)).Pct);
 }

@@ -244,7 +244,10 @@ public static class ClusterJewelStats
         set
         {
             if (!ReferenceEquals(Interlocked.Exchange(ref _alsoGrantHook, value), value))
+            {
                 Interlocked.Increment(ref _alsoGrantHookRevision);
+                SourceRevisionClock.Bump();
+            }
         }
     }
 

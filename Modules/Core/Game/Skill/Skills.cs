@@ -23,10 +23,15 @@ public static partial class Game
         ReconcileBeastCompanionsLocked(player);
         double now = AreaTime(player);
         var currentStats = PlayerStatValues(player);
-        if (FrameStatsOf.TryGetValue(player, out var pendingFrame) && pendingFrame.SkillsDirty)
+        if (FrameStatsOf.TryGetValue(player, out var pendingFrame))
         {
-            pendingFrame.SkillsDirty = false;
-            return BuildPlayerSkills(player, currentStats, now);
+            bool dirty;
+            lock (pendingFrame)
+            {
+                dirty = pendingFrame.SkillsDirty;
+                if (dirty) pendingFrame.SkillsDirty = false;
+            }
+            if (dirty) return BuildPlayerSkills(player, currentStats, now);
         }
         if (PlayerSkillsStates.TryGetValue(player, out var state) && ReferenceEquals(player.PlayerSkillsCache, state.Container)
             && TryUpdatePlayerSkills(player, state, currentStats, now, out var updated))
@@ -42,7 +47,8 @@ public static partial class Game
     {
         skills = state.Container.Current;
         if (!state.Inputs.MatchesNonStat(player, currentStats)) return false;
-        if (state.Inputs.StatsMatch(currentStats))
+        ulong dynamicChanged = state.Inputs.Dynamic.ChangedMask(player);
+        if (state.Inputs.StatsMatch(currentStats) && dynamicChanged == 0)
         {
             EnsureActiveSkills(player, state);
             return true;
@@ -56,7 +62,7 @@ public static partial class Game
         DiffPlayerStats(state.FinalStats, finalStats, finalChanged);
         var changed = new HashSet<uint>(finalChanged);
         DiffPlayerStats(state.CharacterStats, character, changed);
-        if (changed.Count == 0)
+        if (changed.Count == 0 && dynamicChanged == 0)
         {
             EnsureActiveSkills(player, state);
             return true;
@@ -97,7 +103,7 @@ public static partial class Game
                     }
                     case SkillListEntryKind.Gem:
                     {
-                        bool affected = entry.Deps!.Affected(changed);
+                        bool affected = entry.Deps!.Affected(changed) || entry.Deps.AffectedDynamic(dynamicChanged);
                         if (affected)
                         {
                             panelSources ??= PanelSources(player, graph.ValuesBefore((int)PlayerStatStep.TailPanels));
@@ -147,7 +153,12 @@ public static partial class Game
             state.Container.Set(records);
         }
         skills = snapshot;
-        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats) };
+        ulong dynamicMask = 0;
+        foreach (var entry in entries)
+            if (entry.Deps is { } deps) dynamicMask |= deps.DynamicMask;
+        var nextDynamic = SkillDynamicSnapshot.Merge(state.Inputs.Dynamic, player, dynamicMask,
+            build.DynamicDraftMask, build.DynamicDraft);
+        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Dynamic = nextDynamic };
         PlayerSkillsStates.AddOrUpdate(player, new PlayerSkillsState
         {
             Inputs = nextInputs,
@@ -208,7 +219,7 @@ public static partial class Game
                 GameHooks.SkillHooksRevision, gems, supported, final));
             return;
         }
-        if (ReferenceEquals(set.Values, graph.Values) || !ReferenceEquals(items, set.Items)
+        if (!ReferenceEquals(items, set.Items)
             || items.Changes != set.ItemChanges || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         Dictionary<ushort, SupportedGem>? changed = null;
         for (int i = 0; i < entries.Count; i++)
@@ -220,6 +231,7 @@ public static partial class Game
             changed ??= new(set.Supported);
             changed[now.Gem.Id] = gem;
         }
+        if (ReferenceEquals(set.Values, graph.Values) && changed is null) return;
         ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, final, finalMap, finalChanged,
             changed, preserveCaches));
     }
@@ -254,6 +266,10 @@ public static partial class Game
         var trackedCharacter = new TrackedStatMap(characterInputs, tracker);
         build.SetCharacterOverride(trackedCharacter);
         build.SetTracker(tracker);
+        var outerTracker = SkillDynamic.Tracker;
+        var outerScope = SkillDynamic.Scope;
+        SkillDynamic.Tracker = tracker;
+        SkillDynamic.Scope = build;
         try
         {
             var record = BuildGemSkill(player, info, trackedPlayer, baseStats, trackedCharacter, panelSources,
@@ -267,7 +283,13 @@ public static partial class Game
             build.Supported.TryGetValue(info.Id, out var supported);
             return new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, supported);
         }
-        finally { build.SetCharacterOverride(null); build.SetTracker(null); }
+        finally
+        {
+            SkillDynamic.Tracker = outerTracker;
+            SkillDynamic.Scope = outerScope;
+            build.SetCharacterOverride(null);
+            build.SetTracker(null);
+        }
     }
 
     static IReadOnlyList<GrantedSkill> BuildPlayerSkills(Player player, IReadOnlyDictionary<uint, int> currentStats, double now)
@@ -290,6 +312,7 @@ public static partial class Game
             build.FinalDictionary = finalStats;
             var defaultSkills = PlayerDefaultSkills(player, playerStats, character).ToList();
             var gemSkills = GemSkills(player, playerStats, character, panelSources!).ToList();
+            inputs = inputs with { Dynamic = build.DynamicSnapshot() };
             var gemResults = build.CapturedGems!;
             var extraSkills = GameEvents.ExtraSkills(player).ToList();
             var skills = new List<GrantedSkill>(defaultSkills.Count + gemSkills.Count + extraSkills.Count + 4);
@@ -383,6 +406,17 @@ public static partial class Game
         /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
         /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
         public int? OwnAuraRestriction;
+        internal long[]? DynamicDraft;
+        internal ulong DynamicDraftMask;
+
+        internal void RecordDynamic(int key, long value)
+        {
+            var draft = DynamicDraft ??= new long[(int)SkillDynamicKey.Count];
+            draft[key] = value;
+            DynamicDraftMask |= 1UL << key;
+        }
+
+        internal SkillDynamicSnapshot DynamicSnapshot() => SkillDynamicSnapshot.FromDraft(DynamicDraftMask, DynamicDraft);
     }
 
     static int BuildOwnAuraRestriction(Player player) => BuildScopeOf(player) is { Building: true } build
@@ -822,12 +856,22 @@ public static partial class Game
             build?.SetTracker(tracker);
             GrantedSkill? record;
             SkillStatMap? stats;
+            var outerTracker = SkillDynamic.Tracker;
+            var outerScope = SkillDynamic.Scope;
+            SkillDynamic.Tracker = tracker;
+            SkillDynamic.Scope = build;
             try
             {
                 record = BuildGemSkill(player, info, trackedPlayer, playerStats, trackedCharacter, panelSources,
                     freeManaFromRecovery, skillCosmetics, infos, build, tracker, out stats);
             }
-            finally { build?.SetCharacterOverride(null); build?.SetTracker(null); }
+            finally
+            {
+                SkillDynamic.Tracker = outerTracker;
+                SkillDynamic.Scope = outerScope;
+                build?.SetCharacterOverride(null);
+                build?.SetTracker(null);
+            }
             if (record is null) continue;
             if (capture is not null)
             {
@@ -2497,11 +2541,19 @@ public static partial class Game
             player.PlayerSkillsCache = null;
             ActiveSkillSets.Remove(player);
         }
-        else if (why == PlayerStatChange.Build && FrameStatsOf.TryGetValue(player, out var frame) && frame.SkillsDirty)
+        else if (why == PlayerStatChange.Build && FrameStatsOf.TryGetValue(player, out var frame))
         {
-            frame.SkillsDirty = false;
-            player.PlayerSkillsCache = null;
-            ActiveSkillSets.Remove(player);
+            bool dirty;
+            lock (frame)
+            {
+                dirty = frame.SkillsDirty;
+                if (dirty) frame.SkillsDirty = false;
+            }
+            if (dirty)
+            {
+                player.PlayerSkillsCache = null;
+                ActiveSkillSets.Remove(player);
+            }
         }
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");

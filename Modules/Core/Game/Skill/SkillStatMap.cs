@@ -2,6 +2,196 @@ using System.Collections;
 
 public static partial class Game
 {
+    /// <summary>Direct player state a gem calculation reads outside the stat graph; only a gem that read one is recomputed
+    /// when its value changes.</summary>
+    internal enum SkillDynamicKey : byte
+    {
+        ChargeEndurance, ChargeFrenzy, ChargePower,
+        BloodCharges,
+        CrueltyPct,
+        ShockForCost,
+        UnreservedMana,
+        ReservedMana,
+        PlayerMana,
+        EnergyShieldMaximum,
+        RecentShatteredEnemy,
+        RecentConsumedCorpse,
+        RecentDetonatedMine,
+        RecentChangedStance,
+        RecentVaalUses,
+        ElementalOverloadWindows,
+        CombatRush,
+        Bladestorm,
+        InspirationCharges,
+        ElusiveActive,
+        NightbladeElusive,
+        LivingSpectres,
+        PaidChannel,
+        RampageStacks,
+        ActionFactor,
+        PlayerBlind,
+        Intensity,
+        Momentum,
+        Overheat,
+        BrandCount,
+        BrandRecentCast,
+        MadnessActive,
+        BloodAndSand,
+        StationaryWalk,
+        Phasing,
+        VaalMinionRoster,
+        TotemLiving,
+        CycloneStages,
+        DoubleStrikeStages,
+        NearbyEnemies,
+        PetrifiedBlood,
+        TraumaStacks,
+        PlayerBurning,
+        AuraSummary,
+        Count
+    }
+
+    internal sealed class SkillDynamicSnapshot
+    {
+        public static readonly SkillDynamicSnapshot Empty = new(0, []);
+        public readonly ulong Mask;
+        readonly long[] values;
+
+        SkillDynamicSnapshot(ulong mask, long[] values) { Mask = mask; this.values = values; }
+
+        public ulong ChangedMask(Player player)
+        {
+            ulong mask = Mask, changed = 0;
+            while (mask != 0)
+            {
+                int bit = System.Numerics.BitOperations.TrailingZeroCount(mask);
+                mask &= mask - 1;
+                if (values[bit] != SkillDynamic.Read(player, (SkillDynamicKey)bit)) changed |= 1UL << bit;
+            }
+            return changed;
+        }
+
+        public bool Matches(Player player) => ChangedMask(player) == 0;
+
+        internal static SkillDynamicSnapshot FromDraft(ulong mask, long[]? draft) =>
+            mask == 0 ? Empty : new(mask, (long[])draft!.Clone());
+
+        internal static SkillDynamicSnapshot Merge(SkillDynamicSnapshot old, Player player, ulong newMask,
+            ulong draftMask, long[]? draft)
+        {
+            if (newMask == 0 && old.Mask == 0) return old;
+            if (newMask == old.Mask)
+            {
+                bool same = true;
+                ulong check = newMask;
+                while (check != 0)
+                {
+                    int bit = System.Numerics.BitOperations.TrailingZeroCount(check);
+                    check &= check - 1;
+                    long value = (draftMask & (1UL << bit)) != 0 ? draft![bit] : old.values[bit];
+                    if (old.values[bit] != value) { same = false; break; }
+                }
+                if (same) return old;
+            }
+            var values = new long[(int)SkillDynamicKey.Count];
+            ulong scan = newMask;
+            while (scan != 0)
+            {
+                int bit = System.Numerics.BitOperations.TrailingZeroCount(scan);
+                scan &= scan - 1;
+                values[bit] = (draftMask & (1UL << bit)) != 0 ? draft![bit]
+                    : (old.Mask & (1UL << bit)) != 0 ? old.values[bit]
+                    : SkillDynamic.Read(player, (SkillDynamicKey)bit);
+            }
+            return new(newMask, values);
+        }
+    }
+
+    /// <summary>Records a gem calculation's direct dynamic inputs into its tracking bitset and the build's value snapshot.
+    /// The thread-static tracker is set only around one gem's synchronous calculation, so ordinary combat reads pay a
+    /// single null check.</summary>
+    internal static class SkillDynamic
+    {
+        [ThreadStatic] internal static SkillStatTracker? Tracker;
+        [ThreadStatic] internal static SkillBuildScope? Scope;
+
+        public static long Record(SkillDynamicKey key, long value)
+        {
+            if (Tracker is null) return value;
+            Tracker.ReadDynamic((int)key);
+            Scope?.RecordDynamic((int)key, value);
+            return value;
+        }
+
+        public static int RecordInt(SkillDynamicKey key, int value)
+        {
+            if (Tracker is not null) Record(key, value);
+            return value;
+        }
+
+        public static bool RecordBool(SkillDynamicKey key, bool value)
+        {
+            if (Tracker is not null) Record(key, value ? 1 : 0);
+            return value;
+        }
+
+        public static double RecordDouble(SkillDynamicKey key, double value)
+        {
+            if (Tracker is not null) Record(key, BitConverter.DoubleToInt64Bits(value));
+            return value;
+        }
+
+        internal static long Read(Player player, SkillDynamicKey key) => key switch
+        {
+            SkillDynamicKey.ChargeEndurance => ChargeSnapshotValue(player, ChargeType.Endurance),
+            SkillDynamicKey.ChargeFrenzy => ChargeSnapshotValue(player, ChargeType.Frenzy),
+            SkillDynamicKey.ChargePower => ChargeSnapshotValue(player, ChargeType.Power),
+            SkillDynamicKey.BloodCharges => player.BloodCharges,
+            SkillDynamicKey.CrueltyPct => CrueltyActivePct(player, 0),
+            SkillDynamicKey.ShockForCost => ShockedForSkillCost(player) ? 1 : 0,
+            SkillDynamicKey.UnreservedMana => UnreservedMana(player),
+            SkillDynamicKey.ReservedMana => ReservedMana(player),
+            SkillDynamicKey.PlayerMana => player.PlayerMana,
+            SkillDynamicKey.EnergyShieldMaximum => player.EnergyShield.Maximum,
+            SkillDynamicKey.RecentShatteredEnemy => player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentConsumedCorpse => player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentDetonatedMine => player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentChangedStance => player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentVaalUses => RecentVaalUseCount(player),
+            SkillDynamicKey.ElementalOverloadWindows => player.RecentEvents.ActiveSkillCritFingerprint(AreaTime(player)),
+            SkillDynamicKey.CombatRush => CombatRushToken(player, AreaTime(player)),
+            SkillDynamicKey.Bladestorm => BladestormToken(player),
+            SkillDynamicKey.InspirationCharges => player.SupportGems.InspirationCharges,
+            SkillDynamicKey.ElusiveActive => ElusiveFactor(player) > 0 ? 1 : 0,
+            SkillDynamicKey.NightbladeElusive => BitConverter.DoubleToInt64Bits(ElusiveFactor(player)),
+            SkillDynamicKey.LivingSpectres => LivingSummons(player, "Spectre", AreaTime(player)),
+            SkillDynamicKey.PaidChannel => PaidChannelBucket(player),
+            SkillDynamicKey.RampageStacks => player.Rampage.Current.Stacks,
+            SkillDynamicKey.ActionFactor => BitConverter.DoubleToInt64Bits(PlayerActionFactor(player)),
+            SkillDynamicKey.PlayerBlind => PlayerBlindDynamicValue(player) ? 1 : 0,
+            SkillDynamicKey.Intensity => IntensityDynamicToken(player, AreaTime(player)),
+            SkillDynamicKey.Momentum => MomentumDynamicToken(player, AreaTime(player)),
+            SkillDynamicKey.Overheat => OverheatDynamicToken(player),
+            SkillDynamicKey.BrandCount => BrandStates.TryGetValue(player, out var brand) ? brand.TotalBrands : 0,
+            SkillDynamicKey.BrandRecentCast => BrandStates.TryGetValue(player, out var castBrand)
+                && AreaTime(player) - castBrand.LastBrandCastAt <= 4.0 ? 1 : 0,
+            SkillDynamicKey.MadnessActive => MadnessActiveLocked(player) ? 1 : 0,
+            SkillDynamicKey.BloodAndSand => BloodAndSandToken(player),
+            SkillDynamicKey.StationaryWalk => StationaryWalkToken(player),
+            SkillDynamicKey.Phasing => player.IsPhasing ? 1 : 0,
+            SkillDynamicKey.VaalMinionRoster => VaalMinionRosterToken(player),
+            SkillDynamicKey.TotemLiving => TotemLivingToken(player, AreaTime(player)),
+            SkillDynamicKey.CycloneStages => CycloneStagesToken(player),
+            SkillDynamicKey.DoubleStrikeStages => DoubleStrikeStagesToken(player, AreaTime(player)),
+            SkillDynamicKey.NearbyEnemies => HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius) ? 1 : 0,
+            SkillDynamicKey.PetrifiedBlood => PetrifiedBloodDynamicToken(player),
+            SkillDynamicKey.TraumaStacks => CurrentTraumaCount(player, ProjectileWorldTime(player)),
+            SkillDynamicKey.PlayerBurning => PlayerBurningAt(player, ProjectileWorldTime(player)) ? 1 : 0,
+            SkillDynamicKey.AuraSummary => AuraSummaryToken(player),
+            _ => 0,
+        };
+    }
+
     /// <summary>The player stat ids one granted skill's work read; a change to any other id leaves its local work untouched.</summary>
     internal sealed class SkillStatTracker
     {
@@ -10,6 +200,7 @@ public static partial class Game
         const int Words = 366;
         ulong[]? reads;
         HashSet<uint>? high;
+        ulong dynamicMask;
         public bool ReadsAll;
 
         public void Read(uint key)
@@ -23,6 +214,9 @@ public static partial class Game
         }
 
         public void ReadAll() => ReadsAll = true;
+        public void ReadDynamic(int key) => dynamicMask |= 1UL << key;
+        public ulong DynamicMask => dynamicMask;
+        public bool AffectedDynamic(ulong changed) => (dynamicMask & changed) != 0;
 
         public bool Affected(HashSet<uint> changed)
         {

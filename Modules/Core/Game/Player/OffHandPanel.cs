@@ -19,7 +19,7 @@ public static partial class Game
         OffHandPanelStats(() => OffhandWeaponFor(player), () => OffHandForAttack(player), () => player.Pools,
             () => WeaponProfileFor(player, activeSet: true), ItemsFor(player), () => AttackCriticalMultiplier(player, playerStats, effect, own),
             playerStats, mainLocal, offLocal, mainHandAttackSpeedPct, own, PlayerBlindPenalty(player, playerStats),
-            elusiveActive: ElusiveFactor(player) > 0,
+            elusiveActive: SkillDynamic.RecordBool(SkillDynamicKey.ElusiveActive, ElusiveFactor(player) > 0),
             extraCriticalMultiplier: own is null ? 0 : NightbladeCriticalMultiplier(player, own),
             meleeCriticalMore: SecondSightCriticalMore(player, playerStats, effect < 0 || SkillsFor(player).IsMelee(effect)),
             mainHandWeapon: () => WeaponFor(player));

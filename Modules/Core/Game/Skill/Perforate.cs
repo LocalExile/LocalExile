@@ -17,7 +17,8 @@ public static partial class Game
         stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
         stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
         stats[Stat.VirtualBloodSpearsTotalNumberOfSpears] = PerforateSpikeCount(stats.GetValueOrDefault,
-            player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)));
+            SkillDynamic.RecordBool(SkillDynamicKey.RecentChangedStance,
+                player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player))));
     }
 
     static void SchedulePerforateCountExpiryLocked(Player player)

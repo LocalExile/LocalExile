@@ -267,18 +267,26 @@ public static partial class Game
         return state.CurrentOverloadedStacks(now);
     }
 
+    internal static long IntensityDynamicToken(Player player, double now)
+    {
+        if (!Intensities.TryGetValue(player, out var state)) return 0;
+        state.Refresh(player, now);
+        return ((long)state.Stacks) | ((long)state.CurrentOverloadedStacks(now) << 32);
+    }
+
     internal static SupportedGem ApplyCurrentIntensity(Player player, ushort skillId, SupportedGem gem)
     {
-        if (gem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) == 0
-            || !Intensities.TryGetValue(player, out var state)) return gem;
+        if (gem.Stats.GetValueOrDefault(Stat.VirtualSkillGainsIntensity) == 0) return gem;
         double now = AreaTime(player);
-        int stacks;
-        if (CastingIntensity(player, skillId) is { } cast) stacks = cast.Stacks;
-        else
+        if (!Intensities.TryGetValue(player, out var state))
         {
-            state.Refresh(player, now);
-            stacks = Math.Min(state.Stacks, gem.Stats[Stat.VirtualMaximumIntensity]);
+            if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Intensity, 0);
+            return gem;
         }
+        long token = IntensityDynamicToken(player, now);
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Intensity, token);
+        int stacks = CastingIntensity(player, skillId) is { } cast
+            ? cast.Stacks : Math.Min(state.Stacks, gem.Stats[Stat.VirtualMaximumIntensity]);
         int overloadedStacks = state.CurrentOverloadedStacks(now);
         return stacks > 0 || overloadedStacks > 0 ? state.Project(skillId, gem, stacks, overloadedStacks) : gem;
     }

@@ -51,7 +51,14 @@ public static partial class Game
         }
     }
 
-    static int DoubleStrikeStageCount(Player player, double now) => RefreshDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+    internal static long DoubleStrikeStagesToken(Player player, double now) => RefreshDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+
+    static int DoubleStrikeStageCount(Player player, double now)
+    {
+        int stages = RefreshDoubleStrikeMomentum(player, now)?.Stages ?? 0;
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.DoubleStrikeStages, stages);
+        return stages;
+    }
 
     static void BeginDoubleStrikePair(Player player, int maximum, double now)
     {

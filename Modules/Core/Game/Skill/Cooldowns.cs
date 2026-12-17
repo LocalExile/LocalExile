@@ -224,7 +224,8 @@ public static partial class Game
         }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
-        if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
+        if (skills.EffectId(effect) == MadnessEffect
+            && SkillDynamic.RecordBool(SkillDynamicKey.MadnessActive, MadnessActiveLocked(player)))
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);

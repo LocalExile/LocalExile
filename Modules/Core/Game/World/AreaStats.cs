@@ -1,6 +1,13 @@
 
 public static partial class Game
 {
+    internal static long StationaryWalkToken(Player player)
+    {
+        double now = AreaTime(player), rest = player.Walk.ArrivesAt;
+        double fullSeconds = Math.Max(0, Math.Floor(now - rest));
+        return (long)Math.Min(50, fullSeconds);
+    }
+
     static int RepeatSpellAreaIncrease(Func<uint, int> get, int repeat, bool finalRepeat) => repeat <= 0 ? 0
         : ActorScale.Saturate((long)repeat * get(SkillArea.IncreasedPerRepeat)
             + (finalRepeat ? get(Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct) : 0));
@@ -112,6 +119,7 @@ public static partial class Game
         if (Get(Stat.AoePlusPctPerSecondWhileStationaryUpTo50) is int stationaryRate and > 0)
         {
             StatGraph.ReadInput((int)StatInput.Walk);
+            SkillDynamic.Record(SkillDynamicKey.StationaryWalk, StationaryWalkToken(player));
             double now = AreaTime(player), rest = player.Walk.ArrivesAt;
             double fullSeconds = Math.Max(0, Math.Floor(now - rest));
             int increase = (int)Math.Min(50, fullSeconds * stationaryRate);

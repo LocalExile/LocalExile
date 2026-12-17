@@ -105,12 +105,26 @@ public static partial class Game
         PresentMomentum(player, state, now);
     }
 
+    internal static long MomentumDynamicToken(Player player, double now)
+    {
+        if (!Momenta.TryGetValue(player, out var state) || !state.Current(player)) return 0;
+        state.Refresh(player, now);
+        return state.Stacks;
+    }
+
     static SupportedGem ApplyCurrentMomentum(Player player, ushort id, SupportedGem gem)
     {
         int perStack = gem.Stats.GetValueOrDefault(Stat.SupportMomentumAttackSpeedPlusPctPerStack);
-        if (perStack == 0 || !Momenta.TryGetValue(player, out var state) || !state.Current(player)) return gem;
-        state.Refresh(player, AreaTime(player));
+        if (perStack == 0) return gem;
+        double now = AreaTime(player);
+        if (!Momenta.TryGetValue(player, out var state) || !state.Current(player))
+        {
+            if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Momentum, 0);
+            return gem;
+        }
+        state.Refresh(player, now);
         int stacks = Math.Min(state.Stacks, gem.Stats.GetValueOrDefault(Stat.SupportMomentumMaxStacks));
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.Momentum, state.Stacks);
         return stacks > 0 ? state.Project(id, gem, perStack, stacks) : gem;
     }
 

@@ -28,10 +28,17 @@ public static partial class Game
             gem.SourceGem is { } item && ReferenceEquals(Source, PlayerInventories.GemIdentity(item));
     }
 
-    static int CycloneStageCount(Player player, ushort skill) =>
-        CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
+    internal static long CycloneStagesToken(Player player) =>
+        CycloneStages.TryGetValue(player, out var state) && state.InArea(player) && player.PlayerLife > 0
+            ? ((long)state.Skill << 32) | (uint)state.Stages : 0;
+
+    static int CycloneStageCount(Player player, ushort skill)
+    {
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.CycloneStages, CycloneStagesToken(player));
+        return CycloneStages.TryGetValue(player, out var state) && state.InArea(player)
             && state.Skill == skill && player.PlayerLife > 0
             ? state.Stages : 0;
+    }
 
     internal static int CycloneHitRadius(Player player, ushort skill, int effect, IReadOnlyDictionary<uint, int> own)
     {

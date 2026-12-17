@@ -493,6 +493,7 @@ public static partial class EffectRules
         Volatile.Write(ref _table, new(-1, -1, [], new(), []));
         _fastCache = null;
         LeagueTables.Clear();
+        SourceRevisionClock.Bump();
     }
 
     static T Own<T>(string owner, T handle) where T : IDisposable
@@ -746,6 +747,7 @@ public static partial class EffectRules
             foreach (var key in LeagueTables.Keys)
                 if (GameEventOwners.AppliesTo(Owner!, Rank, key.League, key.Modules))
                     LeagueTables.TryRemove(key, out _);
+            SourceRevisionClock.Bump();
         }
 
         public void Dispose()
@@ -947,7 +949,6 @@ public static partial class EffectRules
 
     static void BumpRuleSourcesRevision()
     {
-        Interlocked.Increment(ref _addedVersion);
         lock (Gate) InvalidateLocked();
     }
 

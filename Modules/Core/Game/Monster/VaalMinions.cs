@@ -76,8 +76,23 @@ public static partial class Game
         return (body, null, family, limit);
     }
 
-    static bool VaalMinionAvailable(Player player, ushort source) =>
-        VaalMinionTargetAvailable(player, source, 0);
+    internal static long VaalMinionRosterToken(Player player)
+    {
+        double now = AreaTime(player);
+        long token = 0;
+        foreach (var minion in player.Summons.Fighters.Values)
+            if (LivingSummonAt(player, minion, now))
+                token ^= ((long)minion.Id << 32)
+                    ^ (long)StringComparer.Ordinal.GetHashCode(minion.Definition.Kind);
+        return token;
+    }
+
+    static bool VaalMinionAvailable(Player player, ushort source)
+    {
+        if (SkillDynamic.Tracker is not null)
+            SkillDynamic.Record(SkillDynamicKey.VaalMinionRoster, VaalMinionRosterToken(player));
+        return VaalMinionTargetAvailable(player, source, 0);
+    }
 
     static bool VaalMinionTargetAvailable(Player player, ushort source, uint target)
     {

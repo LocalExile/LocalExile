@@ -383,7 +383,8 @@ public static partial class Game
     public static bool IsBrandsurgeEffect(string? effectId) => effectId == "Brandsurge";
 
     public static int BrandCountFor(Player player) =>
-        BrandStates.TryGetValue(player, out var state) ? state.TotalBrands : 0;
+        SkillDynamic.RecordInt(SkillDynamicKey.BrandCount,
+            BrandStates.TryGetValue(player, out var state) ? state.TotalBrands : 0);
 
     public static int AttachedBrandCountFor(Player player)
     {
@@ -488,8 +489,9 @@ public static partial class Game
             increased += BrandStat(playerStats, "armageddon_brand_repeat_frequency_+%")
                 + BrandStat(own, "armageddon_brand_repeat_frequency_+%");
         int notRecent = BrandStat(playerStats, "sigil_repeat_frequency_+%_if_havent_used_a_brand_skill_recently");
-        if (notRecent != 0 && (!BrandStates.TryGetValue(player, out var st)
-            || (activationAt ?? AreaTime(player)) - st.LastBrandCastAt > 4.0))
+        double brandNow = activationAt ?? AreaTime(player);
+        bool brandRecentlyCast = BrandStates.TryGetValue(player, out var st) && brandNow - st.LastBrandCastAt <= 4.0;
+        if (notRecent != 0 && !SkillDynamic.RecordBool(SkillDynamicKey.BrandRecentCast, brandRecentlyCast))
             increased += notRecent;
 
         double more = Math.Max(0.05, 1 + BrandStat(own, "support_rapid_activation_brand_activation_rate_+%_final") / 100.0);

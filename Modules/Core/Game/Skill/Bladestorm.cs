@@ -37,8 +37,18 @@ public static partial class Game
             otherWarcries, Own(Stat.BladestormSandstormMovementSpeedPlusPct));
     }
 
-    static (bool Blood, int MoveIncreased) BladestormBonuses(Player player) =>
-        player.ProjectileRuntime is ProjectileSession projectiles ? projectiles.BladestormOwnerBonuses : default;
+    static (bool Blood, int MoveIncreased) BladestormBonuses(Player player)
+    {
+        var bonuses = player.ProjectileRuntime is ProjectileSession projectiles ? projectiles.BladestormOwnerBonuses : default;
+        SkillDynamic.Record(SkillDynamicKey.Bladestorm, BladestormToken(bonuses));
+        return bonuses;
+    }
+
+    internal static long BladestormToken(Player player) =>
+        player.ProjectileRuntime is ProjectileSession projectiles ? BladestormToken(projectiles.BladestormOwnerBonuses) : 0;
+
+    static long BladestormToken((bool Blood, int MoveIncreased) bonuses) =>
+        (bonuses.Blood ? 1L : 0) | ((long)bonuses.MoveIncreased << 1);
 
     static readonly RuleTable<SpawnedMonster, SandstormBlind> SandstormBlinds = new();
 

@@ -201,6 +201,7 @@ public static partial class Game
             .Select(kv => kv.Key).ToList())
             player.Character.Tattoos.Remove(node);
         player.Character.TattooRevision++;
+        SourceRevisionClock.Bump();
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
         // Persist the pre-existing ordinary level/mastery normalization once. The compare protects a newer connection.
         if (save?.Passives is { } original && original.Any(id => PassivesFor(player).Find(id) is null))
@@ -622,7 +623,8 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision, SourceInputRevision: SourceRevisionClock.Value)
+        { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.PassiveHooksRevision == passiveHooksRev
@@ -2137,7 +2139,8 @@ public static partial class Game
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
         int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0,
         (uint Left, uint Right) RingIds = default,
-        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
+        int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0,
+        long SourceInputRevision = 0)
     {
         internal int QuantityRevision { get; init; }
         internal long ChargeEffectsRevision { get; init; }
@@ -2147,7 +2150,7 @@ public static partial class Game
             WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
-            && StatConditionsRevision == o.StatConditionsRevision
+            && StatConditionsRevision == o.StatConditionsRevision && SourceInputRevision == o.SourceInputRevision
             && ReferenceEquals(Catalog, o.Catalog)
             && ReferenceEquals(Masteries, o.Masteries)
             && Nodes.AsSpan().SequenceEqual(o.Nodes) && ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives)
@@ -2174,6 +2177,7 @@ public static partial class Game
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
+            : SourceInputRevision != o.SourceInputRevision ? "source providers"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
             : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"

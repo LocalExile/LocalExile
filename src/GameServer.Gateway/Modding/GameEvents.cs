@@ -4,6 +4,15 @@ using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
+/// <summary>One monotonic stamp for every provider revision the player stat-source caches depend on. Providers bump it
+/// when they change; caches compare one volatile read instead of summing every provider's revision.</summary>
+public static class SourceRevisionClock
+{
+    static long _value;
+    public static long Value => Volatile.Read(ref _value);
+    public static void Bump() => Interlocked.Increment(ref _value);
+}
+
 /// <summary>A point where the framework hands over to the league's code, the modules and the mods, in the Gateway's own types: the one
 /// hook system. The owner is the subscriber's id. A league's code runs for its own league's connections, a module's for the connections
 /// whose league lists it, a mod's in every league, or only in the leagues that list it when its mod.json says so. They run in
@@ -48,10 +57,14 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             return s.Insert(at, subscriber);
         });
         Interlocked.Increment(ref _revision);
+        SourceRevisionClock.Bump();
         return new Subscription(() =>
         {
             if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Id == subscriber.Id)))
+            {
                 Interlocked.Increment(ref _revision);
+                SourceRevisionClock.Bump();
+            }
         });
     }
 
@@ -109,7 +122,10 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     void GameEventOwners.IOwned.Release(string owner, int rank)
     {
         if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Owner == owner && e.Rank == rank)))
+        {
             Interlocked.Increment(ref _revision);
+            SourceRevisionClock.Bump();
+        }
     }
 
     int GameEventOwners.IOwned.Count(string owner) => _subscribers.Count(e => e.Owner == owner);

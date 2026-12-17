@@ -201,10 +201,13 @@ public static partial class Game
         return state.Effect(now) > 0;
     }
 
-    static int NightbladeCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> skill) =>
-        skill.GetValueOrDefault(Stat.SupportedByNightblade) != 0 && Elusives.TryGetValue(player, out var state)
-            && state.NightbladeMultiplier is int modifier
-        ? (int)Math.Floor(modifier * ElusiveFactor(player) + 1e-9) : 0;
+    static int NightbladeCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> skill)
+    {
+        if (skill.GetValueOrDefault(Stat.SupportedByNightblade) == 0 || !Elusives.TryGetValue(player, out var state)
+            || state.NightbladeMultiplier is not int modifier) return 0;
+        double factor = SkillDynamic.RecordDouble(SkillDynamicKey.NightbladeElusive, ElusiveFactor(player));
+        return (int)Math.Floor(modifier * factor + 1e-9);
+    }
 
     static (int Movement, int Avoid) ElusivePanelState(Player player)
     {
