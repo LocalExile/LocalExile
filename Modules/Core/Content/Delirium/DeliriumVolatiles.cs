@@ -383,10 +383,15 @@ public static class DeliriumVolatiles
             }
         });
 
+    // Kept with its earlier signature for independently compiled modules and mods.
+    public static Task PrepopulateClusters(Player player, DeliriumMirrorEncounter.MirrorState state,
+        IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster) =>
+        PrepopulateClusters(player, state, anchors, level, now, clusterCount, podsPerCluster, ambientPerCluster, 0);
+
     /// <summary>Pre-populates clusters of Delirium pack/volatile pods and ambient/vanish ground doodads inside active fog.</summary>
     public static async Task PrepopulateClusters(Player player, DeliriumMirrorEncounter.MirrorState state,
         IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster,
-        int extraFaridunPods = 0)
+        int extraFaridunPods)
     {
         if (anchors.Count == 0 || !Current(player)) return;
         var rng = AreaRng(player);
