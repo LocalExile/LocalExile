@@ -6,7 +6,12 @@ public sealed partial class UniqueCatalog
     /// pools share each class's weight equally among its notables) and, when the mod's wording cannot name the choice,
     /// a label (a passive's or keystone's name). <paramref name="Values"/> pins the option's values when one mod stands
     /// for many choices (Forbidden jewels, Impossible Escape).</summary>
-    public sealed record RollOption(ModCatalog.Mod Mod, double Weight = 1, string? Label = null, int[]? Values = null);
+    public sealed record RollOption(ModCatalog.Mod Mod, double Weight = 1, string? Label = null, int[]? Values = null)
+    {
+        /// <summary>In a pool that <see cref="RollPool.Repeats"/>: the ids of the mods this option cannot join on the item
+        /// (its own for an option drawn once).</summary>
+        public IReadOnlyList<string> Excludes { get; init; } = [];
+    }
 
     /// <summary>A random modifier pool a unique draws <paramref name="Count"/> distinct entries from, optionally
     /// keeping entries apart by <paramref name="Distinct"/> ("family" or "stats"). <see cref="ExcludeExisting"/> means
@@ -15,6 +20,10 @@ public sealed partial class UniqueCatalog
     {
         internal RollSource Source { get; init; }
         public bool ExcludeExisting { get; init; }
+
+        /// <summary>The same option can be drawn again, also after an earlier pool drew it, unless an option's
+        /// <see cref="RollOption.Excludes"/> forbids it.</summary>
+        public bool Repeats { get; init; }
     }
 
     internal enum RollSource { RollGroup, ThatWhichWasTaken, RationalDoctrine, MilitantFaith, CorruptedImplicit, Forbidden, Impossible }
@@ -90,8 +99,20 @@ public sealed partial class UniqueCatalog
         return pools;
     }
 
+    /// <summary>What the mods of Precursor's Emblem, which can repeat, cannot join. From players' research (official forum
+    /// thread 2663201): a ring can have the same mod three times, but one +1 to maximum Endurance Charges, and not with
+    /// Intimidate. That the other two maximums are drawn once as well is an assumption.</summary>
+    static readonly Dictionary<string, string[]> PrecursorExclusions = new(StringComparer.Ordinal)
+    {
+        ["ChargeBonusMaximumEnduranceCharges"] = ["ChargeBonusMaximumEnduranceCharges", "ChargeBonusIntimidateOnHitEnduranceCharges"],
+        ["ChargeBonusIntimidateOnHitEnduranceCharges"] = ["ChargeBonusMaximumEnduranceCharges"],
+        ["ChargeBonusMaximumFrenzyCharges"] = ["ChargeBonusMaximumFrenzyCharges"],
+        ["ChargeBonusMaximumPowerCharges"] = ["ChargeBonusMaximumPowerCharges"],
+    };
+
     IEnumerable<RollPool> RollGroupPools(Definition definition)
     {
+        bool repeats = definition.Name == "Precursor's Emblem";
         foreach (var group in definition.RollGroups ?? [])
         {
             if (group.Variant is not null && group.Variant != definition.CreationVariant) continue;
@@ -103,9 +124,10 @@ public sealed partial class UniqueCatalog
                 int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
                 if (weight <= 0) continue;
                 if (items.Mods.ById(group.Options[i]) is { } mod)
-                    options.Add(new RollOption(mod, weight));
+                    options.Add(new RollOption(mod, weight) { Excludes = repeats ? PrecursorExclusions.GetValueOrDefault(mod.Id, []) : [] });
             }
-            yield return new RollPool(group.Section, count, options) { Source = RollSource.RollGroup, ExcludeExisting = true };
+            yield return new RollPool(group.Section, count, options)
+                { Source = RollSource.RollGroup, ExcludeExisting = !repeats, Repeats = repeats };
         }
     }
 

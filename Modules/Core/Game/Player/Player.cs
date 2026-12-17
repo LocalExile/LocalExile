@@ -429,6 +429,7 @@ public static partial class Game
             Note($"boss 0x{id:x} recovers to {life} life after player death");
         if (ProjectileOutputGuard.Value is { } current && !current()) return;
         PersistVitals(player, bestEffort: true);
+        await ResolveMercenaryAbyssalCryDeath(player);
         await SendVaalSouls(player);
         await SendRage(player);
         await ClearDeathDebuffs(player);

@@ -79,7 +79,8 @@ public static class MonsterKits
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
         if (Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
-            || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+            || (BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0
+                && !MonsterSkills.TargetsMonsterAlly(effect)) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
         if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;

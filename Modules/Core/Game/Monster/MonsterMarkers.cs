@@ -37,6 +37,12 @@ public static partial class Game
         RemoveMercenaryTrarthusOnUnload();
         RemoveMercenarySteelOnUnload();
         RemoveMercenaryRelicsOnUnload();
+        MonsterSkills.RemoveHostileFlameLinksOnUnload();
+        RemoveMercenaryOfferingsOnUnload();
+        MonsterSkills.RemoveMercenaryAllyGuardsOnUnload();
+        RemoveMercenarySkitterbotsOnUnload();
+        RemoveMercenarySmokeMinesOnUnload();
+        RemoveHostileVenomGyresOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)
@@ -203,6 +209,14 @@ public static partial class Game
             {
                 struck.Add(pending);
                 var going = pending.Marker;
+                if (going.Effect == MercenaryPhysicalBeaconEffect && going.Payload.Ground is { } ground)
+                {
+                    var patch = CreateMonsterConsecrationLocked(area, [player], going.At, now, ground.Radius, ground.Seconds);
+                    MonsterConsecratedGrounds.GetOrCreateValue(area).Add(patch with
+                    {
+                        RegenPerMinute = ground.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct),
+                    });
+                }
                 if (going.Strike.ImpactArt is not { } art) return;
                 uint impact = player.TakeObjectId();
                 placed.Impacts[impact] = now + going.Strike.ImpactSeconds;
@@ -227,7 +241,7 @@ public static partial class Game
                 continue;
             }
             await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, pending)));
-            if (ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
+                if (marker.Effect != MercenaryPhysicalBeaconEffect && ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
                 await LeaveSkillGround(player, marker.Owner, marker.Payload, marker.At);
         }
     }
@@ -237,7 +251,7 @@ public static partial class Game
         var (marker, sequence, hitOnce) = pending;
         bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
             && ReferenceEquals(peer.Area, area) && MarkerOwnerPresent(area, marker)
-            && (!IsMercenaryEarthquake(marker.Effect) || marker.Monster.CanFight(peer));
+            && (!(IsMercenaryEarthquake(marker.Effect) || marker.Effect == MercenaryPhysicalBeaconEffect) || marker.Monster.CanFight(peer));
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         bool Current() => Owner() && (marker.Effect != MercenaryBladestorm || marker.Monster.CanFight(peer));

@@ -174,7 +174,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(curseStats, n);
         int Get(uint n) => GolemStat(playerStats, n) + Own(n);
         bool hexMaster = Get(Stat.KeystoneHexMaster) != 0;
-        if (monster.Effects[Stat.ImmuneToCurses] != 0) return false;
+        if (monster.Effects[Stat.ImmuneToCurses] != 0 || MonsterConsecrationBlocksCurses(player.Area, monster, now)) return false;
         uint caster = casterId ?? auraSource ?? player.Id;
         MonsterCurses.Curse? existingAura = aura && monster.HasCurses
             && monster.Curses.FindApplication(caster, effect, ignoresLimit) is { Aura: true } foundAura
@@ -604,7 +604,7 @@ public static partial class Game
             if (limit < 1) continue;
             foreach (var target in owner.Area.MonstersNear(at, radius).Select(entry => entry.Value)
                 .Where(m => m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
-                    && m.Effects[Stat.ImmuneToCurses] == 0)
+                    && m.Effects[Stat.ImmuneToCurses] == 0 && !MonsterConsecrationBlocksCurses(owner.Area, m, now))
                 .Select(m => (Monster: m, Distance: Dist(at, m.Walk.Position(now))))
                 .Where(candidate => candidate.Distance <= radius).OrderBy(candidate => candidate.Distance))
             {
@@ -1146,6 +1146,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
         double now, Func<ushort, bool> inAura, Func<string, bool> inFlaskAura)
     {
+        if (m.HasCurses && m.Curses.All.Count > 0 && MonsterConsecrationBlocksCurses(player.Area, m, now))
+            RemoveMonsterCursesForNova(player, m, now);
         bool hasCurses = m.HasCurses;
         if (hasCurses || auras.Length > 0 || flaskAuras.Length > 0)
         {

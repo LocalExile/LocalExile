@@ -2563,6 +2563,7 @@ public static partial class Game
         }
     }
 
+    internal const int FrostblinkGroundBaseRadius = 16;
     public static Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
         CooldownUseTicket? use, Func<bool>? triggeredCurrent = null) =>
@@ -2632,7 +2633,7 @@ public static partial class Game
         int Own(uint name) => GolemStat(own, name);
         int Player(uint name) => GolemStat(playerStats, name);
         var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
-        int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
+        int groundRadius = SkillArea.Radius(FrostblinkGroundBaseRadius, groundStats.GetValueOrDefault, spell: true);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
             key => key == SkillDurationModifiers.IncreasedDuration
                 ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
@@ -4467,7 +4468,7 @@ public static partial class Game
         SplitWeaponResistance? weaponResistance, out DamagePacket taken, bool? suppressed = null)
     {
         List<string>? described = null;
-        mods = ImpurityHitMods(m, now, mods);
+        mods = MonsterHitResistanceRules(m, now, mods);
         var strike = new HitResistances.Strike(Critical: weaponResistance?.MainCritical ?? critical, Attack: attack);
         var offStrike = new HitResistances.Strike(Critical: weaponResistance?.OffCritical ?? critical, Attack: attack);
         rolled = PlayerDamageTaken.ShiftMonsterHit(m.Effects, rolled);
@@ -4525,6 +4526,7 @@ public static partial class Game
                     mods, elemental, invertElemental, ref described));
         }
         var mitigated = rolled.SelectRanges(mitigatedRanges, pendingChaosChanged);
+        mitigated = ApplyMonsterElementalArmour(m, mitigated, now);
         int ignorePhysicalChance = ActorScale.Saturate((long)mods.IgnorePhysicalReductionChance
             + (attack ? mods.TincturedWeaponIgnorePhysicalReductionChance : 0));
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
@@ -4536,6 +4538,37 @@ public static partial class Game
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
             new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction));
+    }
+
+    static int MonsterElementalArmourShare(SpawnedMonster m, DamageType type, double now)
+    {
+        if (!DamageTypes.IsElemental(type)) return 0;
+        var effects = m.Effects;
+        if (effects[Stat.KeystonePrismaticBulwark] != 0
+            || type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0) return 100;
+        long share = effects[Stat.ArmourPctAppliesToFireColdLightningDamage];
+        if (now - m.LastBlockedAt is >= 0 and <= 4)
+            share += effects[Stat.ArmourPctAppliesToFireColdLightningDamageIfHaveBlockedRecently];
+        if (type == DamageType.Lightning) share += effects[Stat.BaseArmourPctAppliesToLightningDamage];
+        return (int)Math.Clamp(share, 0, 100);
+    }
+
+    static DamagePacket ApplyMonsterElementalArmour(SpawnedMonster m, DamagePacket mitigated, double now)
+    {
+        if (!mitigated.Components.Any(component => DamageTypes.IsElemental(component.Type)
+            && component.Range.Min > 0 && MonsterElementalArmourShare(m, component.Type, now) > 0)) return mitigated;
+        int armour = MonsterArmourAt(m, Monsters.BaseArmour(m.Variety, m.Level) ?? 0, now);
+        if (armour <= 0) return mitigated;
+        return mitigated.Select((type, range) =>
+        {
+            if (!DamageTypes.IsElemental(type) || range.Min <= 0) return range;
+            int share = MonsterElementalArmourShare(m, type, now);
+            if (share <= 0) return range;
+            int scaled = (int)Math.Min(int.MaxValue, Math.Round((double)armour * share / 100d));
+            int damageForArmour = (int)Math.Clamp(Math.Round(range.Min), 1, int.MaxValue);
+            int reduction = DamageModel.ArmourReduction(scaled, damageForArmour);
+            return reduction > 0 ? range.Scale(1 - reduction / 100d) : range;
+        });
     }
 
     static double MonsterResistanceFactor(SpawnedMonster m, DamageType type, Penetration.PerType penetration,

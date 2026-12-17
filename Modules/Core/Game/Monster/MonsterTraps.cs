@@ -35,6 +35,7 @@ public static partial class Game
     }
 
     const int ExileDesecrateTrap = 3286;
+    internal const int MercenaryDesecrate = 3255;
     const int FleshrendDesecrate = 3275;
     static readonly RuleTable<SpawnedMonster, Queue<uint>> DesecratedMonsterCorpses = new();
 
@@ -165,6 +166,11 @@ public static partial class Game
     /// traps_explode_on_timeout where they lie.</summary>
     static async Task MonsterTrapsTick(Player player)
     {
+        if (IsMonsterRunner(player))
+        {
+            await TickMercenarySkitterbots(player);
+            await TickMercenarySmokeMines(player);
+        }
         if (player.MonsterPlaced.Traps.Count > 0) await TickTraps(player, player.MonsterPlaced);
         if (SharedMonsterTraps.TryGetValue(player.Area, out var shared) && shared.Traps.Count > 0 && IsMonsterRunner(player))
             await TickTraps(player, shared);
@@ -183,8 +189,9 @@ public static partial class Game
             var entrants = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, player.Area)
                 && !peer.Closed && !peer.LeavingArea && !peer.Paused && peer.PendingTransfer is null
                 && peer.Connection.PlayerSent && peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
-            foreach (var trap in placed.Traps.Values.ToArray())
+            foreach (var original in placed.Traps.Values.ToArray())
             {
+                var trap = original;
                 if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(trap.Id).IsReady) continue;
                 bool owner = trap.Friendly is { } mine ? GolemCurrent(player, mine.Owner)
                     : ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
@@ -249,11 +256,18 @@ public static partial class Game
                             break;
                         }
                     }
-                if (target is null) continue;
-                var aim = minion?.Monster.Walk.Position(now)
-                    ?? companion?.Monster.Walk.Position(now)
-                    ?? target.Walk.Position(now);
                 bool singleTarget = trap.Payload.Effect is int effect && SkillCatalog.ActionTypeId(effect) == "TrapBeartrap";
+                if (target is null)
+                {
+                    if (!MercenarySkitterbots.TryGetValue(player.Area, out var bots) || bots.Count == 0) continue;
+                    target = entrants.Where(peer => trap.Monster.CanFight(peer)
+                            && Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius)
+                        .MinBy(peer => Dist(peer.Walk.Position(now), trap.At));
+                    if (target is null || !TriggerMercenarySkitterbot(player, bytes, trap.Owner, trap.Monster, trap.At, now)) continue;
+                }
+                double more = MercenarySkitterbotDamageFactor(player, player.Area, trap.Owner, trap.Monster);
+                if (more != 1) trap = trap with { Payload = trap.Payload with { Damage = trap.Payload.Damage.Scale(more) } };
+                var aim = minion?.Monster.Walk.Position(now) ?? companion?.Monster.Walk.Position(now) ?? target.Walk.Position(now);
                 LightningSpireStrikes? spire = trap.Payload.Effect == MercenaryLightningSpireTrapEffect
                     ? MonsterLightningSpirePattern(player, trap.Monster,
                         GolemData.Skill(SkillsFor(player), MercenaryLightningSpireTrapEffect, trap.Monster.Level).Stats) : null;
@@ -416,7 +430,8 @@ public static partial class Game
             double angle = Math.Tau * i / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
-            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current);
+            await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, corpses, maximum, Current,
+                playerCreated: false);
         }
     }
 }
