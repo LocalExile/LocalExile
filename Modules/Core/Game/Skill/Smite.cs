@@ -4,6 +4,55 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    internal const int MercenarySmite = 9633;
+
+    static async Task MercenarySmiteContact(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        int action, ushort sequence)
+    {
+        var area = player.Area;
+        var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.Connection.PlayerSent).ToArray();
+        var stats = GolemData.Skill(SkillsFor(player), MercenarySmite, source.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        var melee = attack with { Range = (source.Variety?.AttackRange ?? 0) + Get(Stat.MeleeWeaponRangePlus) };
+        var lightning = attack with { Damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillAreaDamagePlusPctFinal))) };
+        double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false)
+            * source.Effects.AreaScaleFactor;
+        (int X, int Y)? centre = null;
+        HashSet<uint>? targets = null;
+        MonsterHitOutcome? direct = null;
+        bool sent = await SendMonsterAction(player, id, source, action, () =>
+        {
+            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+            if (!ReferenceEquals(player.Area, area) || MonsterActionFactor(source, now) == 0) return null;
+            var from = source.Walk.Position(now);
+            var aim = player.Walk.Position(now);
+            var candidates = MercenaryCombatTargets(peers, area, source, now).ToArray();
+            var selected = candidates.Where(target => Dist(from, target.Position) <= attack.Range
+                && MeleeArcSight(player, from, target.Position))
+                .OrderBy(target => target.Id == player.Id ? 0 : 1)
+                .ThenBy(target => Dist(aim, target.Position)).ThenBy(target => target.Id).FirstOrDefault();
+            if (selected.Id != 0)
+            {
+                centre = selected.Position;
+                targets = candidates.Select(target => target.Id).ToHashSet();
+            }
+            if (player.PlayerLife > 0 && !InGracePeriod(player) && Dist(from, aim) <= melee.Range + 2)
+                direct = CommitMonsterMeleeContact(player, id, source, melee, now, aim, aim, sequence);
+            return direct?.HitPacket;
+        });
+        if (sent && direct is not null)
+        {
+            await PresentMonsterHit(player, id, direct);
+            MapEssences.MiseryOnAttack(player, source, player);
+        }
+        if (centre is not { } at || targets is null) return;
+        var struck = new HashSet<uint>();
+        if (direct is not null) struck.Add(player.Id);
+        foreach (var peer in peers)
+            await MonsterPeerAreaHit(peer, area, id, source, lightning, at, radius, sequence, hitOnce: struck,
+                current: () => MonsterPresent(peer, id, source), targets: targets);
+    }
+
     internal static bool IsSmite(int effect) => Skills.EffectId(effect) is "Smite" or "SmiteAltX" or "VaalSmite";
 
     const string SmiteStrikeArt = "Metadata/Effects/Spells/smite/impact/impact.ao";

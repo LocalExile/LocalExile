@@ -230,7 +230,7 @@ public static class BossKits
             || (catalog.IsMovement(effect) && !hydraTeleport && !JeineiCloneArrows.Handles(variety, effect)
                 && !TowerLevitation(variety, effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
-            || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
+            || catalog.IsAura(effect) && effect != MercenarySmite && !(auraAttacks && catalog.IsAttack(effect))) return false;
         if (DistantMemory.IsQuicksandEffect(variety, effect)
             || SyntheteMark.Handles(variety, effect) || SyntheteVolatiles.Handles(variety, effect)
             || DistantMemory.IsPhaseEffect(variety, effect))
@@ -1410,6 +1410,11 @@ public static class BossKits
             return attack with { Ranged = true, Damage = damage, Projectile = virulentShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, virulentShot) };
         }
+        if (effect == MercenarySmite)
+            return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
+                Range = Get(Stat.SmiteLightningTargetRange),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))) };
         if (effect == MercenaryTrarthusBlastRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) };

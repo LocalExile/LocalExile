@@ -3048,7 +3048,7 @@ public static partial class Game
             ushort? begunType = a.Effect is int begunEffect ? SkillsFor(player).ActionHash(begunEffect) : null;
             bool areaContact = begunType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction;
             var aimAtStart = areaContact ? (a.AreaAtSelf ? m.Walk : player.Walk).Position(begun) : default;
-            if (AreaSetup.Runs(player) && !areaContact)
+            if (AreaSetup.Runs(player) && !areaContact && a.Effect != MercenarySmite)
             {
                 bool useClock = nativeClock && begunStance is null && begunCustomAnimContact is null;
                 double contactAt = useClock ? 0 : begun + begunSeconds * (ReleaseOrCustomContact(a, begunCustomAnimContact) ?? begunStance
@@ -3822,7 +3822,7 @@ public static partial class Game
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
         if (AreaSetup.Runs(player) && repeats == 0 && arcMinion is null && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
-            && !ShouldUseOrdinaryMonsterProjectileFlight(a))
+            && a.Effect != MercenarySmite && !ShouldUseOrdinaryMonsterProjectileFlight(a))
         {
             bool useClock = meleeClock && stanceContact is null && customAnimContact is null;
             double contactAt = useClock ? 0 : startedAt + seconds * (releaseContact ?? stanceContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
@@ -5224,6 +5224,11 @@ public static partial class Game
         MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null)
     {
         if ((use ?? m.Attack) is not { } a) return;
+        if (a.Effect == MercenarySmite)
+        {
+            await MercenarySmiteContact(player, id, m, a, action, sequence);
+            return;
+        }
         MonsterHitOutcome? outcome = null;
         (int X, int Y) contact = default;
         int release = 0;
