@@ -307,7 +307,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Hinekora's Lock** (server rules verified live; the Awakener's Orb's two-item 0x29e preview and the Shift by-type
   0x29f preview live 2026-12-11).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
-  Anointing clears the foresight.
+  Anointing clears the foresight; talisman bases cannot be anointed.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).
