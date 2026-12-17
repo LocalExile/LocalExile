@@ -96,7 +96,8 @@ public sealed class MonsterIgnites
             int additionalDurationPct)
         {
             if (MonsterElementalAilments.CannotInflict("ignite", get) || get(Stat.NeverAnyAilment) != 0
-                || get(Stat.NeverDamagingAilments) != 0 || DamageStats.ProhibitedOverTime(DamageType.Fire, get)) return None;
+                || get(Stat.NeverDamagingAilments) != 0 || get(Stat.DealNoIgniteDamageOverTime) != 0
+                || DamageStats.ProhibitedOverTime(DamageType.Fire, get)) return None;
             var r = rows.ToDictionary(x => x.Stat, x => x.Value);
             bool attackHand = hand is "main_hand" or "off_hand";
             double faster = Faster(get, attackHand);

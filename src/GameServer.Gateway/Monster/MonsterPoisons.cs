@@ -193,6 +193,7 @@ public sealed class MonsterPoisons
     /// global ailment prohibitions and restrictions on chaos damage over time.</summary>
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverAnyAilment) != 0 || get(Stat.NeverDamagingAilments) != 0
+        || get(Stat.DealNoPoisonDamageOverTime) != 0
         || DamageStats.ProhibitedOverTime(DamageType.Chaos, get);
 
     public readonly record struct DurationInputs(int BaseIncreased, int PoisonIncreased, int AllAilmentsIncreased,
