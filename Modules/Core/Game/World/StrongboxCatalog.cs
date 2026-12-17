@@ -172,21 +172,21 @@ public static class StrongboxCatalog
         0 => row.Normal, 1 => row.Magic, 2 => row.Rare, _ => row.Unique,
     };
 
-    public static int Weight(Definition type, int level, bool hardMode, MapMods mods)
+    public static double Weight(Definition type, int level, bool hardMode, MapMods mods)
     {
         if (level < type.MinLevel || level > type.MaxLevel) return 0;
-        long weight = hardMode ? type.HardModeWeight : type.Weight;
-        weight = weight * Math.Max(0, 100L + (type.WeightStat is { } stat ? mods.Get(stat) : 0)) / 100;
+        double weight = hardMode ? type.HardModeWeight : type.Weight;
+        weight = weight * Math.Max(0, 100L + (type.WeightStat is { } stat ? mods.Get(stat) : 0)) / 100.0;
         if (type.RareType && mods.Get(Stat.MapStrongboxRareBoxesWeightingMultiplier) is int multiplier and > 0) weight *= multiplier;
-        return (int)Math.Clamp(weight, 0, int.MaxValue);
+        return Math.Clamp(weight, 0, int.MaxValue);
     }
 
     public static Definition? Roll(int level, bool hardMode, MapMods mods, Random random)
     {
         var pool = All.Select(t => (Type: t, Weight: Weight(t, level, hardMode, mods))).Where(p => p.Weight > 0).ToArray();
-        long total = pool.Sum(p => (long)p.Weight);
+        double total = pool.Sum(p => p.Weight);
         if (total == 0) return null;
-        long roll = random.NextInt64(total);
+        double roll = random.NextDouble() * total;
         foreach (var p in pool) if ((roll -= p.Weight) < 0) return p.Type;
         return pool[^1].Type;
     }
