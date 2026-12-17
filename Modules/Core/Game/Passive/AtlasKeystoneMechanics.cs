@@ -332,6 +332,7 @@ public static class AtlasKeystoneMechanics
             return false;
         if (player.Area is { } area)
         {
+            if (player.Layout.Id == BossForms.PortArea && BossForms.PortShellRemaining(area)) return false;
             foreach (var remaining in area.Monsters.Values)
             {
                 if (!MonsterLiving(remaining)) continue;

@@ -172,6 +172,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `HideoutCatalog.cs`, `InstanceHideouts.cs`, `WorldAreaHideouts.cs`, Gateway (`WarpToHideout`,
   `SpawnHideoutDoodads`, `UseMapDevice`, `ActivateMapDevice`, `UseMapPortal`), `MapDevice.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Port tracks all five forms of Unravelling Horror, including Twinned runs ([maps](../docs/game/maps.md)).
 - Map device portal labels (2026-11-14, live): a portal's floating label names its area and appends "(Completed)" once
   that run's map boss is dead (S→C 0x008f flags bit 1, which the Portal component's nametag reads). The mark follows the
   exact shared map run across area changes and guest kills. Every declared terminal boss must die; unrelated uniques
@@ -305,7 +306,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
-- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones and Pack/Gang; not checked live
+- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones, Stalker and Pack/Gang;
+  not checked live
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness (not checked in the client).
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).

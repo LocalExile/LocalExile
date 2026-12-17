@@ -163,7 +163,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         _grid = grid;
         var store = Store = new TileStore(files, files.TileList(TerrainText.Resolve(masterPath, master["TileSet"])));
         var rooms = new RoomSetIndex(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
-        var special = new SpecialNodes(files, rng, notes, Graph, grid, _ox, _oy, store, rooms) { BeforeRelax = () => onStage?.Invoke("relax", Graph) };
+        var special = new SpecialNodes(files, rng, notes, Graph, grid, _ox, _oy, store, rooms) { BeforeRelax = () => onStage?.Invoke("relax", Graph), Pool = Pool };
         special.Tiler.PoolStore = Pool?.TileStore;
         special.Run();
         Rooms = special.Rooms;
