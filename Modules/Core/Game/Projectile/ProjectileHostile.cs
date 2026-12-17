@@ -480,6 +480,8 @@ public static partial class Game
                 ContactAreaReplacesDirectContact = true,
             };
         }
+        if (nativeEffect == MercenaryChaoticShot)
+            profile = ChaoticShotProfile(profile, SkillStat);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
         if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)

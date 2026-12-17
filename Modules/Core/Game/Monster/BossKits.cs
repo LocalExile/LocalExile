@@ -1291,6 +1291,18 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (effect == MercenaryChaoticShot && catalog.Projectile("Metadata/Projectiles/MercDeceleratingArrow") is { } arrowRow)
+        {
+            var missile = new SkillCatalog.MonsterProjectileInfo(arrowRow.Id, arrowRow.Speed, false,
+                catalog.ProjectileContactCells(arrowRow.Id) ?? 2);
+            return attack with
+            {
+                Ranged = true, Projectile = missile, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, missile),
+                Damage = ChaoticShotDamage(attack.Damage, Get),
+                PoisonChance = Get(Stat.GlobalPoisonOnHit) != 0 ? 100 : attack.PoisonChance,
+            };
+        }
         if (effect is Game.MercenaryConvictionWave or Game.MercenaryReturningConvictionWave)
             return attack with
             {
