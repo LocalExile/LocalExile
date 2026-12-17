@@ -80,7 +80,7 @@ public static partial class MonsterSkills
         Stat.SkillTravelDistancePlusPct is var key
             ? GolemData.Skill(SkillsFor(player), effect, level).Stats.GetValueOrDefault(key) : 0;
 
-    /// <summary>Whether an effect is a charge-rally warcry/roar (MassFrenzy, GrapplerMassFrenzy, MassPower).</summary>
+    /// <summary>Whether an effect is a charge-rally warcry/roar (MassFrenzy, GrapplerMassFrenzy, MassPower, MassEndurance).</summary>
     public static ChargeType? RallyChargeOf(SkillCatalog skills, int effect) =>
         SkillCatalog.ActionTypeId(effect) switch
         {
@@ -170,11 +170,14 @@ public static partial class MonsterSkills
         if (RallyChargeOf(skills, effect) is ChargeType rally)
         {
             var raw = GolemData.Skill(skills, effect, level).Stats;
-            int count = rally == ChargeType.Frenzy
-                ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfFrenzyChargesToGain))
-                : rally == ChargeType.Power
-                    ? Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfPowerChargesToGain))
-                    : Math.Max(1, raw.GetValueOrDefault(Stat.NumberOfEnduranceChargesToGain));
+            uint countStat = rally switch
+            {
+                ChargeType.Frenzy => Stat.NumberOfFrenzyChargesToGain,
+                ChargeType.Power => Stat.NumberOfPowerChargesToGain,
+                ChargeType.Endurance => Stat.NumberOfEnduranceChargesToGain,
+                _ => 0,
+            };
+            int count = Math.Max(1, raw.GetValueOrDefault(countStat));
             return new(MonsterSkillShape.Self, 0, Math.Max(seconds ?? 8.0, 4.0), stats, Radius: 45,
                 RallyCharge: rally, RallyCount: count);
         }
@@ -1193,7 +1196,7 @@ public static partial class MonsterSkills
         double now = AreaTime(player);
         var origin = caster.Walk.Position(now);
         double r2 = radius * radius;
-        GrantMonsterChargeLocked(player.Area, id, caster, type, now, count);
+        if (type != ChargeType.Endurance) GrantMonsterChargeLocked(player.Area, id, caster, type, now, count);
         foreach (var (allyId, ally) in player.Area.MonstersNear(origin, (int)Math.Ceiling(radius) + 4))
         {
             if (allyId == id || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
