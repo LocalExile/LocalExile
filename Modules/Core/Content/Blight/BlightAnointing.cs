@@ -274,7 +274,7 @@ public static class BlightAnointing
 
     static bool IsUniqueOrAmulet(Item item, ItemCatalog.BaseType baseType, ModCatalog mods)
     {
-        if (baseType.Class == "Amulet") return true;
+        if (baseType.Class == "Amulet") return !baseType.Id.StartsWith("Metadata/Items/Amulets/Talismans/", StringComparison.Ordinal);
         if (item.Rarity == ItemRarity.Unique)
         {
             if (item.NameWords.Any(_blightUniqueWords.Contains)) return true;
