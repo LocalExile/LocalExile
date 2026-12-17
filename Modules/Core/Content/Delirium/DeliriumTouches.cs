@@ -153,6 +153,7 @@ static class DeliriumTouches
         Func<Player, DeliriumMirrorEncounter.MirrorState, (int X, int Y), DeliriumVolatiles.PodSummonSpec, Task> summon)
     {
         var kind = Of(kill.Monster)?.Kind;
+        if (ReferenceEquals(kind, stalker)) DeliriumDeathStalker.Release(kill.Monster);
         if (kind is not null && light != 0)
         {
             var area = kill.Player.Area;

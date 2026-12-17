@@ -16,10 +16,12 @@ sealed class DeliriumDeathDaemon
 
     readonly DeliriumMirrorEncounter.MirrorState state;
     readonly GameArea area;
+    readonly Func<bool>? active;
 
-    DeliriumDeathDaemon(DeliriumMirrorEncounter.MirrorState state, GameArea area, InstanceState instance, (int X, int Y) at)
+    DeliriumDeathDaemon(DeliriumMirrorEncounter.MirrorState state, GameArea area, InstanceState instance, (int X, int Y) at,
+        Func<bool>? active = null)
     {
-        (this.state, this.area) = (state, area);
+        (this.state, this.area, this.active) = (state, area, active);
         (Instance, At) = (instance, at);
     }
 
@@ -29,15 +31,16 @@ sealed class DeliriumDeathDaemon
     public SpawnedMonster Monster { get; private set; } = null!;
 
     bool Burning => state.Stage == DeliriumMirrorEncounter.MirrorStage.Active;
+    bool Live => Burning && active?.Invoke() != false;
 
     /// <summary>A player who is in the area with the daemon, or null once it is gone or the encounter is over.</summary>
-    public Player? Viewer(Player player) => Burning && ReferenceEquals(area.Monsters.GetValueOrDefault(Id), Monster)
+    public Player? Viewer(Player player) => Live && ReferenceEquals(area.Monsters.GetValueOrDefault(Id), Monster)
         ? StagedAttack.Viewer(player, Instance, area) : null;
 
     /// <summary>Puts the daemon there and starts its work after a time. The daemon goes when the work ends. False: it could
     /// not be put there.</summary>
     public static async Task<bool> Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at,
-        string varietyId, string[] effects, double after, Func<DeliriumDeathDaemon, Task> work)
+        string varietyId, string[] effects, double after, Func<DeliriumDeathDaemon, Task> work, Func<bool>? active = null)
     {
         var skills = SkillsFor(player);
         if (player.Instance is not { } instance || Monsters.Find(varietyId) is not { Supported: true } variety) return false;
@@ -50,12 +53,12 @@ sealed class DeliriumDeathDaemon
             owned.Add(skill);
         }
 
-        var daemon = new DeliriumDeathDaemon(state, player.Area, instance, at);
+        var daemon = new DeliriumDeathDaemon(state, player.Area, instance, at, active);
         StagedAttack? body = null;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
             unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
             extraStats: DeliriumVolatiles.InvulnerableClientStats(), ownedSkills: owned, placement: MonsterPlacement.Established,
-            shape: o => o with { Blocking = false }, ownedCurrent: () => daemon.Burning,
+            shape: o => o with { Blocking = false }, ownedCurrent: () => daemon.Live,
             owned: (born, monster) =>
             {
                 monster.NoRewards = true;
@@ -92,13 +95,13 @@ sealed class DeliriumDeathDaemon
     }
 
     /// <summary>Waits for a time of the area. False: the daemon is gone or the encounter is over.</summary>
-    public async Task<bool> Until(Player player, double time)
+    public async Task<bool> Until(Player player, double time, CancellationToken stopping = default)
     {
         while (Viewer(player) is { } present)
         {
             double left = time - AreaTime(present);
             if (left <= .001) return true;
-            await AreaDelay(present, left);
+            await AreaDelay(present, left, stopping);
         }
         return false;
     }

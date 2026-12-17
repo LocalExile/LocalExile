@@ -415,7 +415,10 @@ whichever side the carrier came from), and the carrier gets `ignored_by_enemy_ta
 frames after the use (also 55 and 57) the blast lands, the carrier's life goes to 0 and both are removed without
 a corpse. The centre is the place of arrival: from there it hit at 7 to 23 cells and missed from 26 up (one miss at 7
 cells is not explained), from the carrier's own cell hits and misses overlap. The server uses 20 cells, the action
-class's radius, and measures to the target's centre.
+class's radius, and measures to the target's centre. The server's own choices: the daemon targets the nearest
+eligible player within 100 cells (re-picked at arrival; the official daemon also takes minions and totems), explodes
+at the carrier's own cell when nobody is there, and lets the carrier die without the blast when the encounter ends
+first.
 
 ## Buried Sentinels
 
