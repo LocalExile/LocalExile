@@ -43,7 +43,10 @@ public static partial class Game
         byte BlockedAngle = 0,
         ushort BlockedRecoveryMs = 0,
         bool BlockedCritical = false,
-        bool ImpaleReflected = false);
+        bool ImpaleReflected = false)
+    {
+        public FlaskIgniteLeech? IgniteLeech { get; init; }
+    }
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -1215,6 +1218,7 @@ public static partial class Game
                 breakdown: taken, impaleBonus: damage - directDamage, fast: snap.HitCoreFast);
 
             List<byte[]>? ignited = null, bled = null;
+            FlaskIgniteLeech? igniteLeech = null;
             string igniteLog = "", bleedLog = "";
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             if (applied is not null)
@@ -1380,6 +1384,12 @@ public static partial class Game
                         playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
                 {
                     (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));
+                    if (state.OwnerContact && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                        && UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad) == 0)
+                    {
+                        double expected = igniteDps * profile.Ignite.Seconds / m.Ignites.ExpiryRate;
+                        igniteLeech = new(m, expected, player.ProjectileEpoch);
+                    }
                     if (state.FlameSurgeNewIgnite > 0)
                         ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: true, at,
                             igniteDps * state.FlameSurgeNewIgnite / 100d, skillStats, playerStats);
@@ -1480,7 +1490,7 @@ public static partial class Game
                     ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical, monster: m);
             }
             return new(applied, hitCode, MonsterArcticInt(damage, arctic), critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback,
-                StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0);
+                StopLoop: false, ImpaleReflected: impaleResult.Reflected > 0) { IgniteLeech = igniteLeech };
         }
     }
 
@@ -1825,7 +1835,7 @@ public static partial class Game
             if (state.OwnerContact)
             {
                 ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
-                    primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats,
+                    igniteLeech: outcome.IgniteLeech, primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats,
                     skipHitEvent: state.Snapshot?.HitChargeEventPossible == false,
                     skipNearbyCharges: state.Snapshot?.SkipNearbyCharges == true);
                 state.PrimaryChargeUsed = true;
@@ -1877,7 +1887,7 @@ public static partial class Game
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
-            primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats, skillLookup: snap.SkillGet,
+            igniteLeech: outcome.IgniteLeech, primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats, skillLookup: snap.SkillGet,
             skipHitEvent: !snap.HitChargeEventPossible, skipNearbyCharges: snap.SkipNearbyCharges);
         state.PrimaryChargeUsed = true;
     }

@@ -6,11 +6,14 @@ public static partial class Game
 {
     static FlaskAutomationState Automation(Player player) => player.FlaskAutomation;
 
-    public static void QueueFlaskTrigger(Player player, FlaskEnchantments.Trigger trigger, uint item = 0, byte slot = 0)
+    public static void QueueFlaskTrigger(Player player, FlaskEnchantments.Trigger trigger, uint item = 0, byte slot = 0) =>
+        QueueFlaskTrigger(player, new FlaskAutomationEvent(trigger, item, slot));
+
+    static void QueueFlaskTrigger(Player player, FlaskAutomationEvent signal)
     {
         if (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
         {
-            Automation(player).Enqueue(new(trigger, item, slot));
+            Automation(player).Enqueue(signal);
             PresentStats(player);
         }
     }

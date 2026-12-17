@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 
 // Reload-persistent data only: no Game delegate, task, module type or lifetime is retained here.
-public readonly record struct FlaskAutomationEvent(FlaskEnchantments.Trigger Trigger, uint Item, byte Slot, long Activation = 0);
+public sealed record FlaskIgniteLeech(SpawnedMonster Target, double ExpectedDamage, int Epoch);
+public readonly record struct FlaskAutomationEvent(FlaskEnchantments.Trigger Trigger, uint Item, byte Slot, long Activation = 0)
+{
+    public FlaskIgniteLeech? IgniteLeech { get; init; }
+}
 public sealed class FlaskAutomationChain
 {
     public readonly HashSet<uint> Accepted = [];

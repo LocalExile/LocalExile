@@ -73,13 +73,14 @@ public static partial class Game
     static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
         int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
         IReadOnlyDictionary<uint, int>? skillStats = null, Func<uint, int>? skillLookup = null,
-        bool skipHitEvent = false, bool skipNearbyCharges = false)
+        bool skipHitEvent = false, bool skipNearbyCharges = false, FlaskIgniteLeech? igniteLeech = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
                 random: null, skillStats: spell ? null : skillStats);
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-            QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
+            QueueFlaskTrigger(player, new FlaskAutomationEvent(FlaskEnchantments.Trigger.RareHit, 0, 0)
+                { IgniteLeech = igniteLeech });
         Func<uint, int>? skill = null;
         if (skillLookup is not null) skill = skillLookup;
         else if (skillStats is { Count: > 0 })

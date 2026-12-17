@@ -129,6 +129,9 @@ public static partial class Game
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             // Replica Rumi's petrification holds every action from here (SyncFlaskPetrificationLocked in the recompute).
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
+            if (signal?.Signal.IgniteLeech is { } ignite && ignite.Epoch == player.ProjectileEpoch
+                && stats.FirstOrDefault(s => s.Stat == Stat.LifeLeechExpectedIgniteDamagePermyriad).Value is > 0 and var igniteLeech)
+                LeechFromExpectedIgniteLocked(player, ignite.Target, ignite.ExpectedDamage, igniteLeech, now);
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
                 RefreshVaalSouls(player);
