@@ -1106,6 +1106,22 @@ public static partial class Game
                                     cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
                                 foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
                         });
+                    double woundMultiplier = Math.Max(0, more)
+                        * (critical ? BifurcatedCriticalMultiplier(multiplier, twiceCritical) / 100d : 1);
+                    wound.AilmentHit = wound.AilmentHit.Add(taken.Scale(woundMultiplier));
+                    var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
+                    if (wound.Effects.Count == 1 || critical) wound.Impale = impaleRules;
+                    int woundImpaleMultiplier = critical
+                        ? BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
+                            + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical) : 100;
+                    wound.ImpalePhysical += rolled[DamageType.Physical].Min * Math.Max(0, more) * Math.Max(0, woundImpaleMultiplier) / 100d;
+                    var woundStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill,
+                        spell: false, critical, playerStats, skillStats, weaponClass: snap.SweepWeaponClass);
+                    if (HitReaction.RollStun(m, woundStun, AreaRng(player)) && woundStun.Damage > wound.Stun.Damage)
+                        wound.Stun = woundStun with { Guaranteed = true };
+                    wound.AddIgnite(player, m, rolled, captured.Ignite, critical, at, playerStats, skillStats);
+                    CursesOnHitLocked(player, m, skillId, false, at, ailmentStats, playerStats,
+                        playerHit: true, ownHit: true, AreaRng(player), meleeStrike: true);
                     ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
                 }
                 return default;

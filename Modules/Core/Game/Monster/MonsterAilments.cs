@@ -1347,7 +1347,7 @@ public static partial class Game
         if (sourceSkill != 0 && player.PlayerLife != 0 && m.Hostile
             && (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique || m.Dead || m.Life == 0))
             PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill);
-        if (context?.CurseOnHit != false)
+        if (!cursesAlreadyApplied && context?.CurseOnHit != false)
             CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random, meleeStrike,
                 secondaryHit: secondaryHit, capturedHitHexes: context?.SocketedHitHexes);
         if (ownHit ?? playerHit)
