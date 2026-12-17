@@ -409,8 +409,9 @@ static partial class Game
                     bool living = !m.Dead && m.Life > 0;
                     PresentBlight(player.Area, id, state, living);
                     // Recovery steps less often than damage. Keep the last fraction of Atrophy's Hinder available.
-                    double recoveryCursor = state.Regeneration == 0 ? now : now - MonsterRegeneration.IntervalSeconds;
-                    if (living && (state.Layers.Count != 0 || state.HinderUntil > recoveryCursor || state.VaalHinderUntil > now)) continue;
+                    double recoveryCursor = now - MonsterRegeneration.IntervalSeconds;
+                    if (living && (state.Layers.Count != 0 || state.HinderUntil > now || state.VaalHinderUntil > now
+                        || state.RegenerationUntil > recoveryCursor)) continue;
                     blighted.Remove(id);
                     // A killing application must remain available for Contagion's death callback.
                     if (living || m.Contagion.Idle && !m.Contagion.HasPendingSpread) BlightDebuffs.Remove(m);
