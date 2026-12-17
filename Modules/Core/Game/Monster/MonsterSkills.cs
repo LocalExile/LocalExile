@@ -99,6 +99,7 @@ public static partial class MonsterSkills
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
+        if (effect == Game.MercenaryVaalArcticArmour) return MonsterSkillShape.Self;
         if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
@@ -904,7 +905,9 @@ public static partial class MonsterSkills
                     await LandAxisLeapSlamFire(player, id, m, leaper, action, target, seq);
                     break;
                 }
-                if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
+                if (a.Effect is int flameDash && effectId is ("FemaleCannibalBossFlameDash" or "FlameDashMercenary" or "GigaFlameDashMercenary"))
+                    await LayMonsterFlameDashGround(player, id, m, flameDash, from, target);
+                await LayMonsterBoilingBlood(player, id, m, a, from, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
                 if (landingHit is { } landing)
                 {
