@@ -2258,7 +2258,8 @@ public static class BossKits
                 reach = SkillArea.Radius(14, Get, spell);
             // A trap's skill without a radius hits whoever set it off (MonsterTraps).
             if (reach <= 0) return setOff ? attack with { AreaAtSelf = true } : null;
-            bool selfArea = setOff || catalog.HasType(effect, "Nova")
+            bool selfNova = catalog.IsNova(effect) && (!spell || Get(Stat.NovaSpellsCastAtTargetLocation) == 0);
+            bool selfArea = setOff || selfNova
                 || groundSpec?.Type == "Tar" && effectId != "ParasiticSquidGroundEffectTar"
                 || SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
             attack = attack with

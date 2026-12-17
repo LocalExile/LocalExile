@@ -230,6 +230,10 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client receives final stats without running the Nova targeting calculator.
+        if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
+            && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))
+            own = [.. own, (Stat.VirtualSelfTargetedSkillsTargetLocationInstead, 1)];
         bool groundWave = effect is MercenarySunderEffect or MercenarySnakingFissureEffect;
         if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null && !groundWave)
             // The client plays the spell again for each repeat, as the server lands it (AreaSpellRepeats).
