@@ -687,8 +687,8 @@ public static class DeepwaterCrafting
                 CurrencyEffects.FoulbornOrbOfAugmentation => CurrencyEffects.FoulbornAugmentation(effective, rolls, random),
                 CurrencyEffects.FoulbornRegalOrb => CurrencyEffects.FoulbornRegal(effective, rolls, random),
                 CurrencyEffects.FoulbornExaltedOrb => CurrencyEffects.FoulbornExalted(effective, rolls, random),
-                _ when catalog.CurrencyAction(currencyType) == CurrencyEffects.UnravelAction
-                    && CurrencyEffects.TryAction(catalog, rolls, effective, currencyType, random, out var unravelled) => unravelled,
+                _ when catalog.CurrencyAction(currencyType) == CurrencyEffects.UnravelAction =>
+                    MemoryStrands.Unravel(catalog, rolls, effective, random),
                 _ when currency is not null && CurrencyEffects.IsResonatorAction(catalog.CurrencyAction(currencyType)) =>
                     CurrencyEffects.Resonator(currency, effective, catalog, rolls, random),
                 _ => veiled?.Invoke(effective, random),

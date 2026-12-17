@@ -407,7 +407,7 @@ public static class CurrencyEffects
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
-                or "conflict_orb" or UnravelAction or "apply_zana_influence" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
+                or "conflict_orb" or "apply_zana_influence" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
                 or "delve_currency_reroll" or "delve_currency_upgrade"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
@@ -516,7 +516,6 @@ public static class CurrencyEffects
             "reroll_variable_defences" => targetType is not null
                 ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
-            UnravelAction => rolls.Unravel(target, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
