@@ -3945,6 +3945,11 @@ public static partial class Game
             }
             else
                 await MonsterSummon(player, id, m, summon, summonAim);
+        if (a.Effect == MercenaryKineticRain)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseMercenaryKineticRain(player, id, m, a, m.Walk.Position(AreaTime(player)), beamAim, seq);
             return false;
         }
         // A storm in a trap (Rima's Ice Storm) falls where the trap goes off.

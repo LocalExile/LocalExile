@@ -1377,6 +1377,13 @@ public static class BossKits
                 Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
                     Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
+        if (effect == MercenaryKineticRain)
+            return attack with
+            {
+                Ranged = true, Projectile = null,
+                Range = Math.Max(attack.Range, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)),
+                AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius), Get, spell: false),
+            };
         if (effect == MercenaryBladefallEffect)
             return attack with { AreaRadius = MercenaryBladefallRadius(Get), Projectile = null };
         if (effect == MercenaryPurifyingFlameEffect)
