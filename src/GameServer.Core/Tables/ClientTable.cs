@@ -376,11 +376,13 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 return fields.Contains(key) ? decoded(i, key) : null;
             if (!stock!.HasColumn(key)) return decoded(i, key);
             if (stock.Get(key) is { ItemKind: Items.Json } c && c.Texts![i] is { } raw)
-                return JsonSerializer.Deserialize<JsonElement>(raw);
+                return ValidateArtList(name, key) ? new RawArtList(raw) : JsonSerializer.Deserialize<JsonElement>(raw);
             return stock[i].Get(key);
         }
         return Build(name, [.. columns.Union(stock?.Columns ?? [])], count, Value, exported: true);
     }
+
+    readonly record struct RawArtList(string Json);
 
     static ClientTable Build(string name, string[] names, int count, Func<int, string, object?> read, bool exported)
     {
@@ -401,13 +403,14 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     double d when exported && d == Math.Truncate(d) && Math.Abs(d) < 9e15 => Kind.Integer,
                     double or float or decimal => Kind.Real,
                     string => Kind.Text,
-                    IEnumerable or JsonElement => Kind.List,
+                    IEnumerable or JsonElement or RawArtList => Kind.List,
                     _ => Kind.Integer,
                 };
                 if (inferred is null || kind == Kind.Real) inferred = kind;
             }
             var column = columns[k] = new Column(names[k], inferred ?? (exported ? Kind.List : Kind.Integer), count);
-            var list = column.Kind == Kind.List ? new ListBuilder(count) : null;
+            var list = column.Kind == Kind.List
+                ? new ListBuilder(count, exported && ValidateArtList(name, column.Name), column.Name == "Variants", column.Name == "__col7") : null;
             for (int i = 0; i < count; i++)
             {
                 object? v = values[i];
@@ -418,7 +421,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                     case Kind.Integer: column.SetInteger(i, Convert.ToInt64(v)); break;
                     case Kind.Real: column.Reals![i] = Convert.ToDouble(v); break;
                     case Kind.Text: column.Texts![i] = pool.Intern((string)v); break;
-                    default: list!.Add(i, JsonSerializer.SerializeToUtf8Bytes(v), pool); break;
+                    default: list!.Add(i, v is RawArtList raw ? Encoding.UTF8.GetBytes(raw.Json) : JsonSerializer.SerializeToUtf8Bytes(v), pool); break;
                 }
             }
             list?.Finish(column);

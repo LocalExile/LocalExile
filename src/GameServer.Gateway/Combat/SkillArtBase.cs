@@ -113,6 +113,7 @@ public static class SkillArtBase
         if (skills.EffectId(effectRow) is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark"
             or "SparkMercenary" or "SparkMercenaryEncounter")
             bound = Math.Min(bound ?? 20, 20);
+        if (skills.EffectId(effectRow) == "Anger") bound = Math.Min(bound ?? 4, 4);
         return (bound, failed);
     }
 
