@@ -202,13 +202,15 @@ public static partial class Game
             contact(radius, beam ? 1 : hit, beam ? 1 : ailment, at => !beam || !InBeam(at));
         }
 
-        bool InBeam((int X, int Y) at)
-        {
-            var offset = ProjectileSession.Vector(at) - ProjectileSession.Vector(origin);
-            double along = offset.Dot(direction);
-            return along >= 0 && along <= DivineIreBeamLength
-                && Math.Abs(offset.X * direction.Y - offset.Y * direction.X) <= halfWidth;
-        }
+        bool InBeam((int X, int Y) at) => DivineIreBeamContains(origin, direction, halfWidth, at);
+    }
+
+    internal static bool DivineIreBeamContains((int X, int Y) origin, ProjectileVector direction, double halfWidth, (int X, int Y) at)
+    {
+        var offset = ProjectileSession.Vector(at) - ProjectileSession.Vector(origin);
+        double along = offset.Dot(direction);
+        return along >= 0 && along <= DivineIreBeamLength
+            && Math.Abs(offset.X * direction.Y - offset.Y * direction.X) <= halfWidth;
     }
 
     static void TickDivineIreTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)

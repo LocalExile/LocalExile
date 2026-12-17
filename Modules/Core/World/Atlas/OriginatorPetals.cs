@@ -67,6 +67,13 @@ internal static class OriginatorPetals
         int gained = expected >= limit ? limit : (int)expected;
         if (gained < limit && global::Game.AreaRng(player).NextDouble() < expected - gained) gained++;
         if (gained <= 0) return;
+        if (kill.Monster.Effects[Stat.DropZanaInfluencePetalsOnDeath] > 0 && MemoryPetals.Drop(kill, gained)) return;
+        Collect(player, gained);
+    }
+
+    internal static void Collect(Player player, int gained)
+    {
+        int limit = Limit;
         var held = HeldFor(player);
         if (held.Left) return;
         int before, after;

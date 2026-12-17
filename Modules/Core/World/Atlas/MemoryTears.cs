@@ -89,9 +89,9 @@ public static partial class MemoryTears
     public const int LqfMemorySiphoned2 = 1566;
     public const int LqfMemorySiphoned3 = 1567;
 
-    public const int LqfNeglectDefeated = 704;
-    public const int LqfFearDefeated = 1488;
-    public const int LqfDreadDefeated = 703;
+    public const int LqfNeglectDefeated = MapInfluence.LqfNeglectDefeated;
+    public const int LqfFearDefeated = MapInfluence.LqfFearDefeated;
+    public const int LqfDreadDefeated = MapInfluence.LqfDreadDefeated;
     public const int LqfOriginatorVoidstoneUnlocked = 709;
     public const int LqfAtlasDestructionHasBegun = 1564;
     public const int LqfDestroyingAtlas1 = 1547;
@@ -243,6 +243,30 @@ public static partial class MemoryTears
 
     static readonly Store<InstanceState, TearInstanceState> TearInstances = new();
     static readonly Store<InstanceState, ColourfulRosesState> RoseInstances = new();
+    const string TearStateKey = "MemoryTears.TearState", TearDropKey = "MemoryTears.TearDrop";
+
+    // Persisted in ContentState so a module reload/save does not forget that the tear was already used or where its
+    // object stands (otherwise a second tear object and a duplicate repeatable Memory Thread can be created).
+    static TearInstanceState? TearOf(InstanceState instance)
+    {
+        if (TearInstances.TryGetValue(instance, out var known)) return known;
+        if (!instance.ContentState.TryGetValue(TearStateKey, out var saved)) return null;
+        var parts = saved.Split(',');
+        if (parts.Length != 5 || !uint.TryParse(parts[0], out uint objectId) || !int.TryParse(parts[1], out int x)
+            || !int.TryParse(parts[2], out int y) || !int.TryParse(parts[3], out int used) || !int.TryParse(parts[4], out int stage))
+            return null;
+        var state = TearInstances.GetOrCreateValue(instance);
+        state.TearObjectId = objectId;
+        state.TearX = x;
+        state.TearY = y;
+        state.TearUsed = used != 0;
+        state.Stage = stage;
+        return state;
+    }
+
+    static void SaveTear(InstanceState instance, TearInstanceState state) =>
+        instance.ContentState[TearStateKey] = string.Join(',', state.TearObjectId, state.TearX, state.TearY,
+            state.TearUsed ? "1" : "0", state.Stage);
 
     /// <summary>The roses' state is kept on the instance too (ContentState, the framework's), which a module reload does
     /// not reset: with only the module's store, a reload in the middle of a phase grew that phase's roses again beside
@@ -393,6 +417,7 @@ public static partial class MemoryTears
         GameEvents.AreaQuestFlags.Add(owner, TransientAreaFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
+        MemoryPetals.Register(owner);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player, kill.Monster));
         GameEvents.Kill.Add(owner, kill =>
@@ -880,11 +905,12 @@ public static partial class MemoryTears
     static async Task SpawnMemoryTearEncounter(Player player, int stage)
     {
         if (player.Instance is not { } instance) return;
-        var state = TearInstances.GetOrCreateValue(instance);
+        var state = TearOf(instance) ?? TearInstances.GetOrCreateValue(instance);
         await state.Gate.WaitAsync();
         try
         {
             state.Stage = stage;
+            SaveTear(instance, state);
             var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY + 6));
             var (tx, ty) = player.Layout.Near((ex + 8, ey));
             if ((!state.TearUsed || NeedsCoordinates(player, state)) && !Speakers.TryGetValue(player, out _)
@@ -918,6 +944,7 @@ public static partial class MemoryTears
                     state.TearObjectId = tearId;
                     state.TearX = tx;
                     state.TearY = ty;
+                    SaveTear(instance, state);
                 }
             }
         }
@@ -1002,7 +1029,7 @@ public static partial class MemoryTears
         if (player.Instance is not { } instance) return false;
 
         // 1. Clicking BeginMemoryLineObject (Memory Tear rift)
-        if (TearInstances.TryGetValue(instance, out var tear) && tear.TearObjectId != 0 && use.TargetId == tear.TearObjectId)
+        if (TearOf(instance) is { TearObjectId: not 0 } tear && use.TargetId == tear.TearObjectId)
         {
             // Only the map owner has IsMapOwner (required by NPCTalk 3672 "Thread Coordinates") and owns the shared tear;
             // BeginMemoryLineObject.ot also gates the first tear on EagonMemoryQuestStartSeen (LQF 1494 from NPCTalk 3671).
@@ -1024,10 +1051,28 @@ public static partial class MemoryTears
             {
                 if (!PlayerActionCurrent(player, action) || tear.TearUsed || !IsMapOwnerForTear(player)
                     || NeedsIntro(player, tear) || player.PlayerLife == 0) return true;
-                if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
+                if (tear.Stage == 4)
+                {
+                    if (!instance.ContentState.ContainsKey(TearDropKey))
+                    {
+                        string line = PickWeightedMemoryLine(instance.AreaStats(() => global::Game.AreaLeagueStats(player)),
+                            global::Game.AreaRng(player));
+                        if (!_typesById.TryGetValue(line, out var type) || type.CurrencyItemRow is not int row
+                            || ItemsFor(player).All.FirstOrDefault(t => t.Row == row && t.Supported) is not { } thread) return true;
+                        var at = player.Layout.Near((tear.TearX, tear.TearY));
+                        var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(thread));
+                        uint id = instance.Ground.Add(ground, player);
+                        // Idempotent stage-4 drop: the persisted key records the already-committed ground item so a
+                        // reload or a failed send cannot create a second repeatable Memory Thread.
+                        instance.ContentState[TearDropKey] = id.ToString();
+                        await global::Game.SendGroundItem(player, id, ground, $"Memory Tear drops {thread.Name}", justDropped: true);
+                    }
+                }
+                else if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
                 if (Speakers.TryGetValue(player, out var speaker))
                     await SetWildPhase(player, speaker, WildPhase.Siphoning);
                 tear.TearUsed = true;
+                SaveTear(instance, tear);
                 if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
                 {
                     int smIdx = tearInfo.Components.ToList().IndexOf("StateMachine");
@@ -1097,13 +1142,14 @@ public static partial class MemoryTears
     {
         var data = WorldOf(PlayerOf(player)).AccountData;
         var currentNode = AtlasProgress.OfArea(player.Layout.Id);
-        string typeId = stage switch
+        string? typeId = stage switch
         {
             1 => "MemoryLineZana1Quest",
             2 => "MemoryLineZana2Quest",
             3 => "MemoryLineZana3Quest",
             _ => PickWeightedMemoryLine(player.Instance?.AreaStats(() => global::Game.AreaLeagueStats(player)) ?? global::Game.AtlasStats(player)),
         };
+        if (typeId is null) return null;
         var line = CreateLine(data, typeId, currentNode);
         if (line is null) return null;
         var lqfsToSet = new List<int> { LqfMemoryTearUsed };

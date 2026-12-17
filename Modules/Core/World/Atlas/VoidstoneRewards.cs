@@ -123,9 +123,10 @@ internal static class VoidstoneRewards
         var mods = global::Game.MapModsOf(player) ?? run.Mods;
         double chancePct = OriginatorStrandDrops.ChancePct(MemoryStrandsChancePct, mods, player);
         int lucky = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
+        roll.RollStrands ??= random => random.NextDouble() * 100 < chancePct ? global::Game.RollMemoryStrands(random, lucky) : (byte)0;
         roll.Changes.Add((drop, random) =>
-            drop.Item.MemoryStrands == 0 && OriginatorStrandDrops.Eligible(drop) && random.NextDouble() * 100 < chancePct
-                ? [drop with { Item = drop.Item with { MemoryStrands = global::Game.RollMemoryStrands(random, lucky) } }]
+            !drop.StrandsRolled && drop.Item.MemoryStrands == 0 && OriginatorStrandDrops.Eligible(drop)
+                ? [drop with { Item = drop.Item with { MemoryStrands = roll.RollStrands(random) }, StrandsRolled = true }]
                 : [drop]);
     }
 

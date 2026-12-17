@@ -4,6 +4,16 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public const string VaalReapEffect = "VaalReap";
+    internal const int MercenaryVaalReapEffect = 12338;
+
+    static MonsterGroundSpec? MercenaryVaalReapGround(Player player, SpawnedMonster monster, double radius)
+    {
+        if (MercenaryReapDebuff(player, monster, MercenaryVaalReapEffect) is not { } blood) return null;
+        var own = NativeMonsterSkillStats(SkillsFor(player), MercenaryVaalReapEffect, monster.Level);
+        double linger = NativeMonsterStat(own, Stat.BloodGroundLeavingAreaLastsForMs) / 1000d;
+        System.Diagnostics.Debug.Assert(linger > 0);
+        return new("Blood", VaalReapGroundVariation, blood.Stats, radius, blood.Seconds) { LingerSeconds = linger };
+    }
     const ushort VaalReapCapacityRow = 2194;
     const int VaalReapGroundVariation = 4;
 

@@ -36,6 +36,24 @@ public static class VaalCorruption
     const int VolatileDestroyPct = 50, VolatileMinPct = 78, VolatileMaxPct = 122;
     /// <summary>What a corruption returns when it destroys its target: the use removes the item (Items.CommitDestroy).</summary>
     public static readonly Item Destroyed = new(0, [], 0);
+
+    /// <summary>Whether the Volatile Vaal Orb accepts <paramref name="item"/>: a unique equipment item (or one that can
+    /// be modified while corrupted, such as Hands of the High Templar), not mirrored, vestigial, unidentified, a gem,
+    /// flask, tincture, map, jewel or an unmodifiable/uncorruptible base. Shared by the orb and the crafter catalog's
+    /// "volatile" flag (registered as a GameEvents hook by the game module).</summary>
+    internal static bool CanVolatileCorrupt(ItemCatalog catalog, Item item)
+    {
+        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
+        // currency (poewiki "Corrupted", "Modifying corrupted items").
+        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
+            || item.Vestigial || !item.Identified
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
+            || !item.Components.Contains("Mods")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
+            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
+            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return false;
+        return true;
+    }
     const string SacrificialGarb = "Metadata/Items/Armours/BodyArmours/BodyStrDexInt1";
 
     static readonly ItemInfluence[] Influences =
@@ -196,15 +214,7 @@ public static class VaalCorruption
     /// or uncorruptible base, or no equipment (flasks, jewels, gems, maps).</summary>
     public static Item? VolatileCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog.StatRoll? uniqueRolls, Item item, Random random)
     {
-        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
-        // currency (poewiki "Corrupted", "Modifying corrupted items").
-        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
-            || item.Vestigial || !item.Identified
-            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
-            || !item.Components.Contains("Mods")
-            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
-            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
-            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return null;
+        if (!CanVolatileCorrupt(catalog, item)) return null;
         if (random.Next(100) < VolatileDestroyPct) return Destroyed;
         var rerolled = rolls.Reforge(item, random, uniqueRolls) ?? item;
         var mods = rerolled.Mods.ToArray();

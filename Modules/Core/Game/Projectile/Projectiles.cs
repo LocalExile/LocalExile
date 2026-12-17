@@ -1865,8 +1865,8 @@ public static partial class Game
             if (valid && value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ObjectProjectileOffense { OnSpawn: { } spawned })
                 spawned(p);
             if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
-            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
-                VaalCausticTrailEvent(value, trail, valid);
+            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } or HostileProjectileOffense { CausticTrail: not null })
+                VaalCausticTrailEvent(value, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.DirectDamage && !p.ContinuesFlight
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);

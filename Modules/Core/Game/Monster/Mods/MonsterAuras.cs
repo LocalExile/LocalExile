@@ -23,7 +23,9 @@ public static partial class Game
     const double TemporalBubbleRadius = 32.0;
     const double AlliedAuraRadius = 50.0;
     const int UndyingTotemRow = 1079;
-    const double HinderAuraRadius = 30.0;
+    // AltarHinderAuraRadius is an ESTIMATE: the client data gives the -40% movement stat but no radius.
+    const double HinderAuraRadius = 30.0, AltarHinderAuraRadius = 28.0;
+    const int HinderAuraMovementPct = -30;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
     const int EmpireBannerVariety = 4874;
@@ -86,6 +88,7 @@ public static partial class Game
         DamageTaken = 1 << 19,     // Endless Pain pop-up totem: increased damage taken in its aura
         MovementHazard = 1 << 20,  // Endless Hazard pop-up totem: the icon of its movement-skill damage aura
         Executioner = 1 << 21,     // Executioner's Presence: nearby players cannot recover Life or ES above 50%
+        AltarHinder = 1 << 22,
         EmpireBanner = 1 << 23,
     }
 
@@ -111,7 +114,7 @@ public static partial class Game
 
     sealed class PlayerAuraExposure
     {
-        public bool Hindered;
+        public int HinderPct;
         public bool Smothered;
         public readonly object SmotheredHolder = new();
         public uint DamageTakenCaster, HazardCaster;
@@ -141,7 +144,7 @@ public static partial class Game
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
     static readonly IReadOnlyDictionary<uint, int> HinderAuraPlayerStats =
-        new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 };
+        new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = HinderAuraMovementPct };
     static readonly IReadOnlyDictionary<uint, int> TemporalAuraPlayerStats =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 25, [Stat.DebuffTimePassedPlusPct] = -40, [Stat.BaseCooldownSpeedPlusPct] = -60 };
     static readonly IReadOnlyDictionary<uint, int> TotemSlowPlayerStats =
@@ -338,6 +341,8 @@ public static partial class Game
                 flags = MonsterAuraFlags.None;
             }
 
+            // Altars may grant their aura after the monster's original carrier flags were cached.
+            if (AltarHinderPct(m) < 0) flags |= MonsterAuraFlags.AltarHinder;
             if (flags != MonsterAuraFlags.None)
                 (carriers ??= []).Add((id, m, m.Walk.Position(now), flags));
         }
@@ -361,7 +366,7 @@ public static partial class Game
                     && MonsterConsecratesLocked(carrier.Monster, now))
                 {
                     grounds ??= MonsterConsecratedGrounds.GetValue(area, _ => []);
-                    grounds.Add(CreateMonsterConsecrationLocked(area, players, carrier.At, now));
+                    grounds.Add(CreateMonsterConsecrationLocked(area, players, carrier.At, now, ConsecratedGroundRadius, ConsecratedGroundDuration));
                 }
 
         // 2. Apply/clear allied aura flags for every living hostile monster.
@@ -385,8 +390,7 @@ public static partial class Game
                 if (grounds is { Count: > 0 })
                     foreach (var ground in grounds)
                     {
-                        double dx = (double)at.X - ground.At.X, dy = (double)at.Y - ground.At.Y;
-                        if (dx * dx + dy * dy > ground.Radius * ground.Radius) continue;
+                        if (!ground.Covers(at)) continue;
                         received |= MonsterAuraFlags.Consecrated;
                         break;
                     }
@@ -453,7 +457,7 @@ public static partial class Game
                 continue;
             }
             uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
-            int damageTakenPct = 0;
+            int damageTakenPct = 0, hinderPct = 0;
             IReadOnlyDictionary<uint, int>? hazardStats = null;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
             SpawnedMonster? siphonSource = null;
@@ -465,13 +469,17 @@ public static partial class Game
                 for (int c = 0; c < carriers.Count; c++)
                 {
                     var carrier = carriers[c];
-                    if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
+                    if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.AltarHinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
                         | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard
                         | MonsterAuraFlags.Executioner)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
-                    if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
-                        hinderCaster = carrier.Id;
+                    if ((carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius
+                        && HinderAuraMovementPct < hinderPct)
+                        (hinderCaster, hinderPct) = (carrier.Id, HinderAuraMovementPct);
+                    if ((carrier.Flags & MonsterAuraFlags.AltarHinder) != 0 && d2 <= AltarHinderAuraRadius * AltarHinderAuraRadius
+                        && AltarHinderPct(carrier.Monster) is int altarHinder && altarHinder < hinderPct)
+                        (hinderCaster, hinderPct) = (carrier.Id, altarHinder);
                     if (smotheredCaster == 0 && (carrier.Flags & MonsterAuraFlags.Smothered) != 0
                         && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
                         && d2 <= (double)smothered.Radius * smothered.Radius)
@@ -520,17 +528,17 @@ public static partial class Game
                 && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && executionerCaster == 0 && siphonSource is null && exp is null)
                 continue;
             exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
-            if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
-            if (hinderCaster != 0 && !exp.Hindered)
+            if (FlaskMovementImmune(player, HinderedBuffRow, now)) hinderPct = 0;
+            if (hinderPct != exp.HinderPct)
             {
-                exp.Hindered = true;
-                uint caster = hinderCaster;
-                _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.HinderHolder, HinderedBuffRow, caster, HinderAuraPlayerStats));
-            }
-            else if (hinderCaster == 0 && exp.Hindered)
-            {
-                exp.Hindered = false;
-                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder));
+                exp.HinderPct = hinderPct;
+                if (hinderPct == 0)
+                    _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder));
+                else
+                {
+                    var hinder = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = hinderPct };
+                    _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.HinderHolder, HinderedBuffRow, hinderCaster, hinder));
+                }
             }
             if (temporalCaster != 0 && !exp.Temporal)
             {
@@ -626,6 +634,10 @@ public static partial class Game
         }
     }
 
+    static int AltarHinderPct(SpawnedMonster monster) =>
+        monster.Effects[Stat.HinderAuraBehaviourVariation] > 0
+            ? monster.Effects[Stat.LocalDisplayNearbyEnemiesMovementSpeedPlusPct] : 0;
+
     static void StepTemporalChainsTotem(Player player, PlayerAuraExposure exposure, uint caster,
         IReadOnlyDictionary<uint, int>? stats, double now)
     {
@@ -687,7 +699,11 @@ public static partial class Game
     const int ConsecratedGroundRegen = 120;
     static readonly IReadOnlyDictionary<uint, int> MonsterConsecratedGroundStats =
         new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = ConsecratedGroundRegen };
-    readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius);
+    readonly record struct MonsterConsecration((int X, int Y) At, double Ends, uint Visual, double Radius)
+
+    {
+        public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
+    }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();
 
     static bool MonsterConsecratesLocked(SpawnedMonster source, double now)
@@ -892,7 +908,7 @@ public static partial class Game
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
         exp.PrideSources?.Clear();
         exp.PrideArea = null;
-        if (exp.Hindered) { exp.Hindered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder)); }
+        if (exp.HinderPct != 0) { exp.HinderPct = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HinderHolder)); }
         if (exp.Temporal) { exp.Temporal = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TemporalHolder)); }
         if (exp.TotemSlowed) { exp.TotemSlowed = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.TotemSlowHolder)); }
         if (exp.Smothered) { exp.Smothered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder)); }
@@ -913,7 +929,7 @@ public static partial class Game
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
         exp.PrideSources?.Clear();
         exp.PrideArea = null;
-        bool releaseHinder = exp.Hindered;
+        bool releaseHinder = exp.HinderPct != 0;
         bool releaseSmothered = exp.Smothered;
         exp.Smothered = false;
         bool releaseHazard = exp.HazardCaster != 0;
@@ -925,7 +941,7 @@ public static partial class Game
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
-        exp.Hindered = false;
+        exp.HinderPct = 0;
         exp.Temporal = false;
         exp.TotemSlowed = false;
         exp.TemporalChainsCaster = 0;

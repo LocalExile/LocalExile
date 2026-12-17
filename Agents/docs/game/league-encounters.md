@@ -242,12 +242,15 @@ the scarabs, that roll also adds the family's boss to the final wave: the Consor
 none), hand-checked in the client 2026-12-09. A pit that opened the Depths shows `AbyssPitInactive` under its entrance.
 Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
 `DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
-Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
-the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
-Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
-estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
-the Eye of the Inevitable has no drop source and the Hollow cannot be opened in normal play. Its Abyss league row in
-`drop_currency_sources` stays enabled (the other three Eyes' rows are retired), but nothing rolls league rows of that table.
+Zorath and the Hollow: four different Zorath's Eyes in the Map Device still open The Lightless Hollow through a
+module-side `MapOpening` recipe, because the client's head-socket window has no server path and `MapDeviceRecipes` row 73
+lists a dummy item. Inside, the skull receptacle (`AbyssPinnacle`, packet `0x02c4` and task `0x1567`) lets the map owner
+place four distinct Eyes still in the inventory, validates them live, and consumes them once on resurrection to spawn
+Zorath. After the kill the pit skull (`AbyssReclamation`, task `0x6830`) and both layout transitions serve the four-jewel
+exchange for one Reclaimed Malevolence. Eyes and state persist in ContentState. Eyes drop from Ulaman and Amanamu (20%)
+and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are estimated from
+poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so the Eye of the
+Inevitable has no drop source in normal play; its Abyss league row in `drop_currency_sources` stays enabled.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
@@ -465,7 +468,8 @@ damage/toughness and quantity/rarity rows supplies the extra scaling. This doubl
 local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
 items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
 it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
-not receive the scarab's enhancement.
+not receive the scarab's enhancement. Crystal Resonance's pending inherited essences persist in ContentState and a map
+boss drops all pending essences on death, clearing the carrier once the drop is awarded.
 
 ## Influence, Legion, Abyss and Mercenary scarabs
 

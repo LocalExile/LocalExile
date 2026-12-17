@@ -19,6 +19,7 @@ public static class GameDataCatalog
     static TimelessJewelCatalog.Entry[] _timeless = [];
     static IReadOnlyDictionary<string, (uint Stat, int Value)[]> _tattoos = Empty<(uint, int)[]>();
     static IReadOnlyDictionary<string, ushort> _visuals = Empty<ushort>();
+    static IReadOnlyDictionary<string, string> _uniqueIdentities = Empty<string>();
     static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> _foulborn = Empty<(string, string)[]>();
     static IReadOnlyDictionary<string, string[]> _vestigial = Empty<string[]>();
     static long _revision;
@@ -35,6 +36,13 @@ public static class GameDataCatalog
     /// <summary>unique_item_foulborn_mods by <see cref="UniqueCatalog.NameKey"/> of the unique's name: each Foulborn mod
     /// (a <c>MutatedUnique*</c> Mods Id) and the original mod it replaces.</summary>
     public static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> FoulbornMods => Volatile.Read(ref _foulborn);
+
+    /// <summary>The ItemVisualIdentity Id of a unique's per-base art row in unique_item_identities, or null when the
+    /// unique has no override for that base.</summary>
+    public static string? UniqueItemVisualIdentity(string name, string baseTypeId) =>
+        Volatile.Read(ref _uniqueIdentities).GetValueOrDefault(UniqueIdentityKey(name, baseTypeId));
+
+    static string UniqueIdentityKey(string name, string baseTypeId) => $"{UniqueCatalog.NameKey(name)}|{baseTypeId}";
 
     /// <summary>Vestigial implicit Mods ids keyed by the enshrouded unique name.</summary>
     public static IReadOnlyDictionary<string, string[]> VestigialMods => Volatile.Read(ref _vestigial);
@@ -56,6 +64,7 @@ public static class GameDataCatalog
         Volatile.Write(ref _timeless, []);
         Volatile.Write(ref _tattoos, Empty<(uint, int)[]>());
         Volatile.Write(ref _visuals, Empty<ushort>());
+        Volatile.Write(ref _uniqueIdentities, Empty<string>());
         Volatile.Write(ref _foulborn, Empty<(string, string)[]>());
         Interlocked.Increment(ref _revision);
     }
@@ -63,7 +72,10 @@ public static class GameDataCatalog
     public static void Reload(GameDataStore store)
     {
         var clientJewelLimits = LoadClientJewelLimits();
-        var uniques = LoadUniques(store, clientJewelLimits);
+        var identities = store.LoadRows("unique_item_identities", "name, base_type")
+            .ToDictionary(r => UniqueIdentityKey(Text(r, "name"), Text(r, "base_type")), r => Text(r, "visual_identity"),
+                StringComparer.OrdinalIgnoreCase);
+        var uniques = LoadUniques(store, clientJewelLimits, identities);
         var (radius, threshold) = LoadRadiusJewels(store, clientJewelLimits);
         var (globals, specials) = LoadUniqueJewels(store);
         var timeless = LoadTimeless(store);
@@ -89,11 +101,13 @@ public static class GameDataCatalog
         Volatile.Write(ref _timeless, timeless);
         Volatile.Write(ref _tattoos, tattoos);
         Volatile.Write(ref _visuals, visuals);
+        Volatile.Write(ref _uniqueIdentities, identities);
         Volatile.Write(ref _foulborn, foulborn);
         Interlocked.Increment(ref _revision);
     }
 
-    static UniqueCatalog.Definition[] LoadUniques(GameDataStore store, IReadOnlyDictionary<string, int> clientJewelLimits)
+    static UniqueCatalog.Definition[] LoadUniques(GameDataStore store, IReadOnlyDictionary<string, int> clientJewelLimits,
+        IReadOnlyDictionary<string, string> identities)
     {
         var mods = Children(store, "unique_item_mods", "name, base_type, implicit, ord", "name", "base_type");
         var ranges = Children(store, "unique_item_ranges", "name, base_type, ord", "name", "base_type");
@@ -101,11 +115,10 @@ public static class GameDataCatalog
         var options = Children(store, "unique_item_roll_options", "name, base_type, grp, ord", "name", "base_type", "grp");
         var variants = Children(store, "unique_item_variants", "name, base_type, variant", "name", "base_type");
         var variantMods = Children(store, "unique_item_variant_mods", "name, base_type, variant, ord", "name", "base_type", "variant");
-        var identities = store.LoadRows("unique_item_identities", "name, base_type")
-            .ToDictionary(r => Key(r, "name", "base_type"), r => Text(r, "visual_identity"));
         return [.. Enabled(store.LoadRows("unique_items", "name, base_type")).Select(row =>
         {
             string key = Key(row, "name", "base_type");
+            string identityKey = UniqueIdentityKey(Text(row, "name"), Text(row, "base_type"));
             string name = Text(row, "name");
             var own = mods[key].ToLookup(mod => Bool(mod, "implicit"), mod => Text(mod, "mod"));
             int jewelLimit = (int)Int(row, "jewel_limit");
@@ -124,7 +137,7 @@ public static class GameDataCatalog
                     { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit })] : null,
                 jewelLimit) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
                     RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
-                    VisualIdentityId = identities.GetValueOrDefault(key),
+                    VisualIdentityId = identities.GetValueOrDefault(identityKey),
                     Variants = variants[key].Any() ? [.. variants[key].Select(v => new UniqueCatalog.Variant(
                         Text(v, "variant"), v["variant_base_type"] as string,
                         [.. variantMods[Key(v, "name", "base_type", "variant")].Select(m => Text(m, "mod"))],

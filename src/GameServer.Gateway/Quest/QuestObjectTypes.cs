@@ -89,7 +89,8 @@ public static class QuestObjectTypes
             };
         }
         // Chests.dat rows without an .ot: their InheritsFrom's components, the row's model. Izaro's Treasure hard-mode
-        // chests (IzaroChestHardMode1..37) have no .ot either: they take IzaroChestBase's.
+        // chests (IzaroChestHardMode1..37) and the LeagueAzmeri encounter chests (EncounterChest*) have no .ot either:
+        // they take IzaroChestBase's/AzmeriChestBase's components and the row's AOFiles model.
         if (ClientTables.Has("Chests"))
         {
             foreach (var r in ClientTables.Table("Chests"))
@@ -97,10 +98,16 @@ public static class QuestObjectTypes
                 if (r.Text("Id") is not { Length: > 0 } id) continue;
                 bool quest = id.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal);
                 bool reliquary = id == "Metadata/Chests/Labyrinth/LabyrinthTrinketChest";
-                if (!quest && !reliquary && !id.StartsWith("Metadata/Chests/Labyrinth/Izaro/", StringComparison.Ordinal)
+                bool leagueAzmeri = id.StartsWith("Metadata/Chests/LeagueAzmeri/", StringComparison.Ordinal);
+                if (!quest && !reliquary && !leagueAzmeri && !id.StartsWith("Metadata/Chests/Labyrinth/Izaro/", StringComparison.Ordinal)
                     && !id.StartsWith("Metadata/Chests/Labyrinth/LabyrinthRewardSilver", StringComparison.Ordinal)) continue;
                 string? model = r.Texts("AOFiles").FirstOrDefault();
-                if (types.TryGetValue(id, out var own)) { if (quest || (reliquary && own.AnimatedModel is null)) types[id] = own with { Model = model }; continue; }
+                if (types.TryGetValue(id, out var own))
+                {
+                    if (quest || (reliquary && own.AnimatedModel is null) || (leagueAzmeri && own.AnimatedModel is null))
+                        types[id] = own with { Model = model };
+                    continue;
+                }
                 if (r.Text("InheritsFrom") is { } parent && types.TryGetValue(parent, out var basis))
                     types[id] = basis with { Type = id, Model = model };
             }

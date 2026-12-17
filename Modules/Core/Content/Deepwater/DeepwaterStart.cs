@@ -13,6 +13,7 @@ internal sealed class DeepwaterPlan
 {
     public required bool Voyage { get; init; }
     public required string Owner { get; init; }
+    public bool DiscardCollection { get; init; }
     public required int Size { get; init; }
     public required IReadOnlyList<DeepwaterBoardRules.Cell?> Cells { get; init; }
     public required int Level { get; init; }
@@ -77,8 +78,7 @@ public sealed partial class DeepwaterModule
         return true;
     }
 
-    /// <summary>Op 8: the player said yes. The collection's items go to the main inventory (G: 8445 says "remove"; what
-    /// does not fit stays in 114), then the start goes on.</summary>
+    /// <summary>Op 8 confirms that the next Voyage will discard unclaimed collection items once it starts.</summary>
     async Task ConfirmStart(IModuleContext module, Player player)
     {
         var state = _states.GetOrCreateValue(PlayerOf(player));
@@ -88,7 +88,6 @@ public sealed partial class DeepwaterModule
             return;
         }
         state.Confirm = null;
-        await DeepwaterExtraction.TakeFromCollection(module, player, null, requireWindow: false);
         await start();
     }
 
@@ -96,7 +95,7 @@ public sealed partial class DeepwaterModule
 
     /// <summary>Op 1 (the Chart window's Descend): an identified chart in 103 and a free cell in 104 for it once charted
     /// (the client's own checks, <c>0x1403ff0a0</c>). The chart moves to 109 and the Bathysphere opens.</summary>
-    async Task StartChart(IModuleContext module, Player player, bool asked = false)
+    async Task StartChart(IModuleContext module, Player player)
     {
         var modPlayer = PlayerOf(player);
         var state = _states.GetOrCreateValue(modPlayer);
@@ -115,7 +114,6 @@ public sealed partial class DeepwaterModule
             module.Log($"{what}: refused ({why})");
             return;
         }
-        if (!asked && await AskFirst(module, player, state, () => StartChart(module, player, asked: true))) return;
         InventoryItem? active = null;
         Saves.Atomically(() =>
         {
@@ -224,6 +222,7 @@ public sealed partial class DeepwaterModule
         var plan = new DeepwaterPlan
         {
             Voyage = true, Owner = modPlayer.Character, Size = n, Cells = cells, Border = border,
+            DiscardCollection = asked,
             Level = level,
             LanternTotal = DeepwaterLanterns.Total(player, voyage: true),
             CellStats = [.. Enumerable.Range(0, cells.Length).Select(i => DeepwaterBoardRules.CellStats(mods, cells, n, i, border))],

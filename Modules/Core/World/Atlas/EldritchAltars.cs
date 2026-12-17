@@ -889,6 +889,29 @@ public static class EldritchAltars
         }
     }
 
+    /// <summary>Applies the current altar combat downsides to a monster the moment it is created or activated, so
+    /// held-back, later-spawned and scripted monsters/bosses receive the same penalties as the ones alive when the
+    /// altar was selected.</summary>
+    public static void ApplyCombatStatsToMonster(Player player, uint monsterId, SpawnedMonster monster)
+    {
+        if (player.Area is null || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        if (EldritchInfluence.ContextOf(player) is not { } ctx) return;
+        var node = AtlasProgress.OfArea(player.Layout.Id);
+        bool isBoss = monster.Rarity == MonsterRarity.Unique
+            && (node is null || node.Bosses.Contains(monster.Variety?.Id ?? ""));
+        bool isMinion = EldritchInfluence.IsEldritchMonster(ctx, monsterId, monster.Variety?.Id ?? "");
+        if (!isBoss && !isMinion) return;
+        IReadOnlyDictionary<uint, int>? stats = null;
+        lock (ctx.Gate)
+        {
+            if (isBoss && ctx.ActiveBossCombatStats.Count > 0)
+                stats = new Dictionary<uint, int>(ctx.ActiveBossCombatStats);
+            else if (isMinion && ctx.ActiveMinionCombatStats.Count > 0)
+                stats = new Dictionary<uint, int>(ctx.ActiveMinionCombatStats);
+        }
+        if (stats is not null) monster.SetTemporaryStats("eldritch.altar", stats);
+    }
+
     // ---- S→C 0x02c9 Ruleset 99 HUD Helper ----
 
     /// <summary>Builds the current <c>S→C 0x02c9</c> Ruleset 99 sub-id 0 payload for the player's instance
@@ -1053,6 +1076,10 @@ public static class EldritchAltars
             : (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePct) ?? 0)
               + (mapMods?.Get(Stat.MapCleansingFireInfluencedMapDuplicatePrimordialCurrencyChancePctPerAltarUsed) ?? 0) * altarsUsed);
 
+        string duplicateCurrencyPrefix = ctx.Boss == PrimordialBoss.Tangle
+            ? "Metadata/Items/Currency/CurrencyEldritchIchor"
+            : "Metadata/Items/Currency/CurrencyEldritchEmber";
+
         var rng = Random.Shared;
         var catalog = ItemsFor(roll.Player);
         var drops = DropsFor(roll.Player);
@@ -1066,7 +1093,7 @@ public static class EldritchAltars
                 if (tenths <= 0) continue;
                 int count = tenths / 1000 + (rng.Next(1000) < tenths % 1000 ? 1 : 0);
                 if (count <= 0) continue;
-                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
+                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, duplicateCurrencyPrefix, catalog, drops, league, rng);
             }
         }
 
@@ -1079,7 +1106,7 @@ public static class EldritchAltars
             foreach (var (statId, count) in bossDropStats!)
             {
                 if (count <= 0) continue;
-                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
+                AddAltarDropReward(roll, statId, count, dupEldritchCurrency, duplicateCurrencyPrefix, catalog, drops, league, rng);
             }
         }
     }
@@ -1108,13 +1135,13 @@ public static class EldritchAltars
             roll.Made.Add(influenced);
     }
 
-    static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency,
+    static void AddAltarDropReward(DropRoll roll, uint statId, int count, int dupEldritchCurrency, string duplicateCurrencyPrefix,
         ItemCatalog catalog, ItemDrops drops, LeagueRuntime league, Random rng)
     {
         if (_currencyDropStatToItem.TryGetValue(statId, out string? itemId))
         {
             int total = count;
-            if (dupEldritchCurrency > 0 && itemId.Contains("Eldritch", StringComparison.OrdinalIgnoreCase))
+            if (dupEldritchCurrency > 0 && itemId.StartsWith(duplicateCurrencyPrefix, StringComparison.Ordinal))
                 for (int i = 0; i < count; i++)
                     if (rng.Next(100) < dupEldritchCurrency) total++;
             if (catalog.ById(itemId) is { Supported: true })
