@@ -2740,7 +2740,8 @@ public static partial class Game
                     // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
                     // A chance to detonate twice adds nothing to a mine that always detonates an additional time (poewiki, Tremor Rod:
                     // Efficient Explosives' chance "has no effect with Tremor Rod").
-                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
+                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed
+                        && GolemStat(placed.Own, Stat.MineCannotRearm) == 0 && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
