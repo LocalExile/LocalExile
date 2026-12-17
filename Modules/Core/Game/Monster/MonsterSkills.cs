@@ -945,6 +945,10 @@ public static partial class MonsterSkills
                 if (a.Effect is int flameDash && effectId is ("FemaleCannibalBossFlameDash" or "FlameDashMercenary" or "GigaFlameDashMercenary"))
                     await LayMonsterFlameDashGround(player, id, m, flameDash, from, target);
                 await LayMonsterBoilingBlood(player, id, m, a, from, target);
+                if (a.Effect == MercenaryFrostblink)
+                    await LayMercenaryFrostblinkGround(player, id, m, from, target);
+                if (a.Effect == MercenaryConsecratedPathEffect)
+                    await LayMercenaryConsecratedPathGround(player, id, m, action, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
                 if (landingHit is { } landing)
                 {
