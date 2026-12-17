@@ -222,7 +222,8 @@ public static partial class Game
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = ChaosAreaDotSupportMore.Aggregate(1d, (factor, key) => factor * Math.Max(0, 1 + Get(key) / 100d));
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
+            || DamageStats.ProhibitedOverTime(DamageType.Chaos, Own) ? 0
             : unitDps * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);

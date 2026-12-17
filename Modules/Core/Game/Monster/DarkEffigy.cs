@@ -135,6 +135,7 @@ public static partial class Game
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
             rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
         }
+        rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         var unimmune = PlayerDamageTaken.ShiftMonsterHit(body.Effects, rolled).Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
         var taken = DamageModel.Mitigate(unimmune, type =>
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });

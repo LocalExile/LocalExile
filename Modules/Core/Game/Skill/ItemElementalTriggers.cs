@@ -827,7 +827,7 @@ public static partial class Game
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
         int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
-        if (DamageStats.Prohibited(type, Get)) return false;
+        if (DamageStats.ProhibitedOverTime(type, Get)) return false;
         // Both are Spells in the client's ActiveSkills.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.DamageOverTimeMultiplierPlusWithSpells);

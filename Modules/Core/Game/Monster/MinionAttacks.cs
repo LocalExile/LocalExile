@@ -57,6 +57,37 @@ public static partial class Game
     /// <see cref="MinionContactArt"/> for the same swing.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ushort> MinionContactSkill = new();
 
+    // Contact damage can include extra components added after the attack was built.
+    // Check the final packet before mitigation, keeping non-damaging hit effects intact.
+    static DamagePacket LimitMonsterHitTypes(DamagePacket hit, MonsterAttack attack, MonsterModEffects effects,
+        IReadOnlyDictionary<uint, int>? skill = null, bool? offHand = null)
+    {
+        if (effects.Stats.Count == 0 && skill is not { Count: > 0 }) return hit;
+        int Get(uint key) => effects[key] != 0 || (skill?.GetValueOrDefault(key) ?? 0) != 0 ? 1 : 0;
+        int excluded = 0;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            if (hit[type].IsZero) continue;
+            if (DamageStats.HitProhibited(type, Get, attack.Spell, attack.Secondary)
+                || !attack.Spell && !attack.Secondary && offHand is bool off && HandProhibited(type, off))
+                excluded |= 1 << (int)type;
+        }
+        return excluded == 0 ? hit : hit.Select((type, range) => (excluded & (1 << (int)type)) != 0 ? default : range);
+
+        bool HandProhibited(DamageType type, bool off) =>
+            Get(off ? Stat.BaseDealNoOffHandDamage : Stat.BaseDealNoMainHandDamage) != 0
+            || Get(off ? Stat.DealNoOffHandDamage : Stat.DealNoMainHandDamage) != 0
+            || Get(type switch
+            {
+                DamageType.Physical => off ? Stat.DealNoOffHandPhysicalDamage : Stat.DealNoMainHandPhysicalDamage,
+                DamageType.Fire => off ? Stat.DealNoOffHandFireDamage : Stat.DealNoMainHandFireDamage,
+                DamageType.Cold => off ? Stat.DealNoOffHandColdDamage : Stat.DealNoMainHandColdDamage,
+                DamageType.Lightning => off ? Stat.DealNoOffHandLightningDamage : Stat.DealNoMainHandLightningDamage,
+                DamageType.Chaos => off ? Stat.DealNoOffHandChaosDamage : Stat.DealNoMainHandChaosDamage,
+                _ => 0u,
+            }) != 0;
+    }
+
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
     {
@@ -402,6 +433,7 @@ public static partial class Game
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
         bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
+        rolled = LimitMonsterHitTypes(rolled, a, effects, supported?.Stats);
         int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
         DamagePacket mitigated;
         HitTakenRules takenRules;

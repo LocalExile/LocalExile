@@ -238,6 +238,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
+  Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
+  Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.
 - Server checks cover ally ailment and debuff conditions, mercenary poison and final-type damage over time limits.
   Exposure from allies does not count as the player's recent exposure.
   Party play and client displays remain unverified.

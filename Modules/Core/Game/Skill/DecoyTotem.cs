@@ -534,6 +534,7 @@ public static partial class Game
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
             rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
         }
+        rolled = LimitMonsterHitTypes(rolled, attack, attacker.Effects);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes; defensive player/ally auras (Determination, Grace, Discipline, Vitality, Purities) apply.
         var variety = Monsters.Find(totem.VarietyId);

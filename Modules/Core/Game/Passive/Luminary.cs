@@ -780,6 +780,7 @@ public static partial class Game
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
             rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
         }
+        rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;

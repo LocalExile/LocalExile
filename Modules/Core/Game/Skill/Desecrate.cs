@@ -82,7 +82,7 @@ public static partial class Game
             int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
             int Caster(uint stat) => caster.GetValueOrDefault(stat);
             int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
-            if (DamageStats.Prohibited(DamageType.Chaos, Get)) return;
+            if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return;
             var placed = PlacedKind(gem);
             double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
