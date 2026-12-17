@@ -6,6 +6,7 @@ public static partial class Game
         public HashSet<SpawnedMonster> Covered = [];
         public HashSet<SpawnedMonster> Current = [];
         public string? Curse;
+        public bool Recovered;
     }
     static readonly RuleTable<GolemState.Golem, SkitterAuraState> SkitterAuras = new();
 
@@ -32,6 +33,16 @@ public static partial class Game
             ? monster.Curses.All.ContainsKey((fighter.Id, curse))
             : monster.Ailments.Magnitude(ailment, now) > 0;
 
+    static int SkitterHexRadius(Player player, SkitterHex hex)
+    {
+        var area = SkillAreaStats(player, hex.Gem.Stats, hex.Gem.Effect, CharacterPlayerStats(player));
+        int Get(uint n) => GolemStat(area, n);
+        long increased = (long)Get(SkillArea.BaseIncreased) + Get(Stat.CurseAreaOfEffectPlusPct)
+            + Get(Stat.CurseAuraSkillAreaOfEffectPlusPct);
+        return SkillArea.Radius(30,
+            n => n == SkillArea.BaseIncreased ? ActorScale.Saturate(increased) : Get(n), spell: true);
+    }
+
     static void SkitterAuraTickLocked(Player player, GolemState.Golem fighter, double now)
     {
         bool cold = fighter.Definition.Kind == "SkitterCold";
@@ -43,23 +54,34 @@ public static partial class Game
             foreach (var monster in state.Covered) RemoveSkitterAura(fighter, monster, state.Curse, now);
             state.Covered.Clear();
             state.Curse = hex?.Effect;
+            state.Recovered = false;
         }
-        int radius = SkitterAuraRadius(player, fighter, now);
+        int radius = hex is null
+            ? SkitterAuraRadius(player, fighter, now)
+            : SkitterHexRadius(player, hex);
         var at = fighter.Monster.Walk.Position(now);
         int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
         bool coldTaken = cold && AilmentStat(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
+        bool freshCurse = false;
         foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0 } || Dist(monster.Walk.Position(now), at) > radius) continue;
             if (hex is not null)
             {
+                bool wasCursed = monster.HasCurses && monster.Curses.HasActive(now);
                 if (!ApplyCurseDataLocked(player, monster, hex.Skill, hex.Effect, hex.Gem.Stats, now,
                     aura: true, fighter.Player, casterId: fighter.Id))
                     RemoveEmittedHex(monster, fighter.Id, hex.Effect, now);
+                else if (!wasCursed) freshCurse = true;
             }
             else monster.Ailments.ApplyAura(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
                 stated: null, coldTakenFromChill: coldTaken);
             state.Current.Add(monster);
+        }
+        if (freshCurse && !state.Recovered)
+        {
+            state.Recovered = true;
+            RecoverOnFreshCurseLocked(player, CharacterPlayerStats(player).GetValueOrDefault);
         }
         foreach (var monster in state.Covered)
             if (!state.Current.Contains(monster)) RemoveSkitterAura(fighter, monster, state.Curse, now);

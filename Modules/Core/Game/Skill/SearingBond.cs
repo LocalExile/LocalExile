@@ -58,9 +58,12 @@ public static partial class Game
         if (perMaximum != 0)
             more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, totem.EffectRow, source.Stats,
                 MergeSkillStats(owner, source.Stats)) / 100d);
+        more *= 1 + player.SupportGems.InspirationCharges * (double)source.Stats.GetValueOrDefault(InspirationElementalMore) / 100d;
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
-        if (area) more *= Math.Max(0, 1 + Get(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d);
+        if (area)
+            more *= Math.Max(0, 1 + Get(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
         foreach (uint modifier in SearingBondDamageMore) more *= Math.Max(0, 1 + Get(modifier) / 100d);
         if (lifetap)
             more *= Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportLifetapDamagePlusPctFinalWhileBuffed) / 100d);
@@ -84,7 +87,8 @@ public static partial class Game
         void Connect(uint target, (int X, int Y) end, bool show)
         {
             double length = Dist(totem.At, end);
-            if (length > range) return;
+            if (length > range || player.Layout.Sight is { } sight
+                && ClientPathfinder.LineBelow(totem.At, end, sight, 1)) return;
             if (show && linked.Add(target) && !source.Beams.ContainsKey(target))
             {
                 uint id = player.TakeObjectId();

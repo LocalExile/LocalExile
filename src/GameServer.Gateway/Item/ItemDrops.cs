@@ -530,7 +530,8 @@ public sealed class ItemDrops
         Dictionary<string, List<(string CardId, int MinMapTier)>> MapByAreaKey,
         HashSet<string> MapExclusiveCards,
         HashSet<string> BossExclusiveCards,
-        HashSet<string> SourceExclusiveCards);
+        HashSet<string> SourceExclusiveCards,
+        Dictionary<string, int> BeyondCards);
     volatile CardAreaIndex? _cardAreaIndex;
     int _minCampaignMapDropLevel = -1;
 
@@ -600,6 +601,7 @@ public sealed class ItemDrops
         var mapExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var bossExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sourceExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var beyond = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         void AddMap(string key, string cardId, int minTier)
         {
             if (string.IsNullOrEmpty(key)) return;
@@ -632,11 +634,14 @@ public sealed class ItemDrops
                 mapExclusive.Add(row.CardId);
                 AddMap(row.SourceId, row.CardId, 1);
             }
+            if (row.SourceKind.Equals("league", StringComparison.OrdinalIgnoreCase)
+                && row.SourceId.Equals("Beyond", StringComparison.OrdinalIgnoreCase))
+                beyond[row.CardId] = row.DropLevel;
             if (!(row.SourceKind.Equals("league", StringComparison.OrdinalIgnoreCase)
                 && row.SourceId.Equals("GlobalMaps", StringComparison.OrdinalIgnoreCase)))
                 sourceExclusive.Add(row.CardId);
         }
-        _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, bossExclusive, sourceExclusive);
+        _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, bossExclusive, sourceExclusive, beyond);
         return current;
     }
 
@@ -701,8 +706,10 @@ public sealed class ItemDrops
                 Include(areaId);
                 if (!string.IsNullOrEmpty(secondaryArea)) Include(secondaryArea);
                 static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
+                bool beyondKill = IsBeyondCardKill(ctx);
                 var pool = state.Cards.Where(t => Allowed(t, level) && !InSet(index.BossExclusiveCards, t) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
+                    || !regionalOnly && beyondKill && MatchesBeyondCard(index, t, level)
                     || !regionalOnly && !t.Tags.Contains("boss_drop_card") && !InSet(index.MapExclusiveCards, t)
                         && !InSet(index.SourceExclusiveCards, t))).ToList();
                 var overlayCards = regionalOnly ? [] : MatchingOverlays(state.CardOverlays, level, ctx);
@@ -727,6 +734,11 @@ public sealed class ItemDrops
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill);
         var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
         var pool = state.GenericCards;
+        if (IsBeyondCardKill(ctx))
+        {
+            var index = GetCardAreaIndex(state.DropData);
+            pool = [.. pool, .. state.Cards.Where(t => MatchesBeyondCard(index, t, level))];
+        }
         if (requiredTag is not null)
         {
             pool = pool.Where(card => card.Tags.Contains(requiredTag)).ToList();
@@ -736,6 +748,13 @@ public sealed class ItemDrops
             ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
             : null;
     }
+
+    static bool IsBeyondCardKill(in DropContext context) => context.Source == DropSourceMask.MonsterKill
+        && context.MonsterVarietyId?.StartsWith("Metadata/Monsters/LeagueHellscape/", StringComparison.Ordinal) == true;
+
+    static bool MatchesBeyondCard(CardAreaIndex index, ItemCatalog.BaseType card, int level) =>
+        (index.BeyondCards.TryGetValue(card.Id, out int required) || index.BeyondCards.TryGetValue(card.Name, out required))
+        && (level <= 0 || level >= required);
 
     List<(string CardId, int MinMapTier)>? ResolveMapCardRows(CardAreaIndex index, string areaId)
     {

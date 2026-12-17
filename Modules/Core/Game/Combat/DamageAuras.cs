@@ -24,6 +24,7 @@ public sealed class DamageAura
     internal TotemState.Totem? Totem { get; init; }
     internal bool FixedOutgoingDamage { get; init; }
     internal Action? Stopped { get; init; }
+    public Player? RighteousFireOwner { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
@@ -36,6 +37,8 @@ public sealed class DamageAura
     public required Func<bool> SourceCurrent { get; init; }
     /// <summary>The damage over <paramref name="seconds"/> and the owner's stats it was made with, in the area's frame.</summary>
     public required Func<double, (DamageOverTime Damage, IReadOnlyDictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
+    /// <summary>Damage per second for a rival comparison; must not consume timed support changes.</summary>
+    public Func<double, double>? CompareDps { get; init; }
     /// <summary>Line of sight from the owner to a monster (null: none checked): false means a wall blocks this frame's damage.</summary>
     public Func<(int X, int Y), (int X, int Y), bool>? Sees { get; init; }
 
@@ -173,6 +176,12 @@ public static partial class Game
                 var (damageOverTime, stats, loot) = aura.Damage(seconds);
                 aura.Loot = loot;
                 var origin = aura.Sees is null ? default : aura.Totem?.At ?? player.Walk.Position(AreaTime(player));
+                var rivalFires = aura.RighteousFireOwner is not null && AreaDamageAuras.TryGetValue(player.Area, out var auras)
+                    ? auras.Where(other => !ReferenceEquals(aura, other) && other.RighteousFireOwner is not null
+                            && other.Marks.Count > 0 && other.SourceCurrent() && other.Active())
+                        .Select(other => (Aura: other, Dps: other.CompareDps is { } compare
+                            ? compare(seconds) : other.Damage(seconds).Damage.DamagePerSecond)).ToArray()
+                    : [];
                 foreach (var id in zone.Inside)
                 {
                     if (damageOverTime.DamagePerSecond <= 0 || !aura.Marks.ContainsKey(id.Value)
@@ -183,8 +192,19 @@ public static partial class Game
                         aura.IndependentCarry?.Remove(id.Value);
                         continue;
                     }
-                    aura.Applications.TryAdd(id.Value, now);
                     double dealt = damageOverTime.DamagePerSecond * (aura.FixedOutgoingDamage ? 1 : RavenousDealtFactor(player, m));
+                    if (rivalFires.Any(other =>
+                    {
+                        if (!other.Aura.Marks.ContainsKey(id.Value)) return false;
+                        var owner = other.Aura.RighteousFireOwner!;
+                        double rival = other.Dps * RavenousDealtFactor(owner, m);
+                        return rival > dealt || rival == dealt && owner.Id < player.Id;
+                    }))
+                    {
+                        aura.Applications.Remove(id.Value);
+                        continue;
+                    }
+                    aura.Applications.TryAdd(id.Value, now);
                     var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now,
                         aura.IndependentCarry?.GetValueOrDefault(id.Value) ?? m.Burn);
                     if (aura.IndependentCarry is { } independent) independent[id.Value] = carry;

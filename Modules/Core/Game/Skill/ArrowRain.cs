@@ -374,6 +374,8 @@ public static partial class Game
         if (totem is not null && dps > 0)
             dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));
+        if (totem is not null && dps > 0 && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int perTotem and not 0)
+            dps *= TotemDamageMorePerAllowance(player, shot.Effect, own, MergeSkillStats(playerStats, own), perTotem);
         double? withered = Own(Stat.ToxicRainSporesApplyWithered) != 0
             ? WitheredPct * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d) : null;
         int witheredResistances = withered is null ? 0 : Math.Min(0, Get(Stat.EnemiesYouWitherHaveAllResistancesPct));

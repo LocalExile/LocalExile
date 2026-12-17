@@ -702,6 +702,8 @@ public static partial class Game
             && (IsSpectralHelix(effect) || effect == "SpectralHelixAltX"
                 || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
                 || GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect));
+        int beamChains = admittedGem.WildStrikeFollowupElement == DamageType.Lightning
+            ? own.GetValueOrDefault(Stat.AdditionalBeamOnlyChains) : 0;
         int Get(uint k) => k switch
         {
             Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal when offHandVariation =>
@@ -710,7 +712,7 @@ public static partial class Game
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalArrows => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + additionalArrows),
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
-                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains),
+                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains + beamChains),
             _ => merged.GetValueOrDefault(k),
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
@@ -953,7 +955,7 @@ public static partial class Game
                 applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true, player: player)),
             PoisonSkill = hitInputs is null ? default : SkillPoisonStats.Of(hitInputs.ActiveSkill, Get),
             EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect, admittedGem, actualCaster ?? playerStats, placedMine,
-                fromTotem: totem is not null),
+                castingTotem: totem),
             GhorrDotMore = GhorrDotMore(player, skillId),
             Bleed = spell ? MonsterIgnites.Settings.None : WithOverheat(player, skillId, BleedSettings(ailmentRows, "main_hand", Get, local, melee: false,
                 bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),

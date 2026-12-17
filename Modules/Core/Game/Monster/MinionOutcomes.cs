@@ -16,6 +16,8 @@ public static partial class Game
         double now, string by, StunHit? stun = null, SpawnedMonster? source = null, IReadOnlyDictionary<uint, int>? skill = null,
         GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false, uint slayer = 0, bool destroyCorpse = false)
     {
+        if (!damageOverTime && hit.Life > 0 && monster.Hostile && !monster.Contagion.Idle)
+            ContagionSpreadOnHitLocked(player, monster, now);
         OwnedKillLocked(monster, hit.Life);
         int minionGearIiq = 0, minionGearIir = 0;
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))

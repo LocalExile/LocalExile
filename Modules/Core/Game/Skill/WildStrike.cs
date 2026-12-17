@@ -84,7 +84,7 @@ public static partial class Game
         {
             int chainRangeIncrease = ActorScale.Add(Stat.ChainingRangePlusPct,
                 playerStats.GetValueOrDefault(Stat.ChainingRangePlusPct), source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct));
-            ReleaseWildStrikeArc(session, followup, primary, source.Stats.GetValueOrDefault(Stat.AdditionalBeamOnlyChains),
+            ReleaseWildStrikeArc(session, followup, primary, 0,
                 45 * Math.Max(0, 1 + chainRangeIncrease / 100d));
         }
     }
@@ -125,7 +125,7 @@ public static partial class Game
         var seen = new HashSet<ProjectileActorKey> { primary };
         var centre = use.Origin;
         long now = session.Runtime.Now;
-        int chains = (int)Math.Clamp((long)use.Profile.Chain + beamChains, 0, 256);
+        int chains = Math.Clamp(use.Profile.Chain + beamChains, 0, 256);
         for (int i = 0; i <= chains; i++)
         {
             var target = session.ActorsNear(centre, chainRange, now)

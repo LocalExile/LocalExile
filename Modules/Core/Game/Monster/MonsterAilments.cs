@@ -752,17 +752,23 @@ public static partial class Game
         SkillArea.Modifier(name => (name == SkillArea.BaseIncreased ? 0 : player(name)) + skill(name), spell);
 
     /// <summary>Proliferation, once per AI tick before the buffs are sent: every living hostile monster within a
-    /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of the monster it is on, a corpse
+    /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of its holder, a monster corpse
     /// included, has the strongest of each kind that reaches it until that ends (MonsterElementalAilments.Proliferated).
     /// In the area's frame.</summary>
     static void ProliferateLocked(Player player, double now)
     {
         if (!MonsterElementalAilments.AnySpreadAdded && !player.Area.HasProliferatedAilments) return;
-        List<(SpawnedMonster M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
+        List<(SpawnedMonster? M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
         foreach (var m in player.Area.Monsters.Values)
             if (!m.Ailments.Idle && !(m.Dead && (m.CorpseConsumed || m.Ailments.Shattered)))
                 foreach (var ailment in m.Ailments.Spreading(now))
                     (sources ??= []).Add((m, m.Walk.Position(now), ailment));
+        foreach (var peer in AreaPlayers(player))
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, player.Area)) continue;
+            foreach (var shock in peer.ElementalAilments.SpreadingShocks(now, peer.Id))
+                (sources ??= []).Add((null, peer.Walk.Position(now), shock));
+        }
         if (sources is null && !player.Area.HasProliferatedAilments) return;
         player.Area.HasProliferatedAilments = sources is not null;
         foreach (var m in player.Area.Monsters.Values)
@@ -781,7 +787,7 @@ public static partial class Game
                         if (ailment.ColdTaken && (coldTaken is null
                             || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
                             coldTaken = ailment;
-                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
+                m.Ailments.Proliferated(kind, chosen.Ailment, name => m.Effects[name],
                     coldTaken);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until, now);
@@ -1575,9 +1581,15 @@ public static partial class Game
                 elementalSkillPoison = ActorScale.Saturate(sum);
             }
         }
+        int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
+            : (ownHit ?? playerHit) && sourceEffect >= 0
+                && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
+                && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
+        List<double>? reflectedPoison = reflectionCap > 0 ? [] : null;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
-                elementalSkillChance: elementalSkillPoison, ownHit: owned, wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
+                elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
+                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
@@ -1588,18 +1600,16 @@ public static partial class Game
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
             if (sourceTotem is { Ballista: true } && Player(Stat.PoisonReflectedToSelf) != 0)
                 ReflectBallistaPoisonLocked(player, sourceTotem, now, poisonDps, poisonSeconds, m.Poisons.Stacks(now) - poisonStacksBefore);
-            int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
-                : (ownHit ?? playerHit) && sourceEffect >= 0
-                    && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
-                    && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
-            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
+            if (reflectedPoison is { Count: > 0 } && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
                 && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now))
             {
-                int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
+                int accepted = reflectedPoison.Count;
                 if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
                 var victim = DamagingAilmentDefencesAt(player, now, Player);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
-                    player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: victim);
+                    if (player.IncomingAilments.ApplyPoison(now, reflectedPoison[i], poisonSeconds, reflected: true, victim: victim)
+                        && Player(Stat.PoisonReflectedToSelf) != 0)
+                        ReservationPoisonLocked(player, now);
             }
         }
         int fleeChance = MonsterFlee.Chance(spell, Player, Skill);
@@ -1664,7 +1674,9 @@ public static partial class Game
         {
             foreach (var e in added)
                 ailments.Inflict(Enum.Parse<PlayerElementalAilments.Kind>(e.Kind.ToString()), e.Magnitude,
-                    e.Until - e.From, now, defences, random);
+                    e.Until - e.From, now, defences, random, reflected: true,
+                    chillColdTaken: e.ColdTaken, chillLessDealt: e.LessDealt, chillOnShock: e.ChillOnShock,
+                    shockSpread: e.Kind == Kind.Shock ? e.Spread : 0);
         }, playerStats, reflect: false);
     }
 

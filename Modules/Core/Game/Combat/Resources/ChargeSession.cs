@@ -372,7 +372,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         observed[Charges.ConversionFlag(ChargeType.Endurance)] = stats(Charges.ConversionFlag(ChargeType.Endurance));
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
-        if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
+        if (e is ChargeEvent.Hit { Critical: true } or ChargeEvent.TotemCritical)
+            Degeneration.CritUntil = now + RecentlySeconds;
+        if (e is ChargeEvent.TotemCritical) return;
         if (e is ChargeEvent.Set set)
         {
             foreach (var type in set.Type is { } only ? [only] : Charges.Types)

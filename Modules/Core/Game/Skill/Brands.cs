@@ -1546,8 +1546,12 @@ public static partial class Game
                     StormBrandDamageBeamRow, now + 0.25, bytes);
             SpawnTempEffectLocked(player, state, at, StormBrandImpactAo, now + 0.25, bytes);
         }
+        var hydro = ProjectilesFor(player);
         foreach (var (_, _, at) in targets)
         {
+                if (brand.Attached && brand.Placement is null && brand.Totem is null)
+                    hydro.HydrospheresInArea(brand.SkillId, brand.Effect, at, impactRadius, spell: true,
+                        criticalRoll: null, targetFilter: null, damageMore: 1, extraShockChance: 0);
             foreach (var (id, monster) in player.Area.MonstersNear(at, impactRadius))
             {
                 if (monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }

@@ -350,14 +350,17 @@ public static partial class Game
         }
     }
 
-    static void ReleaseWeaponHitTriggers(Player player, WeaponHitTrigger[] triggers, SpawnedMonster target, double at, bool critical = false)
+    static void ReleaseWeaponHitTriggers(Player player, WeaponHitTrigger[] triggers, SpawnedMonster target, double at,
+        bool critical = false, (bool Hit, bool Critical)? mainHand = null, (bool Hit, bool Critical)? offHand = null)
     {
         if (!target.Hostile || target.Invulnerable) return;
         var session = ProjectilesFor(player);
         foreach (var trigger in triggers)
         {
             var source = trigger.Source;
-            if (trigger.CriticalOnly && !critical || !session.Active || !LinkedSourceCurrent(player, source)
+            var contact = trigger.Hand == AttackHand.Main ? mainHand : trigger.Hand == AttackHand.Off ? offHand : null;
+            if (contact is { Hit: false } || trigger.CriticalOnly && !(contact?.Critical ?? critical)
+                || !session.Active || !LinkedSourceCurrent(player, source)
                 || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)) continue;
             if (trigger.DirectEffect == ElementalWardingEffect)
             {

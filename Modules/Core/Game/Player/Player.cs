@@ -2630,38 +2630,44 @@ public static partial class Game
 
     // Righteous Fire's burn: a damage aura (DamageAuras.cs) around the player, its fire damage a share of the player's
     // maximum life and energy shield per minute, with its aura buff on the hostile monsters inside.
-    static void StartRighteousFireBurn(Player player, RighteousFireState rf) => StartDamageAura(player, new DamageAura
+    static void StartRighteousFireBurn(Player player, RighteousFireState rf)
     {
-        Name = "Righteous Fire",
-        AppliesBurning = true,
-        Radius = () => rf.Radius,
-        BuffRow = RighteousFireAuraBuffRow,
-        Skill = rf.Skill,
-        Visual = rf.AuraVisual,
-        Marks = rf.Auras,
-        Running = () => RighteousFireCurrentLocked(player, rf),
-        Valid = () =>
-        {
-            if (CurrentRighteousFireSkillLocked(player, rf) is not null) return true;
-            if (PlanRighteousFireDetachLocked(player, rf) is { } stale)
-                QueueRighteousFireCleanupLocked(player, stale, "stale Righteous Fire consumer retired");
-            return false;
-        },
-        Active = () => player.PlayerLife > 0 && !InGracePeriod(player),
-        SourceCurrent = () => RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
-        Damage = seconds =>
+        (DamageOverTime Damage, IReadOnlyDictionary<uint, int> Stats, KillLootSupport Loot) BuildDamage(double seconds, bool consume)
         {
             using var scope = new PlayerStatScope(player, fresh: true);
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
             var supported = CurrentRighteousFireSkillLocked(player, rf);
             double perSecond = supported is { } gem
                 ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
-                    * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds)
+                    * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds, consume)
                 : 0;
             return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
                 stats, KillLootSupport.Read(supported?.Stats));
-        },
-    });
+        }
+        StartDamageAura(player, new DamageAura
+        {
+            Name = "Righteous Fire",
+            AppliesBurning = true,
+            RighteousFireOwner = player,
+            Radius = () => rf.Radius,
+            BuffRow = RighteousFireAuraBuffRow,
+            Skill = rf.Skill,
+            Visual = rf.AuraVisual,
+            Marks = rf.Auras,
+            Running = () => RighteousFireCurrentLocked(player, rf),
+            Valid = () =>
+            {
+                if (CurrentRighteousFireSkillLocked(player, rf) is not null) return true;
+                if (PlanRighteousFireDetachLocked(player, rf) is { } stale)
+                    QueueRighteousFireCleanupLocked(player, stale, "stale Righteous Fire consumer retired");
+                return false;
+            },
+            Active = () => player.PlayerLife > 0 && !InGracePeriod(player),
+            SourceCurrent = () => RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
+            Damage = seconds => BuildDamage(seconds, consume: true),
+            CompareDps = seconds => BuildDamage(seconds, consume: false).Damage.DamagePerSecond,
+        });
+    }
 
     // The quest flags the permanent Kitava resistance penalty mirrors (ResistancePenalty): the Act 5 pair and the
     // Act 10 pair. A change to any of them rebuilds the pools (SetQuestFlags), because the overcapped-resistance

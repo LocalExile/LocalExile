@@ -262,6 +262,7 @@ public static class PlayerHitDamage
         }
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
+        if (DamageStats.ReflectedChillDamageFactor(get) is var chillDamage and not 1) result = result.Scale(chillDamage);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(FinalMoreFactor(berserkerMore));
         if (get(Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap) is int equipmentPenalty and not 0)

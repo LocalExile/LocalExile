@@ -8,7 +8,8 @@ public sealed partial class Player
     public double PhysicalImmunityUntil;
     public double PhasingUntil;
     public double WitheringStepPhasingUntil;
-    public double TimedPhasingUntil => Math.Max(PhasingUntil, WitheringStepPhasingUntil);
+    public double PhaseRunPhasingUntil;
+    public double TimedPhasingUntil => Math.Max(PhaseRunPhasingUntil, Math.Max(PhasingUntil, WitheringStepPhasingUntil));
     // Elusive: the buff starts at 100% + elusive effect and loses 20% of base effect per second; it cannot be
     // refreshed while running.
     public double ElusiveStart;
@@ -74,7 +75,7 @@ public sealed partial class Player
         // The buffs the Buffs component shows on the player end with it (each system states its own again).
         Frames.Area?.Buffs.ClearAll(Id);
         SourcePhasing = false;
-        WitheringStepPhasingUntil = 0;
+        WitheringStepPhasingUntil = PhaseRunPhasingUntil = 0;
         VaalUseState = null;
         // Winter Orb's orb ends with the area, the death or the load that retires the connection's combat work.
         WinterOrbState = null;

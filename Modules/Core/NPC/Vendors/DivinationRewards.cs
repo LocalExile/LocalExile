@@ -163,7 +163,7 @@ static class DivinationRewards
         for (int index = 0; index < count; index++)
         {
             var pool = items.Mods.All.Where(m => m.GenerationType == 5 && m.Domain == type.ModDomain
-                && m.Level <= item.ItemLevel && (!keepExisting || item.ItemLevel <= m.MaxLevel) && m.WeightFor(type.Tags) > 0
+                && m.Level <= item.ItemLevel && item.ItemLevel <= m.MaxLevel && m.WeightFor(type.Tags) > 0
                 && !hashes.Contains(m.Hash) && !m.Families.Any(families.Contains)).ToArray();
             if (pool.Length == 0)
                 return !keepExisting && index == 0 && count == 1 ? item with { Corrupted = true } : null;

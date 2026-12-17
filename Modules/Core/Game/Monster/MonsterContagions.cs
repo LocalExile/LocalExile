@@ -275,7 +275,11 @@ static partial class Game
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
                 ApplyRecipientChaosDebuff(other, other.Contagion, now, next);
-                if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
+                if (drain is not null)
+                {
+                    other.EssenceDrain.SetExpiryRate(now, other.RecipientDebuffRate);
+                    other.EssenceDrain.ApplySpread(now, drain);
+                }
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }

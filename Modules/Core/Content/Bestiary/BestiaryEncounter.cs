@@ -712,6 +712,22 @@ public sealed partial class BestiaryEncounter
 
     // ---- the kills -----------------------------------------------------------------------------------------------
 
+    internal static void Drops(DropRoll roll)
+    {
+        if (roll.Monster.VarietyId != "Metadata/Monsters/LeagueBestiary/GemFrogBestiary"
+            || roll.Monster.Rarity != MonsterRarity.Rare
+            || ItemsFor(roll.Player).Find("Metadata/Items/Amulets/Talismans/TalismanGemFrog") is not { Supported: true } type
+            || roll.Monster.Level < type.DropLevel) return;
+        var rng = AreaRng(roll.Player);
+        // shortcut: the source is known; tune the rate when a retail capture sample is published.
+        if (rng.NextDouble() >= 0.05) return;
+        var item = ItemCatalog.Create(type) with
+        {
+            ItemLevel = (byte)Math.Clamp(roll.Monster.Level + ItemDrops.ItemLevelBonus(MonsterRarity.Rare), 1, 100),
+        };
+        roll.Made.Add(RollsFor(roll.Player).Roll(item, ItemRarity.Rare, rng) with { Identified = false });
+    }
+
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a mission beast taken is captured, with
     /// the loot, experience and flask charges the kill already gave. The messages go after the kill's commit.</summary>
     public void Killed(KillContext kill)

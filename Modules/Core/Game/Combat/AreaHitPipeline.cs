@@ -96,7 +96,9 @@ public static partial class Game
         state.InterruptionGeneration = player.ActionInterruptionGeneration;
         state.Lacerate = overlay.Lacerate;
         state.ShieldUse = overlay.ShieldUse;
-        state.RadiusOverride = overlay.RadiusOverride;
+        state.RadiusOverride = overlay.RetainedAttack is { MirageProxy: true } smiteProxy
+            && overlay.SingleStrikeTarget is not null && IsSmite(gem.Effect)
+            ? smiteProxy.Weapon.Range + 4 : overlay.RadiusOverride;
         state.RadiusMore = overlay.RadiusMore;
         state.DamageMore = overlay.DamageMore;
         state.HitAndAilmentMore = overlay.HitAndAilmentMore;
@@ -369,7 +371,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
                 (state.Spirit, state.Echo, memoryBuff) = StrikeExtrasLocked(player, skillId, gem.Effect, state.SkillStats,
                     state.From, state.Centre, context.Sequence, state.TargetId, ProjectileWorldTime(player),
-                    exertedTargets: state.AncestralTargets);
+                    exertedTargets: state.AncestralTargets, hitHydrosphere: state.OwnerContact);
         if (memoryBuff is not null)
         {
             string description = $"0x01c1 player buff skill_location_memory for skill 0x{skillId:x4}";
@@ -927,9 +929,22 @@ public static partial class Game
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)
-                if (state.Struck.Add(id) && player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
-                    && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
-                    state.Targets.Add((id, s));
+            {
+                if (!state.Struck.Add(id)) continue;
+                if (player.Area.Monsters.TryGetValue(id, out var s))
+                {
+                    if (!s.Dead && s.Life > 0
+                        && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
+                        state.Targets.Add((id, s));
+                }
+                else if (state.OwnerContact && overlay.AdditionalStrikeTargets is null
+                    && player.ProjectileRuntime is { Active: true } spiritRuntime)
+                    spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
+                        state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
+                        criticalOverride: state.ShatteringCritical,
+                        freezeDamageMore: state.GlacialFreezeMore,
+                        more: state.PhaseDamageMore * state.HitAndAilmentMore * overlay.HitMore);
+            }
             if (state.Echo?.Centre is { } at)
                 state.Targets.AddRange(player.Area.MonstersNear(at, state.Radius)
                     .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0

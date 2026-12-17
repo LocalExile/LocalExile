@@ -417,6 +417,8 @@ public static partial class Game
             ticket = null;
             string? effectId = SkillsFor(player).EffectId(effect);
             if (effectId is TwisterEffect or CatStealthCryEffect) return false;
+            if (plan?.SharedGroup == BlinkCooldownGroup && effectId != WitheringStepEffect
+                && WitheringStepActiveLocked(player, AreaTime(player))) return false;
             if (effectId == EnergyBladeEffect && (triggered || !CanUseEnergyBlade(player))) return false;
             if (effectId == BladefallVolleys.EffectId && skillId is ushort bladefall
                 && !CanStartBladefall(player, bladefall)) return false;

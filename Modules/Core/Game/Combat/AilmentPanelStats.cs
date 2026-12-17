@@ -374,6 +374,7 @@ public static class AilmentPanelStats
                 ? Math.Max(0, 1 + equipmentMore / 100.0) : 1)
             * DamageStats.QuillRainMore(get)
             * DamageStats.WeaponTreeDamageMore(get)
+            * DamageStats.ReflectedChillDamageFactor(get)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);

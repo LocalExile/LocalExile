@@ -108,6 +108,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.Kill.Add(id, encounter.Killed);
         GameEvents.Drops.Add(id, DeadlyPrey.Drops);
+        GameEvents.Drops.Add(id, BestiaryEncounter.Drops);
         // Right-click an Imprinted Bestiary Orb: the beast goes back to the Bestiary (ClientStrings ItemDescriptionItemisedCapturedMonster).
         GameEvents.ItemUse.Add(id, BestiaryItemise.Use);
         // The Bestiary's itemise (C→S 0x221) needs QuestFlags ThisIsMyHideout (0x1407f42f0): the Menagerie is the player's own.

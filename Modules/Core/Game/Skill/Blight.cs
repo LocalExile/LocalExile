@@ -195,7 +195,7 @@ public static partial class Game
     static double BlightDamage(Func<uint, int> own, IReadOnlyDictionary<uint, int> caster, double seconds, double more)
     {
         int Get(uint key) => own(key) + caster.GetValueOrDefault(key);
-        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
@@ -284,7 +284,9 @@ public static partial class Game
                 recipient = BlightOn(area, targetId, target, now);
                 recipient.Accrue(target, now);
             }
-            recipient.Add(layer, target);
+            double until = RecipientEffectTime.RetimedDeadline(layer.Until, now,
+                source.RecipientDebuffRate, target.RecipientDebuffRate);
+            recipient.Add(layer with { Until = until }, target);
         }
         if (recipient is not null) PresentBlight(area, targetId, recipient);
     }

@@ -147,6 +147,7 @@ public static partial class Game
         // spell-totemified proxy.
         if (skills.HasType(effect, TotemSkillType) || TotemAuras.ContainsKey(effectId) || NativeProjectileTotem(player, effect))
             return false;
+        if (effectId == WitheringStepEffect) return true;
         if (IsProxyMovementEffectId(player, effect) && !IsProxyMovementExecutableId(player, effect)) return false;
         if (skills.IsAura(effect) || skills.IsGuard(effect) || skills.IsWarcry(effect)
             || IsSelfBuffProxyUnsupported(player, effect)
@@ -223,6 +224,7 @@ public static partial class Game
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return "this clone arrow skill has no spell-totem executor";
+        if (id == WitheringStepEffect) return null;
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))
@@ -268,6 +270,7 @@ public static partial class Game
         if (skills.IsWarcry(effect)) return $"warcry skills have no {kind} executor";
         if (skills.IsRetaliation(effect)) return $"retaliation skills have no {kind} executor";
         if (IsSelfBuffProxyUnsupported(player, gem)) return $"self-buff skills have no {kind} executor";
+        if (IsSearingBond(player, effect)) return null;
         // Dedicated totem skills cannot be delivered through a trap or mine until a proxy totem placement exists.
         if (skills.HasType(effect, TotemSkillType) || skills.HasType(effect, "SummonsTotem")
             || TotemAuras.ContainsKey(id) || GolemStat(gem.Stats, Stat.IsTotem) != 0)

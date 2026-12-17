@@ -187,12 +187,13 @@ public static partial class Game
         }
 
         internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, (int X, int Y) aim,
-            double now, Func<bool> current)
+            double now, Func<bool> current, Func<bool>? pending = null)
         {
             var lifetime = CombatLifetime;
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && SpellTotemCurrent(Player, totem);
-            ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+            bool Pending() => Current() && (pending?.Invoke() ?? true);
+            ScheduleContact(ProjectileRuntime.Time(now), Pending, () =>
             {
                 if (!Current()) return;
                 var source = SupportedSkill(Player, totem.SkillId);

@@ -109,7 +109,7 @@ public static partial class Game
             bytes.World(totem.Id, InstanceProtocol.ActionEnded(totem.Id));
             totem.DecoyActionInterrupted = false;
         }
-        if (now < totem.DecoyStunnedUntil) return;
+        if (now < totem.StunnedUntil) return;
         if (totem.TauntAt is double contact)
         {
             if (now < contact) return;
@@ -599,13 +599,15 @@ public static partial class Game
         }
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - lifeDamage);
+        if (attacker.Hostile && totem.Life > 0)
+            PoisonTotemOnHit(player, totem, attacker, attack, rolled, critical, clock, random);
         if (totem.Life > 0 && attacker.Hostile && !defences.ElementalAilmentImmune)
             totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
                 key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
-        if (totem.DecoyRadius > 0 && totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
+        if (totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
             && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
-            StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
+            StunTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
         if (attacker.Hostile && totem.MercenaryOwner is null) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
@@ -623,7 +625,72 @@ public static partial class Game
         return true;
     }
 
-    static void StunDecoyTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
+    static void PoisonTotemOnHit(Player player, TotemState.Totem totem, SpawnedMonster attacker, MonsterAttack attack,
+        DamagePacket rolled, bool critical, double now, Random random)
+    {
+        if (PlayerStat(player, Stat.TotemChaosImmunity) != 0) return;
+        var effects = attacker.Effects;
+        int Get(uint stat) => effects[stat];
+        if (Get(Stat.NeverAnyAilment) != 0 || Get(Stat.NeverDamagingAilments) != 0 || MonsterPoisons.Prohibited(Get)) return;
+        bool attackHit = !attack.Spell && !attack.Secondary;
+        if (Get(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (!critical && Get(Stat.KeystoneAilmentCrit) != 0) return;
+        double hitCriticalMultiplier = critical ? MonsterCriticalDamageFactor(effects, 0) : 1;
+        var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
+        var limits = MonsterPoisons.SourceLimits.Read(Get);
+        double physical = limits.Allows(DamageType.Physical) ? baseHit[DamageType.Physical].Min : 0;
+        double chaos = limits.ChaosBlocked ? 0 : baseHit[DamageType.Chaos].Min;
+        bool allDamage = Get(Stat.AllDamageCanPoison) != 0;
+        double elemental = limits.OnlyChaos ? 0
+            : (allDamage || Get(Stat.BaseFireDamageCanPoison) != 0 ? baseHit[DamageType.Fire].Min : 0)
+            + (allDamage || Get(Stat.BaseColdDamageCanPoison) != 0 ? baseHit[DamageType.Cold].Min : 0)
+            + (allDamage || Get(Stat.BaseLightningDamageCanPoison) != 0 ? baseHit[DamageType.Lightning].Min : 0);
+        double poisonBase = physical + chaos + elemental;
+        if (!(poisonBase > 0)) return;
+
+        int stacks = totem.IncomingPoisons?.Stacks(now) ?? 0;
+        if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && stacks > 0
+            || Get(Stat.CannotPoisonEnemiesWithXPoisons) is > 0 and var limit && stacks >= limit) return;
+
+        long PoisonChance(Func<uint, int> read) => read(Stat.BaseChanceToPoisonOnHitPct)
+            + (attackHit ? read(Stat.ChanceToPoisonOnHitWithAttacksPct)
+                : attack.Spell && !attack.Secondary ? read(Stat.SpellsChanceToPoisonOnHitPct) : 0);
+        long chance = PoisonChance(Get) + Math.Max(0, attack.PoisonChance)
+            + (chaos > 0 ? Get(Stat.ChaosDamageChanceToPoisonPct) : 0);
+        if (Get(Stat.GlobalPoisonOnHit) != 0 || attackHit && Get(Stat.BaseAttacksPoison) != 0
+            || chaos > 0 && Get(Stat.ChaosDamagePoisons) != 0)
+            chance = Math.Max(100, chance);
+        if (chance <= 0) return;
+
+        double increased = (double)Get(Stat.DamageOverTimePlusPct) + Get(Stat.BaseAilmentDamagePlusPct)
+            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct) : 0)
+            + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.BasePoisonDamagePlusPct);
+        long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
+            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+        double DotFactor(uint typed, uint ailment, uint crit) =>
+            Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment)
+                + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);
+        double More(uint stat) => Math.Max(0, 1 + Get(stat) / 100d);
+        double poisonSpeed = MonsterPoisons.Faster(Get);
+        if (poisonSpeed <= 0) return;
+        double dps = poisonBase * .30 * poisonSpeed
+            * Math.Max(0, 1 + increased / 100d)
+            * DotFactor(Stat.ChaosDotMultiplierPlus, Stat.PoisonDotMultiplierPlus, Stat.CriticalPoisonDotMultiplierPlus)
+            * More(Stat.MonsterPoisonDamagePlusPctFinal)
+            * More(Stat.ActiveSkillPoisonDamagePlusPctFinal)
+            * (critical ? More(Stat.PoisonFromCriticalStrikesDamagePlusPctFinal) : 1);
+        if (!(dps > 0)) return;
+        double durationMultiplier = MonsterIgnites.DurationMultiplier(Get)
+            * More(Stat.ActiveSkillAilmentDurationPlusPctFinal);
+        double poisonBaseSeconds = attack.PoisonSeconds > 0 ? attack.PoisonSeconds : Ailments.PoisonDurationSeconds;
+        double seconds = MonsterPoisons.BaseSeconds(Get) * (poisonBaseSeconds / Ailments.PoisonDurationSeconds)
+            * durationMultiplier / poisonSpeed * More(Stat.ActiveSkillPoisonDurationPlusPctFinal);
+        if (!(seconds > 0)) return;
+        var settings = new MonsterPoisons.Settings((int)Math.Clamp(chance, 0, 100), dps, dps, dps, dps, seconds);
+        (totem.IncomingPoisons ??= new()).TryApply(settings, critical, now, 0, false, random);
+    }
+
+    static void StunTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
         MonsterAttack attack, long damage, DamagePacket resisted, bool hadEnergyShield, double now, Random random)
     {
         var stun = MinionIncomingStun(attacker, attack, damage, resisted) with
@@ -635,7 +702,8 @@ public static partial class Game
             || chance < 100 && random.NextDouble() * 100 >= chance) return;
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;
-        totem.DecoyStunnedUntil = Math.Max(totem.DecoyStunnedUntil, now + seconds);
+        totem.StunnedUntil = Math.Max(totem.StunnedUntil, now + seconds);
+        totem.CastInterruption++;
         if (totem.TauntAt is null) return;
         totem.TauntAt = null;
         totem.DecoyActionInterrupted = true;

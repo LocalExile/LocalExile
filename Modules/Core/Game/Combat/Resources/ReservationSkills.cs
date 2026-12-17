@@ -246,20 +246,34 @@ public static partial class Game
         bool Available(uint id, SpawnedMonster monster) => monster is
             { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
             && !MonsterAsleep(player, id);
+        var hydro = thunder ? player.ProjectileRuntime : null;
         var candidates = tempest ? TempestContacts() : AreaContacts();
 
-        IEnumerable<(uint Id, SpawnedMonster Monster, (int X, int Y) Origin)> AreaContacts()
+        IEnumerable<(uint Id, SpawnedMonster? Monster, (int X, int Y) Origin)> AreaContacts()
         {
             var nearby = player.Area.MonstersNear(at, radius)
                 // Walls block the bolt and the explosions, as for other area hits (MeleeArcSight from the hit's centre).
                 .Where(p => Available(p.Key, p.Value) && Dist(p.Value.Walk.Position(now), at) <= radius
                     && MeleeArcSight(player, at, p.Value.Walk.Position(now)))
                 .OrderBy(p => target != 0 && p.Key == target ? -1 : Dist(p.Value.Walk.Position(now), at));
-            foreach (var (id, monster) in thunder ? nearby.Take(1) : nearby)
+            if (thunder)
+            {
+                var first = nearby.FirstOrDefault();
+                if (hydro?.ReadyHydrosphere() is { } sphere && Dist(sphere.At, at) <= radius
+                    && MeleeArcSight(player, at, sphere.At)
+                    && (first.Value is null || first.Key != target
+                        && Dist(sphere.At, at) < Dist(first.Value.Walk.Position(now), at)))
+                    yield return (sphere.Id, null, sphere.At);
+                else if (first.Value is not null)
+                    yield return (first.Key, first.Value, at);
+                yield break;
+            }
+
+            foreach (var (id, monster) in nearby)
                 yield return (id, monster, at);
         }
 
-        IEnumerable<(uint Id, SpawnedMonster Monster, (int X, int Y) Origin)> TempestContacts()
+        IEnumerable<(uint Id, SpawnedMonster? Monster, (int X, int Y) Origin)> TempestContacts()
         {
             if (target == 0 || !player.Area.Monsters.TryGetValue(target, out var first) || !Available(target, first))
                 yield break;
@@ -295,6 +309,13 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
+        int CriticalChance() => spell ? SupportedCriticalChance(player, aura.SkillId)
+            : Player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0 ? 0
+            : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
+                + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
+                (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
+        int SecondaryCriticalMultiplier() => CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
+            + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
         HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
@@ -313,6 +334,20 @@ public static partial class Game
         {
             foreach (var (id, m, origin) in candidates)
             {
+                if (m is null)
+                {
+                    var random = AreaRng(player);
+                    bool boltCrit = RandomRolls.Chance(CriticalChance(), 10000, random);
+                    var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
+                        .Scale(boltCrit ? SecondaryCriticalMultiplier() / 100.0 : 1);
+                    rolledBolt = hitRolls.ForCriticalStrike(boltCrit, playerStats, skill.Stats)
+                        .ApplyDamageMultiplier(rolledBolt, random);
+                    var boltStats = new Dictionary<uint, int>(skill.Stats) { [Stat.NeverShock] = 1 };
+                    if (Own(Stat.NeverAnyAilment) != 0) rolledBolt = DamagePacket.Empty;
+                    if (hydro?.HitHydrosphere(id, rolledBolt, boltCrit, playerStats, boltStats, random) == true)
+                        ShowHeraldOfThunderStrikeLocked(player, aura, origin, id);
+                    continue;
+                }
                 if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
@@ -339,19 +374,12 @@ public static partial class Game
                     targetPacket = targetPacket.Scale(Math.Max(0, 1 + hypothermia / 100.0));
                 List<byte[]>? ignited = null;
                 string? igniteLog = null;
-                int criticalChance = spell ? SupportedCriticalChance(player, aura.SkillId)
-                    : Player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0 ? 0
-                    : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
-                        + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
-                        (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
-                criticalChance += BrittleCriticalChance(m, now);
+                int criticalChance = CriticalChance() + BrittleCriticalChance(m, now);
                 bool twiceCritical = false;
                 bool critical = CanCritTarget(m, playerStats, now)
                     && RollCriticalStrikeCore(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
                         spell, skillRoll: null, playerStats, forced: false, random: AreaRng(player));
-                int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
-                    : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
-                        + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+                int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId) : SecondaryCriticalMultiplier();
                 multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
