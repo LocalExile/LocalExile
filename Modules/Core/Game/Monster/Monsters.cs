@@ -3375,6 +3375,11 @@ public static partial class Game
             await RunMercenaryScorchingRayTotem(player, id, m, action, seq, startedAt, seconds, beamAim);
             return false;
         }
+        if (a.Effect == MercenaryVaalWarchiefEffect && a.Proxy)
+        {
+            await RunMercenaryWarchiefSlam(player, id, m, a, action, seq, startedAt, seconds, beamAim);
+            return false;
+        }
         if (a.Effect == MercenaryPurifyingFlameEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
