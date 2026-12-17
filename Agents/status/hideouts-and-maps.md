@@ -55,6 +55,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (until Kitava earns it, only in a hideout and the maps, so the Epilogue's gates stay shut; checked offline).
   Live 2026-10-29: selecting Estuary opened Estuary; Cells is the default.
   Monster map drops use a local approximation. Previews preserve equity, and final bosses roll each reward once.
+  Tier 14+ map bosses roll the base 3% Shaper/Elder Guardian and 2% Conqueror map drops ([maps](../docs/game/maps.md)).
   Atlas passive tree foundation (2026-10-30): the three saved presets are sent with their node lists and point budget
   (S→C 0x3d); C→S 0x3e/0x3f allocate/refund nodes and save them; `/atlas_tree` opens the tree and
   `/atlas_points <n>` sets the dev budget. Live: with 30 points, three "Map Drop Chance" nodes allocated and the
@@ -190,6 +191,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+- The Faridun map stats (3.29 data, used by 3.30's Mirage) act where an area has them: Afarud Shrines, Opalescent
+  Strongboxes, Afarud packs guarding strongboxes and an Astral-touched map boss (the mod and its Astrally Empowered
+  buff). Live 2026-12-16 (robot, 3.29.3d): all four show and act, and so do the boss's nova and astral mines
+  (estimated values), the Essence of Desolation, the Tormented Deserter's Faridun touch, Delirium's mirror by the
+  entrance and a recreated area's rerolled Sacred Grove. Not checked live: the closed Abyssal Depths, Beyond's extra
+  demon, Ritual's Faridun corpses, Blight's Afarud lane, Delirium's Astral spawners and Breach's Astral-touched Vruun.
+  A recreated area (`map_is_djinn_recreated_area`) rerolls its strongboxes and Settlers ores on the same spots, and has
+  no Jun, Einhar, Alva or Niko mission, safehouse, side-area door or Valdo reward (live 2026-12-16, robot: boxes and
+  ores rerolled, no Alva or Einhar mission, no door out, Ritual altars kept).
+  Its Eldritch progress counts only while the map's own boss lives.
+  In a recreated area, teleporting out of a started Hive Fortress fails it.
+  The Mirage's eight Foulborn uniques drop only from a recreated area's Breaches, not from the Genesis Tree.
+  Built, not checked live: Breach's Foulborn uniques, Abyss's pit surprises and eye-jewel Stygian Vise, the Deserter's
+  Debilitate and equipment-to-gold drops, and the hourglass chance of a recreated area's ores.
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
@@ -199,8 +214,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
-- Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
-  `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
+- Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29, 1 with
+  Variable Costs), and `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
@@ -290,6 +305,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
+- Map Delirium Mirror monsters take one Touch kind and Vengeful Blast, Grip, Bones and Pack/Gang; not checked live
+  ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness (not checked in the client).
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
 - One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
@@ -427,7 +444,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game.MapModsOf`. Beyond never activates in Map Device recipe boss arenas such as the Hive Colony.
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
-- Ventor's Strongbox in the Gambling District now shows its native unique model, price and remaining reopens.
+- Memory Altars offer 28 weighted choices, including boss rewards and five Rose Petal effects on rare kills.
+- Ventor's Strongbox shows its price and reopens. The owner's Divine Orb disables paid opens in this instance.
   Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
   Only the owner can use Lockpick. This free attempt spends all remaining opens, even on failure
   (estimated 50% success chance). The anomaly stays on the Atlas until the box is spent.

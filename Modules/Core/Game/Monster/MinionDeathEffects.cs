@@ -26,6 +26,7 @@ public static partial class Game
         var stats = PlayerStatValues(player);
         RecoverSurvivingMinionsOnDeathLocked(player, dead.Id, stats);
 
+        MarionetteDeathExplosionLocked(player, dead, now);
         MinionDeathGroundLocked(player, dead, stats, now);
         if (nativeDeath && dead.Definition.Kind == "Spectre") PlaceNativeSpectreDeathGround(player, dead, now);
         int physical = GolemStat(stats, Stat.PhysicalDamageTakenOnMinionDeath);
@@ -60,6 +61,41 @@ public static partial class Game
             type, perMinute / 60d, radius, seconds, variation);
     }
 
+    static void MarionetteDeathExplosionLocked(Player player, GolemState.Golem minion, double now)
+    {
+        var body = minion.Monster;
+        int variety = body.Variety?.Row ?? -1;
+        if (!body.Dead || body.Life != 0 || minion.Definition.Kind != "Spectre" || variety is not (10191 or 10192)) return;
+        bool scorch = variety == 10192;
+        var at = body.Walk.Position(now);
+        double radius = MinionFireRadius(minion, 22);
+        var damage = DamagePacket.Empty;
+        double basis = body.MaxLife * .05 * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
+        foreach (var type in new[] { DamageType.Physical, DamageType.Fire, DamageType.Lightning })
+        {
+            double amount = basis * MinionAreaDamageFactor(body, type, minion.Own);
+            damage = damage.Add(type, new(amount, amount));
+        }
+        if (damage.IsZero) return;
+        var random = AreaRng(player);
+        var penetration = Penetration.Of(body.Effects.Stats, Stats, attack: false);
+        int Attacker(uint key) => key == Stat.VirtualAlwaysInflictScorch ? 1 : body.Effects[key];
+        foreach (var (id, target) in player.Area.MonstersNear(at, radius + 8).ToArray())
+        {
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
+                || Dist(at, target.Walk.Position(now)) > radius + LivingCollision.Size(target)) continue;
+            var mitigated = MitigateMonsterHit(target, damage, now, penetration,
+                cannotPenetrateOrIgnore: body.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
+            int taken = MonsterTakesMitigated(target, mitigated, spell: false, now);
+            if (taken <= 0 || !CommitMinionFireDamage(player, id, target, taken, at, now, "Dark Marionette", minion)
+                || target.Dead || !scorch || mitigated.MinTotal <= 0) continue;
+            foreach (var (ailment, instance) in AlternateAilmentsOnHitLocked(target, mitigated.Scale(taken / mitigated.MinTotal),
+                critical: false, now, Attacker, random, source: minion.Id))
+                player.Minions.OutputQueue.Add(new(AlternateAilmentBuff(id, ailment, (int)instance.Magnitude, minion.Id),
+                    "Dark Marionette scorch", id, target));
+        }
+    }
+
     static void MinionDeathGroundLocked(Player player, GolemState.Golem dead, IReadOnlyDictionary<uint, int> stats, double now)
     {
         int chaos = GolemStat(stats, Stat.MinionCausticCloudOnDeathMaximumLifePerMinuteToDealAsChaosDamagePct);
@@ -85,7 +121,7 @@ public static partial class Game
         DamageType type, double baseDps, double radius, double seconds, int variation = 0)
     {
         int Get(uint stat) => minion.Monster.Effects[stat];
-        if (seconds <= 0 || radius <= 0 || baseDps <= 0 || DamageStats.Prohibited(type, Get)) return;
+        if (seconds <= 0 || radius <= 0 || baseDps <= 0 || DamageStats.ProhibitedOverTime(type, Get)) return;
         var (_, unitDps, increase) = MinionHazardDamage(player, minion, now, baseDps, area: true);
         bool burning = type == DamageType.Fire;
         double increased = (double)increase + Get(Stat.DamageOverTimePlusPct) +

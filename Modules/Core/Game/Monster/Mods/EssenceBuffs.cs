@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using static Game;
@@ -22,18 +23,18 @@ using static Program;
 /// </summary>
 public static partial class MapEssences
 {
-    sealed record EssenceBuffHalf(ushort Row, ushort Visual, Dictionary<uint, int> Stats);
+    sealed record EssenceBuffHalf(ushort Row, ushort Visual, FrozenDictionary<uint, int> Stats);
     sealed record EssenceBuff(EssenceBuffHalf First, EssenceBuffHalf Second, double SwitchSeconds);
 
     // The alternation period is not in the tables (the alternator row carries no duration stat): 3 s is this replica's
     // choice, to be calibrated against retail.
     const double BuffSwitchSeconds = 3;
 
-    static Dictionary<uint, int> BuffStats(params (uint Key, int Value)[] pairs)
+    static FrozenDictionary<uint, int> BuffStats(params (uint Key, int Value)[] pairs)
     {
         var d = new Dictionary<uint, int>();
         foreach (var (key, value) in pairs) d[key] = value;
-        return d;
+        return d.ToFrozenDictionary();
     }
 
     static readonly Dictionary<string, EssenceBuff> EssenceBuffs = new(StringComparer.Ordinal)

@@ -109,15 +109,18 @@ sealed class Act7 : Act
                 On.Appears(MaligarosSanctum, Act7Monsters.Maligaro, Act7Objects.SinMaligaro, "SinMaligaroReward"),
             },
             // a7q3 "Web of Secrets" (act7.md a7q3): Silk waits beside the orrery from the map's pickup (block_quest_flag
-            // a7q3-SpawnSilk) until the key is used (unblock a7q1-UsedKey). Black Death drops her venom (BlackVenom.it: remove
-            // a7q3-DeliveredItem, which also takes the map); her "Black Death Reward" (offer 48) is the Obsidian Key. Coming to
-            // the barrier before Level 2 with the key lifts it (a7q2-ClearedSinBlock: no setter in the data; its minimap icon
-            // shows with the key and hides with the flag) and its nine blockers; the key used at the passage cover in Level 2
-            // (a7q1-UsedKey, the key's remove_flag) opens the passage into The Den.
+            // a7q3-SpawnSilk) until the key is used (unblock a7q1-UsedKey). Maligaro drops Black Death's venom on his
+            // final death (BlackVenom.it: remove a7q3-DeliveredItem, which also takes the map); Silk's "Black Death
+            // Reward" (offer 48) is the Obsidian Key. Coming to the barrier before Level 2 with the key lifts it
+            // (a7q2-ClearedSinBlock: no setter in the data; its minimap icon shows with the key and hides with the flag)
+            // and its nine blockers; the key used at the passage cover in Level 2 (a7q1-UsedKey, the key's remove_flag)
+            // opens the passage into The Den.
             new Quest("a7q3")
             {
                 On.Npc(SinsLevel1, Act7Objects.SilkSins, "a7q1-UsedKey", shownBy: "a7q3-SpawnSilk"),
-                On.Drops(MaligarosSanctum, Act7Monsters.BlackDeath, Act7Items.BlackVenom),
+                // Black Death dies at the first intermission (MaligaroSanctumEncounter), so her venom would let the
+                // player leave before the real kill; it drops at Maligaro's final death instead.
+                On.Drops(MaligarosSanctum, Act7Monsters.Maligaro, Act7Items.BlackVenom),
                 On.Near(SinsLevel1, Act7Objects.SinsBarrier, "a7q2-SeenSinsBlock"),
                 On.Object(SinsLevel1, Act7Objects.SinsBarrier, "a7q2-ClearedSinBlock"),
                 On.NearWith(SinsLevel1, Act7Objects.SinsBarrier, ["a7q1-HaveKey"], "a7q2-ClearedSinBlock"),

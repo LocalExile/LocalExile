@@ -98,7 +98,7 @@ static partial class Game
         double range = Math.Max(0, 1 + Get(Stat.ChainingRangePlusPct) / 100d);
         int firstRange = Math.Max(1, (int)(35 * range));
         int chainRange = Math.Max(1, (int)(50 * range));
-        int chains = GatheringLightningChains(Get, stacks);
+        int chains = stacks > 0 ? GatheringLightningChains(Get, stacks) : -1;
         foreach (uint direct in contacts)
         {
             if (!area.Monsters.TryGetValue(direct, out var origin)) continue;

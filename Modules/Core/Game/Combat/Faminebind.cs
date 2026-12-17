@@ -47,7 +47,7 @@ public static partial class Game
             Damage = seconds =>
             {
                 var stats = CharacterPlayerStats(player);
-                double perSecond = DamageStats.Prohibited(DamageType.Chaos, stats.GetValueOrDefault)
+                double perSecond = DamageStats.ProhibitedOverTime(DamageType.Chaos, stats.GetValueOrDefault)
                     || stats.GetValueOrDefault(Stat.DealNoDamageYourself) != 0
                     ? 0 : source.PerMinute / 60d;
                 return (new DamageOverTime(DamageType.Chaos, perSecond, seconds), stats, default);

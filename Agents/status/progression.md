@@ -12,6 +12,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §2.
 - Passive masteries, with Block, Fire and Wand Mastery effects. Docs: [15](../docs/protocol/15-progression.md) §2.
   Attack Mastery's attack speed per enemy in close range counts living hostile enemies within 20 cells.
+- Notables Mark the Prey, Concussive Force, Snowforged and Storm Weaver, Wildwood Blessing's Barkskin and Bitter
+  Lash's main-hand Cruelty (#2436).
 - A passive node's conditional stats (`..._while_dual_wielding`, `..._if_..._recently`) count only while their
   condition holds, on the same conditions items use, and an attack's hit and its damaging ailments take the tree's
   "with &lt;weapon type&gt;" rows (mace, axe, sword, claw, dagger, staff, wand). Resolute Technique (hits cannot be
@@ -39,7 +41,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewel items, alternate nodes and Devotion mods. See [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
+  Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.
+  See [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, legacy save
   migration, unallocated-node transforms for Unnatural Instinct and the scaling/conversion jewels, and jewel-allocated
   nodes in the radius pipeline) and 33 threshold rows with skill consumers; unique-jewel limits are enforced when

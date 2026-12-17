@@ -65,10 +65,10 @@ public static partial class Game
         }
     }
     public static (double Life, double Mana, List<Flasks.Effect> Ended) AdvanceFlaskRecovery(Player player, double from, double to) =>
-        AdvanceFlaskRecovery(player, from, to, false, out _, PlayerStatValues(player).GetValueOrDefault);
+        AdvanceFlaskRecovery(player, from, to, false, out _, out _, PlayerStatValues(player).GetValueOrDefault);
 
     static (double Life, double Mana, List<Flasks.Effect> Ended) AdvanceFlaskRecovery(Player player, double from, double to,
-        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null, int flaskChaosPerMinute = 0)
+        bool trackManaWaiver, out double waivedSeconds, out double flaskLife, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null, int flaskChaosPerMinute = 0)
     {
         var owner = ResourceEffectsOf(player);
         double copy = 0;
@@ -107,15 +107,14 @@ public static partial class Game
             RememberLinkedManaWaiverEnd(player, effect, at);
         }, manaRestrictions, cover);
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
-        double continuousLife = result.Life + copy;
-        if (continuousLife > 0)
-            continuousLife *= Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d);
+        double lifeRate = Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d);
+        double lifeSpeed = PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
-        double life = continuousLife * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+        flaskLife = result.Life * lifeRate * lifeSpeed + lifeAtEnd;
         double continuousMana = Math.Max(0, result.Mana - manaAtEnd);
         if (continuousMana > 0 && manaRate != 0)
             continuousMana *= Math.Max(0, 1 + manaRate / 100d);
         double mana = (continuousMana + manaAtEnd) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
-        return (life + lifeAtEnd, mana, result.Ended);
+        return (flaskLife + copy * lifeRate * lifeSpeed, mana, result.Ended);
     }
 }

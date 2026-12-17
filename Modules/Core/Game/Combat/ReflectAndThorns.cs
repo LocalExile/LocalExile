@@ -398,21 +398,16 @@ public static partial class Game
 
         if (anyElem && player.PlayerLife > 0)
         {
-            int takenPct = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.ReflectDamageTakenPlusPct)
-                + playerStats.GetValueOrDefault(Stat.ElementalReflectDamageTakenPlusPct)
-                + playerStats.GetValueOrDefault(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-                + playerStats.GetValueOrDefault(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct));
-            double takenFactor = Math.Max(0, 1 + takenPct / 100d);
             var finalElem = DamagePacket.Empty;
             bool deliver = false;
             foreach (var (type, range) in rawElem.Components)
             {
                 int preventElem = PlayerReflectReductionPct(player, type, playerStats, now, skillStats, critical);
                 if (preventElem >= 100) continue;
-                int amount = (int)Math.Round(range.Min * ((100 - preventElem) / 100d) * takenFactor);
+                int amount = (int)Math.Round(range.Min * ((100 - preventElem) / 100d));
                 if (Quantities.HasOverrides)
                     amount = (int)Math.Clamp(Quantities.OfDouble("reflected_hit_taken_damage", amount,
-                        ReflectedHitDamageInputs, [range.Min, preventElem, takenFactor, 0], LeagueFor(player)), 0, int.MaxValue);
+                        ReflectedHitDamageInputs, [range.Min, preventElem, 1, 0], LeagueFor(player)), 0, int.MaxValue);
                 if (amount > 0)
                 {
                     finalElem = finalElem.Add(type, new(amount, amount));
@@ -421,7 +416,7 @@ public static partial class Game
             }
             if (deliver)
                 ApplyImmediateSelfHitLocked(player, finalElem, now,
-                    "death from reflected elemental damage", reflectedPhysical: false);
+                    "death from reflected elemental damage", reflectedElemental: true);
         }
     }
 
@@ -469,7 +464,7 @@ public static partial class Game
         var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
         var rng = random ?? AreaRng(player);
         ApplyPlayerAilmentsLocked(player, now, ailments =>
-            ailments.Inflict(PlayerElementalAilments.Kind.Ignite, dps, seconds, now, defences, rng));
+            ailments.Inflict(PlayerElementalAilments.Kind.Ignite, dps, seconds, now, defences, rng, reflected: true));
     }
 
 }

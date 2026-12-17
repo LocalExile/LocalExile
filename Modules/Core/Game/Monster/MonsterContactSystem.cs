@@ -199,6 +199,9 @@ public static partial class Game
             await SendPlayerMana(player, $"0x01b1 player mana {lastMana} ({(long)lastMana - firstManaBefore:+0;-0})");
             if (!CurrentGameWork) return;
         }
+        for (int i = 0; i < outcomes.Count; i++)
+            if (outcomes[i].Hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)
+                await CastAttackHitSpells(player, outcomes[i].Id, caster, variety, cast.Effects, cast.At);
         if (died || lastLife == 0)
         {
             await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league)");
@@ -216,6 +219,6 @@ public static partial class Game
         await GainFlaskChargesWhenHit(player, hitCount, critCount);
         for (int i = 0; i < outcomes.Count; i++)
             if (outcomes[i].Hit.Debuffs is { } debuffs)
-                foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
+                foreach (var spec in debuffs.Specs) await ApplyMonsterDebuff(player, debuffs.Caster, spec);
     }
 }

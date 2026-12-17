@@ -22,6 +22,11 @@ public static class TormentCatalog
     // torment_possessed 389; the Faridun pair for the Mirage's Deserter).
     public const string TouchedEffect = "TormentTouchedEffect", PossessedEffect = "TormentPossessedEffect";
     public const ushort TouchedBuff = 388, PossessedBuff = 389;
+    // The Deserter's own effect mods (BuffTemplates 202/203 → BuffDefinitions torment_touched_faridun 2690,
+    // torment_possessed_faridun 2691).
+    public const string FaridunTouchedEffect = "TormentTouchedEffectFaridun", FaridunPossessedEffect = "TormentPossessedEffectFaridun";
+    public const ushort FaridunTouchedBuff = 2690, FaridunPossessedBuff = 2691;
+    public const string DeserterVariety = "Metadata/Monsters/Spirit/TormentedDeserter";
     /// <summary>A possessed player's buff (BuffDefinitions torment_possessed_player: "Possession"), Speaker of the Dead.</summary>
     public const ushort PossessedPlayerBuff = 2113;
 
@@ -30,7 +35,7 @@ public static class TormentCatalog
     static Dictionary<string, Spirit> Varieties = new(StringComparer.Ordinal);
     static Dictionary<int, Spirit> Rows = [];
     static Dictionary<int, Spirit> GripMods = [];
-    static (ushort Touched, ushort Possessed) EffectHashes;
+    static (ushort Touched, ushort Possessed, ushort FaridunTouched, ushort FaridunPossessed) EffectHashes;
 
     public static void LoadGameData()
     {
@@ -41,7 +46,8 @@ public static class TormentCatalog
         Rows = data.ToDictionary(s => s.Row);
         GripMods = data.Where(s => s.Grip.Count > 0)
             .GroupBy(s => s.Grip[0]).ToDictionary(g => g.Key, g => g.First());
-        EffectHashes = (Program.Items.Mods.ById(TouchedEffect)?.Hash ?? 0, Program.Items.Mods.ById(PossessedEffect)?.Hash ?? 0);
+        EffectHashes = (Program.Items.Mods.ById(TouchedEffect)?.Hash ?? 0, Program.Items.Mods.ById(PossessedEffect)?.Hash ?? 0,
+            Program.Items.Mods.ById(FaridunTouchedEffect)?.Hash ?? 0, Program.Items.Mods.ById(FaridunPossessedEffect)?.Hash ?? 0);
     }
 
     public static IReadOnlyList<Spirit> All => Data;
@@ -120,8 +126,22 @@ public static class TormentCatalog
     public static bool Has(MonsterModSet mods, bool grip)
     {
         ushort hash = grip ? EffectHashes.Possessed : EffectHashes.Touched;
-        if (hash == 0) return false;
-        foreach (var mod in mods.Mods) if (mod.Hash == hash) return true;
+        ushort faridun = grip ? EffectHashes.FaridunPossessed : EffectHashes.FaridunTouched;
+        if (hash == 0 && faridun == 0) return false;
+        foreach (var mod in mods.Mods) if (mod.Hash == hash && hash != 0 || mod.Hash == faridun && faridun != 0) return true;
         return false;
     }
+
+    /// <summary>Whether a monster carries the Deserter's Grip (or, for a touch, Touch) effect mod: it shows the Faridun buff.</summary>
+    public static bool IsFaridun(MonsterModSet mods, bool grip)
+    {
+        ushort hash = grip ? EffectHashes.FaridunPossessed : EffectHashes.FaridunTouched;
+        if (hash == 0) return false;
+        foreach (var mod in mods.Mods)
+            if (mod.Hash == hash) return true;
+        return false;
+    }
+
+    /// <summary>The Mirage's Tormented Deserter (table weight 0: it only comes from the map stat).</summary>
+    public static Spirit? Deserter(int level) => ByVariety(DeserterVariety) is { } s && s.MinLevel <= level && level <= s.MaxLevel ? s : null;
 }

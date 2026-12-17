@@ -72,6 +72,7 @@ public static class PlayerHitDamage
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
+            + (!secondary && supportTypes.Contains(47) ? get(Stat.ChannelledSkillDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
             + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
             + additionalIncreased;
@@ -111,8 +112,8 @@ public static class PlayerHitDamage
         foreach (var path in conversion.Trace(raw))
         {
             // Prohibitions constrain the final damage dealt, not a type the portion used to have.
-            if (DamageStats.Prohibited(path.Type, get, attack: attack)
-                || GemSupportDamage.Prohibited(path.Type, modifiers)) continue;
+            if (DamageStats.HitProhibited(path.Type, get, spell, secondary)
+                || GemSupportDamage.HitProhibited(path.Type, modifiers, spell, secondary)) continue;
             double increased = common;
             if (bowAttack && (path.History & DamageTypeHistory.Physical) != 0) increased += get(Stat.PhysicalBowDamagePlusPct);
             if (bowAttack && (path.History & DamageTypeHistory.Elemental) != 0) increased += get(Stat.BowElementalDamagePlusPct);
@@ -235,7 +236,8 @@ public static class PlayerHitDamage
                         [range.Min, range.Max, additional.MaximumMore.Percent]);
                 range = range with { Max = max };
             }
-            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0);
+            result = result.Add(path.Type, range, trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0,
+                (path.History & DamageTypeHistory.Elemental) != 0);
         }
         bool hasFinalOverrides = Quantities.HasOverrides;
         double FinalMoreFactor(int pct)
@@ -260,6 +262,7 @@ public static class PlayerHitDamage
         }
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
+        if (DamageStats.ReflectedChillDamageFactor(get) is var chillDamage and not 1) result = result.Scale(chillDamage);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(FinalMoreFactor(berserkerMore));
         if (get(Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap) is int equipmentPenalty and not 0)

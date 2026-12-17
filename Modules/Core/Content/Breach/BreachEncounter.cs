@@ -84,6 +84,8 @@ public sealed class BreachWorldHost
         // (exists 1), she is drawn at once, for whoever enters later too.
         module.Lifetime.Own(MonsterKitHooks.AddStateTransitions((variety, current) =>
             variety.Id == ChayulaFarmerWildMonsterId ? (current ?? variety.StateMachine)?.Set("exists", 1) : current));
+        module.Lifetime.Own(MonsterKitHooks.AddComboBindings(BreachBosses.WarcryBindings));
+        module.Lifetime.Own(MonsterKitHooks.AddClipEventObserver(Bosses.MarkWarcryTargets));
         GameEvents.MapOpening.Add(id, BreachAtlas.OnMapOpening);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteUnstableBreaches && Unstable.AllStabilisedAndClosed(player));
@@ -130,10 +132,10 @@ public sealed class BreachWorldHost
         GameEvents.Kill.Add(id, OnIndirectKill);
         GameEvents.MonsterKilled.Add(id, async kill =>
         {
+            await Bosses.OnMonsterKilled(kill);
             await Unstable.OnMonsterKilled(kill);
             await Hives.OnMonsterKilled(kill);
             await Fortresses.OnMonsterKilled(kill);
-            await Bosses.OnMonsterKilled(kill);
         });
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
             await Unstable.OnUse(player, use, at)
@@ -1296,6 +1298,8 @@ public sealed class BreachEncounter
                         await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
                         await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
                     }
+                    await BreachGenesisTree.DropMirageFoulborn(member, atlas, member.Walk.Position(AreaTime(member)), level, rng,
+                        "Mirage Breach Foulborn unique");
                 }
             }
             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: {member.Character} payout failed: {e.Message}"); }

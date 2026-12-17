@@ -105,6 +105,7 @@ public sealed record MonsterComboControl(
 public sealed record MonsterKitSource(int Effect, MonsterAttack? Primary, DamagePacket Damage, double Swing,
     IReadOnlyDictionary<uint, int>? Native)
 {
+    public bool SeedPrimary { get; init; }
     public IReadOnlyList<MonsterKitSkill>? Extra { get; init; }
 }
 
@@ -166,7 +167,10 @@ public sealed class MonsterPlacedObjects
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false)
+    {
+        public IReadOnlySet<string>? CombatParticipants { get; init; }
+    }
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -223,6 +227,14 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
     }
 }
 
+/// <summary>Whom one use of a monster's skill has struck already; every player's connection asks the same one.</summary>
+public sealed class MonsterFirstBlow(int more)
+{
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> _struck = new();
+
+    public int MoreAgainst(uint target) => _struck.TryAdd(target, 0) ? more : 0;
+}
+
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public bool IntimidatingExert { get; init; }
@@ -249,6 +261,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int SkillPhysicalToLightning { get; init; }
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
+    /// <summary>More damage for the first blow of one use against each target (combo_attack_first_hit_damage_+%_final); null for
+    /// none.</summary>
+    public MonsterFirstBlow? FirstBlow { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
     public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
@@ -278,6 +293,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The kit skill's granted effect (BossKits): a weapon-stanced monster times its contact by the clip its stance
     /// plays for the effect's action (SkillAnimations, Program.StanceContact).</summary>
     public int? Effect { get; init; }
+    /// <summary>Optional custom <c>.act</c> animation key overriding the default clip lookup for contact/release timing
+    /// (for example when a mod remaps a stock granted effect to a custom monster's animation pool).</summary>
+    public string? AnimationKey { get; init; }
     /// <summary>An area skill without a projectile (Cold Snap, Rain of Arrows, Vortex): its hit lands at the contact within
     /// this radius (cells, its own stats) of the point its action aims at, rather than on the player wherever they went.
     /// 0: a plain hit.</summary>
@@ -336,7 +354,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// These also go on the monster's Stats component.</summary>
     public IReadOnlyList<(uint, int)> Stats()
     {
-        int ms = (int)Math.Round(Seconds * 1000);
+        int ms = Math.Max(1, (int)Math.Round(Seconds * 1000));
         var physical = Damage[DamageType.Physical];
         var chaos = Damage[DamageType.Chaos];
         int min = (int)Math.Floor(physical.Min), max = (int)Math.Floor(physical.Max);
@@ -467,6 +485,10 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public IReadOnlySet<string>? CombatParticipants { get; set; }
+
+    public bool CanFight(Player player) =>
+        CombatParticipants?.Contains(Program.CharacterName(player)) != false;
     /// <summary>What the players are shown of it changed: a timed debuff, a quest threshold reached. Set by whoever spawns
     /// it.</summary>
     public Action? PresentationChanged;
@@ -556,6 +578,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
     /// <summary>Restore this actor before area entry hooks, even outside the population reveal radius.</summary>
@@ -633,59 +656,153 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyDictionary<uint, int>? BuffStats { get => buffStats; set { buffStats = value; MarkStats(BuffLayer); } }
     IReadOnlyDictionary<uint, int>? buffStats;
     /// <summary>Independent temporary sources, removed by their owner without restoring stale encounter snapshots.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> TemporaryStats => temporaryStats;
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> TemporaryStats => Volatile.Read(ref temporaryStatsSnapshot);
     readonly Dictionary<string, IReadOnlyDictionary<uint, int>> temporaryStats = new(StringComparer.Ordinal);
-    public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats)
+    readonly Dictionary<string, long> temporaryStatVersions = new(StringComparer.Ordinal);
+    long temporaryStatsVersion;
+    System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>> temporaryStatsSnapshot =
+        System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>>.Empty.WithComparers(StringComparer.Ordinal);
+    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats) =>
+        SnapshotTemporaryStats(stats, int.MaxValue);
+
+    public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats, int maxCount)
     {
-        temporaryStats[key] = stats;
-        MarkStats(TemporaryLayer(key));
+        ArgumentNullException.ThrowIfNull(stats);
+        if (stats.Count > maxCount) throw new ArgumentException("Too many monster stats.", nameof(stats));
+        if (stats is System.Collections.Immutable.ImmutableDictionary<uint, int> immutable
+            && ReferenceEquals(immutable.KeyComparer, EqualityComparer<uint>.Default)
+            && ReferenceEquals(immutable.ValueComparer, EqualityComparer<int>.Default)
+            || stats is System.Collections.Frozen.FrozenDictionary<uint, int> frozen
+            && ReferenceEquals(frozen.Comparer, EqualityComparer<uint>.Default))
+            return stats;
+        var copy = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<uint, int>();
+        foreach (var (id, value) in stats)
+        {
+            if (maxCount-- <= 0) throw new ArgumentException("Too many monster stats.", nameof(stats));
+            copy.Add(id, value);
+        }
+        return copy.ToImmutable();
+    }
+
+    public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats) =>
+        SetTemporaryStatsVersioned(key, stats);
+
+    public long SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats) =>
+        SetTemporaryStatsVersioned(key, stats, null)!.Value;
+
+    /// <summary>With an expected version, writes only an absent key or that version. Returns null on conflict.</summary>
+    public long? SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats, long? expectedVersion)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(stats);
+        var graph = Graph;
+        lock (graph)
+        {
+            if (expectedVersion.HasValue && temporaryStatVersions.TryGetValue(key, out var current)
+                && current != expectedVersion.Value) return null;
+            long version = ++temporaryStatsVersion;
+            temporaryStatVersions[key] = version;
+            // Direct callers use dictionary identity for cleanup. A resubmitted mutable source may have changed.
+            if (temporaryStats.TryGetValue(key, out var existing) && ReferenceEquals(existing, stats)
+                && stats is System.Collections.Immutable.ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>)
+                return version;
+            temporaryStats[key] = stats;
+            Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.SetItem(key, stats));
+            if (temporaryLayer < 0)
+                temporaryLayer = graph.AddLayer(into =>
+                {
+                    foreach (var source in temporaryStats.Values) AddStats(into, source);
+                });
+            MarkStats(temporaryLayer);
+            return version;
+        }
     }
     public bool RemoveTemporaryStats(string key)
     {
-        bool removed = temporaryStats.Remove(key);
-        if (removed) MarkStats(TemporaryLayer(key));
-        return removed;
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var graph = Graph;
+        lock (graph)
+        {
+            temporaryStatVersions.Remove(key);
+            bool removed = temporaryStats.Remove(key);
+            if (removed)
+            {
+                Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.Remove(key));
+                MarkStats(temporaryLayer);
+            }
+            return removed;
+        }
+    }
+    public bool RemoveTemporaryStatsIfVersion(string key, long version)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var graph = Graph;
+        lock (graph)
+        {
+            if (!temporaryStatVersions.TryGetValue(key, out var current) || current != version)
+                return false;
+            temporaryStatVersions.Remove(key);
+            bool removed = temporaryStats.Remove(key);
+            if (removed)
+            {
+                Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.Remove(key));
+                MarkStats(temporaryLayer);
+            }
+            return removed;
+        }
     }
 
     // Its stats (Effects) are a stat graph (StatGraph.cs): a layer per source (the mods, the encounter's stats, its buffs,
-    // the curses, each temporary source, made on its first use), and a change marks only its own. The area's Stats phase
+    // the curses, all temporary sources together), and a change marks only its own. The area's Stats phase
     // steps the graph once a frame (StatsByFrame, set by that phase), adding up again only the stats the marked layers
     // changed; until then reads see the last step. Outside an area's frames (tests, tools) a read after a change steps at once.
     const int ModsLayer = 0, EncounterLayer = 1, BuffLayer = 2, CursesLayer = 3;
-    readonly Dictionary<string, int> temporaryLayers = new(StringComparer.Ordinal);
+    int temporaryLayer = -1;
+    readonly object graphInitLock = new();
     StatGraph? statGraph;
     StatGraph Graph
     {
         get
         {
-            if (statGraph is { } made) return made;
-            var g = new StatGraph();
-            g.AddLayer(into => AddStats(into, mods.Effects.Ids));
-            g.AddLayer(into => { if (encounterStats is { } e) AddStats(into, e); });
-            g.AddLayer(into => { if (buffStats is { } b) AddStats(into, b); });
-            g.AddLayer(into => { if (curses is { } c) AddStats(into, c.Stats); });
-            return statGraph = g;
+            if (Volatile.Read(ref statGraph) is { } made) return made;
+            lock (graphInitLock)
+            {
+                if (statGraph is { } existing) return existing;
+                var g = new StatGraph();
+                g.AddLayer(into => AddStats(into, mods.Effects.Ids));
+                g.AddLayer(into => { if (encounterStats is { } e) AddStats(into, e); });
+                g.AddLayer(into => { if (buffStats is { } b) AddStats(into, b); });
+                g.AddLayer(into => { if (curses is { } c) AddStats(into, c.Stats); });
+                Volatile.Write(ref statGraph, g);
+                return g;
+            }
         }
     }
     static void AddStats(StatWriter into, IReadOnlyDictionary<uint, int> stats)
     {
         foreach (var (id, value) in stats) if (value != 0) into.Add(id, value);
     }
-    int TemporaryLayer(string key)
-    {
-        var graph = Graph;
-        lock (graph)
-        {
-            if (temporaryLayers.TryGetValue(key, out int layer)) return layer;
-            layer = graph.AddLayer(into => { if (temporaryStats.TryGetValue(key, out var t)) AddStats(into, t); });
-            temporaryLayers[key] = layer;
-            return layer;
-        }
-    }
     void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
-    public GameArea? ActiveArea { get; internal set; }
+    // A rejoin under the same ID is a new binding for work queued on the previous visit.
+    public sealed class AreaBinding(GameArea area, uint id)
+    {
+        public GameArea Area { get; } = area;
+        public uint Id { get; } = id;
+    }
+    internal volatile AreaBinding? binding;
+    public AreaBinding? Binding => binding;
+    public GameArea? ActiveArea => binding?.Area;
+    public event Action<GameArea, uint>? LeftArea;
+    internal void OnLeftArea(GameArea area, uint id)
+    {
+        foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
+        {
+            try { action(area, id); }
+            catch (Exception ex) { Console.Error.WriteLine($"[monster] LeftArea failed: {ex.GetType().FullName}"); }
+        }
+    }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
     public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
     MonsterModEffects? effects;
@@ -696,27 +813,45 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void AfterStatsRebuild(Action<MonsterModEffects, MonsterModEffects> then)
     {
         if (!StatsByFrame) { var before = Effects; RebuildStats(); then(before, Effects); return; }
-        afterRebuild.Add(then);
+        lock (Graph) { afterRebuild.Add(then); }
     }
     public MonsterModEffects Effects
     {
         get
         {
-            if (effects is null || StatsDirty && !StatsByFrame) RebuildStats();
-            return effects!;
+            var graph = Graph;
+            lock (graph)
+            {
+                if (effects is not null && (!StatsDirty || StatsByFrame)) return effects;
+            }
+            RebuildStats();
+            lock (graph) return effects!;
         }
     }
     /// <summary>Applies the marked sources' changes (the Stats phase, or the first read).</summary>
     public void RebuildStats()
     {
-        var before = effects ?? MonsterModEffects.None;
-        StatsDirty = false;
+        MonsterModEffects before, after;
+        Action<MonsterModEffects, MonsterModEffects>[]? then = null;
         var graph = Graph;
-        if (graph.Step() || effects is null) effects = new MonsterModEffects(graph.Values);
-        if (afterRebuild.Count == 0) return;
-        var then = afterRebuild.ToArray();
-        afterRebuild.Clear();
-        foreach (var action in then) action(before, effects);
+        lock (graph)
+        {
+            before = effects ?? MonsterModEffects.None;
+            StatsDirty = false;
+            if (graph.Step() || effects is null) effects = new MonsterModEffects(graph.Values);
+            after = effects;
+            if (afterRebuild.Count > 0)
+            {
+                then = afterRebuild.ToArray();
+                afterRebuild.Clear();
+            }
+        }
+        if (then is not null)
+            foreach (var action in then)
+            {
+                try { action(before, after); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AfterStatsRebuild failed: {ex.GetType().FullName}"); }
+            }
     }
     // The client's speed roll for this object in percent (MonsterSpeedRoll.cs); Walk's speed already includes it.
     public int SpeedRoll { get; init; }
@@ -769,6 +904,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
+    /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
+    /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
+    public int? QueuedActionGeneration;
+    public double QueuedActionUntil, BusyBeforeQueuedAction;
     // The area owns this generation even if the connection that saw the order first goes away.
     public int? SharedActionGeneration;
     public double SwingOrderedAt;
@@ -908,6 +1047,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         foreach (var (source, until) in SourceMarks(key).ToArray())
             if (until > now)
                 sourceMarks[(source, key)] = RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate);
+    }
+    /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
+    /// remove entries while it is enumerated, so no list of them is built first.</summary>
+    public void ClearSourceMarks(string key)
+    {
+        if (sourceMarks.Count == 0) return;
+        foreach (var entry in sourceMarks.Keys)
+            if (entry.Key == key) sourceMarks.Remove(entry);
     }
     /// <summary>Removes every value and mark <paramref name="source"/> keeps on it (the source left the instance).</summary>
     public void ForgetSource(uint source)
@@ -1224,6 +1371,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Synchronous hit/diversion damage handler invoked inside a locked combat frame; returns actual life
     /// damage taken by the companion.</summary>
     public Func<Player, int, double, int>? ApplyDamageLocked { get; init; }
+    public Func<Player, int, double, int>? DivertDamageToLifeLocked { get; init; }
     public Action<Player, uint>? RecoverEnergyShieldLocked { get; init; }
 
     /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
@@ -1364,6 +1512,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             monster.ActionGeneration++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
+            monster.QueuedActionGeneration = null;
         }
         if (clear)
         {

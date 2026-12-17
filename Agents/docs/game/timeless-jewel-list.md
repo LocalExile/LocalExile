@@ -312,7 +312,7 @@ Militant Faith is the only timeless jewel with a second random-mod group: each i
 |---|---|---|
 | `TotemDamagePerDevotion` | 4% increased Totem Damage per 10 Devotion | inert (`totem_damage_+%` has no consumer) |
 | `BrandDamagePerDevotion` | 4% increased Brand Damage per 10 Devotion | inert (`sigil_damage_+%` has no consumer) |
-| `ChannelledSkillDamagePerDevotion` | Channelling Skills deal 4% increased Damage per 10 Devotion | inert (`channelled_skill_damage_+%` has no consumer) |
+| `ChannelledSkillDamagePerDevotion` | Channelling Skills deal 4% increased Damage per 10 Devotion | works (`channelled_skill_damage_+%`) |
 | `AreaDamagePerDevotion` | 4% increased Area Damage per 10 Devotion | works (`area_damage_+%`) |
 | `ElementalDamagePerDevotion_` | 4% increased Elemental Damage per 10 Devotion | works (`elemental_damage_+%`) |
 | `ElementalResistancesPerDevotion` | +2% to all Elemental Resistances per 10 Devotion | works (`base_resist_all_elements_%`) |
@@ -325,4 +325,4 @@ Militant Faith is the only timeless jewel with a second random-mod group: each i
 | `ReducedManaCostPerDevotion` | 1% reduced Mana Cost of Skills per 10 Devotion | inert (legacy; `mana_cost_+%` has no consumer) |
 | `ManaCostEfficiencyPerDevotion` | 3% increased Mana Cost Efficiency per 10 Devotion | inert (`base_mana_cost_efficiency_+%` has no consumer) |
 | `AuraEffectPerDevotion` | 1% increased effect of Non-Curse Auras per 10 Devotion | works (`non_curse_aura_effect_+%`) |
-| `ShieldDefencesPerDevotion` | 3% increased Defences from Equipped Shield per 10 Devotion | inert (`combined_shield_defences_+%` has no consumer) |
+| `ShieldDefencesPerDevotion` | 3% increased Defences from Equipped Shield per 10 Devotion | works (`combined_shield_defences_+%`) |

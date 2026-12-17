@@ -72,7 +72,7 @@ static partial class Game
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (DamageStats.Prohibited(DamageType.Chaos, Get)) perSecond = 0;
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) perSecond = 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
             + Get(Stat.DamageOverTimePlusPctWithSpells);
@@ -153,7 +153,9 @@ static partial class Game
         effect.Apply(now, cast);
         if (cast.ChillStats is not { } stats || cast.Caster is not { } caster || cast.Seconds <= 0 || cast.DamagePerSecond <= 0)
             return;
+        double oldAilmentRate = monster.Ailments.ExpiryRate;
         monster.Ailments.SetExpiryRate(now, rate);
+        RetimeAilmentMarksLocked(monster, now, monster.Ignites.ExpiryRate, oldAilmentRate);
         var chill = monster.Ailments.ChillFromDebuff(cast.Seconds, now, stats.GetValueOrDefault, key => recipient[key]);
         if (chill is not null) InflictedLocked(caster, monster, chill, countAsInflicted: !cast.Proxy);
     }
@@ -273,7 +275,11 @@ static partial class Game
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
                 ApplyRecipientChaosDebuff(other, other.Contagion, now, next);
-                if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
+                if (drain is not null)
+                {
+                    other.EssenceDrain.SetExpiryRate(now, other.RecipientDebuffRate);
+                    other.EssenceDrain.ApplySpread(now, drain);
+                }
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }

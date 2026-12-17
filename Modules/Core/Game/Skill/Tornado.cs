@@ -91,6 +91,9 @@ public static partial class Game
 
     static int TornadoHinder(GameArea area, SpawnedMonster monster, double now)
     {
+        // Without a time (double.NaN, e.g. OwnerStun's timeless MonsterTakenComponents) timed/positional effects
+        // do not count; ProjectileRuntime.Time(NaN) would throw OverflowException.
+        if (!double.IsFinite(now)) return 0;
         if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0
             || !monster.Hostile || monster.Dead || monster.WorldHidden
             || monster.Effects[Stat.ImmuneToHinder] != 0 || monster.Effects[Stat.YouCannotBeHindered] != 0) return 0;
@@ -106,6 +109,9 @@ public static partial class Game
     static HinderModifiers TornadoHinderModifiers(GameArea area, SpawnedMonster monster, double now)
     {
         HinderModifiers strongest = default;
+        // NaN = "without a time" (OwnerStun's MonsterTakenComponents default): ignore the Tornado's Hinder instead
+        // of passing NaN to ProjectileRuntime.Time, which throws OverflowException and closes the player's connection.
+        if (!double.IsFinite(now)) return strongest;
         if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0
             || !monster.Hostile || monster.Dead || monster.WorldHidden
             || (int)Math.Round(30 * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)) <= 0)
@@ -128,8 +134,8 @@ public static partial class Game
         readonly HashSet<uint> endingTornadoes = [];
 
         internal void ReleaseTornado(int effect, int level, SupportedGem source, DamageType? element,
-            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit) =>
-            ReleaseTornado(Player.Id, effect, level, source.Stats, CharacterPlayerStats(Player), element, from, aim, current, hit);
+            (int X, int Y) from, (int X, int Y) aim, Func<bool> current, Action<(int X, int Y), int> hit, IReadOnlyDictionary<uint, int>? areaStats = null) =>
+            ReleaseTornado(Player.Id, effect, level, areaStats ?? source.Stats, CharacterPlayerStats(Player), element, from, aim, current, hit);
 
         public void ReleaseTornado(uint ownerId, int effect, int level, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, DamageType? element, (int X, int Y) from, (int X, int Y) aim,

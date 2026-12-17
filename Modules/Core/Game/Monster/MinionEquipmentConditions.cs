@@ -10,6 +10,7 @@ public static partial class Game
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
+        Phasing = 262144, MaximumFortification = 1UL << 34,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
         LowLife = 33554432, FullLife = 67108864,
@@ -44,6 +45,9 @@ public static partial class Game
         new(GearCondition.BeenHit, Stat.YouHaveZealotsOathIfYouHaventBeenHitRecently, Stat.KeystoneZealotsOath, Absent: true),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BaseEvasionRating),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Fortified, Stat.ArmourPlusWhileYouHaveFortify, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Fortified, Stat.GainOnslaughtWhileYouHaveFortify, Stat.BaseShouldHaveOnslaughtFromStat),
+        new(GearCondition.MaximumFortification, Stat.AttackAndCastSpeedPlusPctWhileYouHaveFortify, Stat.AttackAndCastSpeedPlusPct),
         new(GearCondition.Fortified, Stat.AttackSpeedWhileFortifiedPlusPct, Stat.AttackSpeedPlusPct),
         new(GearCondition.Fortified, Stat.AreaOfEffectPlusPctWhileFortified, Stat.BaseSkillAreaOfEffectPlusPct),
         new(GearCondition.Fortified, Stat.MeleeWeaponRangePlusWhileFortified, Stat.MeleeWeaponRangePlus),
@@ -190,11 +194,36 @@ public static partial class Game
         if (cursed) events.Record(StatConditions.KilledCursedEnemy, now);
     }
 
+    // The mercenary and animated guardian consume the same combat modifiers during phasing.
+    static readonly (uint Source, uint Target)[] PhasingEffects =
+    [
+        (Stat.MovementVelocityPlusPctWhilePhasing, Stat.BaseMovementVelocityPlusPct),
+        (Stat.EvasionRatingPlusPctWhilePhasing, Stat.EvasionRatingPlusPct),
+        (Stat.ProjectilesPierceWhilePhasing, Stat.AlwaysPierce),
+        (Stat.ProjectilesPierceXAdditionalTargetsWhileYouHavePhasing, Stat.ProjectileBaseNumberOfTargetsToPierce),
+        (Stat.EvasionRatingPlusWhilePhasing, Stat.BaseEvasionRating),
+        (Stat.DamageTakenPlusPctWhilePhasing, Stat.BaseDamageTakenPlusPct),
+        (Stat.NumberOfAdditionalChainsForProjectilesWhilePhasing, Stat.NumberOfChains),
+        (Stat.AvoidPhysicalDamagePctWhilePhasing, Stat.AvoidPhysicalDamagePct),
+        (Stat.AttackSpeedPlusPctWhilePhasing, Stat.AttackSpeedPlusPct),
+        (Stat.AvoidElementalAilmentsPctWhilePhasing, Stat.AvoidAllElementalStatusPct),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidFireDamagePct),
+        (Stat.AvoidProjectilesWhilePhasingPctChance, Stat.BaseAvoidProjectilesPctChance),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidColdDamagePct),
+        (Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidLightningDamagePct),
+    ];
+    public static ReadOnlySpan<(uint Source, uint Target)> PhasingEquipment => PhasingEffects;
+
     // Equipment refresh replaces the dictionary. Cache its dependencies, never the wearer's current state.
     sealed class MinionGearConditions
     {
         public readonly GearEffect[] Effects;
         readonly GearCondition watch;
+        readonly GearCondition phasingTriggers;
+        readonly bool phaseOnLowLife;
+        readonly bool hasPhasingEffects;
+
+        public bool HasPhasingSource => phaseOnLowLife || phasingTriggers != GearCondition.None;
 
         public MinionGearConditions(IReadOnlyDictionary<uint, int> gear)
         {
@@ -207,47 +236,82 @@ public static partial class Game
             }
             if (gear.GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0)
                 watch |= GearCondition.BeenHit;
+            if (gear.GetValueOrDefault(Stat.GainPhasingIfEnemyKilledRecently) > 0) phasingTriggers |= GearCondition.Killed;
+            if (gear.GetValueOrDefault(Stat.PhasingIfBlockedRecently) > 0) phasingTriggers |= GearCondition.Blocked;
+            phaseOnLowLife = gear.GetValueOrDefault(Stat.GainPhasingWhileYouHaveLowLife) > 0;
+            foreach (var (source, target) in PhasingEffects)
+            {
+                if (gear.GetValueOrDefault(source) == 0) continue;
+                (relevant ??= []).Add(new(GearCondition.Phasing, source, target));
+                hasPhasingEffects = true;
+            }
+            if (hasPhasingEffects && HasPhasingSource)
+                watch |= GearCondition.Phasing | phasingTriggers;
             Effects = relevant?.ToArray() ?? [];
         }
 
-        public bool Needs(GearCondition kind) => (watch & kind) != 0;
+        GearCondition EffectiveWatch(MinionGearConditions? other) =>
+            hasPhasingEffects && other is { HasPhasingSource: true }
+                ? watch | GearCondition.Phasing | other.phasingTriggers
+                : watch;
+
+        public bool Needs(GearCondition kind, MinionGearConditions? other = null) =>
+            (EffectiveWatch(other) & kind) != 0;
 
         // Hash the two halves separately so simultaneous changes in bits n and n+32 cannot cancel.
-        public void AddToHash(ref HashCode hash, Player player, GolemState.Golem fighter, double now)
+        public void AddToHash(ref HashCode hash, Player player, GolemState.Golem fighter, double now,
+            MinionGearConditions? other = null)
         {
-            ulong bits = (ulong)Read(player, fighter, now);
+            ulong bits = (ulong)Read(player, fighter, now, other);
             hash.Add(unchecked((uint)bits));
             hash.Add((uint)(bits >> 32));
         }
 
-        public GearCondition Read(Player player, GolemState.Golem fighter, double now)
+        public GearCondition Read(Player player, GolemState.Golem fighter, double now, MinionGearConditions? other = null)
         {
             var m = fighter.Monster;
             var state = GearCondition.None;
-            if (Needs(GearCondition.Fortified) && GuardianFortified(player, fighter, now)) state |= GearCondition.Fortified;
-            if (Needs(GearCondition.LifeLeech) && MinionLifeLeeches.TryGetValue(fighter, out var leech) && leech.Timed.Active(now))
+            var effectiveWatch = EffectiveWatch(other);
+            bool NeedsWatch(GearCondition kind) => (effectiveWatch & kind) != 0;
+            if (NeedsWatch(GearCondition.Fortified) && GuardianFortified(player, fighter, now)) state |= GearCondition.Fortified;
+            if (NeedsWatch(GearCondition.MaximumFortification) && m is not null)
+            {
+                int added = MonsterAddedMaxFortification(m);
+                int maximum = FortificationState.Maximum(added);
+                if (maximum > 0)
+                {
+                    var pos = m.Walk.Position(now);
+                    var ally = MinionAllyFortificationLocked(player, fighter, pos, now);
+                    int shared = MinionFortificationStacksLocked(player, fighter, pos, now);
+                    int own = MinionFortification.TryGetValue(fighter, out var fort)
+                        ? fort.Read(now, added, ally.KingmakerFortify, ally.ChampionFortification).Current : 0;
+                    if (own >= maximum || shared >= maximum)
+                        state |= GearCondition.MaximumFortification;
+                }
+            }
+            if (NeedsWatch(GearCondition.LifeLeech) && MinionLifeLeeches.TryGetValue(fighter, out var leech) && leech.Timed.Active(now))
                 state |= GearCondition.LifeLeech;
-            if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
+            if (NeedsWatch(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
             if (m is not null)
             {
-                if (Needs(GearCondition.LowLife) && MonsterOnLowLife(m)) state |= GearCondition.LowLife;
-                if (Needs(GearCondition.FullLife) && MonsterOnFullLife(m)) state |= GearCondition.FullLife;
-                if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
-                if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
-                if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
-                if (Needs(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;
-                if (Needs(GearCondition.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= GearCondition.Chilled;
-                if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
-                if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
-                if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
+                if (NeedsWatch(GearCondition.LowLife) && MonsterOnLowLife(m)) state |= GearCondition.LowLife;
+                if (NeedsWatch(GearCondition.FullLife) && MonsterOnFullLife(m)) state |= GearCondition.FullLife;
+                if (NeedsWatch(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
+                if (NeedsWatch(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
+                if (NeedsWatch(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
+                if (NeedsWatch(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;
+                if (NeedsWatch(GearCondition.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= GearCondition.Chilled;
+                if (NeedsWatch(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
+                if (NeedsWatch(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
+                if (NeedsWatch(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
             }
-            if (Needs(GearCondition.Received | GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill
+            if (NeedsWatch(GearCondition.Received | GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill
                     | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain)
                 && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
                 {
-                    if (Needs(kind) && events.Happened(key, now)) state |= kind;
+                    if (NeedsWatch(kind) && events.Happened(key, now)) state |= kind;
                 }
                 Check(GearCondition.PowerGain, StatConditions.GainedPowerCharge);
                 Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
@@ -270,7 +334,14 @@ public static partial class Game
                 Check(GearCondition.TakenSpellDamage, StatConditions.TakenSpellDamage);
                 Check(GearCondition.TakenDamage, StatConditions.TakenDamage);
             }
-            return state & watch;
+            if (NeedsWatch(GearCondition.Phasing))
+            {
+                var triggers = phasingTriggers | (other?.phasingTriggers ?? GearCondition.None);
+                bool lowLifePhasing = phaseOnLowLife || other?.phaseOnLowLife == true;
+                if ((state & triggers) != 0 || lowLifePhasing && m is not null && MonsterOnLowLife(m))
+                    state |= GearCondition.Phasing;
+            }
+            return state & effectiveWatch;
         }
     }
 
@@ -282,8 +353,11 @@ public static partial class Game
     static MinionGearConditions? GearConditions(IReadOnlyDictionary<uint, int>? source) =>
         source is { Count: > 0 } ? MinionGearDependencies.GetValue(source, static gear => new(gear)) : null;
 
-    static bool WatchesItemEvent(GolemState.Golem fighter, GearCondition kind) =>
-        GearConditions(fighter)?.Needs(kind) == true ||
-        (GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0 &&
-            GearConditions(fighter.Monster.Effects.Stats)?.Needs(kind) == true);
+    static bool WatchesItemEvent(GolemState.Golem fighter, GearCondition kind)
+    {
+        var gear = GearConditions(fighter);
+        var shield = GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0
+            ? GearConditions(fighter.Monster?.Effects.Stats) : null;
+        return gear?.Needs(kind, shield) == true || shield?.Needs(kind, gear) == true;
+    }
 }

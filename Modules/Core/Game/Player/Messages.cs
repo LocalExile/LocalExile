@@ -1555,6 +1555,14 @@ public static partial class Game
         }
     }
 
+    static GameEvents.PaidCurrencyCraft? PreparePaidCraft(Player player, Item target, uint currency, Random random)
+    {
+        GameEvents.PaidCurrencyCraft? craft = null;
+        foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
+            if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
+                () => { craft = run(player, target, currency, random); }) && craft is not null) return craft;
+        return null;
+    }
     static async Task<Item?> ComputeForesightPreview(Player player, ItemMoves.Spot usedSpot, InventoryItem? currency, ItemMoves.Spot targetSpot, InventoryItem? target, AccountStash stash)
     {
         if (currency is null || target is null || !target.Item.Foreseeing) return null;
@@ -1587,11 +1595,20 @@ public static partial class Game
                 raw = currencyContext.Refusal is not null ? null : currencyContext.Result;
             else
                 raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
-                    : CurrencyResult(player, target.Item, currency.Item, random);
+                    : PreviewCraft();
         }
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
-                : CurrencyResult(player, target.Item, currency.Item, random);
+                : PreviewCraft();
+
+        Item? PreviewCraft()
+        {
+            if (PreparePaidCraft(player, target.Item, currency.Item.TypeHash, random) is not { } craft)
+                return CurrencyResult(player, target.Item, currency.Item, random);
+            return target.Item.MemoryStrands > 0 && currencyId == CurrencyEffects.OrbOfChance
+                ? MemoryStrands.Craft(target.Item, ItemsFor(player).CurrencyAction(currencyType!), random, () => craft.Result)
+                : craft.Result;
+        }
         // A destruction (a double corruption) has no item to preview.
         if (ReferenceEquals(raw, VaalCorruption.Destroyed)) return null;
         if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)

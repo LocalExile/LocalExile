@@ -12,7 +12,8 @@ using static Program;
 /// <c>MaligaroComboAttack[6415]</c>. Any pre-placed Black Death / Fidelitas remain hidden and invulnerable.</item>
 /// <item><b>Intermission 1 (66%)</b>: Maligaro casts <c>MaligaroVanish[6426]</c> (<c>WorldHidden</c> +
 /// <c>SetInvulnerable</c>) and reveals/spawns <b>Black Death</b> (<c>BlackDeathMaligaro[5698]</c> — keeps normal
-/// rewards so she drops <c>BlackVenom</c>), who casts <c>MaligaroBlackDeathMortarBarrage[6335]</c> and caustic pools.</item>
+/// rewards; her <c>BlackVenom</c> waits for Maligaro's final death, Act7.cs), who casts
+/// <c>MaligaroBlackDeathMortarBarrage[6335]</c> and caustic pools.</item>
 /// <item><b>Intermission 2 (33%)</b>: Second <c>MaligaroVanish[6426]</c> reveals/spawns <b>Fidelitas</b>
 /// (<c>FourLeggedDemonMaligaro[5700]</c>) with real server-side <c>MaligaroDemonProximityShield[2848]</c>
 /// (<c>SetEncounterProximityShield</c>), <c>RapidSlam[6433]</c>, and <c>AttackVortex[7807]</c>.</item>
@@ -401,7 +402,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
 
             if (sub == 1)
             {
-                // Reveal existing Black Death or spawn her (keep NoRewards = false so BlackVenom quest drop fires!)
+                // Reveal existing Black Death or spawn her (keep NoRewards = false: she keeps her own loot)
                 var existing = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == BlackDeath && Alive(p.Value));
                 if (existing.Value is { } bd)
                 {

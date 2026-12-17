@@ -61,6 +61,25 @@ public static class AttributeOffenceSources
         return built.Rules;
     }
 
+    // Companions bypass the player's skill steps. Read only their equipment coefficients.
+    public static void ApplyCompanionThresholds(Dictionary<uint, int> sources, IReadOnlyDictionary<uint, int> gear,
+        int strength, int dexterity, int intelligence)
+    {
+        void Add(uint input, uint output, int count = 1)
+        {
+            if (count > 0 && gear.GetValueOrDefault(input) is int value and not 0)
+                sources[output] = (int)Math.Clamp((long)sources.GetValueOrDefault(output) + (long)value * count,
+                    int.MinValue, int.MaxValue);
+        }
+        if (strength >= 200) Add(Stat.ResistAllElementsPctWith200OrMoreStrength, Stat.BaseResistAllElementsPct);
+        if (dexterity >= 200) Add(Stat.ProjectileAttackDamagePlusPctWithAtLeast200Dex, Stat.ProjectileAttackDamagePlusPct);
+        if (intelligence >= 200) Add(Stat.CriticalStrikeChancePlusPctWithAtLeast200Int, Stat.CriticalStrikeChancePlusPct);
+        if (dexterity > intelligence)
+            Add(Stat.CriticalStrikeMultiplierPlusIfDexterityHigherThanIntelligence, Stat.BaseCriticalStrikeMultiplierPlus);
+        Add(Stat.DamagePlusPctPer5OfYourLowestAttribute, Stat.DamagePlusPct,
+            Math.Min(strength, Math.Min(dexterity, intelligence)) / 5);
+    }
+
     // Apply once to a fresh qualified source sum, before pools, skill snapshots and panels consume it.
     public static void Apply(Dictionary<uint, int> sources, StatCatalog stats,
         int strength, int dexterity, int intelligence) =>

@@ -28,14 +28,30 @@ sealed class GuardedPacksEffect : IShrineEffect
             foreach (var pack in shrine.Definition.GuardPacks)
             {
                 int count = AreaRng(player).Next(Math.Max(1, pack.MinCount), Math.Max(pack.MinCount, pack.MaxCount) + 1);
+                bool rollBoss = pack.BossMonsterSpawnChance > 0 && pack.BossMonsterVarieties.Count > 0;
+                int bosses = rollBoss && AreaRng(player).Next(100) < pack.BossMonsterSpawnChance ? Math.Max(0, pack.BossMonsterCount) : 0;
+                int total = count + bosses;
                 int made = 0;
                 for (int i = 0; i < count; i++)
                 {
                     if (Roll(pack.Monsters, AreaRng(player)) is not { Supported: true } variety) break;
-                    var (x, y) = Around(shrine.At.X, shrine.At.Y, i, count);
+                    var (x, y) = Around(shrine.At.X, shrine.At.Y, i, total);
                     uint guard = await SpawnMonster(player, variety, level,
                         MonsterRarity.Normal, x, y, alone: false, log: false);
                     if (guard == 0) break;
+                    made++;
+                    if (!auraOwned && shrine.Definition.Monster is { } monsterBuff
+                        && await GuardBuff(player, guard, monsterBuff))
+                        buffed++;
+                }
+                for (int i = 0; i < bosses; i++)
+                {
+                    int bossRow = pack.BossMonsterVarieties[AreaRng(player).Next(pack.BossMonsterVarieties.Count)];
+                    if (Monsters.Find(bossRow.ToString()) is not { Supported: true } variety) continue;
+                    var (x, y) = Around(shrine.At.X, shrine.At.Y, count + i, total);
+                    uint guard = await SpawnMonster(player, variety, level,
+                        MonsterRarity.Normal, x, y, alone: false, log: false);
+                    if (guard == 0) continue;
                     made++;
                     if (!auraOwned && shrine.Definition.Monster is { } monsterBuff
                         && await GuardBuff(player, guard, monsterBuff))

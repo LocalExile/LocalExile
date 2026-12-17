@@ -440,7 +440,10 @@ public static partial class Game
         }
         void GrantPlayer(Player recipient)
         {
-            ReceiveWarcry(player.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            var stats = ReferenceEquals(recipient, player) ? playerStats : PlayerStatValues(recipient);
+            double rate = RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+            ReceiveWarcry(player.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient),
+                gift with { Until = now + duration / rate }, now);
             UpdateWarcryStats(recipient);
         }
         // Call to Arms suppresses the caster's own warcry buffs. Allies still get theirs.

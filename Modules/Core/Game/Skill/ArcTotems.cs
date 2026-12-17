@@ -32,6 +32,7 @@ public static partial class Game
     static void ReleasePlacedArc(Player player, ProjectileSession session, PlacedSkills.Placed placed,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, double damageMore, WorldRecordBuilder bytes, Func<bool> current)
     {
+        using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
         double now = ProjectileWorldTime(player);
         var target = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, PlacedArcTargetRange, now);
         if (target.Value is null || !MonsterPresent(player, target.Key, target.Value)) return;
@@ -97,6 +98,8 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             string? effect = SkillsFor(player).EffectId(gem.Effect);
             var source = SupportedSkill(player, gem.Id);
+            if (brandedTarget is not null)
+                source = source with { Stats = new Dictionary<uint, int>(source.Stats) { [Stat.SkillGetsBrandDamageCritModifiers] = 1 } };
             var caster = CharacterPlayerStats(player);
             if (effect == VaalArcEffect) ApplyLuckyArcBuff(player, gem.Id, source, caster);
             var origin = brandOrigin ?? player.Walk.Position(now);
@@ -121,7 +124,7 @@ public static partial class Game
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
                     hitAndAilmentMore: hitAndAilmentMore * chainMore, brandedTarget: brandedTarget,
-                    extraUnnerveOnHit: extraUnnerveOnHit);
+                    extraUnnerveOnHit: extraUnnerveOnHit, triggeredSpellSource: source);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
@@ -253,10 +256,15 @@ public static partial class Game
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(
                 SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
+            if (EnemyOnLowLife(m))
+                contactHit = contactHit.Scale(DamageFactor(Get(Stat.AxeMasteryHitAndAilmentDamagePlusPctFinalVsEnemiesOnLowLife)));
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, false, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
-                SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
+                SupportedCriticalChanceVsBlinded(player, skillId, false),
+                SupportedCriticalChanceVsGround(player, skillId, false), applyTargetStateFactors: false);
+            chance = TargetStateCriticalChance(player, m, chance, caster, skill.Stats, spell: true,
+                includeFullLifeIncrease: true, at: now, targetId: id);
             bool twiceCritical = false;
             bool crit = CanCritTarget(m, caster, now)
                 && RollCriticalStrike(player, chance, out twiceCritical, skill.Stats, attack: false,

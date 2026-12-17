@@ -59,6 +59,7 @@ public static partial class Game
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
+            var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
             Runtime.Schedule(release, () =>
@@ -89,10 +90,14 @@ public static partial class Game
                             proxy.Apply(Player, at, hitRadius, ProjectileWorldTime(Player), damageMore * more);
                         else if (totem is not null)
                             TotemNovaLocked(Player, this, totem, at, hitRadius, sequence, damageMore: damageMore * more, sharedCritical: critical);
-                        else Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
+                        else Enqueue(async () =>
+                        {
+                            using var scope = intensity is null ? null : new IntensityScope(intensity);
+                            await AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
                             damageMore: damageMore * more, radiusOverride: hitRadius, criticalRoll: critical, sacrifice: sacrifice,
                             triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
-                            extraUnnerveOnHit: extraUnnerveOnHit));
+                            extraUnnerveOnHit: extraUnnerveOnHit);
+                        });
                     });
                     return;
                 }
@@ -143,10 +148,14 @@ public static partial class Game
                             proxy.Apply(Player, at, radius, ProjectileWorldTime(Player), damageMore);
                         else if (totem is not null)
                             TotemNovaLocked(Player, this, totem, at, radius, sequence, damageMore: damageMore, sharedCritical: critical);
-                        else Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
+                        else Enqueue(async () =>
+                        {
+                            using var scope = intensity is null ? null : new IntensityScope(intensity);
+                            await AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
                             damageMore: damageMore, radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice,
                             triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
-                            triggeredSpellSource: source, extraUnnerveOnHit: extraUnnerveOnHit));
+                            triggeredSpellSource: source, extraUnnerveOnHit: extraUnnerveOnHit);
+                        });
                         ScheduleIceImpact(due + spacing);
                     });
                 }
@@ -185,7 +194,7 @@ public static partial class Game
                 if (due > end) return;
                 Runtime.Schedule(due, () =>
                 {
-                    if (run.Replaced) return;
+                    if (run.Replaced && !large) return;
                     if (!current())
                     {
                         run.Replaced = true;
@@ -195,7 +204,7 @@ public static partial class Game
                     }
                     ImpactAt(large ? aim : RandomImpact(), large ? pattern.FirstRadius : pattern.Radius,
                         large ? pattern.FirstDamage : 1, large);
-                    ScheduleImpact(due + spacing, large: false);
+                    if (!run.Replaced) ScheduleImpact(due + spacing, large: false);
                 });
             }
 

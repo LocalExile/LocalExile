@@ -9,7 +9,7 @@ using GameServer.Core.World;
 /// arming and lifetime as the player's (PlacedSkills: PlacedObjectPath, PlacedFlightSeconds, PlacedDurationSeconds,
 /// TrapTriggerRadius), on the monsters' team. Set off by the player or a minion of theirs within
 /// its trigger radius, it plays its skill from where it lies (MonsterAttack.Trap), with its owner's stats, whatever its
-/// owner does meanwhile: its projectiles from the trap, its area around the trap, or, for a trap with neither (Bear Trap),
+/// owner does meanwhile: its storm, its projectiles or its area from where it lies, or, for a trap with none (Bear Trap),
 /// a hit on whoever set it off. A trap whose own action draws the ground it leaves (Fire Trap's burning ground:
 /// ActionClasses.GroundAt.Trap) stays, spent, for as long as that ground lasts.
 /// </summary>
@@ -135,8 +135,14 @@ public static partial class Game
         }
     }
 
-    /// <summary>Each tick: traps land and arm, leave when their time is up or their owner is gone, and go off when the
-    /// player or one of their minions stands within the trigger radius.</summary>
+    // Player traps all go off at their end; a monster's does only with traps_explode_on_timeout.
+    static bool MonsterTrapExplodesOnTimeout(Player player, MonsterPlacedObjects.Trap trap) =>
+        trap.Friendly is null && trap.Payload.Effect is int effect
+        && GolemData.Skill(SkillsFor(player), effect, trap.Monster.Level).Stats.GetValueOrDefault(Stat.TrapsExplodeOnTimeout) != 0;
+
+    /// <summary>Each tick: traps land and arm, go off when the player or one of their minions stands within the trigger
+    /// radius, and leave when their owner is gone or their time is up, which sets off the skills with
+    /// traps_explode_on_timeout where they lie.</summary>
     static async Task MonsterTrapsTick(Player player)
     {
         if (player.MonsterPlaced.Traps.Count > 0) await TickTraps(player, player.MonsterPlaced);
@@ -166,7 +172,10 @@ public static partial class Game
                     && (JeineiCloneArrows.IsTrap(trap.Monster.Variety, trap.Payload.Effect)
                         || trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0);
                 // A spent trap draws its ground, which outlives its owner (Game.HostileGrounds).
-                if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until)
+                // With nobody in the area to take it, a trap at its end only leaves.
+                var timeoutTarget = now >= trap.Until && !trap.Spent && owner && !removeOnDeath && MonsterTrapExplodesOnTimeout(player, trap)
+                    ? entrants.Where(peer => trap.Monster.CanFight(peer)).MinBy(peer => Dist(peer.Walk.Position(now), trap.At)) : null;
+                if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until && timeoutTarget is null)
                 {
                     placed.Traps.Remove(trap.Id);
                     bytes.Remove(trap.Id);
@@ -195,12 +204,15 @@ public static partial class Game
                     friendlyFired.Add(trap);
                     continue;
                 }
-                var target = entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
+                var target = timeoutTarget
+                    ?? entrants.FirstOrDefault(peer => trap.Monster.CanFight(peer)
+                        && Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
                 GolemState.Golem? minion = null;
                 ActiveCompanion? companion = null;
                 if (target is null)
                     foreach (var peer in entrants)
                     {
+                        if (!trap.Monster.CanFight(peer)) continue;
                         minion = peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values)
                             .Concat(peer.Summons.Fighters.Values).FirstOrDefault(g => !g.Monster.Dead && g.Monster.Life > 0
                                 && Dist(g.Monster.Walk.Position(now), trap.At) <= trap.TriggerRadius);
@@ -266,6 +278,12 @@ public static partial class Game
             }
             else if (singleTarget)
                 await MonsterTrapContact(target, trap, minion, companion, sequence, Owner);
+            else if (trap.Payload.Storm is { } storm)
+            {
+                using (ProjectileMutation(target))
+                    if (Owner())
+                        MonsterFirestormStorm(target, trap.Owner, trap.Monster, trap.Payload, 0, storm, AreaTime(target), trap.At, sequence);
+            }
             else if (trap.Payload.Projectile is { } projectile)
                 LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, trap.Payload, projectile,
                     trap.At, Owner, sequence);

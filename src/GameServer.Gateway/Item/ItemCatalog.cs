@@ -467,6 +467,8 @@ public sealed class ItemCatalog
         IReadOnlyList<string> Components, int MaxCharges, string Class = "", byte Stance = 0xff, int DropLevel = 0, ushort MaxStack = 1,
         int FullStackRow = -1, IReadOnlyList<ModCatalog.Mod>? Implicits = null)
     {
+        public IReadOnlyList<ModCatalog.Mod> TalismanEnchants { get; init; } = [];
+
         // Fixed one-socket base implicits also occur on amulets, belts and quivers.
         public bool HasOneSocket { get; } = Implicits?.Any(mod => mod.Stats.Any(stat =>
             stat.Id == Stat.LocalHasXSockets && stat.Min == 1 && stat.Max == 1)) == true;
@@ -676,6 +678,8 @@ public sealed class ItemCatalog
     {
         /// <summary>The Mods row named by GemEffects.Consumed_ModsKey, if the variant can become an item modifier.</summary>
         public int? ConsumedModRow { get; init; }
+
+        public bool IsTrarthan => Name.EndsWith(" of Trarthus", StringComparison.Ordinal);
     }
 
     /// <summary>A gem type (a SkillGems row): its variants (the first is the normal gem) and its experience thresholds,
@@ -1223,7 +1227,8 @@ public sealed class ItemCatalog
             Links = ResonatorSockets(t) > 0 ? null : links ?? (t.HasOneSocket && sockets is null ? [(byte)1] : null),
             BrequelFruitLevel = t.Components.Contains("BrequelFruit") ? 1u : null,
             Mods = t.Components.Contains("Mods")
-                ? [.. t.Cluster?.Roll(random) ?? [], .. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, random))] : [],
+                ? [.. t.Cluster?.Roll(random) ?? [], .. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, random)),
+                    .. t.TalismanEnchants.Select(m => m.Roll(ModSection.Enchant, random))] : [],
         };
     }
 
@@ -1472,6 +1477,8 @@ public sealed class ItemCatalog
                     Cluster = clusters.GetValueOrDefault(rows.Count),
                     QuestContract = questContracts.GetValueOrDefault(rows.Count),
                     ContractArea = contractAreas.TryGetValue(rows.Count, out int contractArea) ? contractArea : null,
+                    TalismanEnchants = r.Has("TalismanEnchants")
+                        ? [.. r.Ints("TalismanEnchants").Select(mods.Row).OfType<ModCatalog.Mod>()] : [],
                     GroundSize = r.IntOrNull("SizeOnGround") is int ground ? (byte)ground : (byte)1,
                     Quest = quest,
                     IgnoreQuantBonus = r.BoolOrNull("IgnoreQuantBonus") == true,

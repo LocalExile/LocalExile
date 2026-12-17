@@ -40,6 +40,18 @@ public static partial class AtlasAnomalies
             || p.Instance.ContentState.ContainsKey(ReflectionKey) || ItemsOf(p).Items(PlayerInventories.Cursor).Count != 0) return true;
         var rng = AreaRng(p);
         var catalog = ItemsFor(p);
+        // The currency chance is an estimate. Resolve it once when the bench is used.
+        if (catalog.Find("Metadata/Items/Currency/ReflectiveMist") is { Supported: true } mist && rng.Next(4) == 0)
+        {
+            if (!p.Instance.SetState(BenchKey)) return true;
+            var location = p.Walk.Position(AreaTime(p));
+            var ground = new WorldItemObject(location.X, location.Y, ItemCatalog.Create(mist) with { ItemLevel = 83, StackSize = 1 });
+            uint id = p.Instance.Ground.Add(ground, p);
+            await SendGroundItem(p, id, ground, "Lake Islet Reflecting Mist currency", justDropped: true);
+            await CloseAnomalyBench(p);
+            await SendWorldDestroy(p, Fixtures(p)[0].Id, "Reflecting Mist spent");
+            return true;
+        }
         var rolls = RollsFor(p);
         var pool = catalog.All.Where(t => t.Class is "Ring" or "Amulet" && t.DropLevel <= OfferLevel
             && t.CanBeMirrored && !t.Unmodifiable && !t.Components.Contains("Sockets") && ItemDrops.Droppable(t)).ToArray();

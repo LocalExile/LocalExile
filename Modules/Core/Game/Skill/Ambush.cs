@@ -99,7 +99,8 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key));
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
+            stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff)
+            / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
         double blind = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
             stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary)
             * Math.Max(0, 1 + Get(Stat.BlindDurationPlusPct) / 100d);

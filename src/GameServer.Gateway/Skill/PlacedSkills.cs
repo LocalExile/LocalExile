@@ -36,6 +36,8 @@ public sealed class PlacedSkills
         public bool VaalPayloadUsed;
         public double VaalPreventionSeconds { get; init; }
         public int VaalTemptationPerMinute { get; init; }
+        // The more-damage factor of the Vaal use that placed the device.
+        public double VaalDamageMore { get; init; } = 1;
         public int TrapRepeatChance { get; init; }
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;
@@ -43,6 +45,7 @@ public sealed class PlacedSkills
         // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
         public int Sequence;
         public double LandAt;
+        public double TrapProtectedUntil { get; init; }
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
         public double TriggerRadius = 10;

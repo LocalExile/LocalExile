@@ -696,7 +696,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
                 {
                     introStep = 6;
                     await Reveal(player);
-                    await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
+                    await ShowRevealedBar();
                     NextAfterIntro(now);
                     return;
                 }
@@ -2784,7 +2784,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     await Reveal(player);
                     await SetMonsterStateAsync(player, id, boss, "boss_lights", 1);
                     await SetMonsterStateAsync(player, id, boss, "activated", 2);
-                    await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
+                    await ShowRevealedBar();
                     await MusicOn(player);
                     NextAfterIntro(now);
                     return;

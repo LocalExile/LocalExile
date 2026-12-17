@@ -250,11 +250,12 @@ public static partial class Game
         }
 
         state.Refresh(player, now);
-        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
-        state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
         int before = state.Stacks;
         state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
-        if (state.Stacks != before) PresentStats(player);
+        if (state.Stacks == before) return;
+        state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
+        state.OverloadDurationMs = gem.Stats.GetValueOrDefault(OverloadedIntensityDurationStat);
+        PresentStats(player);
     }
 
     internal static bool OverloadedIntensityActive(Player player, double now) => OverloadedIntensityStacks(player, now) > 0;

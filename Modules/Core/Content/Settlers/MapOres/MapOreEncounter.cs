@@ -235,7 +235,8 @@ public sealed class MapOreEncounter
         int desired = DesiredDepositCount(area, rawStats, stats, isMap);
         int targetCount = Math.Max(placements.Count, desired);
 
-        var rng = new Random(unchecked(area.Seed ^ (int)RollSalt ^ 0x4f5245));
+        // A Mirage copies its map's seed; its own salt rerolls the deposits' kinds.
+        var rng = new Random(unchecked(area.Seed ^ (int)RollSalt ^ 0x4f5245 ^ (stats.Mirage ? 0x4D495241 : 0)));
         if (placements.Count < targetCount)
         {
             var taken = area.Taken.Concat(placements.Select(p => (p.X, p.Y))).ToList();

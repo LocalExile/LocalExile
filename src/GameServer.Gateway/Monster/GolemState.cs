@@ -36,6 +36,7 @@ public sealed class GolemState
         public Queue<double>? RecentShockedKills;
         public readonly EnergyShield ShieldPool = new();
         public uint Shield => ShieldPool.Current;
+        public double PiousGroundUntil = double.NegativeInfinity;
         public uint MaximumShield => ShieldPool.Maximum;
         public int Combo;
         public uint Target;

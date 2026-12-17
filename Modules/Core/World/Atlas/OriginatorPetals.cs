@@ -12,8 +12,8 @@ namespace GameServer.Modules.Atlas;
 /// Memory Strands on found equipment (<see cref="OriginatorStrandDrops.ChancePct"/>). Death takes them; another area does not
 /// (poewiki, "Memory influenced map"), so the count is saved with the character when it leaves one.
 /// ESTIMATED: the petals of a kill, one for each Power of the monster (1 normal, 2 magic, 10 rare, 20 unique); retail publishes no
-/// number. A summoned monster that gives no items gives none. The clusters on the ground and the Memory Altar lines that
-/// consume petals are not implemented.
+/// number. A summoned monster that gives no items gives none. The Memory Altar lines that consume petals are
+/// <see cref="MemoryAltarPetals"/>; the ground clusters are <see cref="OriginatorPetalClusters"/>.
 /// </summary>
 internal static class OriginatorPetals
 {
@@ -77,6 +77,22 @@ internal static class OriginatorPetals
         }
         while (Interlocked.CompareExchange(ref held.Count, after, before) != before);
         if (after != before) Show(player, held);
+    }
+
+    /// <summary>Takes petals from the player for an effect: all of them, or none when it carries fewer.</summary>
+    internal static bool TrySpend(Player player, int petals)
+    {
+        var held = HeldFor(player);
+        if (petals <= 0 || held.Left) return false;
+        int before;
+        do
+        {
+            before = Volatile.Read(ref held.Count);
+            if (before < petals) return false;
+        }
+        while (Interlocked.CompareExchange(ref held.Count, before - petals, before) != before);
+        Show(player, held);
+        return true;
     }
 
     static void Show(Player player, Held held)

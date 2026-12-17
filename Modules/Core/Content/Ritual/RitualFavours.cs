@@ -8,7 +8,7 @@ namespace GameServer.Modules.Ritual;
 /// <summary>
 /// The Ritual Favour reward window: generates level- &amp; altar-themed reward pages, packs them into the 12×10 Manager-1
 /// shop inventory (<see cref="RitualWire.ShopInventoryId"/>), reveals hidden slots as altars complete, handles Buy
-/// (<c>0x0283</c>), Defer (<c>0x0284</c>, persisted per account/league in <c>AccountData</c> under <c>ritual.deferred</c>
+/// (<c>0x0283</c>), Defer (<c>0x0284</c>, persisted per character in <c>CharacterData</c> under <c>ritual.deferred</c>
 /// and mirrored to Manager-0 row 57 <c>RitualSavedRewards1</c>), Reroll (<c>0x0168</c>), and Open (<c>0x0169</c> / Done altar click).
 /// </summary>
 public static class RitualFavours
@@ -16,6 +16,7 @@ public static class RitualFavours
     public const string DeferredDataKey = "ritual.deferred";
     static int GridWidth => RitualWire.ShopSlot.Width;
     static int GridHeight => RitualWire.ShopSlot.Height;
+    enum RewardTheme { Mixed, Currency, Unique, Card }
     static readonly JsonSerializerOptions Json = CharacterSaves.Opts;
 
     public sealed record DeferredEntry(
@@ -24,7 +25,8 @@ public static class RitualFavours
         int BuyCost,
         int OriginalCost,
         int CooldownMaps,
-        int MissedCount);
+        int MissedCount,
+        Guid? OfferedIn = null);
 
     public sealed class Offer
     {
@@ -42,10 +44,11 @@ public static class RitualFavours
         public bool Purchased;
         public bool DeferredThisPage;
         public Guid? DeferredKey;
+        public RitualEncounter.CorpseReward? Corpse;
         public int RevealAtAltar;
     }
 
-    // ---- AccountData deferred persistence (league-isolated via PersonalStashOf) ----------------------------------------
+    // ---- Character deferred persistence -----------------------------------------------------------------------------
 
     static List<DeferredEntry> ParseDeferred(string? raw)
     {
@@ -54,37 +57,60 @@ public static class RitualFavours
         catch (JsonException) { return []; }
     }
 
-    static bool ChangeDeferred(Player player, Func<List<DeferredEntry>, bool> mutate) =>
-        PersonalStashOf(player).ChangeModuleData(DeferredDataKey, raw =>
+    static bool ChangeDeferred(string character, Func<List<DeferredEntry>, bool> change) =>
+        CharacterSaves.ChangeModuleData(character, DeferredDataKey, raw =>
         {
             var list = ParseDeferred(raw);
-            return mutate(list) ? JsonSerializer.Serialize(list, Json) : null;
+            return change(list) ? JsonSerializer.Serialize(list, Json) : null;
         });
 
-    public static List<DeferredEntry> LoadDeferred(Player player) =>
-        ParseDeferred(PersonalStashOf(player).ModuleData(DeferredDataKey));
+    public static List<DeferredEntry> LoadDeferred(Player player) => LoadDeferred(CharacterName(player));
 
-    public static void SaveDeferred(Player player, List<DeferredEntry> list)
+    static List<DeferredEntry> LoadDeferred(string character) =>
+        ParseDeferred(CharacterSaves.ModuleData(character, DeferredDataKey));
+
+    /// <summary>Settles ignored offers and advances deferral cooldowns when a new Ritual area is populated.</summary>
+    public static void AdvanceDeferredArea(string character) => ChangeDeferred(character, list =>
     {
-        string encoded = JsonSerializer.Serialize(list, Json);
-        PersonalStashOf(player).ChangeModuleData(DeferredDataKey, _ => encoded);
+        bool changed = false;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var entry = list[i];
+            if (entry.OfferedIn is null && entry.CooldownMaps <= 0) continue;
+            if (entry.OfferedIn is not null && entry.CooldownMaps == 0)
+                entry = MissDeferredOffer(entry);
+            if (entry is null) list.RemoveAt(i);
+            else list[i] = entry with { OfferedIn = null, CooldownMaps = Math.Max(0, entry.CooldownMaps - 1) };
+            changed = true;
+        }
+        return changed;
+    });
+
+    static DeferredEntry? MissDeferredOffer(DeferredEntry entry)
+    {
+        if (entry.BuyCost >= entry.OriginalCost) return null;
+        int price = Math.Min(entry.OriginalCost, entry.BuyCost + RitualTables.DeferDiscount(entry.OriginalCost));
+        return entry with { BuyCost = price, MissedCount = entry.MissedCount + 1, CooldownMaps = 1, OfferedIn = null };
     }
 
-    /// <summary>Decrements cooldown counters for deferred items once when a new Ritual area is populated.</summary>
-    public static void TickDeferredCooldowns(Player player) =>
-        ChangeDeferred(player, list =>
+    static void MarkDeferredOffersSeen(RitualEncounter.State state)
+    {
+        var keys = state.Offers.Where(offer => offer.Revealed && !offer.Purchased && !offer.DeferredThisPage)
+            .Select(offer => offer.DeferredKey).OfType<Guid>().ToHashSet();
+        if (keys.Count == 0) return;
+        ChangeDeferred(state.Owner, list =>
         {
             bool changed = false;
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i].CooldownMaps > 0)
-                {
-                    list[i] = list[i] with { CooldownMaps = list[i].CooldownMaps - 1 };
-                    changed = true;
-                }
+                var entry = list[i];
+                if (entry.CooldownMaps != 0 || entry.OfferedIn is not null || !keys.Contains(entry.Key)) continue;
+                list[i] = entry with { OfferedIn = state.DeferredArea };
+                changed = true;
             }
             return changed;
         });
+    }
 
     // ---- Page generation & packing -------------------------------------------------------------------------------------
 
@@ -97,7 +123,6 @@ public static class RitualFavours
     {
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
-        var uniques = UniquesFor(player);
         var drops = DropsFor(player);
         var rune = state.Altars.Count > 0 ? state.Altars[0].Rune : null;
         string runeKind = rune?.Type ?? "";
@@ -105,6 +130,7 @@ public static class RitualFavours
         bool opulent = runeKind.Contains("Golden", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Golden", StringComparison.OrdinalIgnoreCase);
         bool vaal = runeKind.Contains("Vaal", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Vaal", StringComparison.OrdinalIgnoreCase);
         bool nameless = runeKind.Contains("Nameless", StringComparison.OrdinalIgnoreCase) || runeId.Contains("Nameless", StringComparison.OrdinalIgnoreCase);
+        var theme = PickRewardTheme(rune, vaal || nameless, opulent, LeagueFor(player).HardMode, rng);
 
         // Priority: 2 = deferred, 1 = guaranteed (scarab corpses, splinter, nameless king/omen), 0 = rolled.
         var candidates = new List<(Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey, int Priority)>();
@@ -112,7 +138,7 @@ public static class RitualFavours
         // 1. Pull due deferred items (up to 6 per page, CooldownMaps == 0).
         if (includeDeferred && state.Level >= RitualTables.MinDeferAreaLevel)
         {
-            var deferred = LoadDeferred(player);
+            var deferred = LoadDeferred(state.Owner);
             int addedDeferred = 0;
             foreach (var entry in deferred)
             {
@@ -120,7 +146,8 @@ public static class RitualFavours
                 try
                 {
                     var rebuilt = CharacterSaves.FromSaved(entry.Item, catalog);
-                    byte flag = entry.MissedCount >= 2 ? RitualWire.FlagDeferredExpiring
+                    if (!MatchesTheme(theme, rebuilt, catalog)) continue;
+                    byte flag = entry.BuyCost >= entry.OriginalCost ? RitualWire.FlagDeferredExpiring
                         : entry.MissedCount == 1 ? RitualWire.FlagDeferredWarning
                         : RitualWire.FlagDeferred;
                     candidates.Add((rebuilt, Math.Clamp(entry.BuyCost, 1, 65000), Math.Clamp(entry.OriginalCost, 1, 65000), flag, entry.Key, 2));
@@ -130,25 +157,25 @@ public static class RitualFavours
             }
         }
 
-        // 2. Guarantee extra Itemised Corpses from Ritual Scarab of Corpses (ScarabRitual4).
-        for (int c = 0; c < state.ExtraCorpses && RitualTables.ItemisedCorpses.Count > 0; c++)
-        {
-            string corpseId = RitualTables.ItemisedCorpses[rng.Next(RitualTables.ItemisedCorpses.Count)];
-            if (catalog.Find(corpseId) is { Supported: true } ct)
+        // Reserve space for each corpse so its defeat can add it to the current page without moving other items.
+        var corpseRewards = new Dictionary<Item, RitualEncounter.CorpseReward>(ReferenceEqualityComparer.Instance);
+        foreach (var altar in state.Altars)
+            foreach (var corpse in altar.CorpseRewards)
             {
-                var item = ItemCatalog.Create(ct) with { ItemLevel = (byte)Math.Clamp(state.Level, 1, 100) };
+                if (isReroll && corpse.Defeated) continue;
+                var item = ItemCatalog.Create(corpse.Item) with { ItemLevel = (byte)Math.Clamp(state.Level, 1, 100) };
                 int price = PriceWithModifiers(Band(rng, "scarab_corpse_price", 1800, 4200), state, isReroll, rng);
                 candidates.Add((item, price, price, RitualWire.FlagNormal, null, 1));
+                corpseRewards.Add(item, corpse);
             }
-        }
 
         // 3. Roll fresh items: base 39..46 (retail 3.30 captures: 39 and 46 offers), scaled by map_ritual_reward_count_+%.
         int baseCount = Band(rng, "reward_count", 39, 47);
         int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), Math.Max(64, (int)K("reward_count_clamp_max", 64)));
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
-        // Guarantee at least one Ritual Splinter stack in map areas (level >= 68).
-        if (state.Level >= 68 && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
+        if ((theme is RewardTheme.Mixed or RewardTheme.Currency) && state.Level >= 68
+            && catalog.Find(RitualTables.RitualSplinterId) is { Supported: true } splinterType)
         {
             int stack = rng.Next((int)K("splinter_stack_min", 8), (int)K("splinter_stack_max", 26) + state.VesselCount * (int)K("splinter_stack_per_vessel", 5));
             stack = Math.Clamp(stack * Math.Max(100, 100 + state.SplinterStackPct) / 100, 1, Math.Max(1, (int)splinterType.MaxStack));
@@ -157,13 +184,28 @@ public static class RitualFavours
             candidates.Add((splinter, price, price, RitualWire.FlagNormal, null, 1));
         }
 
+        if (!isReroll && RitualTables.CampaignForcedAltars(player.Layout.Id) > 0
+            && RollOmen(drops, catalog, state.Level, rng) is { } tutorialOmen)
+        {
+            int price = PriceWithModifiers((int)K("currency_min_price", 200), state, isReroll, rng);
+            candidates.Add((tutorialOmen, price, price, RitualWire.FlagNormal, null, 1));
+        }
+
         // Nameless altar: guaranteed Omen and chance for An Audience With The King.
         if (nameless && state.Level >= 81)
         {
-            if (rng.Next(100) < (int)K("nameless_king_chance_pct", 35) + qualityBoost / 2 && catalog.Find(RitualTables.AudienceWithTheKingId) is { Supported: true } kingType)
+            if (rng.Next(100) < (int)K("nameless_king_chance_pct", 35) + qualityBoost / 2)
             {
-                int price = PriceWithModifiers(Band(rng, "nameless_king_price", 6500, 11500), state, isReroll, rng);
-                candidates.Add((ItemCatalog.Create(kingType), price, price, RitualWire.FlagNormal, null, 1));
+                Item? exclusive = null;
+                if (rng.Next(2) == 0 && UniquesFor(player).Find("Waxen Soul") is { } waxen)
+                    exclusive = UniquesFor(player).Create(waxen, rng);
+                if (exclusive is null && catalog.Find(RitualTables.AudienceWithTheKingId) is { Supported: true } kingType)
+                    exclusive = ItemCatalog.Create(kingType);
+                if (exclusive is not null)
+                {
+                    int price = PriceWithModifiers(Band(rng, "nameless_king_price", 6500, 11500), state, isReroll, rng);
+                    candidates.Add((exclusive, price, price, RitualWire.FlagNormal, null, 1));
+                }
             }
             if (RollOmen(drops, catalog, state.Level, rng) is { } omenItem)
             {
@@ -173,24 +215,22 @@ public static class RitualFavours
         }
 
         int level = Math.Clamp(state.Level, 1, 100);
-        var eligibleUniques = uniques.All
-            .Where(u => drops.IsDropEligibleUnique(u, level)
-                && !u.Corrupted && !u.Mirrored
-                && !u.Name.StartsWith("Replica ", StringComparison.Ordinal)
-                && catalog.Find(u.BaseTypeId) is { Supported: true } bt
-                && ItemDrops.Droppable(bt) && bt.DropLevel <= level)
-            .ToList();
-        var equipBases = catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
-            && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
-                || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList();
-        var scarabBases = level >= 68 ? catalog.All.Where(b => b.Supported && b.Class == "MapFragment"
-            && b.Id.Contains("Scarab", StringComparison.Ordinal)).ToList() : [];
-        var cardBases = catalog.All.Where(b => b.Supported && b.Class == "DivinationCard").ToList();
+        var equipBases = theme == RewardTheme.Mixed
+            ? catalog.All.Where(b => ItemDrops.Droppable(b) && b.DropLevel <= level && b.DropLevel >= Math.Max(1, level - 22)
+                && (b.Components.Contains("Armour") || b.Components.Contains("Weapon")
+                    || b.Class is "Ring" or "Amulet" or "Belt" or "Jewel")).ToList()
+            : [];
 
         int safety = targetCount * 4;
         while (candidates.Count < targetCount && safety-- > 0)
         {
-            var rolled = RollRewardItem(catalog, rolls, uniques, drops, eligibleUniques, equipBases, scarabBases, cardBases, state, opulent, vaal, nameless, qualityBoost, rng);
+            var rolled = RollFaridunReward(catalog, state, level, rng) ?? theme switch
+            {
+                RewardTheme.Currency => RollCurrency(catalog, state, level, rng, bonusStack: opulent, currencyOnly: true),
+                RewardTheme.Unique => RollUnique(drops, level, qualityBoost, rng),
+                RewardTheme.Card => RollCard(drops, level, rng),
+                _ => RollRewardItem(catalog, rolls, drops, equipBases, state, vaal, nameless, qualityBoost, rng),
+            };
             if (rolled is not { } r) continue;
             int price = PriceWithModifiers(r.BasePrice, state, isReroll, rng);
             candidates.Add((r.Item, price, price, RitualWire.FlagNormal, null, 0));
@@ -224,6 +264,7 @@ public static class RitualFavours
         {
             var compact = RollCompactRewardItem(catalog, drops, state, level, opulent, rng);
             if (compact is not { } cr) break;
+            if (!MatchesTheme(theme, cr.Item, catalog)) continue;
             var (cw, ch) = ItemSize(catalog, cr.Item);
             if (cw != 1 || ch != 1) continue;
             int price = PriceWithModifiers(cr.BasePrice, state, isReroll, rng);
@@ -239,7 +280,7 @@ public static class RitualFavours
         int finalRevealAltar = Math.Max(1, totalAltars - 1);
         var offers = new List<Offer>(placed.Count);
         uint nextId = 1;
-        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null);
+        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item));
         int[] revealRanks = new int[nonDeferredTotal];
         for (int i = 0; i < nonDeferredTotal; i++) revealRanks[i] = i;
         for (int i = nonDeferredTotal - 1; i > 0; i--)
@@ -255,8 +296,9 @@ public static class RitualFavours
             var hiddenType = catalog.Find(hiddenId) ?? catalog.Find("Metadata/Items/MicrotransactionCurrency/HiddenItem1x1Ritual");
             var hiddenItem = hiddenType is { Supported: true } ht ? ItemCatalog.Create(ht) : p.Item;
 
+            var corpse = corpseRewards.GetValueOrDefault(p.Item);
             int revealAt;
-            if (state.AllRewardsRevealed || p.DeferredKey is not null || totalAltars <= 1)
+            if (corpse is not null || state.AllRewardsRevealed || p.DeferredKey is not null || totalAltars <= 1)
                 revealAt = 0;
             else
             {
@@ -266,7 +308,7 @@ public static class RitualFavours
                     : Math.Clamp(1 + (int)((frac - revealFrac) / (1.0 - revealFrac) * finalRevealAltar), 1, finalRevealAltar);
             }
 
-            bool revealed = state.AllRewardsRevealed || p.DeferredKey is not null || revealAt <= state.Completed;
+            bool revealed = corpse?.Defeated ?? (state.AllRewardsRevealed || p.DeferredKey is not null || revealAt <= state.Completed);
             offers.Add(new Offer
             {
                 ItemId = nextId++,
@@ -282,11 +324,27 @@ public static class RitualFavours
                 Revealed = revealed,
                 RevealAtAltar = revealAt,
                 DeferredKey = p.DeferredKey,
+                Corpse = corpse,
             });
         }
 
         return offers;
     }
+
+    static RewardTheme PickRewardTheme(RitualTables.Rune? rune, bool specialException, bool opulent, bool hardMode, Random rng)
+    {
+        if (rune is not { IsUber: true } || specialException) return RewardTheme.Mixed;
+        if (opulent && rng.Next(100) < (int)K("opulent_currency_roll_pct", 65)) return RewardTheme.Currency;
+        return (RewardTheme)rng.Next((int)RewardTheme.Currency, (int)(hardMode ? RewardTheme.Unique : RewardTheme.Card) + 1);
+    }
+
+    static bool MatchesTheme(RewardTheme theme, Item item, ItemCatalog catalog) => theme switch
+    {
+        RewardTheme.Currency => catalog.ByHash(item.TypeHash)?.Class == "StackableCurrency",
+        RewardTheme.Unique => item.Rarity == ItemRarity.Unique,
+        RewardTheme.Card => catalog.ByHash(item.TypeHash)?.Class == "DivinationCard",
+        _ => true,
+    };
 
     /// <summary>A price/count band from loot_constants <c>ritual.favour.&lt;name&gt;_min</c>/<c>_max</c> (max exclusive, like
     /// <see cref="Random.Next(int,int)"/>).</summary>
@@ -306,7 +364,7 @@ public static class RitualFavours
         // Atlas small passives: permyriad chance for rerolled rewards to cost 0 tribute.
         if (isReroll && state.FreeRerollRewardPermyriad > 0 && rng.Next(10000) < state.FreeRerollRewardPermyriad)
             return 0;
-        return Math.Clamp((int)Math.Round(price), 29, 60000);
+        return Math.Clamp((int)Math.Round(price, state.VariableCosts ? MidpointRounding.AwayFromZero : MidpointRounding.ToEven), state.VariableCosts ? 1 : 29, 60000);
     }
 
     static readonly (string Id, int MinStack, int MaxStack, int UnitPrice, int MinLevel, int Weight)[] CurrencyPool =
@@ -352,24 +410,18 @@ public static class RitualFavours
     }
 
     static (Item Item, int BasePrice)? RollRewardItem(
-        ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, ItemDrops drops,
-        IReadOnlyList<UniqueCatalog.Definition> eligibleUniques,
+        ItemCatalog catalog, ItemRolls rolls, ItemDrops drops,
         IReadOnlyList<ItemCatalog.BaseType> equipBases,
-        IReadOnlyList<ItemCatalog.BaseType> scarabBases,
-        IReadOnlyList<ItemCatalog.BaseType> cardBases,
         RitualEncounter.State state,
-        bool opulent, bool vaal, bool nameless, int qualityBoost, Random rng)
+        bool vaal, bool nameless, int qualityBoost, Random rng)
     {
         int roll = rng.Next(100);
         int level = Math.Clamp(state.Level, 1, 100);
 
-        // Opulent altars heavily favour currency stacks.
-        if (opulent && roll < (int)K("opulent_currency_roll_pct", 65)) return RollCurrency(catalog, state, level, rng, bonusStack: true);
-
         // Vaal altars favour corrupted items & Vaal gems / Vaal Orbs.
         if (vaal && roll < (int)K("vaal_corrupt_roll_pct", 45))
         {
-            var item = RollRareOrUnique(catalog, rolls, uniques, drops, eligibleUniques, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
+            var item = RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("vaal_unique_chance_pct", 25));
             if (item is not null)
                 return (item.Value.Item with { Corrupted = true }, (int)(item.Value.BasePrice * K("vaal_price_multiplier", 1.15)));
         }
@@ -401,10 +453,42 @@ public static class RitualFavours
                 return (ItemCatalog.Create(king), Band(rng, "king_price", 6500, 11000));
         }
         if (roll < (int)K("roll_rare_unique_pct", 86))
-            return RollRareOrUnique(catalog, rolls, uniques, drops, eligibleUniques, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("rare_unique_chance_pct", 22) + qualityBoost / 3);
+            return RollRareOrUnique(catalog, rolls, drops, equipBases, level, qualityBoost, rng, forceUniqueChance: (int)K("rare_unique_chance_pct", 22) + qualityBoost / 3);
         if (roll < (int)K("roll_card_scarab_pct", 94))
             return RollDivCardOrScarab(drops, level, rng);
         return RollCurrency(catalog, state, level, rng, bonusStack: false);
+    }
+
+    /// <summary>Mirage: each offer has this % chance to be a Faridun corpse (drawn only when the stat is set, so other pages
+    /// keep their rolls).</summary>
+    static (Item Item, int BasePrice)? RollFaridunReward(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng)
+    {
+        if (state.FaridunRewardPct > 0 && rng.Next(100) < state.FaridunRewardPct && RollFaridunCorpse(catalog, level, rng) is { } faridun)
+            return (faridun, Band(rng, "corpse_price", 1800, 4000));
+        return null;
+    }
+
+    // Imperfect/plain/Perfect corpses of the Astral Lich, Conjuror of Rot and Adherent of Zarokh (drop levels 48/68/78).
+    static readonly string[] FaridunCorpses =
+    [
+        "FaridunGolemancerLow", "FaridunGolemancerMid", "FaridunGolemancerHigh",
+        "FaridunWarlockLow", "FaridunWarlockMid", "FaridunWarlockHigh",
+        "FaridunAstralAcolyteLow", "FaridunAstralAcolyteMid", "FaridunAstralAcolyteHigh",
+    ];
+
+    /// <summary>A uniformly random Faridun corpse whose drop level fits the area (the lowest tier when none does).</summary>
+    static Item? RollFaridunCorpse(ItemCatalog catalog, int level, Random rng)
+    {
+        var fits = new List<ItemCatalog.BaseType>(FaridunCorpses.Length);
+        ItemCatalog.BaseType? lowest = null;
+        foreach (var name in FaridunCorpses)
+        {
+            if (catalog.Find("Metadata/Items/ItemisedCorpses/" + name) is not { Supported: true } t) continue;
+            if (lowest is null || t.DropLevel < lowest.DropLevel) lowest = t;
+            if (t.DropLevel <= level) fits.Add(t);
+        }
+        var pick = fits.Count > 0 ? fits[rng.Next(fits.Count)] : lowest;
+        return pick is null ? null : ItemCatalog.Create(pick) with { ItemLevel = (byte)level };
     }
 
     static (Item Item, int BasePrice)? RollCompactRewardItem(ItemCatalog catalog, ItemDrops drops,
@@ -417,9 +501,11 @@ public static class RitualFavours
         return RollDivCardOrScarab(drops, level, rng) ?? RollCurrency(catalog, state, level, rng, bonusStack: opulent);
     }
 
-    static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng, bool bonusStack)
+    static (Item Item, int BasePrice)? RollCurrency(ItemCatalog catalog, RitualEncounter.State state, int level, Random rng,
+        bool bonusStack, bool currencyOnly = false)
     {
-        var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level).ToList();
+        var eligible = CurrencyPoolFor().Where(c => c.MinLevel <= level
+            && (!currencyOnly || catalog.Find(c.Id) is { Supported: true, Class: "StackableCurrency" })).ToList();
         int total = eligible.Sum(c => c.Weight);
         if (total <= 0) return null;
         int pick = rng.Next(total);
@@ -445,17 +531,19 @@ public static class RitualFavours
         return catalog.Find(id) is { Supported: true } t ? ItemCatalog.Create(t) : null;
     }
 
-    static (Item Item, int BasePrice)? RollRareOrUnique(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques,
-        ItemDrops drops, IReadOnlyList<UniqueCatalog.Definition> eligibleUniques,
+    static (Item Item, int BasePrice)? RollUnique(ItemDrops drops, int level, int qualityBoost, Random rng)
+    {
+        if (drops.UniqueDrop(level, rng, out string uniqueName, itemLevel: level, inMap: level >= 68) is not { } drop)
+            return null;
+        int price = RitualUniqueTierPrice(drops.UniqueTierOf(uniqueName), rng) + qualityBoost * 10;
+        return (drop.Item with { ItemLevel = (byte)level, Identified = true }, price);
+    }
+
+    static (Item Item, int BasePrice)? RollRareOrUnique(ItemCatalog catalog, ItemRolls rolls, ItemDrops drops,
         IReadOnlyList<ItemCatalog.BaseType> equipBases, int level, int qualityBoost, Random rng, int forceUniqueChance)
     {
-        if (rng.Next(100) < forceUniqueChance
-            && drops.UniqueDrop(level, rng, out string uniqueName, itemLevel: level, inMap: level >= 68) is { } uDrop)
-        {
-            string tier = drops.UniqueTierOf(uniqueName);
-            int baseCost = RitualUniqueTierPrice(tier, rng) + qualityBoost * 10;
-            return (uDrop.Item with { ItemLevel = (byte)level, Identified = true }, baseCost);
-        }
+        if (rng.Next(100) < forceUniqueChance && RollUnique(drops, level, qualityBoost, rng) is { } unique)
+            return unique;
         if (equipBases.Count == 0) return null;
         var chosen = equipBases[rng.Next(equipBases.Count)];
         var item = ItemCatalog.Create(chosen) with { ItemLevel = (byte)level };
@@ -489,6 +577,11 @@ public static class RitualFavours
                 : Band(rng, "scarab_price_common", 800, 2200);
             return (scarab.Item with { ItemLevel = (byte)level }, price);
         }
+        return RollCard(drops, level, rng);
+    }
+
+    static (Item Item, int BasePrice)? RollCard(ItemDrops drops, int level, Random rng)
+    {
         if (drops.Card(rng, level) is { } card)
         {
             double w = drops.PublishedCategoryWeight("card", card.Type.Id);
@@ -543,7 +636,7 @@ public static class RitualFavours
         var rows = new List<(uint, ushort, ushort, byte)>(state.Offers.Count);
         foreach (var offer in state.Offers)
         {
-            if (offer.Purchased) continue;
+            if (offer.Purchased || (offer.Corpse is not null && !offer.Revealed)) continue;
             if (!offer.Revealed)
                 rows.Add((offer.ItemId, ushort.MaxValue, ushort.MaxValue, RitualWire.FlagNormal));
             else
@@ -562,7 +655,7 @@ public static class RitualFavours
         var items = new List<InventoryItem>(state.Offers.Count);
         foreach (var offer in state.Offers)
         {
-            if (offer.Purchased) continue;
+            if (offer.Purchased || (offer.Corpse is not null && !offer.Revealed)) continue;
             items.Add(new InventoryItem(offer.ItemId, offer.X, offer.Y, offer.Revealed ? offer.RealItem : offer.HiddenItem));
         }
         return items;
@@ -626,11 +719,11 @@ public static class RitualFavours
     public static void Clear() => SavedRowStates.Clear();
 
     /// <summary>Syncs Manager-0 row 57 (<c>RitualSavedRewards1</c>, invId 58) in place via <c>0x00bf</c> so the client's
-    /// <c>50 - inv57.ItemCount</c> deferral cap indicator matches the persisted <c>AccountData</c> deferred list without
+    /// <c>50 - inv57.ItemCount</c> deferral cap indicator matches the persisted <c>CharacterData</c> deferred list without
     /// replacing the row's initial registration.</summary>
     public static async Task SyncSavedRewardsInventory(Player player)
     {
-        var deferred = LoadDeferred(player);
+        var deferred = LoadDeferred(CharacterName(player));
         var sync = SavedRowStates.GetOrCreateValue(player);
         if (deferred.Count == 0 && sync.SentIds.Count == 0) return;
 
@@ -664,15 +757,16 @@ public static class RitualFavours
         foreach (var offer in state.Offers)
         {
             if (offer.Purchased || offer.Revealed) continue;
-            if (state.AllRewardsRevealed || offer.RevealAtAltar <= state.Completed)
+            if (offer.Corpse?.Defeated ?? (state.AllRewardsRevealed || offer.RevealAtAltar <= state.Completed))
             {
                 offer.Revealed = true;
                 newlyRevealed.Add(offer);
             }
         }
+        if (state.Completed == 1) MarkDeferredOffersSeen(state);
         if (newlyRevealed.Count == 0) return;
         uint rev = ++state.ShopRevision;
-        var removedIds = newlyRevealed.Select(o => o.ItemId).ToList();
+        var removedIds = newlyRevealed.Where(o => o.Corpse is null).Select(o => o.ItemId).ToList();
         var addedItems = newlyRevealed.Select(o => new InventoryItem(o.ItemId, o.X, o.Y, o.RealItem)).ToList();
         var change = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, removedIds, addedItems, NpcShops.Manager);
         var peers = clients(player).ToList();
@@ -700,6 +794,7 @@ public static class RitualFavours
             if (encounter.IsOwner(player, state) && !state.OwnerDeferredApplied)
                 await ApplyOwnerDeferredAsync(player, state, encounter);
             EnsureOffers(player, state, includeDeferred: encounter.IsOwner(player, state));
+            if (state.Completed == 0 && encounter.IsOwner(player, state)) MarkDeferredOffersSeen(state);
             await SyncSavedRewardsInventory(player);
             await SendShopState(player, state, openWindow: true, fromAltar: fromAltar);
             if (!ClientHasQuestFlag(player, "RitualRewardsSeen"))
@@ -734,9 +829,16 @@ public static class RitualFavours
                 return true;
             }
 
+            List<DeferredEntry>? deferred = null;
+            if (offer.DeferredKey is Guid key)
+            {
+                deferred = LoadDeferred(state.Owner);
+                if (!deferred.Any(entry => entry.Key == key && entry.OfferedIn == state.DeferredArea)) return true;
+            }
+
             var items = ItemsOf(player);
             bool expandedAllowed = ExpandedInventoryGranted(player);
-            var purchase = BuyOffer(player, items, offer, buy, expandedAllowed);
+            var purchase = BuyOffer(player, items, offer, buy, expandedAllowed, state.DeferredArea);
             if (purchase.Status == BuyStatus.AlreadyClaimed)
             {
                 offer.Purchased = true;
@@ -795,10 +897,10 @@ public static class RitualFavours
 
     readonly record struct BuyOutcome(BuyStatus Status, byte Row = 0, PlayerInventories.Stacking? Change = null, int StoredBuyCost = 0);
 
-    // The character receives the item and the account loses the deferred entry in one save. Tribute,
+    // The character receives the item and the character loses the deferred entry in one save. Tribute,
     // the in-memory offer and the client's inventory are updated only after that transaction commits.
     static BuyOutcome BuyOffer(Player player, PlayerInventories items,
-        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed) =>
+        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area) =>
         Saves.Atomically(() =>
         {
             bool expanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
@@ -830,13 +932,13 @@ public static class RitualFavours
             {
                 var status = BuyStatus.AlreadyClaimed;
                 int storedBuyCost = 0;
-                bool removed = ChangeDeferred(player, deferred =>
+                bool removed = ChangeDeferred(CharacterName(player), deferred =>
                 {
                     status = BuyStatus.AlreadyClaimed;
                     storedBuyCost = 0;
                     int idx = deferred.FindIndex(d => d.Key == key);
                     if (idx < 0) return false;
-                    if (deferred[idx].CooldownMaps > 0)
+                    if (deferred[idx].OfferedIn != area || deferred[idx].CooldownMaps > 0)
                     {
                         status = BuyStatus.AlreadyDeferred;
                         storedBuyCost = deferred[idx].BuyCost;
@@ -883,7 +985,7 @@ public static class RitualFavours
         }
     }
 
-    /// <summary>C→S 0x0284: player deferred a revealed Ritual favour item (15% fee, 10% future discount, persisted in AccountData).</summary>
+    /// <summary>C→S 0x0284: player deferred a revealed Ritual favour item (15% fee, 10% future discount, persisted in CharacterData).</summary>
     public static async Task<bool> HandleDefer(Player player, byte[] message, RitualEncounter encounter)
     {
         if (!RitualWire.TryReadDeferFavour(message, out uint itemId)) return false;
@@ -921,7 +1023,7 @@ public static class RitualFavours
             bool capReached = false, alreadyClaimed = false, alreadyDeferred = false;
             int storedBuyCost = 0;
 
-            bool saved = ChangeDeferred(player, deferred =>
+            bool saved = ChangeDeferred(CharacterName(player), deferred =>
             {
                 capReached = false;
                 alreadyClaimed = false;
@@ -931,7 +1033,7 @@ public static class RitualFavours
                 {
                     int idx = deferred.FindIndex(d => d.Key == existingKey);
                     if (idx < 0) { alreadyClaimed = true; return false; }
-                    if (deferred[idx].CooldownMaps > 0)
+                    if (deferred[idx].OfferedIn != state.DeferredArea || deferred[idx].CooldownMaps > 0)
                     {
                         alreadyDeferred = true;
                         storedBuyCost = deferred[idx].BuyCost;
@@ -1016,25 +1118,16 @@ public static class RitualFavours
 
             // Process un-deferred deferred items from the outgoing page: increase cost by 10% (capped at original) or expire if red warning.
             // Skip entries whose stored CooldownMaps > 0 (already deferred or penalized in another kept instance).
-            bool deferredChanged = ChangeDeferred(player, deferred =>
+            bool deferredChanged = ChangeDeferred(CharacterName(player), deferred =>
             {
                 bool changed = false;
                 foreach (var offer in state.Offers)
                 {
                     if (offer.DeferredKey is not Guid dkey || offer.Purchased || offer.DeferredThisPage) continue;
                     int idx = deferred.FindIndex(d => d.Key == dkey);
-                    if (idx < 0 || deferred[idx].CooldownMaps > 0) continue;
-                    var entry = deferred[idx];
-                    if (entry.MissedCount >= 2)
-                    {
-                        deferred.RemoveAt(idx);
-                    }
-                    else
-                    {
-                        int penalty = RitualTables.DeferDiscount(entry.OriginalCost);
-                        int raised = Math.Min(entry.OriginalCost, entry.BuyCost + penalty);
-                        deferred[idx] = entry with { BuyCost = raised, MissedCount = entry.MissedCount + 1, CooldownMaps = 1 };
-                    }
+                if (idx < 0 || deferred[idx].OfferedIn != state.DeferredArea || deferred[idx].CooldownMaps > 0) continue;
+                if (MissDeferredOffer(deferred[idx]) is { } raised) deferred[idx] = raised;
+                else deferred.RemoveAt(idx);
                     changed = true;
                 }
                 return changed;
@@ -1043,9 +1136,10 @@ public static class RitualFavours
 
             state.Tribute -= cost;
             state.RerollsUsed++;
-            var oldIds = state.Offers.Where(o => !o.Purchased).Select(o => o.ItemId).ToList();
+            var oldIds = state.Offers.Where(o => !o.Purchased && (o.Corpse is null || o.Revealed)).Select(o => o.ItemId).ToList();
             var rng = new Random(HashCode.Combine(state.Seed, state.RerollsUsed, 0x5245524F));
             state.Offers = GeneratePage(player, state, rng, isReroll: true);
+            MarkDeferredOffersSeen(state);
             var newItems = BuildInventoryItems(state);
             uint rev = ++state.ShopRevision;
             var rerollChange = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, oldIds, newItems, NpcShops.Manager);
@@ -1095,7 +1189,7 @@ public static class RitualFavours
     {
         if (state.OwnerDeferredApplied || !encounter.IsOwner(owner, state)) return;
         state.OwnerDeferredApplied = true;
-        TickDeferredCooldowns(owner);
+        AdvanceDeferredArea(CharacterName(owner));
         if (state.RerollsUsed > 0 || state.Offers.Any(o => o.Purchased || o.DeferredThisPage)) return;
         if (state.Offers.Count > 0
             && (state.Level < RitualTables.MinDeferAreaLevel || !LoadDeferred(owner).Any(d => d.CooldownMaps <= 0)))

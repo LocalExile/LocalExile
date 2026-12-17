@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -20,7 +21,7 @@ public static partial class Game
     {
         [Stat.PhysicalDamagePctToAddAsCold] = 10,
         [Stat.PhysicalDamagePctToAddAsLightning] = 10,
-    };
+    }.ToFrozenDictionary();
     static readonly IReadOnlyDictionary<uint, int> BrineEnemyStats = new Dictionary<uint, int>
     {
         [Stat.ColdAilmentEffectOnSelfPlusPct] = 30,
@@ -68,11 +69,14 @@ public static partial class Game
         if (!session.Active) return;
         int key = CooldownKey(player, torrent.Effect, torrent.Id);
         var cooldown = CooldownStateLocked(player, key, plan, acceptedAt);
-        if (!cooldown.TryUse(acceptedAt, plan)) return;
+        if (!cooldown.Ready) return;
+        bool preventsCooldown = CooldownResetTriggered(player, torrent.Effect, torrent.Id, AreaRng(player));
+        if (!preventsCooldown && !cooldown.TryUse(acceptedAt, plan)) return;
 
         player.CooldownSources[torrent.Effect] = torrent.Id;
         player.SkillReadyAt[key] = acceptedAt + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, torrent.Id, synchronizeProgress: true);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(torrent.Id, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, torrent.Id, synchronizeProgress: true);
         var stats = CharacterPlayerStats(player);
         int Caster(uint stat) => stats.GetValueOrDefault(stat);
         int Own(uint stat) => source.Stats.GetValueOrDefault(stat);
@@ -240,7 +244,7 @@ public static partial class Game
                 {
                     if (area.Monsters.TryGetValue(id.Value, out var monster))
                         return monster is { Dead: false, Life: > 0, WorldHidden: false }
-                            && (monster.Hostile || monster.FightsForPlayers || monster.OwnerId is not null) ? 0 : null;
+                            && (monster.Hostile || monster.FightsForPlayers || monster.IsAlliedCompanion || monster.OwnerId is not null) ? 0 : null;
                     foreach (var peer in ground.Players)
                         if (peer.Id == id.Value && peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea) return 0;
                     return null;

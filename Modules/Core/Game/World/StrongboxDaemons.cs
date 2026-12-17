@@ -31,7 +31,13 @@ public static partial class MapStrongboxes
             .DefaultIfEmpty(DaemonFrames["ChestDaemonSummonNormal"]).Max();
 
     /// <summary>A wave of guards that arrives at <paramref name="AtTicks"/> (UTC ticks).</summary>
-    public sealed record Wave(long AtTicks, List<AreaPopulation.Spawn> Spawns);
+    public sealed record Wave(long AtTicks, List<AreaPopulation.Spawn> Spawns)
+    {
+        public bool Weylam { get; init; }
+    }
+
+    static bool WeylamPirates(AreaPopulation.Spawn spawn) =>
+        spawn.Pack is "WeylamsWarChestMagic" or "WeylamsWarChestRare" or "WeylamsWarChestUnique";
 
     /// <summary>The summon skills already covered by the guard mods or by the hazard daemon handler.</summary>
     static readonly HashSet<string> CoveredSummons = new(StringComparer.Ordinal)
@@ -39,6 +45,8 @@ public static partial class MapStrongboxes
         "ChestSummonNormalMonsters", "ChestSummonMagicMonsters", "ChestSummonRareMonsters", "ChestSummonRareMonstersUniqueChest2",
         "ChestSummonRareMonstersUniqueChest3", "ChestSummonRareMonstersUniqueChest4", "ChestSummonFireWarband",
         "ChestSummonColdWarband", "ChestSummonLightningWarband", "ChestSummonChaosWarband", "ChestSummonAdditionalPack",
+        // The Afarud packs (MapStrongboxes.AfarudPacks).
+        "ChestSummonFaridunMonsters",
         // Hazards, not guards (StrongboxDaemonSpells.cs).
         "ChestSummonSandstormDaemon",
     };
@@ -93,8 +101,15 @@ public static partial class MapStrongboxes
         int level = AreaLevel(player);
         int spot = 0;
         foreach (var (mod, daemon, effects, _) in Daemons(player, type, box))
+        {
+            const string warChestDaemon = "Metadata/Monsters/Daemon/WeylamsWarchest";
+            bool weylam = daemon == warChestDaemon;
+            int phase = 0;
+            // shortcut: space slow clears across the recorded daemon lifetime until per-wave deadlines are recorded.
+            double phaseSeconds = weylam ? DaemonFrames["WeylamsWarchest"] / (FramesPerSecond * Math.Max(1, effects.Length - 1)) : 0;
             foreach (string skill in effects)
             {
+                int phaseIndex = phase++;
                 if (CoveredSummons.Contains(skill)) continue;
                 int row = skills.EffectRow(skill);
                 if (row < 0) continue;
@@ -117,10 +132,12 @@ public static partial class MapStrongboxes
                         var (x, y) = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * 7), box.Y + (int)Math.Round(Math.Sin(angle) * 7)));
                         spawns.Add(new(variety, x, y, rarity, skill));
                     }
-                    waves.Add(new((now + TimeSpan.FromSeconds(wave * interval)).Ticks, spawns));
+                    var at = now.AddSeconds(phaseIndex * phaseSeconds + wave * interval);
+                    waves.Add(new(at.Ticks, spawns) { Weylam = weylam });
                 }
                 Console.WriteLine($"[map-content] strongbox {box.Type} {mod}: {skill} {count} × {repeats + 1} {rarity} every {interval:0.##} s");
             }
+        }
         return waves;
     }
 
@@ -147,12 +164,26 @@ public static partial class MapStrongboxes
         return [.. rows.Distinct().Where(r => r >= 0 && Monsters.Find(r.ToString()) is { Supported: true })];
     }
 
-    /// <summary>The waves whose time has come, moved to the box's pending spawns.</summary>
-    static Box ReleaseWaves(Box box, DateTime now)
+    /// <summary>Move due waves to pending. Weylam's next wave can also start when the current pirates are dead.</summary>
+    static Box ReleaseWaves(Box box, DateTime now, bool weylamCleared = false)
     {
-        if (box.Waves.Count == 0 || box.Waves[0].AtTicks > now.Ticks) return box;
-        var due = box.Waves.Where(w => w.AtTicks <= now.Ticks).ToList();
+        if (box.Waves.Count == 0) return box;
+        List<Wave>? due = null;
+        bool weylamPending = box.Pending.Any(WeylamPirates);
+        bool weylamReleased = false;
+        foreach (var wave in box.Waves)
+        {
+            if (wave.Weylam && (weylamPending || weylamReleased)) continue;
+            if (wave.AtTicks > now.Ticks && !(wave.Weylam && weylamCleared)) continue;
+            (due ??= []).Add(wave);
+            if (wave.Weylam) weylamReleased = true;
+        }
+        if (due is null) return box;
         foreach (var wave in due) box.Pending.AddRange(wave.Spawns);
-        return box with { Waves = [.. box.Waves.Except(due)] };
+        return box with
+        {
+            Waves = [.. box.Waves.Except(due)],
+            WeylamGuards = weylamReleased ? [] : box.WeylamGuards,
+        };
     }
 }

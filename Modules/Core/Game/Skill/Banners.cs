@@ -114,6 +114,15 @@ public static partial class Game
         }
     }
 
+    static int BannerAllyRegeneration(Player owner, SpawnedMonster ally, double now)
+    {
+        if (owner.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed)) return 0;
+        var at = ally.Walk.Position(now);
+        return placed.Values.Where(banner => now < banner.Until && Dist(at, banner.At) <= banner.Radius)
+            .GroupBy(banner => banner.Row)
+            .Sum(group => group.Max(banner => banner.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct)));
+    }
+
     static void BannerRecipientChanged(Player recipient, PlacedBanner banner)
     {
         // A higher-effect banner of the same kind can displace a resistance grant even if it grants none itself.
@@ -198,7 +207,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
+    internal static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
         || monster.HasSourceValues && monster.SourceValues(BannerMaim).Any();
 
     static int BannerDamageTaken(SpawnedMonster monster) => monster.HasSourceValues
@@ -254,8 +263,9 @@ public static partial class Game
         if (!banner.AffectsOwner || linger <= 0) return;
         if (state.Lingering.TryGetValue(banner.Row, out var existing) && existing.Until > now
             && existing.Banner.AuraEffect > banner.AuraEffect) return;
-        state.Lingering[banner.Row] = (banner, now + linger);
-        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, linger));
+        double seconds = linger / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        state.Lingering[banner.Row] = (banner, now + seconds);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, seconds));
         BannerRecipientChanged(player, banner);
     }
 

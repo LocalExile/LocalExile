@@ -47,6 +47,13 @@ public static partial class Game
         return true;
     }
 
+    internal static void CancelPetrifiedBloodReservation(Player player)
+    {
+        player.PetrifiedBlood.Suspend();
+        player.AuraStatsDirty = true;
+        CharacterSaves.SetPetrifiedBlood(CharacterName(player), false);
+    }
+
     // Saved intent restores the buff once its gem is socketed and enabled, outside town, after the auras so the
     // combined reservation is checked against the same maximum.
     public static void RestoreRememberedPetrifiedBlood(Player player)

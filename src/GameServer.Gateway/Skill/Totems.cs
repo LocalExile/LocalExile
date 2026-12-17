@@ -85,12 +85,15 @@ public sealed class TotemState
         public ushort GrantedId => grantedId;
         /// <summary>Its corpse meal; null unless it is a Devouring Totem.</summary>
         public Devour? Devour => devour;
+        public bool EncounterDecoy { get; init; }
         public double DecoyRadius { get; init; }
         public SpawnedMonster? MercenaryOwner { get; init; }
         public double? DecoyCastSeconds { get; init; }
         public int BodySize { get; init; }
         public double? TauntAt;
-        public double DecoyStunnedUntil;
+        public double StunnedUntil;
+        public int CastInterruption;
+        public MonsterPoisons? IncomingPoisons;
         public bool DecoyActionInterrupted;
         /// <summary>A Decoy Totem's chasers: the cell each was last sent to and where it stood then, and the cells an
         /// order never moved a chaser toward (walled in by other bodies), which no chaser is given again.</summary>

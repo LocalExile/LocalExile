@@ -138,22 +138,54 @@ public static partial class BreachGenesisTree
 
     /// <summary>A Foulborn copy of a dropped unique with <paramref name="count"/> of its originals replaced
     /// (<see cref="MutatedUniqueCatalog.Mutate"/>), or null when it has no Foulborn version.</summary>
-    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng) =>
-        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng) : null;
+    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng, bool mirage = false) =>
+        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng, mirage) : null;
+
+    /// <summary>The Afarud and Restored Maraketh uniques whose Foulborn versions (the <c>MutatedUniqueUnique…</c> rows
+    /// 39564–39586) come only from Breach encounters in a Mirage (poewiki: Foulborn unique item, "List of Mirage Foulborn
+    /// unique modifiers": "only obtainable from Breach encounters in a Mirage, not from the Genesis Tree").</summary>
+    static readonly HashSet<string> MirageFoulbornNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Khatal's Weeping", "Khatal's Geyser", "The Desecrated Chalice", "The Sacred Chalice",
+        "Saresh's Darkness", "Solerai's Radiance", "The Bane of Hope", "The Flame of Hope",
+    };
 
     /// <summary><paramref name="count"/> of the unique's paired originals replaced by their Foulborn mods, marked Foulborn;
-    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item.</summary>
-    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng) =>
-        MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
+    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item, or when it is one of the
+    /// Mirage's Foulborn uniques outside a Mirage's Breach.</summary>
+    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng, bool mirage = false) =>
+        (mirage || !MirageFoulbornNames.Contains(uniqueName))
+        && MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
             ? MarkFoulbornItem is { } mark ? mark(mutated) : mutated
             : null;
 
     /// <summary>A Foulborn Breach unique: one of the Breach uniques that has a Foulborn version, by its drop weight (any
     /// weight when none has one), with one original replaced; null when none can be made.</summary>
-    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng)
+    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(BreachSpecialUniqueNames, player, level, rng, mirage: false);
+
+    /// <summary>One of the Mirage's Foulborn Afarud and Restored Maraketh uniques, by drop weight; null when none can be
+    /// made.</summary>
+    internal static Item? MirageFoulbornUnique(Player player, int level, Random rng) =>
+        FoulbornUniqueOf(MirageFoulbornNames, player, level, rng, mirage: true);
+
+    /// <summary>The chance a completed Breach in a Mirage drops a Foulborn Afarud or Restored Maraketh unique (poewiki:
+    /// they "can drop after completing Breach encounters"; the chance is not published: our estimate).</summary>
+    static readonly LootConstant MirageFoulbornChance = new("breach.mirage_foulborn_chance", 0.25);
+
+    /// <summary>A Mirage's Breach completion reward: by <see cref="MirageFoulbornChance"/>, one Foulborn Afarud or
+    /// Restored Maraketh unique on the ground at <paramref name="at"/> for <paramref name="member"/>.</summary>
+    internal static async Task DropMirageFoulborn(Player member, BreachAtlas atlas, (int X, int Y) at, int level, Random rng, string log)
+    {
+        if (!atlas.FaridunSpecialModifiers || rng.NextDouble() >= MirageFoulbornChance.Value) return;
+        if (MirageFoulbornUnique(member, level, rng) is { } unique)
+            await BreachTables.DropGroundItem(member, at, unique, log);
+    }
+
+    static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
-        var pool = BreachSpecialUniqueNames
+        var pool = names
             .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
         if (pool.Count == 0) return null;
@@ -166,7 +198,7 @@ public static partial class BreachGenesisTree
             pick -= Math.Max(0, weight);
         }
         return uniques.Create(chosen, rng) is { } item
-            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng)
+            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng, mirage)
             : null;
     }
 
@@ -544,24 +576,45 @@ public static partial class BreachGenesisTree
         return true;
     }
 
+    const uint BreachAffinity = 1u << 16;
+
+    internal static async Task SyncAffinityTabsAsync(Player player)
+    {
+        var stash = PersonalStashOf(player);
+        foreach (var tab in stash.Records(null).Where(t => !t.Hidden && (t.Affinities & BreachAffinity) != 0))
+        {
+            if (!MarkTabSent(player, stash, tab.Index)) continue;
+            var (slot, items) = stash.Inventory(tab.Index);
+            await PlayerOf(player).Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items),
+                $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
+        }
+        await PlayerOf(player).Send(InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash))),
+            "0x0136 Genesis Tree stash tab affinities");
+    }
+
     /// <summary>Validates, pays Hiveblood, consumes the Wombgift in <paramref name="inventoryId"/>, evaluates all
     /// Genesis Tree stats, and spawns the grown reward item(s) at the Genesis Tree.</summary>
     public static async Task<(string? Error, IReadOnlyList<Item> Rewards)> FertiliseFromInventoryAsync(
         Player player, uint inventoryId, uint itemId, Random? rng = null)
     {
         rng ??= Random.Shared;
-        if (PlayerInventories.Row(inventoryId) is not byte row)
-            return ($"unknown inventory {inventoryId}", []);
-        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory or BreachLocker.LockerRow))
-            return ($"inventory row {row} cannot feed the Genesis Tree", []);
-
+        byte row = PlayerInventories.Row(inventoryId) ?? byte.MaxValue;
+        var stash = row == byte.MaxValue ? PersonalStashOf(player) : null;
+        int? stashTab = stash?.TabOf(inventoryId);
+        IReadOnlyList<InventoryItem> source;
         var items = ItemsOf(player);
         bool fromSharedLocker = row == BreachLocker.LockerRow;
-        var invItem = fromSharedLocker
-            ? BreachLocker.Items(player).FirstOrDefault(i => i.Id == itemId)
-            : items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        if (stashTab is int tab && stash is not null && (stash.AffinitiesOfTab(tab) & BreachAffinity) != 0)
+            source = stash.Inventory(tab).Items;
+        else if (fromSharedLocker)
+            source = BreachLocker.Items(player);
+        else if (row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)
+            source = items.Items(row);
+        else
+            return ($"inventory {inventoryId} cannot feed the Genesis Tree", []);
+        var invItem = source.FirstOrDefault(i => i.Id == itemId);
         if (invItem is null)
-            return ($"Wombgift {itemId} not found in row {row}", []);
+            return ($"Wombgift {itemId} not found in inventory {inventoryId}", []);
         if (FindFruit(invItem.Item.TypeHash) is not { } fruit)
             return ("item is not a Wombgift", []);
 
@@ -574,33 +627,50 @@ public static partial class BreachGenesisTree
         if (BreachHiveblood.Balance(player) < cost)
             return ($"insufficient Hiveblood (need {cost}, have {BreachHiveblood.Balance(player)})", []);
 
-        // Remove the Wombgift atomically before deducting Hiveblood.
-        InventoryItem? removed = fromSharedLocker
-            ? BreachLocker.TryConsumeSharedWombgift(player, itemId)
-            : null;
-        if (!fromSharedLocker)
-            Saves.Atomically(() => removed = items.Remove(row, itemId));
-        if (removed is null)
-            return ("Wombgift moved before fertilising", []);
-
-        if (!await BreachHiveblood.TrySpendAsync(player, cost, countTowardTreeQuests: true, reason: $"fertilise {fruit.BaseItemId}"))
+        string spendReason = $"fertilise {fruit.BaseItemId}";
+        if (stash is not null && stashTab is int affinityTab)
         {
-            // Roll back item removal if concurrent Hiveblood spend failed.
-            if (fromSharedLocker) await BreachLocker.RestoreSharedWombgiftAsync(player, removed);
-            else Saves.Atomically(() => items.Put(row, removed));
-            return ("insufficient Hiveblood", []);
-        }
-
-        if (fromSharedLocker)
-        {
-            await BreachLocker.BroadcastLockerChangeAsync(player, [itemId], [],
+            int lifetimeSpent = 0;
+            var taken = Saves.Atomically(() => stash.TakeMatching(affinityTab, itemId, (_, current) =>
+                current == invItem && (stash.AffinitiesOfTab(affinityTab) & BreachAffinity) != 0
+                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent)));
+            if (taken is null)
+                return ("Wombgift moved, stash affinity changed, or insufficient Hiveblood", []);
+            await BreachHiveblood.SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests: true, spendReason);
+            await PlayerOf(player).Send(
+                InstanceItems.InventoryChange(inventoryId, stash.NextRevision(affinityTab), [itemId], []),
                 $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
         }
         else
         {
-            await PlayerOf(player).Send(
-                InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
-                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+            // Remove the Wombgift atomically before deducting Hiveblood.
+            InventoryItem? removed = fromSharedLocker
+                ? BreachLocker.TryConsumeSharedWombgift(player, itemId)
+                : null;
+            if (!fromSharedLocker)
+                Saves.Atomically(() => removed = items.Remove(row, itemId));
+            if (removed is null)
+                return ("Wombgift moved before fertilising", []);
+
+            if (!await BreachHiveblood.TrySpendAsync(player, cost, countTowardTreeQuests: true, reason: spendReason))
+            {
+                // Roll back item removal if concurrent Hiveblood spend failed.
+                if (fromSharedLocker) await BreachLocker.RestoreSharedWombgiftAsync(player, removed);
+                else Saves.Atomically(() => items.Put(row, removed));
+                return ("insufficient Hiveblood", []);
+            }
+
+            if (fromSharedLocker)
+            {
+                await BreachLocker.BroadcastLockerChangeAsync(player, [itemId], [],
+                    $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+            }
+            else
+            {
+                await PlayerOf(player).Send(
+                    InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
+                    $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+            }
         }
 
         var stats = CollectSubTreeStats(state, fruit.SubTree);
@@ -938,6 +1008,8 @@ public static partial class BreachGenesisTree
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         int count = RollItemCount(StatVal(stats, Stat.BrequelEquipmentFruitAdditionalItemPct), rng);
+        // shortcut: 3.29 confirms an inherent chance; use 10% until the rate is measured.
+        if (rng.Next(100) < 10) count++;
         int addIlvlPct = StatVal(stats, Stat.BrequelEquipmentFruitAdditionalItemLevelPct);
         int modTierRating = StatVal(stats, Stat.BrequelEquipmentFruitModTierRatingPlus);
         int divineRolls = StatVal(stats, Stat.BrequelEquipmentFruitXDivineRolls);
@@ -952,7 +1024,8 @@ public static partial class BreachGenesisTree
 
         for (int i = 0; i < count; i++)
         {
-            int ilvl = baseIlvl;
+            // shortcut: use a two-level spread around map-tier wombs until the native distribution is measured.
+            int ilvl = baseIlvl >= 68 ? baseIlvl + rng.Next(-2, 3) : baseIlvl;
             int remIlvl = addIlvlPct;
             while (remIlvl > 0)
             {
@@ -1008,7 +1081,7 @@ public static partial class BreachGenesisTree
                 map[t] = map.TryGetValue(t, out double cur) ? cur * mult : mult;
         }
         Add(Stat.BrequelEquipmentFruitPhysicalModifierChancePlusPct, "physical", "physical_damage");
-        Add(Stat.BrequelEquipmentFruitFireModifierChancePlusPct, "fire", "fire_damage", "elemental");
+        Add(Stat.BrequelEquipmentFruitFireModifierChancePlusPct, "fire");
         Add(Stat.BrequelEquipmentFruitColdModifierChancePlusPct, "cold", "cold_damage", "elemental");
         Add(Stat.BrequelEquipmentFruitLightningModifierChancePlusPct, "lightning", "lightning_damage", "elemental");
         Add(Stat.BrequelEquipmentFruitChaosModifierChancePlusPct, "chaos", "chaos_damage");
@@ -1028,7 +1101,6 @@ public static partial class BreachGenesisTree
         ItemCatalog catalog, int ilvl, IReadOnlyDictionary<uint, int> stats, bool jewelEnabled, Random rng)
     {
         double armourPct = StatVal(stats, Stat.BrequelEquipmentFruitArmourChancePlusPct);
-        double weaponPct = StatVal(stats, Stat.BrequelEquipmentFruitWeaponChancePlusPct);
         double jewelleryPct = StatVal(stats, Stat.BrequelEquipmentFruitJewelleryChancePlusPct);
         double dexFinal = StatVal(stats, Stat.BrequelEquipmentFruitDexterityRequirementChancePlusPctFinal);
         double strFinal = StatVal(stats, Stat.BrequelEquipmentFruitStrengthRequirementChancePlusPctFinal);
@@ -1039,8 +1111,8 @@ public static partial class BreachGenesisTree
 
         foreach (var t in catalog.All)
         {
-            if (!ItemDrops.Droppable(t) || !ItemDrops.EquipmentClasses.Contains(t.Class)) continue;
-            if (t.DropLevel > ilvl) continue;
+            if (!ItemDrops.Droppable(t) || t.DropLevel > ilvl
+                || !ItemDrops.EquipmentClasses.Contains(t.Class) || !(IsArmourClass(t.Class) || IsJewelleryClass(t.Class))) continue;
             if (t.Class == "Jewel" && !jewelEnabled) continue;
 
             double w = 1.0;
@@ -1049,19 +1121,12 @@ public static partial class BreachGenesisTree
 
             // Broad category multiplier.
             if (IsArmourClass(t.Class)) w *= Math.Max(0.05, (100 + armourPct) / 100.0);
-            else if (IsWeaponClass(t.Class)) w *= Math.Max(0.05, (100 + weaponPct) / 100.0);
             else if (IsJewelleryClass(t.Class)) w *= Math.Max(0.05, (100 + jewelleryPct) / 100.0);
 
             // Specific slot multiplier.
             double slotPct = t.Class switch
             {
-                "One Hand Sword" or "Thrusting One Hand Sword" or "One Hand Axe" or "One Hand Mace" or "Sceptre" or "Dagger" or "Rune Dagger" or "Claw" =>
-                    StatVal(stats, Stat.BrequelEquipmentFruit1hWeaponChancePlusPct),
-                "Two Hand Sword" or "Two Hand Axe" or "Two Hand Mace" or "Staff" or "Warstaff" =>
-                    StatVal(stats, Stat.BrequelEquipmentFruit2hWeaponChancePlusPct),
-                "Bow" or "Wand" => StatVal(stats, Stat.BrequelEquipmentFruitRangedWeaponChancePlusPct),
                 "Shield" => StatVal(stats, Stat.BrequelEquipmentFruitShieldChancePlusPct),
-                "Quiver" => StatVal(stats, Stat.BrequelEquipmentFruitQuiverChancePlusPct),
                 "Helmet" => StatVal(stats, Stat.BrequelEquipmentFruitHelmetChancePlusPct),
                 "Body Armour" => StatVal(stats, Stat.BrequelEquipmentFruitBodyArmourChancePlusPct),
                 "Boots" => StatVal(stats, Stat.BrequelEquipmentFruitBootsChancePlusPct),
@@ -1110,12 +1175,29 @@ public static partial class BreachGenesisTree
             : rng.Next(12) switch { < 7 => 4, < 10 => 5, _ => 6 };
         targetCount = Math.Min(targetCount, maxPrefix + maxSuffix);
 
-        // Compute highest level per mod family to apply modTierRating cleanly.
-        var familyMaxLevel = new Dictionary<int, int>();
-        foreach (var (m, _) in pool)
-            foreach (int f in m.Families)
-                if (!familyMaxLevel.TryGetValue(f, out int cur) || m.Level > cur)
-                    familyMaxLevel[f] = m.Level;
+        double TagWeight(ModCatalog.Mod mod, int weight)
+        {
+            double result = weight;
+            foreach (string tag in mod.Tags)
+                result *= tagWeights.GetValueOrDefault(tag, 1);
+            return result;
+        }
+
+        var weighted = pool.Where(p => p.Weight > 0)
+            .Select(p => (p.Mod, Weight: TagWeight(p.Mod, p.Weight))).Where(p => p.Weight > 0).ToList();
+        if (modTierRating > 0)
+        {
+            weighted = weighted.GroupBy(p => (p.Mod.GenerationType, p.Mod.ModType, p.Mod.Families.FirstOrDefault()))
+                .SelectMany(family =>
+                {
+                    var levels = family.Select(p => p.Mod.Level).Distinct().Order().ToArray();
+                    // shortcut: use one tier per 20 rating until the native cutoffs are measured.
+                    int minLevel = levels[Math.Min(modTierRating / 20, levels.Length - 1)];
+                    var kept = family.Where(p => p.Mod.Level >= minLevel).ToArray();
+                    double scale = family.Sum(p => p.Weight) / kept.Sum(p => p.Weight);
+                    return kept.Select(p => (p.Mod, Weight: p.Weight * scale));
+                }).ToList();
+        }
 
         var chosen = new List<ModCatalog.Mod>(targetCount);
         bool Fits(ModCatalog.Mod mod) =>
@@ -1123,38 +1205,10 @@ public static partial class BreachGenesisTree
             && mod.CanGenerateWith(baseType.Tags, chosen)
             && !chosen.Any(c => c.Hash == mod.Hash || c.Families.Intersect(mod.Families).Any());
 
-        // Tier rating shifts weight multiplicatively toward higher-level tiers within each mod family.
-        double tierExponent = modTierRating > 0 ? 1.0 + modTierRating / 25.0 : 0.0;
-
         while (chosen.Count < targetCount)
         {
-            var allowed = new List<(ModCatalog.Mod Mod, double Weight)>();
-            double totalWeight = 0;
-            foreach (var (m, baseWeight) in pool)
-            {
-                if (!Fits(m) || baseWeight <= 0) continue;
-                double w = baseWeight;
-
-                // Apply Devoted/Forsaken modifier tag weights.
-                if (tagWeights.Count > 0)
-                {
-                    foreach (string tag in m.Tags)
-                        if (tagWeights.TryGetValue(tag, out double mult))
-                            w *= mult;
-                }
-
-                // Apply Modifier Tier Rating: higher-level tiers in a family become dramatically likelier.
-                if (tierExponent > 0 && m.Families.Count > 0)
-                {
-                    int fMax = m.Families.Max(f => familyMaxLevel.GetValueOrDefault(f, m.Level));
-                    double ratio = fMax > 0 ? Math.Clamp((double)Math.Max(1, m.Level) / fMax, 0.05, 1.0) : 1.0;
-                    w *= Math.Pow(ratio, tierExponent);
-                }
-
-                if (w <= 0) continue;
-                allowed.Add((m, w));
-                totalWeight += w;
-            }
+            var allowed = weighted.Where(p => Fits(p.Mod)).ToList();
+            double totalWeight = allowed.Sum(p => p.Weight);
             if (allowed.Count == 0 || totalWeight <= 0) break;
 
             double pick = rng.NextDouble() * totalWeight;
@@ -1242,7 +1296,10 @@ public static partial class BreachGenesisTree
             count += 10;
 
         int luckyRolls = Math.Clamp(StatVal(stats, Stat.BrequelCurrencyFruitXLuckyRolls), 0, 5);
-        bool canMutated = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateMutatedCurrency) > 0;
+        var foulborn = ilvl >= 68 && StatVal(stats, Stat.BrequelCurrencyFruitCanCreateMutatedCurrency) > 0
+            ? FoulbornCurrencyIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>()
+                .Where(type => type.Supported && type.DropLevel <= ilvl).ToArray()
+            : [];
         int mutatedPct = StatVal(stats, Stat.BrequelCurrencyFruitMutatedCurrencyChancePlusPct);
         bool canGraft = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateGraftCurrency) > 0;
         int graftPct = StatVal(stats, Stat.BrequelCurrencyFruitGraftCurrencyChancePlusPct);
@@ -1250,29 +1307,26 @@ public static partial class BreachGenesisTree
         int goldPct = StatVal(stats, Stat.BrequelCurrencyFruitGoldChancePct);
         bool toShards = StatVal(stats, Stat.BrequelCurrencyFruitBasicCurrencyConvertedToShards) > 0;
 
-        // Encrusted Fruit: chance to award a pile of Gold alongside currency.
-        if (goldPct > 0 && rng.Next(100) < goldPct)
-        {
-            long gold = rng.Next(250, 750) * Math.Max(1, ilvl / 10);
-            await WorldOf(player).AddGoldAsync(gold, "Genesis Tree Lavish Wombgift (Encrusted Fruit)");
-        }
-
-        // Build currency drop-weight map for lucky comparison.
+        // Identify common currency eligible for the separate shard conversion.
         var weightById = ItemDrops.Currency.ToDictionary(c => c.Id, c => c.Weight, StringComparer.OrdinalIgnoreCase);
         var rawDrops = new List<ItemDrops.Drop>(count);
 
         for (int i = 0; i < count; i++)
         {
-            // Chance to roll Foulborn currency (Flawed Seeds / Mutation Cultivation).
-            if (canMutated && rng.NextDouble() < Math.Clamp(0.08 * (100 + mutatedPct) / 100.0, 0.01, 0.65))
+            if (goldPct > 0 && rng.Next(100) < goldPct)
             {
-                string fid = FoulbornCurrencyIds[rng.Next(FoulbornCurrencyIds.Length)];
-                if (catalog.ById(fid) is { Supported: true } ft)
-                {
-                    ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
-                    rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
-                    continue;
-                }
+                long gold = rng.Next(250, 750) * Math.Max(1, ilvl / 10);
+                await WorldOf(player).AddGoldAsync(gold, "Genesis Tree Lavish Wombgift (Encrusted Fruit)");
+                continue;
+            }
+
+            // Chance to roll Foulborn currency (Flawed Seeds / Mutation Cultivation).
+            if (foulborn.Length > 0 && rng.NextDouble() < Math.Clamp(0.08 * (100 + mutatedPct) / 100.0, 0.01, 0.65))
+            {
+                var ft = foulborn[rng.Next(foulborn.Length)];
+                ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
+                rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
+                continue;
             }
 
             // Chance to roll Breach / Graft currency (Grasping Flesh).
@@ -1293,10 +1347,12 @@ public static partial class BreachGenesisTree
             double bestWeight = double.MaxValue;
             for (int r = 0; r <= luckyRolls; r++)
             {
-                var candidate = drops.CurrencyDrop(ilvl, rng);
-                if (candidate is null) continue;
-                double w = weightById.GetValueOrDefault(candidate.Type.Id, 50.0);
-                if (best is null || w < bestWeight) { best = candidate; bestWeight = w; }
+                if (drops.CurrencyDropWithWeight(ilvl, rng) is not { } candidate) continue;
+                if (best is null || candidate.Weight < bestWeight)
+                {
+                    best = candidate.Drop;
+                    bestWeight = candidate.Weight;
+                }
             }
             if (best is null) continue;
 
@@ -1365,9 +1421,9 @@ public static partial class BreachGenesisTree
             item = item with { ItemLevel = (byte)Math.Clamp(ilvl, 1, 86), Identified = true };
 
             // Lucky sockets/links & random quality.
-            if (baseType is not null)
+            if (baseType is not null && (IsWeaponClass(baseType.Class) || IsArmourClass(baseType.Class)))
             {
-                if (luckySocketRolls > 0 && (IsWeaponClass(baseType.Class) || IsArmourClass(baseType.Class)))
+                if (luckySocketRolls > 0)
                 {
                     var (sockets, links) = RollLuckySockets(catalog, baseType, ilvl, luckySocketRolls, rng);
                     if (sockets.Count > 0) item = item with { Sockets = sockets, Links = links };

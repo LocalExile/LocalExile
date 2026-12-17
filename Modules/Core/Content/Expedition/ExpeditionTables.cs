@@ -571,7 +571,6 @@ public static class ExpeditionTables
         public ItemCatalog.BaseType? DeliriumSplinter { get; }
         public ItemCatalog.BaseType? RitualSplinter { get; }
         public ItemCatalog.BaseType[] Essences { get; }
-        public ItemCatalog.BaseType[] Fossils { get; }
         public ItemCatalog.BaseType[] BlightOils { get; }
         public ItemCatalog.BaseType[] BreachSplinters { get; }
         public ItemCatalog.BaseType[] AtziriFragments { get; }
@@ -626,7 +625,6 @@ public static class ExpeditionTables
             RitualSplinter = catalog.Find("Metadata/Items/Currency/CurrencyRitualSplinter") is { Supported: true } rs ? rs : null;
 
             var essences = new List<ItemCatalog.BaseType>();
-            var fossils = new List<ItemCatalog.BaseType>();
             var oils = new List<ItemCatalog.BaseType>();
             var breach = new List<ItemCatalog.BaseType>();
             var atziri = new List<ItemCatalog.BaseType>();
@@ -645,7 +643,6 @@ public static class ExpeditionTables
                 if (!t.Supported) continue;
                 if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
                     && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)) essences.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)) fossils.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal)) oils.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal)
                     && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
@@ -668,7 +665,6 @@ public static class ExpeditionTables
             }
 
             Essences = [.. essences];
-            Fossils = [.. fossils];
             BlightOils = [.. oils];
             BreachSplinters = [.. breach];
             AtziriFragments = [.. atziri];
@@ -932,7 +928,7 @@ public static class ExpeditionTables
 
     static List<TypedChestDef> BuildTypedChests(Dictionary<string, string> markers)
     {
-        // Pairs ExpeditionMarkersCommon rows 2..21 (excluding retired LegionChest for 3.29 parity) with Chests rows.
+        // Pairs ExpeditionMarkersCommon rows 2..21 (excluding retired LegionChest and FossilChest for 3.29 parity) with Chests rows.
         (string MarkerId, string Chest, string? HardModeChest, int Weight)[] defs =
         [
             ("CurrencyChest", "Metadata/Chests/LeaguesExpedition/Currency", "Metadata/Chests/LeaguesExpedition/HardModeCurrency", 18),
@@ -943,7 +939,6 @@ public static class ExpeditionTables
             ("MapChest", "Metadata/Chests/LeaguesExpedition/Maps", "Metadata/Chests/LeaguesExpedition/HardModeMaps", 10),
             ("FragmentChest", "Metadata/Chests/LeaguesExpedition/Fragments", null, 9),
             ("EssenceChest", "Metadata/Chests/LeaguesExpedition/Essence", null, 9),
-            ("FossilChest", "Metadata/Chests/LeaguesExpedition/Fossils", null, 8),
             ("BlightChest", "Metadata/Chests/LeaguesExpedition/Blight", null, 7),
             ("DeliriumChest", "Metadata/Chests/LeaguesExpedition/Delirium", null, 7),
             ("RitualChest", "Metadata/Chests/LeaguesExpedition/Ritual", null, 6),

@@ -41,7 +41,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** [status/world.md](../status/world.md) tracks the seed-1 traces and logged loads the generator matches.
   Missing height data includes animated hulls and the Lush Hideout waypoint. Both need resolved Z samples.
   The [extra room pool](../docs/re/011-level-generation.md#3b-extra-terrain-features-extraterrainfeaturescs)
-  tracks Vaal entrances across floors, including rooms injected into mission tiles.
+  tracks Vaal entrances across floors, including rooms injected into mission tiles. The area stats cancel
+  the entrance roll in campaign zones without a linked side area, including the Act 9 Belly of the Beast.
   `/tour <file>` with `live.ps1 -Walkmaps` records new (area, seed) loads; `levelgen tourlist` writes the lists.
 - **Start:** the supported areas get random seeds, and a 5-seed tour of them found 4 loads the port gets wrong
   (1_2_15 at `0x14211bc2d`, 1_2_14_2 at `0x1420386d8`, [re/011](../docs/re/011-level-generation.md) §8 Random seeds)

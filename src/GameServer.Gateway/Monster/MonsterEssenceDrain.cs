@@ -13,6 +13,7 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public TotemState.Totem? CastingTotem { get; init; }
         public uint SourceId { get; init; }
         public Action<double>? RecoverLife { get; init; }
         public bool FromProxy { get; init; }
@@ -23,7 +24,7 @@ public sealed class MonsterEssenceDrain
 
     // Each hit's instance counts from Start (when it landed) to Until.
     readonly List<(Cast Cast, double Start, double Until)> instances = [];
-    double last, carry;
+    double last, carry, expiryRate = 1;
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
     (Cast Cast, double Start, double Until)? diedWith;
 
@@ -42,11 +43,11 @@ public sealed class MonsterEssenceDrain
     }
 
     public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
-        ? active.Cast with { Seconds = active.Until - now } : null;
+        ? active.Cast with { Seconds = (active.Until - now) * expiryRate } : null;
 
     public void ApplySpread(double now, Cast cast)
     {
-        double until = now + cast.Seconds;
+        double until = now + cast.Seconds / expiryRate;
         if (!instances.Any(active => active.Start <= now && active.Until >= until
             && active.Cast == (cast with { Seconds = active.Cast.Seconds })))
             Apply(now, cast);
@@ -77,7 +78,20 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
-        instances.Add((cast, start, start + cast.Seconds));
+        instances.Add((cast, start, start + cast.Seconds / expiryRate));
+    }
+
+    public void SetExpiryRate(double now, double rate)
+    {
+        rate = Math.Max(.25, rate);
+        if (rate == expiryRate) return;
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var (cast, start, until) = instances[i];
+            double pivot = Math.Max(now, start);
+            if (until > pivot) instances[i] = (cast, start, pivot + (until - pivot) * expiryRate / rate);
+        }
+        expiryRate = rate;
     }
 
     /// <summary>The whole chaos damage dealt from the last advance to <paramref name="now"/> by the strongest instance at
@@ -100,7 +114,17 @@ public sealed class MonsterEssenceDrain
         Advance(now, factor, dealt, factorBetween, damageToKill, null);
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
-        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate)
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate) =>
+        Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, null);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor)
+        => Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, casterFactor, null);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
+        Func<Cast, double>? casterFactor, Action<Cast, double>? baseDamage)
     {
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
@@ -116,9 +140,10 @@ public sealed class MonsterEssenceDrain
                 if (i.Until > t) next = Math.Min(next, i.Until);
                 if (i.Start > t) next = Math.Min(next, i.Start);
             }
-            if (Strongest(t) is { } strongest)
+            if (Strongest(t, casterFactor: casterFactor) is { } strongest)
             {
-                double segment = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+                double dealtBasis = strongest.Cast.DamagePerSecond * (casterFactor?.Invoke(strongest.Cast) ?? 1) * (next - t);
+                double segment = dealtBasis * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
@@ -139,6 +164,8 @@ public sealed class MonsterEssenceDrain
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);
+                if (segment > 0 && strongest.Cast.LossPermyriad > 0)
+                    baseDamage?.Invoke(strongest.Cast, dealtBasis);
             }
             t = next;
         }
@@ -165,15 +192,21 @@ public sealed class MonsterEssenceDrain
         diedWith = null;
         instances.Clear();
         carry = 0;
-        return taken is { } t && t.Until > now ? t.Cast with { Seconds = t.Until - now } : null;
+        return taken is { } t && t.Until > now ? t.Cast with { Seconds = (t.Until - now) * expiryRate } : null;
     }
 
-    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false)
+    (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)
     {
         (Cast Cast, double Start, double Until)? best = null;
+        double bestDps = double.NegativeInfinity;
         foreach (var i in instances)
-            if (i.Start <= t && i.Until > t && (!spreadOnly || i.Cast.CanSpread)
-                && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
+        {
+            if (i.Start > t || i.Until <= t || spreadOnly && !i.Cast.CanSpread) continue;
+            double dps = i.Cast.DamagePerSecond * (casterFactor?.Invoke(i.Cast) ?? 1);
+            if (dps <= bestDps) continue;
+            best = i;
+            bestDps = dps;
+        }
         return best;
     }
 }

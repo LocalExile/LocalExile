@@ -214,11 +214,12 @@ public static class BossKits
         if (IsTravelSpin(variety, effect)) return true;
         if (variety.Row == 4557 && effect == 4256) return true;
         if (effect == ExileFrostWallEffect) return true;
+        if (effect == MonsterSkills.MonsterSmokeMineEffect) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
-        if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
+        if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
             || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
@@ -387,6 +388,7 @@ public static class BossKits
         foreach (bool trigger in new[] { false, true })
             foreach (int effect in candidates)
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
+                    && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
                     && (!IsUnsafeGenericTarget(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
@@ -579,7 +581,7 @@ public static class BossKits
                 kit.Add(new(effect, ScaleNewNativeAction(sand), cooldown) { MinRange = sandMinRange, CooldownGroup = sandGroup });
                 continue;
             }
-            bool isBarrage = BossMoves.IsBarrage(catalog, effect);
+            bool isBarrage = BossMoves.IsBarrage(catalog, effect, level);
             if (TowerPair.EmpowerSkill(variety, effect) || TowerProjectiles(variety, effect)
                 || TowerLevitation(variety, effect) || TowerWallHook(variety, effect) || variety.Row == TowerPair.Bazur && effect is 6710 or 6712
                 || StrandBladeFlurry(variety, effect) || CellsGhostBrutus(variety, effect) || JeineiCloneArrows.Handles(variety, effect))
@@ -1015,7 +1017,7 @@ public static class BossKits
                 attack = attack with { Use = use, Range = reach };
                 cooldown = MonsterSkills.UseNativeCooldown(effect) ? cooldown
                     : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
-                    : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
+                    : MonsterSkills.IsCyclone(effect) ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
                     : use.Shape == MonsterSkillShape.Corpse ? Math.Max(cooldown, 2) : Math.Max(cooldown, use.Seconds + 2);
@@ -1316,6 +1318,15 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == 1530 && catalog.MonsterProjectile(effect) is { } dragonFireball)
+            return attack with
+            {
+                Ranged = true,
+                Range = Math.Max(attack.Range, 45),
+                Projectile = dragonFireball,
+                ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, dragonFireball),
+            };
         if (effect == ExileLightningStrikeEffect)
             return attack with
             {
@@ -1672,7 +1683,8 @@ public static class BossKits
         }
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
-        var groundSpec = ActionGround(effectId, kind);
+        var groundSpec = ActionGround(effectId, kind) ?? (Get(Stat.IceNovaPlacesGroundIce) != 0
+            ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing) : null);
         if (variety.Row == 4557 && effect == 4256)
         {
             int radius = SkillArea.Radius(SkillArea.BaseRadius(catalog.EffectId(effect), Get), Get, spell: true);

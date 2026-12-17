@@ -420,7 +420,8 @@ public sealed partial class MercenaryModule
             {
                 Name = displayName,
                 Team = MercenaryWire.AlliedTeam,
-                IsMinion = true,
+                // Town/hideout waiting mercenaries must stay selectable for dialogue/loadout (client 0x140166320 and
+                // 0x1415e08f0 reject mouse targeting and hide interaction labels when Positioned+0x1e0 bit 15 is set).
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
                 HasDialogue = true,
@@ -960,7 +961,7 @@ public sealed partial class MercenaryModule
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
                     recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
-                    wearer = MercenaryEquipment.ReadWearer(reached.Monster, AreaTime(player));
+                    wearer = ReadCompanionWearer(player, reached, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -1024,7 +1025,17 @@ public sealed partial class MercenaryModule
                 {
                     bool emptyShield = computed.StartsWithEmptyShield && !activeComp.Computed.StartsWithEmptyShield;
                     activeComp.Computed = computed;
-                    if (activeComp.ActiveSelfBuffs.Any(b => b.Effect == CompanionOnslaughtKey))
+                    bool rebuiltOnslaught = false;
+                    for (int i = 0; i < activeComp.ActiveSelfBuffs.Count; i++)
+                        if (activeComp.ActiveSelfBuffs[i].Effect == CompanionOnslaughtKey)
+                        {
+                            activeComp.ActiveSelfBuffs[i] = activeComp.ActiveSelfBuffs[i] with
+                            {
+                                Stats = BuildCompanionOnslaughtBuffStats(computed.Mods.Effects),
+                            };
+                            rebuiltOnslaught = true;
+                        }
+                    if (rebuiltOnslaught)
                         RebuildCompanionBuffStatsLocked(activeComp);
                     activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;

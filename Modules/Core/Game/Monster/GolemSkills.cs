@@ -200,6 +200,12 @@ public static partial class Game
             : MinionChargeCount(golem, values, type, maximum);
     }
 
+    // The signature before spawnLevel was added, kept so mods compiled against it (spectremanager) still bind.
+    public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
+        IReadOnlyDictionary<uint, int> playerStats, double at,
+        GolemOwnerResistances? ownerResistances) =>
+        GolemModifiers(player, golem, playerStats, at, ownerResistances, spawnLevel: 0);
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
@@ -317,7 +323,8 @@ public static partial class Game
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
         {
-            var state = conditions.Read(player, golem, now);
+            var shieldConditions = GearConditions(NecromanticShieldStats(player, playerStats));
+            var state = conditions.Read(player, golem, now, shieldConditions);
             foreach (var effect in conditions.Effects)
             {
                 bool present = (state & effect.When) != 0;
@@ -369,6 +376,8 @@ public static partial class Game
         if (golem.LinkedModifiers is { } stolen)
             foreach (var (name, value) in stolen.Stats())
                 AddStat(name, value);
+        // The shield's attributes belong to the recipient before percentage increases and gear thresholds.
+        AddNecromanticShieldStats(player, golem, playerStats, values, now);
         int addedStrength = SharedMinionStrength(playerStats);
         var attributes = AttributeModifiers.From(key => values.GetValueOrDefault(key));
         int baseStrength = Math.Max(0, values.GetValueOrDefault(Stat.Strength));
@@ -376,6 +385,12 @@ public static partial class Game
             baseStrength + addedStrength,
             Math.Max(0, values.GetValueOrDefault(Stat.Dexterity)),
             Math.Max(0, values.GetValueOrDefault(Stat.Intelligence)));
+        if (finalStrength > finalIntelligence && HasAttributeEquipment(golem)
+            && GolemStat(golem.Gear, Stat.DexterityPlusPctIfStrengthHigherThanIntelligence) is int extraDex and not 0)
+        {
+            attributes = attributes with { DexterityPct = ActorScale.Saturate((long)attributes.DexterityPct + extraDex) };
+            finalDexterity = attributes.Apply(dexterity: Math.Max(0, values.GetValueOrDefault(Stat.Dexterity))).Dexterity;
+        }
         if (finalStrength != values.GetValueOrDefault(Stat.Strength)) values[Stat.Strength] = finalStrength;
         if (finalDexterity != values.GetValueOrDefault(Stat.Dexterity)) values[Stat.Dexterity] = finalDexterity;
         if (finalIntelligence != values.GetValueOrDefault(Stat.Intelligence)) values[Stat.Intelligence] = finalIntelligence;
@@ -386,6 +401,8 @@ public static partial class Game
                 && GuardianFortified(player, golem, now);
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
+            AttributeOffenceSources.ApplyCompanionThresholds(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence);
+            ApplyEldritchAttributeBonuses(values, golem.Gear, finalStrength, finalDexterity);
             // GolemPools (ES per 5 Str) and GolemDamage (Block per 50 Str) evaluate those two rules from final Strength.
             AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength, includeEnergyShieldAndBlock: false);
             // There is no body yet while building the first set of abilities.
@@ -430,7 +447,6 @@ public static partial class Game
         if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
             && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
             AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
-        AddNecromanticShieldStats(player, golem, playerStats, values, now);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
         AddStat(Stat.BaseEvasionRating, guardianDefences.Evasion);
@@ -454,7 +470,7 @@ public static partial class Game
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
         IEnumerable<UtilityFlasks.Source> utility = flaskSources;
-        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now, values);
+        bool hasOnslaught = MinionHasOnslaught(player, golem, playerStats, now, values);
         if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || hasOnslaught))
         {
             if (hasOnslaught)
@@ -823,6 +839,12 @@ public static partial class Game
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, DamageType element) =>
         GolemAbilities(player, variety, level, golem, playerStats, at: null, prismatic: element);
 
+    // The signature before randomAddedElement was added, kept so mods compiled against it (spectremanager) still bind.
+    public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
+        GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at,
+        GolemOwnerResistances? ownerResistances, DamageType prismatic) =>
+        GolemAbilities(player, variety, level, golem, playerStats, at, ownerResistances, prismatic, randomAddedElement: null);
+
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
@@ -1151,8 +1173,8 @@ public static partial class Game
                 foreach (var path in contactConversion.Trace(source))
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
-                    if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell && !secondary)
-                        || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
+                    if (DamageStats.HitProhibited(path.Type, DamageStat, spell, secondary)
+                        || GemSupportDamage.HitProhibited(path.Type, supportStats, spell, secondary)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (secondary ? 0 : spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
@@ -1707,7 +1729,7 @@ public static partial class Game
         }
         hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
-        hash.Add(MinionHasOnslaught(golem, playerStats, now));
+        hash.Add(MinionHasOnslaught(player, golem, playerStats, now));
         if (GolemStat(golem.Gear, Stat.MaximumAddedFireDamageIfBlockedRecently) != 0)
             hash.Add(MinionBlockRecent(golem.BlockedAt, now));
         hash.Add(now < golem.UnholyMightUntil);
@@ -1725,8 +1747,10 @@ public static partial class Game
         hash.Add(SkeletonShieldChaos(player, golem, playerStats));
         hash.Add(golem.SkeletonWeapon is { } weapon ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(weapon) : 0);
         hash.Add(NecromanticShield(player, playerStats));
-        if (GearConditions(NecromanticShieldStats(player, playerStats)) is { Effects.Length: > 0 } shared)
-            shared.AddToHash(ref hash, player, golem, now);
+        var shieldConditions = GearConditions(NecromanticShieldStats(player, playerStats));
+        var gearConditions = GearConditions(golem);
+        if (shieldConditions is { Effects.Length: > 0 })
+            shieldConditions.AddToHash(ref hash, player, golem, now, gearConditions);
         hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
@@ -1770,8 +1794,8 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
-        if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
-            conditions.AddToHash(ref hash, player, golem, now);
+        if (gearConditions is { Effects.Length: > 0 })
+            gearConditions.AddToHash(ref hash, player, golem, now, shieldConditions);
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;

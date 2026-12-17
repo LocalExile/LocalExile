@@ -36,6 +36,10 @@ public static class ChargeEffects
         (Stat.CriticalStrikeChancePlusPctPerPowerCharge, 50),
     ];
 
+    public static double NonDamagingAilmentEffect(Func<uint, int> get) =>
+        Math.Max(0, 1 + (long)get(Stat.NonDamagingAilmentEffectPlusPctFinalPerAfflictionCharge)
+            * get(Stat.CurrentAfflictionCharges) / 100d);
+
     /// <summary>One per-charge stat: × the charges of <paramref name="Type"/> held (null: all three types together), it
     /// adds to each of <paramref name="Targets"/>. <paramref name="Cap"/> limits the total ("up to 50%").
     /// <paramref name="Special"/>: a stat per the type's special charge (Brutal, Affliction, Absorption), which counts

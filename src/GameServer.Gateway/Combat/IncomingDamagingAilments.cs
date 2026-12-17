@@ -13,7 +13,7 @@ public sealed class IncomingDamagingAilments
     // When a cleanse precedes settlement, retain the natural deadline for movement-based expiry.
     readonly record struct Bleed(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected,
         double? NaturalUntil = null);
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected, int? SourceCategory);
 
     readonly List<Bleed> bleeds = [];
     readonly List<Poison> poisons = [];
@@ -112,7 +112,7 @@ public sealed class IncomingDamagingAilments
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         bool hasOverrides = Quantities.HasOverrides;
         double rawSeconds = seconds;
-        double selfDur = SelfDuration(victim, bleed: true);
+        double selfDur = reflected ? 1 : SelfDuration(victim, bleed: true);
         seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
         if (hasOverrides)
             seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,
@@ -132,7 +132,12 @@ public sealed class IncomingDamagingAilments
 
     /// <summary>Adds one independently expiring poison stack.</summary>
     public bool ApplyPoison(double now, double perSecond, double seconds, uint? source = null, bool reflected = false,
-        Func<uint, int>? victim = null, double durationFactor = 1)
+        Func<uint, int>? victim = null, double durationFactor = 1) =>
+        ApplyPoison(now, perSecond, seconds, source, reflected, victim, durationFactor, null);
+
+    /// <summary>Adds one independently expiring poison stack, retaining the inflicting monster category when known.</summary>
+    public bool ApplyPoison(double now, double perSecond, double seconds, uint? source, bool reflected,
+        Func<uint, int>? victim, double durationFactor, int? sourceCategory)
     {
         if (now < poisonProtectedUntil || victim is not null && PreventsPoison(victim)) return false;
         if (!(perSecond > 0) || !(seconds > 0)) return false;
@@ -140,7 +145,7 @@ public sealed class IncomingDamagingAilments
             && PoisonStacks(now) >= poisonCap) return false;
         bool hasOverrides = Quantities.HasOverrides;
         double rawSeconds = seconds;
-        double selfDur = SelfDuration(victim, bleed: false);
+        double selfDur = reflected ? 1 : SelfDuration(victim, bleed: false);
         seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
         if (hasOverrides)
             seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,
@@ -151,7 +156,7 @@ public sealed class IncomingDamagingAilments
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / poisonExpiryRate]);
         if (PoisonStacks(now) == 0) PoisonSeries++;
-        poisons.Add(new(now, until, perSecond, source, reflected));
+        poisons.Add(new(now, until, perSecond, source, reflected, sourceCategory));
         latestPoisonStart = now;
         poisonRevision++;
         Changed?.Invoke();
@@ -331,7 +336,24 @@ public sealed class IncomingDamagingAilments
         Func<uint, double, double>? sourceFactor,
         Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
         Func<uint, double, int>? sourceIncreased,
-        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos)
+        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, physicalTakenFactor,
+            damageBleed, sourceFactor, sourceBoundaries, sourceIncreased, shiftedPhysical, shiftedChaos, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud,
+        Action<int, double>? observeBleed, double physicalTakenFactor,
+        Func<int, double, int>? damageBleed,
+        Func<uint, double, double>? sourceFactor,
+        Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
+        Func<uint, double, int>? sourceIncreased,
+        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos, Func<int?, double>? poisonSourceFactor)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -421,7 +443,8 @@ public sealed class IncomingDamagingAilments
                 foreach (var p in poisons)
                     if (!unaffectedPoison && Active(p.From, p.Until, start))
                     {
-                        double dps = p.DamagePerSecond * SourceFactor(p.Source, start);
+                        double dps = p.DamagePerSecond * SourceFactor(p.Source, start)
+                            * (poisonSourceFactor?.Invoke(p.SourceCategory) ?? 1);
                         int extra = Extra(p.Source, start);
                         if (shiftedChaos is null)
                             poisonFraction += dps * Increased(extra, chaosTaken) * seconds;

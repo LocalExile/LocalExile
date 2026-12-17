@@ -36,7 +36,7 @@ public static partial class Game
         public bool Done;
     }
 
-    readonly record struct TawhoaGrant(int Effect, int Level);
+    readonly record struct TawhoaGrant(int Effect, int Level, bool FromItem = false);
 
     sealed class TawhoaState
     {
@@ -81,7 +81,7 @@ public static partial class Game
 
         foreach (var worn in AllWornGrantedSkillsOf(player))
             if (worn.EffectId == SummonMirageChieftainEffect && !worn.Support && !IsInactive(player, worn.Host))
-                return new(worn.Effect, worn.Level);
+                return new(worn.Effect, worn.Level, FromItem: true);
         return null;
     }
 
@@ -108,7 +108,7 @@ public static partial class Game
     /// <summary>
     /// Combat hook (called in <c>Combat.cs</c> when the player executes a non-Vaal melee Slam or Strike attack):
     /// checks the passive or worn <c>SummonMirageChieftain</c> grant, nearby-enemy condition, trigger chance,
-    /// and 1.0 s cooldown (with player CDR), spending the cooldown and queuing a Mirage Chieftain repeat at
+    /// and 1.0 s cooldown (with player CDR), queuing Mirage Chieftains at active Triggerbots or at
     /// (<paramref name="from"/> -> <paramref name="to"/>). Returns true when triggered.
     /// </summary>
     public static bool TryTriggerTawhoasChosenLocked(Player player, ushort skillId, (int X, int Y) from,
@@ -147,17 +147,23 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
         {
             var cd = CooldownStateLocked(player, grant.Effect, plan, now);
-            if (!cd.TryUse(now, plan)) return false;
+            if (!cd.Ready) return false;
+            if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)) && !cd.TryUse(now, plan)) return false;
             player.SkillReadyAt[grant.Effect] = now + cd.RemainingSeconds;
         }
-        else
+        else if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)))
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
             player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
         }
 
-        state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        var origins = grant.FromItem && HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
+        if (origins.Count == 0)
+            state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        else
+            foreach (var origin in origins)
+                state.Pending.Enqueue((skillId, origin, to, targetId, grant));
         return true;
     }
 
@@ -329,14 +335,36 @@ public static partial class Game
 
             var admittedGem = SupportedSkill(player, skillId);
             if (admittedGem.Effect != gem.Effect) return;
+            SupportedGem? wildStrikeFollowup = null;
+            DamageType? wildStrikeElement = null;
+            if (IsWildStrike(gem.Effect))
+            {
+                wildStrikeElement = SelectWildStrikeElement(player, gem.Effect, playerStats, mirage: true);
+                if (wildStrikeElement is not { } element) return;
+                wildStrikeFollowup = WildStrikeDamageSource(admittedGem, element, followup: true);
+                admittedGem = WildStrikeDamageSource(admittedGem, element, followup: false);
+            }
             var skillStats = admittedGem.Stats;
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
+            if (IsSmite(gem.Effect))
+            {
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                    factor, factor, "mirage smite") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                ReleaseSmite(player, session, skillId, gem, origin, aim, chieftain.TargetId, criticalRoll, 0xffff,
+                    repeat: 0, ruthless: RuthlessUse.None, proxy: attack);
+                return;
+            }
 
-            bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
+            bool hasProjectiles = wildStrikeFollowup is not null
+                || UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
             uint meleeExcludedId = 0;
+            ProjectileStrikeContact? wildStrikeContact = null;
+            bool directContact = false;
+            bool frostBlades = IsFrostBlades(gem.Effect);
+            ProjectileStrikeContact? frostContact = null;
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -352,8 +380,8 @@ public static partial class Game
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon);
                 var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
-                bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
-                    || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
+                bool isArea = wildStrikeFollowup is null && (Supports.Of(gem.Effect)?.Types.Contains(7) == true
+                    || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true);
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2, 8);
@@ -479,7 +507,7 @@ public static partial class Game
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
-                                critical, now, playerIgnite: false) is { } ign)
+                                critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
@@ -488,13 +516,29 @@ public static partial class Game
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    directContact |= !m.Invulnerable && !splashMore.ContainsKey(id);
+                    if (!splashMore.ContainsKey(id) && !m.Invulnerable && IsFrostBladesOfKatabasis(gem.Effect))
+                        PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, skillStats, playerStats, targetAt);
+                    if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
+                        wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                    if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
+                        frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun));
                 }
             }
 
-            if (hasProjectiles && session.Active)
+            if (directContact && IsStaticStrike(gem.Effect) && !IsGatheringLightning(gem.Effect))
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin);
+                var attack = CaptureAreaAttack(player, skillId, admittedGem, AttackHand.Main, weapon, null,
+                    factor, factor, "static strike beam") with { ProxyActor = (chieftain.Id, origin), MirageProxy = true };
+                StartProxyStaticStrike(player, session, gem, attack, origin, () => true);
+            }
+
+            if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
+                && (wildStrikeFollowup is null || wildStrikeContact is not null))
+            {
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin,
+                    capturedSkill: wildStrikeFollowup);
                 var shot = (ProjectileOffense)use.Payload!;
                 ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
                     ? session.ActorKey(meleeExcludedId, exM) : null;
@@ -515,7 +559,14 @@ public static partial class Game
                     Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
-                session.ReleaseNow(use with { Payload = mirageShot });
+                var volley = use with { Payload = mirageShot };
+                if (frostContact is { } contact)
+                    volley = FrostBladesVolley(player, volley, skillStats, now, origin, aim, contact, more: 1);
+                if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
+                    && wildStrikeContact is { Excluded: { } wildPrimary } strike)
+                    ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
+                else
+                    session.ReleaseNow(volley);
             }
         }
 

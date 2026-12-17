@@ -182,12 +182,8 @@ public static class BreachHiveblood
         return added;
     }
 
-    /// <summary>Spends <paramref name="amount"/> Hiveblood. When <paramref name="countTowardTreeQuests"/> is true,
-    /// increments <see cref="LifetimeSpent"/> and unlocks any reached <c>BrequelFruitQuests</c> league flags
-    /// (<c>ChayulaTreeJuiced1..7</c>).</summary>
-    public static async Task<bool> TrySpendAsync(Player player, int amount, bool countTowardTreeQuests = true, string? reason = null)
+    internal static bool TryDebit(Player player, int amount, bool countTowardTreeQuests, out int lifetimeSpent)
     {
-        if (amount <= 0) return true;
         bool spent = Mutate(player, state =>
         {
             if (state.Balance < amount) return false;
@@ -196,17 +192,29 @@ public static class BreachHiveblood
                 state.LifetimeSpent = checked(state.LifetimeSpent + amount);
             return true;
         }, out var updated);
+        lifetimeSpent = updated.LifetimeSpent;
+        return spent;
+    }
 
-        if (!spent) return false;
+    /// <summary>Spends <paramref name="amount"/> Hiveblood. When <paramref name="countTowardTreeQuests"/> is true,
+    /// increments <see cref="LifetimeSpent"/> and unlocks any reached <c>BrequelFruitQuests</c> league flags
+    /// (<c>ChayulaTreeJuiced1..7</c>).</summary>
+    public static async Task<bool> TrySpendAsync(Player player, int amount, bool countTowardTreeQuests = true, string? reason = null)
+    {
+        if (amount <= 0) return true;
+        if (!TryDebit(player, amount, countTowardTreeQuests, out int lifetimeSpent)) return false;
+        await SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests, reason ?? $"spend -{amount}");
+        return true;
+    }
 
-        int cap = Capacity(player);
-        await SyncAsync(player, updated.Balance, cap, reason ?? $"spend -{amount}");
+    internal static async Task SyncSpendAsync(Player player, int lifetimeSpent, bool countTowardTreeQuests, string reason)
+    {
+        await SyncAsync(player, reason);
         if (countTowardTreeQuests)
         {
-            await SyncTreeFedAsync(player, updated.LifetimeSpent);
-            await SyncFruitQuestFlagsAsync(player, updated.LifetimeSpent);
+            await SyncTreeFedAsync(player, lifetimeSpent);
+            await SyncFruitQuestFlagsAsync(player, lifetimeSpent);
         }
-        return true;
     }
 
     /// <summary>S→C 0x02d4 (read <c>0x140911270</c>: one raw u32 BE): the Hiveblood fed into the Genesis Tree so far, which

@@ -375,9 +375,9 @@ public static class ExpeditionTujen
     }
 
     /// <summary>Generates Tujen's Black Scythe stock (13–16 slots normal, 4–6 Ruthless, matching <c>ExpeditionNPCs</c>
-    /// row 1): currencies, Stacked Decks, Essences, Fossils, Blight Oils, Catalysts, Scarabs, Vaal Fragments,
+    /// row 1): currencies, Stacked Decks, Essences, Blight Oils, Scarabs, Vaal Fragments,
     /// Delirium/Breach/Ritual Splinters, Gems, Maps, and standard Jewels (NO retired Incubators, Timeless Splinters,
-    /// or Abyss Jewels per PR #1949 3.29 parity).</summary>
+    /// or Abyss Jewels per PR #1949 3.29 parity). Fossils from the historical table are now Delve-only.</summary>
     internal static List<Item> RollStock(Player player, int level, bool hardMode, Random rng)
     {
         var catalog = ItemsFor(player);
@@ -436,13 +436,6 @@ public static class ExpeditionTujen
                 offer = Price(ItemCatalog.Create(ess) with { StackSize = (ushort)stack, ItemLevel = (byte)level },
                     tier, stack * rng.Next(14, 34));
             }
-            else if (roll < 42 && pools.Fossils.Length > 0)
-            {
-                var fos = pools.Fossils[rng.Next(pools.Fossils.Length)];
-                int stack = hardMode ? 1 : rng.Next(1, 3);
-                offer = Price(ItemCatalog.Create(fos) with { StackSize = (ushort)stack, ItemLevel = (byte)level },
-                    2, stack * rng.Next(16, 42));
-            }
             else if (roll < 52 && pools.BlightOils.Length > 0)
             {
                 var oil = pools.BlightOils[rng.Next(pools.BlightOils.Length)];
@@ -454,13 +447,6 @@ public static class ExpeditionTujen
                 int unitCost = rareOil ? rng.Next(55, 130) : rng.Next(14, 34);
                 offer = Price(ItemCatalog.Create(oil) with { StackSize = (ushort)stack, ItemLevel = (byte)level },
                     tier, stack * unitCost);
-            }
-            else if (roll < 62 && pools.Catalysts.Length > 0)
-            {
-                var cat = pools.Catalysts[rng.Next(pools.Catalysts.Length)];
-                int stack = hardMode ? rng.Next(1, 3) : rng.Next(2, 7);
-                offer = Price(ItemCatalog.Create(cat) with { StackSize = (ushort)stack, ItemLevel = (byte)level },
-                    1, stack * rng.Next(8, 18));
             }
             else if (roll < 72 && level >= 65 && drops.Scarab(rng, level, null, null, context) is { } scarab)
             {

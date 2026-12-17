@@ -26,7 +26,7 @@ public static class ShrineManager
         public ushort Instance;
         public int Token;
         /// <summary>When the buff ends, on the connection clock: the tick ends it, so no timer outlives the area.</summary>
-        public double EndsAt;
+        public double StartedAt, EndsAt;
     }
 
     sealed class SharedArea
@@ -63,9 +63,11 @@ public static class ShrineManager
 
     static readonly ConditionalWeakTable<InstanceState, SharedArea> Areas = new();
     static readonly ConditionalWeakTable<Player, AreaState> States = new();
-    public static bool HasBuff(Player player, ushort buffRow) =>
+    public static bool HasBuff(Player player, ushort buffRow) => HasBuffAt(player, buffRow, AreaTime(player));
+
+    internal static bool HasBuffAt(Player player, ushort buffRow, double at) =>
         !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && States.TryGetValue(player, out var state)
-        && state.Buffs.TryGetValue(buffRow, out var buff) && buff.EndsAt > AreaTime(player);
+        && state.Buffs.TryGetValue(buffRow, out var buff) && buff.StartedAt <= at && at < buff.EndsAt;
     static AreaState Of(Player player) => States.GetValue(player,
         c => new(c.Instance is { } instance ? Areas.GetOrCreateValue(instance) : new()));
     static string ClaimKey(ShrineInstance shrine) => shrine.Definition.Lesser ? $"Shrines/used-lesser/{shrine.ObjectId}"
@@ -402,7 +404,7 @@ public static class ShrineManager
         state.Buffs[definition.BuffRow] = new ActiveBuff
         {
             Shrine = shrine, Instance = instance, Token = token,
-            EndsAt = ctx.Now + shrine.Duration,
+            StartedAt = ctx.Now, EndsAt = ctx.Now + shrine.Duration,
         };
         Console.WriteLine($"[gateway] shrine {definition.Id} grants " +
             string.Join(", ", shrine.Stats.Select(s => $"0x{s.Key:x}={s.Value}")));

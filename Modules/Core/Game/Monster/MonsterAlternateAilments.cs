@@ -99,6 +99,7 @@ public static partial class Game
     static double AlternateEffectModifier(AlternateAilment a, Func<uint, int> attacker, Func<uint, int> target) =>
         Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0)
         * Math.Max(0, 1 + attacker(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100.0)
+        * ChargeEffects.NonDamagingAilmentEffect(attacker)
         * AlternateEffectOnSelf(a, target);
 
     static double AlternateEffectOnSelf(AlternateAilment a, Func<uint, int> target) =>
@@ -204,7 +205,7 @@ public static partial class Game
         Random random, bool attack, uint source = 0)
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
-        if (threshold <= 0) return added;
+        if (threshold <= 0 || attacker(Stat.NeverAnyAilment) != 0) return added;
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return added;
         bool secrets = critical && attacker(SecretsOfSuffering) != 0
@@ -263,7 +264,7 @@ public static partial class Game
         Func<uint, int> attacker, Func<uint, int> target, uint source = 0)
     {
         var a = AlternateAilmentOf(kind);
-        if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
+        if (attacker(Stat.NeverAnyAilment) != 0 || CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
         int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
         return store.Add((int)kind, now, AlternateSeconds(a, attacker, target), magnitude,
             kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);
@@ -405,14 +406,15 @@ public static partial class Game
 
     // An alternate ailment on the player: its immunity, then the avoidance roll, then its duration on self.
     static void AlternateOnPlayerLocked(Player player, AlternateAilment a, double magnitude, double now, Func<uint, int> get,
-        Random random, int critAvoid = 0, double durationFactor = 1, bool extraScorch = false, uint source = 0)
+        Random random, int critAvoid = 0, double durationFactor = 1, bool extraScorch = false, uint source = 0,
+        double? reflectedSeconds = null)
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(a.Avoid) + get(a.BaseAvoid)
                 + get(Stat.AvoidAllElementalStatusPct) + critAvoid), 100, random))
             return;
-        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
+        double seconds = reflectedSeconds ?? AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude, extraScorch, source) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }
@@ -442,7 +444,7 @@ public static partial class Game
             double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
             if (Quantities.HasOverrides)
                 mag = Math.Clamp(Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]), 0, a.Cap);
-            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random);
+            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random, reflectedSeconds: instance.Until - instance.From);
         }
     }
 

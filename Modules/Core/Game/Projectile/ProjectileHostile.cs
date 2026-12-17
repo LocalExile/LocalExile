@@ -952,6 +952,7 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
+        if (!shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -1090,6 +1091,7 @@ public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileS
     public Action<ProjectileEntity>? OnSpawn { get; init; }
     public Action<ProjectileEntity>? OnReturn { get; init; }
     public Action<ProjectileEvent>? OnEnd { get; init; }
+    public Game.EnsnareSpec? Ensnare { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>No release, visual or end lines in the log: the shot's own rule logs what matters (its hits).</summary>

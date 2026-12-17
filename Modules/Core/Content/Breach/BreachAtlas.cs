@@ -51,6 +51,9 @@ public sealed record BreachAtlas
     public int MonsterUniqueItemDropChancePct { get; init; }
     public int BrequelMonsterRarityPct { get; init; }
     public bool FaridunEmpoweredMonsters { get; init; }
+    /// <summary>A Mirage's Breaches (map_breach_faridun_special_modifiers_enabled): their completion can drop the Foulborn
+    /// Afarud and Restored Maraketh uniques.</summary>
+    public bool FaridunSpecialModifiers { get; init; }
 
     // Chests
     public int AdditionalChests { get; init; }
@@ -145,6 +148,7 @@ public sealed record BreachAtlas
             MonsterUniqueItemDropChancePct = S(Stat.MapBreachMonsterUniqueItemDropChancePlusPct),
             BrequelMonsterRarityPct = S(Stat.ItemFoundRarityPlusPctFromBrequelMonsters),
             FaridunEmpoweredMonsters = S(Stat.MapBreachFaridunEmpoweredMonsters) != 0,
+            FaridunSpecialModifiers = S(Stat.MapBreachFaridunSpecialModifiersEnabled) != 0,
 
             AdditionalChests = Math.Max(0, S(Stat.MapBreachesNumAdditionalChestsToSpawn)),
             AdditionalLargeChests = Math.Max(0, S(Stat.MapBreachesNumAdditionalLargeChestsToSpawn)),
@@ -252,6 +256,14 @@ public sealed record BreachAtlas
         return Math.Max(0.25, 1.0 + totalPct / 100.0);
     }
 
+    internal int RollWombgiftQuantity(int count, Random rng)
+    {
+        double quantity = count * Math.Max(0, 1 + WombgiftQuantityPct / 100d);
+        int whole = (int)quantity;
+        double fraction = quantity - whole;
+        return whole + (fraction > 0 && rng.NextDouble() < fraction ? 1 : 0);
+    }
+
     /// <summary>Rolls a Wombgift BaseItemType Id weighted by Atlas Wombgift-type chance stats and player fruit-find stats.</summary>
     public string RollWombgiftBaseId(Player player, Random rng)
     {
@@ -292,14 +304,16 @@ public sealed record BreachAtlas
         // (poedb's level-68 Vruun, 919,686, is 6,127 x 6.6 x 7.98 x 2.85 with nothing more); BreachBossLifeScalingPerLevel
         // (x11.44 at 83) is the Breachlords' in their domains, and on top it gave a T16 Vruun ~400 million life.
         int lifeScale = isBoss ? 0 : BreachTables.LifeScale(level);
-        int extraLife = lifeScale + MonstersLifePct + brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct + (enraged ? 35 : 0);
-        int extraDmg = MonstersDamagePct + brokenSpawners * (HiveMonstersToughnessPerBrokenSpawnerPct / 2) + (enraged ? 25 : 0);
+        int extraLife = lifeScale + MonstersLifePct + (enraged ? 35 : 0);
+        int extraDmg = MonstersDamagePct + (enraged ? 25 : 0);
+        int toughness = brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct;
         int extraSpeed = Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened + (enraged ? 20 : 0);
-        if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0) return null;
+        if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0 && toughness == 0) return null;
         var dict = new Dictionary<uint, int>();
         if (extraLife != 0) dict[MonsterModCatalog.EncounterLifeStat] = extraLife;
         if (extraDmg != 0) dict[Stat.DamagePlusPct] = extraDmg;
         if (extraSpeed != 0) dict[Stat.AttackAndCastSpeedPlusPct] = extraSpeed;
+        if (toughness != 0) dict[Stat.MonsterDifficultyTankinessPlusPct] = toughness;
         return new MonsterModSet([], [], new MonsterModEffects(dict));
     }
 }

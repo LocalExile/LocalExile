@@ -1250,18 +1250,22 @@ Tried first and wrong: the Mods component's flag bit 4 with a u8 after the flags
 Influenced and synthesised items are refused (§2f). Veiled modifiers are not modelled.
 See [the game rules](../re/fracturing-mirror-mechanics.md).
 
-### Mirror of Kalandra (2026-10-21, verified live; rules rechecked 2026-10-30)
+### Mirror of Kalandra (2026-10-21, verified live; rules rechecked 2026-12-17)
 
-`CurrencyDuplicate`, same 0x71 / 0x72 messages (`UseItemOn`). Non-unique equipment, flasks and maps of tiers 1–16
-are eligible. Flask/map admission extends the native equipment-class rule; map tiers come from `MapKeys` or `Maps`.
-The target must be neither corrupted nor mirrored, on a supported non-`Unmodifiable` base with `Mods`.
-The copy keeps the item's mods and values, fractured mods, quality, socket colours and links, rarity, identification
-and name. Its sockets are empty; socketed gems stay in the original. The **mirrored** copy goes onto the cursor
-(S→C 0xbf on the cursor inventory) for the player to place. A held item, a corrupted or mirrored target, a unique item, a
-different item class (including jewels and currency), a map outside tiers 1–16, an unmodifiable base or an item without mods is refused and
-nothing is spent. A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil is not
-modelled. The Mirror and the target can each be in a stash tab (`ItemMoves.Use`, the copy as its held item): 0xbf on the
-Mirror's tab or inventory, then on the cursor; the target's place gets none.
+`CurrencyDuplicate`, same 0x71 / 0x72 messages (`UseItemOn`). Identified non-unique equipment, jewels (regular, cluster
+and abyss), flasks, Expedition Logbooks and maps of tiers 1–16 are eligible. Flask, logbook, jewel and map admission
+extends the native equipment-class rule; map tiers come from `MapKeys` or `Maps`. The target must be identified,
+neither corrupted nor mirrored, on a supported non-`Unmodifiable` base with `Mods` (the 3.29.3c client validator
+`0x1421f3080` checks `Mods`, `!Mirrored`, `Identified` and `Rarity < Unique`; the use path refuses corrupted targets
+with `0x4b4`). The copy keeps the item's mods and values, fractured mods, quality, socket colours and links, rarity,
+identification and name. Its sockets are empty; socketed gems stay in the original. The **mirrored** copy goes onto the
+cursor (S→C 0xbf on the cursor inventory) for the player to place. A held item, a corrupted or mirrored target, a
+unique item, an unidentified item (`0x4bc` `ItemErrorTargetNotIdentified`), a class other than equipment, jewels,
+flasks, logbooks or maps, a map outside tiers 1–16, an unmodifiable base or an item without mods is refused and nothing
+is spent. A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil is not modelled. The
+Mirror and the target can each be in a stash tab (`ItemMoves.Use`, the copy as its held item): 0xbf on the Mirror's tab
+or inventory, then on the cursor; the target's place gets none. Live 2026-12-17: non-unique regular and abyss jewels
+copied; mirrored and corrupted jewels were refused without spending.
 
 `Item.Mirrored` (saved) is sent as the Mods component's u16 flags bit 1 (`+0x2df`, a plain bool with no data after
 it): the client's crafting check refuses an item with it (`0x141d6c62b`); the tooltip shows

@@ -349,6 +349,10 @@ public static class InstanceProtocol
         ushort flags, uint targetObjectId) =>
         [.. ActionStarted(objectId, posX, posY, targetX, targetY, skillId, sequence, flags, targetObjectId), .. ActionEnded(objectId)];
 
+    public static byte[] ActionStartedNow(uint objectId, int posX, int posY, int targetX, int targetY, ushort skillId, ushort sequence,
+        ushort flags, uint? targetObjectId = null) =>
+        [.. ActionStarted(objectId, posX, posY, targetX, targetY, skillId, sequence, flags, targetObjectId), .. ActionEnded(objectId)];
+
     public const ushort ActionTargetId = 0x1ad;
 
     /// <summary>
@@ -832,6 +836,7 @@ public static class InstanceProtocol
         public const ushort EnteredArea = 138;
         public const ushort FailedToApplyCurrency = 150;
         public const ushort PlayerSlain = 198;
+        public const ushort ReceivedRespecPoint1 = 216;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;

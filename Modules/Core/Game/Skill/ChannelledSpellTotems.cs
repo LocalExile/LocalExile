@@ -91,11 +91,11 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
             : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
-        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
+        var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
         var origin = totem.At;
@@ -113,7 +113,7 @@ public static partial class Game
             double rate = Math.Max(.25, monster.RecipientDebuffRate);
             if (state.Layers.Count == 0 && state.HinderUntil <= now)
                 ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct), now);
-            state.Add(new(cast, now + seconds / rate));
+            state.Add(new(cast, now + seconds / rate), monster);
             PresentBlight(player.Area, id, state);
         }
     }

@@ -192,6 +192,10 @@ public static partial class Game
                 && DropsFor(player).RollBase(type, level, rarity, rng, increasedRarity, rarityMultiplier * modded.Rarity) is { } rolled)
                 drops.Add(rolled);
             else Console.WriteLine($"[mods] a rolled drop \"{query}\" is no item type the server can create");
+        foreach (string slot in modded.BonusEquipmentSlots)
+            if (DropsFor(player).RollEquipmentSlot(slot, level, rarity, rng, MapRunOf(player) is not null,
+                increasedRarity, rarityMultiplier * modded.Rarity, null) is { } rolled)
+                drops.Add(rolled);
         return [.. modded.Changed(drops, rng)];
     }
 

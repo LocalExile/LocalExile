@@ -25,6 +25,7 @@ public static partial class MapStrongboxes
     public sealed record Box(uint Id, int Index, int X, int Y, string Type, int Phase = 0, int Cycle = 0)
     {
         public List<uint> Guards { get; init; } = [];
+        public List<uint>? WeylamGuards { get; init; }
         public List<AreaPopulation.Spawn> Pending { get; init; } = [];
         /// <summary>The daemons' later waves (StrongboxDaemons.cs), released into <see cref="Pending"/> when due.</summary>
         public List<Wave> Waves { get; init; } = [];
@@ -193,16 +194,25 @@ public static partial class MapStrongboxes
             (jumbled > 0 ? $", Jumbled Abundance +{jumbled}" : ""));
     }
 
-    /// <summary>A box type: an Operative's Strongbox by <c>map_strongboxes_chance_to_be_operatives_%</c> (its weight is 0,
-    /// so only this places one), else <see cref="StrongboxCatalog.Roll"/>.</summary>
+    /// <summary>A box type: an Operative's Strongbox by <c>map_strongboxes_chance_to_be_operatives_%</c>, an Opalescent
+    /// Strongbox by <c>map_strongboxes_chance_to_be_opalescent_%</c> (the weights of both are 0, so only these place one),
+    /// else <see cref="StrongboxCatalog.Roll"/>.</summary>
     static StrongboxCatalog.Definition? Pick(int level, bool hardMode, MapMods mods, Random random)
     {
         if (mods.Get(Stat.MapStrongboxesChanceToBeOperativesPct) is int operatives and > 0 && random.Next(100) < operatives
             && StrongboxCatalog.All.FirstOrDefault(t => t.Kind == StrongboxCatalog.Contents.Scarab
                 && t.Id.EndsWith("HardMode", StringComparison.Ordinal) == hardMode && level >= t.MinLevel && level <= t.MaxLevel) is { } operative)
             return operative;
+        if (mods.Get(Stat.MapStrongboxesChanceToBeOpalescentPct) is int opalescent and > 0 && random.Next(100) < opalescent
+            && StrongboxCatalog.Find(hardMode ? OpalescentHardMode : Opalescent) is { } jewels
+            && level >= jewels.MinLevel && level <= jewels.MaxLevel)
+            return jewels;
         return StrongboxCatalog.Roll(level, hardMode, mods, random);
     }
+
+    /// <summary>Chests 288 "Opalescent Strongbox" (Strongboxes row 30, weight 0) and its hard-mode row 2454.</summary>
+    const string Opalescent = "Metadata/Chests/StrongBoxes/StrongboxJewels";
+    const string OpalescentHardMode = "Metadata/Chests/StrongBoxes/StrongboxJewelsHardMode";
 
     // Both kept with their earlier signatures for compiled mods.
     public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count) =>
@@ -355,7 +365,7 @@ public static partial class MapStrongboxes
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, fixedType.Id)
                     {
                         Unique = fixedUnique.Id, Rarity = 3, Corrupted = corrupted, PackArea = req.PackArea,
-                        Mods = Kept(fixedUnique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                        Mods = Kept(StrongboxMods.RollUnique(modCatalog, fixedUnique.ModRows, mods, random)),
                     };
                 }
                 else if (req.TypeId is { } typeId && StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is { } fixedKind)
@@ -369,12 +379,12 @@ public static partial class MapStrongboxes
                 }
                 else if (req.Kind is null
                     && random.NextDouble() * 100 < UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0
-                    && StrongboxCatalog.RollUnique(level, random) is { } special)
+                    && StrongboxCatalog.RollUnique(level, random, player.Layout.Id) is { } special)
                 {
                     box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, special.Type.Id)
                     {
                         Unique = special.Unique.Id, Rarity = 3, Unidentified = true, Corrupted = corrupted, PackArea = req.PackArea,
-                        Mods = Kept(special.Unique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                        Mods = Kept(StrongboxMods.RollUnique(modCatalog, special.Unique.ModRows, mods, random)),
                     };
                 }
                 else
@@ -476,7 +486,9 @@ public static partial class MapStrongboxes
             return boxes;
         }
         var mods = AreaMods(player);
-        var random = new Random(unchecked((int)(player.Seed ^ 0x53544258)));
+        // A Mirage has its source's seed: the boxes stand where they stood, but their types, rarities and mods reroll
+        // (the wiki's Mirage page, Strongbox row).
+        var random = new Random(unchecked((int)(player.Seed ^ 0x53544258 ^ (IsRecreatedArea(player) ? 0x4D495241u : 0u))));
         bool hardMode = LeagueFor(player).HardMode;
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
         var catalog = ItemsFor(player).Mods;
@@ -485,12 +497,12 @@ public static partial class MapStrongboxes
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
             bool forced = boxes.Count == firstRandom && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
-            if ((forced || random.NextDouble() * 100 < unique) && StrongboxCatalog.RollUnique(level, random) is { } special)
+            if ((forced || random.NextDouble() * 100 < unique) && StrongboxCatalog.RollUnique(level, random, player.Layout.Id) is { } special)
             {
                 boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, special.Type.Id)
                 {
                     Unique = special.Unique.Id, Rarity = 3, Unidentified = true, Corrupted = corrupted,
-                    Mods = Kept(special.Unique.ModRows.Select(r => catalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                    Mods = Kept(StrongboxMods.RollUnique(catalog, special.Unique.ModRows, mods, random)),
                 });
                 continue;
             }
@@ -609,7 +621,7 @@ public static partial class MapStrongboxes
             {
                 Unique = special.Id,
                 Rarity = 3,
-                Mods = Kept(special.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, rng)).OfType<ItemMod>()),
+                Mods = Kept(StrongboxMods.RollUnique(modCatalog, special.ModRows, AreaMods(player), rng)),
             });
         }
         if (boxes.Count == firstAdded) return false;
@@ -998,8 +1010,8 @@ public static partial class MapStrongboxes
         if (StrongboxCatalog.IsFixedUniqueMapChest(box.Unique))
         {
             var vessel = box with { Phase = 2 };
-            var items = PlaceRewards(player, vessel).ToArray();
             area.Boxes![box.Index] = vessel;
+            var items = await PlaceRewards(player, vessel);
             Keep(player, area);
             RecordOpenedChest(player);
             await GameEvents.RunContainerOpened(player, box.Unique!);
@@ -1110,8 +1122,7 @@ public static partial class MapStrongboxes
         foreach (var line in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
             foreach (var (stat, id) in Warbands)
                 if (StrongboxMods.Value(line, stat) > 0) warband.AddRange(Warband(player, id, box, random));
-        // No mod summons anything the server spawns (the stream daemons: a Strange Barrel's spiders, Weylam's pirates,
-        // the Renegades' warband, which has no WarbandsPackMonsters row): the implicit three normal packs stand in.
+        // When neither the mods nor daemons provide guards, the implicit three normal packs stand in.
         if (groups.Sum(g => g.Packs + g.Monsters) == 0 && warband.Count == 0 && !summoned) groups = [(3, 0, MonsterRarity.Normal)];
         if (mods.Get(Stat.MapStrongboxesAdditionalPackChancePct) is int extra and > 0 && random.Next(100) < extra)
             groups.Add((1, 0, MonsterRarity.Normal));
@@ -1123,7 +1134,13 @@ public static partial class MapStrongboxes
             foreach (var p in pool) if ((roll -= p.Weight) < 0) return p.Pack;
             return pool[^1].Pack;
         }
-        int total = groups.Sum(g => g.Packs + g.Monsters), spot = 0;
+        // map_strongboxes_contain_x_faridun_packs: "Guarded by N packs of Afarud Monsters" (ChestSummonFaridun, which a
+        // magic or rare box shows): that many packs of the Afarud (the Faridun overworld packs) besides the box's other
+        // guards, on every box of the area. Rolled after the others, so a box without them keeps its rolls.
+        int faridun = StrongboxMods.AfarudPackCount(ItemsFor(player).Mods, mods);
+        var afarud = faridun > 0 ? AfarudPacks() : [];
+        if (afarud.Count == 0) faridun = 0;
+        int total = groups.Sum(g => g.Packs + g.Monsters) + faridun, spot = 0;
         (int X, int Y) Around(int radius)
         {
             double angle = spot++ * Math.Tau / Math.Max(1, total);
@@ -1146,6 +1163,11 @@ public static partial class MapStrongboxes
                 singles.Add(new(pack.PickVariety(random), x, y, rarity, pack.Id));
             }
         }
+        for (int i = 0; i < faridun; i++)
+        {
+            var (x, y) = Around(10);
+            plans.Add((afarud[random.Next(afarud.Count)], x, y, MonsterRarity.Normal));
+        }
         double now = AreaTime(player);
         var occupied = player.Area.Monsters.Values.Where(m => !m.Dead).Select(m => m.Walk.Position(now)).Append((box.X, box.Y));
         var spawns = AreaPopulation.AtPacks(plans,
@@ -1156,10 +1178,26 @@ public static partial class MapStrongboxes
         return spawns;
     }
 
+    /// <summary>The Afarud's packs: MonsterPacks FaridunOverworld*Pack (rows 3138-3144; the Afarud Shrine's guards are the
+    /// first three), without the miniboss pack, where every monster spawns. The client's ChestSummonFaridun daemon
+    /// (ChestDaemonSummonFaridun) is not used: the server spawns the packs as it does the other guards.</summary>
+    static IReadOnlyList<PackCatalog.Pack> AfarudPacks() =>
+    [
+        .. new[]
+        {
+            "FaridunOverworldWarlockPack", "FaridunOverworldHulkPack", "FaridunOverworldZombieFodderPack",
+            "FaridunOverworldHumanShieldPack", "FaridunOverworldHumanDaggerPack", "FaridunOverworldBeetlesPack",
+            "FaridunOverworldBeetlesZombiesPack",
+        }
+        .Select(Packs.Find).OfType<PackCatalog.Pack>()
+        .Where(p => p.Entries.Count > 0 && p.Entries.All(e => Monsters.Find(e.Variety.ToString()) is { Supported: true })),
+    ];
+
     static readonly (string Stat, string Warband)[] Warbands =
     [
         ("chest_display_summons_fire_warband", "WarbandsFire1"), ("chest_display_summons_cold_warband", "WarbandsCold1"),
         ("chest_display_summons_lightning_warband", "WarbandsLightning1"),
+        ("chest_display_summons_chaos_warband", "Renegades"),
     ];
 
     /// <summary>A warband around the box: a WarbandsPackNumbers row for the area level by its SpawnChance, its count of each
@@ -1168,6 +1206,23 @@ public static partial class MapStrongboxes
     static List<AreaPopulation.Spawn> Warband(Player player, string id, Box box, Random random)
     {
         var result = new List<AreaPopulation.Spawn>();
+        int spot = 0;
+        void Add(int variety, MonsterRarity rarity)
+        {
+            double angle = spot++ * 2.399963229728653;
+            var (x, y) = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * 8), box.Y + (int)Math.Round(Math.Sin(angle) * 8)));
+            result.Add(new(variety, x, y, rarity, id));
+        }
+        if (id == "Renegades")
+        {
+            // The Chaos faction has no WarbandsPackMonsters row. Only its eight named leaders are original spawns.
+            int[] leaders = [4621, 4624, 4633, 4635, 4638, 4640, 4642, 4644];
+            var supported = leaders.Where(v => Monsters.Find(v.ToString()) is { Supported: true }).ToArray();
+            random.Shuffle(supported);
+            // shortcut: use the Acid Caverns pair size until the cache's own spawn count is verified.
+            foreach (int leader in supported.Take(2)) Add(leader, MonsterRarity.Unique);
+            return result;
+        }
         if (ClientTables.TableOrEmpty("WarbandsPackMonsters").Where(r => r.Text("Id") == id).ToArray() is not [var monsters, ..]) return result;
         int level = AreaLevel(player);
         var rows = ClientTables.TableOrEmpty("WarbandsPackNumbers")
@@ -1182,18 +1237,12 @@ public static partial class MapStrongboxes
             ("Tier2Number", "__col9", "Tier2_MonsterVarietiesKeys", MonsterRarity.Normal),
             ("Tier1Number", null, "Tier1_MonsterVarietiesKeys", MonsterRarity.Normal),
         };
-        int spot = 0;
         foreach (var (countColumn, chance, column, rarity) in tiers)
         {
             var varieties = monsters.Ints(column).Where(v => Monsters.Find(v.ToString()) is { Supported: true }).ToArray();
             int count = numbers.Int(countColumn);
             if (varieties.Length == 0 || count <= 0 || chance is not null && random.Next(100) >= numbers.Int(chance)) continue;
-            for (int i = 0; i < count; i++)
-            {
-                double angle = spot++ * 2.399963229728653;
-                var (x, y) = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * 8), box.Y + (int)Math.Round(Math.Sin(angle) * 8)));
-                result.Add(new(varieties[random.Next(varieties.Length)], x, y, rarity, id));
-            }
+            for (int i = 0; i < count; i++) Add(varieties[random.Next(varieties.Length)], rarity);
         }
         return result;
     }
@@ -1219,6 +1268,13 @@ public static partial class MapStrongboxes
         while (box.Pending.Count > 0 && !player.Closed && !player.LeavingArea)
         {
             var spawn = box.Pending[0];
+            if (spawn.Pack == "ChestSummonTormentContinous")
+            {
+                await MapTorment.SpawnSpiritsAt(player, [(spawn.X, spawn.Y)], level);
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                continue;
+            }
             if (Monsters.Find(spawn.Variety.ToString()) is not { } variety)
             {
                 // A guard the catalog does not have can never be spawned: the box must not wait for it for ever
@@ -1248,6 +1304,7 @@ public static partial class MapStrongboxes
             }
             await SummonEffect(player, spawn.X, spawn.Y);
             lock (box.Guards) box.Guards.Add(id);
+            if (box.WeylamGuards is { } pirates && WeylamPirates(spawn)) pirates.Add(id);
             box.Pending.RemoveAt(0);
             Keep(player, area);
         }
@@ -1308,7 +1365,10 @@ public static partial class MapStrongboxes
         {
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
-                var prior = ReleaseWaves(waiting, DateTime.UtcNow);
+                bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
+                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                    && !monster.Dead && monster.Life > 0);
+                var prior = ReleaseWaves(waiting, DateTime.UtcNow, weylamCleared);
                 if (!ReferenceEquals(prior, waiting))
                 {
                     area.Boxes[prior.Index] = prior;
@@ -1326,13 +1386,13 @@ public static partial class MapStrongboxes
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
                 var opened = prior with { Phase = 2 };
-                var items = PlaceRewards(player, opened).ToArray();
                 area.Boxes[prior.Index] = opened;
                 Keep(player, area);
+                var items = await PlaceRewards(player, opened);
                 // All guards are dead (and daemons finished): now play the strongbox opening animation in place and drop
                 // rewards as the lid swings open.
                 await OpenPresentation(player, opened);
-                if (items.Length > 0)
+                if (items.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
                     {
                         foreach (var item in items) await PresentReward(viewer, opened, item);
@@ -1342,7 +1402,7 @@ public static partial class MapStrongboxes
                         ? StrongboxMods.Stat(ItemsFor(player).Mods, type, opened.Explicits, "strongbox_close_after_opening_chance") : 0);
                 if (ClosesAgain(close, AreaRng(player)))
                 {
-                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [], SpawningStarted = false };
+                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], WeylamGuards = null, Waves = [], SpawningStarted = false };
                     if (!player.HasClient || !player.Frames.Running)
                     {
                         area.Boxes[prior.Index] = closed;
@@ -1380,29 +1440,84 @@ public static partial class MapStrongboxes
     static Task PresentReward(Player player, Box box, (uint Id, WorldItemObject Ground, string Name) item) =>
         SendGroundItem(player, item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}", justDropped: true);
 
-    static IEnumerable<(uint Id, WorldItemObject Ground, string Name)> PlaceRewards(Player player, Box box)
+    static async Task<IReadOnlyList<(uint Id, WorldItemObject Ground, string Name)>> PlaceRewards(Player player, Box box)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)
-            || StrongboxCatalog.Find(box.Type) is not { } type) yield break;
+            || StrongboxCatalog.Find(box.Type) is not { } type) return [];
+        var instance = player.Instance;
+        var layout = player.Layout;
         var catalog = ItemsFor(player).Mods;
+        var rng = AreaRng(player);
         var mods = box.Explicits;
-        var contents = StrongboxLoot.Roll(player, type,
-            id => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id),
-            AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted, (box.X, box.Y));
+        int BoxStat(string id) => StrongboxMods.Stat(catalog, type, mods, id) + StrongboxMods.RarityStat(catalog, box.Rarity, id);
+        int level = AreaLevel(player);
+        var contents = StrongboxLoot.Roll(player, type, BoxStat, level, AreaMods(player), rng, box.Corrupted, (box.X, box.Y));
         // StrongboxLoot.Roll already applies party scaling to eligible boxes (excluding Diviner's, Cartographer's, and
         // Vaults of Atziri), so do not double-apply PartyCurrency here.
         GameEvents.RunChestDrops(player, box.Corrupted ? "corrupted strongbox" : "strongbox", box.Type, contents);
         var items = ItemDrops.Stacked(contents);
+        bool animate = BoxStat("weapons_drop_animated") != 0;
+        List<(uint Id, WorldItemObject Ground, string Name)> groundItems = [];
         foreach (var drop in items)
         {
             // 3.0 to 8.5 cells from the box, as the recorded drops lie.
-            double reach = ItemDistanceMin + AreaRng(player).NextDouble() * (ItemDistanceMax - ItemDistanceMin), turn = AreaRng(player).NextDouble() * Math.Tau;
-            var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
+            double reach = ItemDistanceMin + rng.NextDouble() * (ItemDistanceMax - ItemDistanceMin), turn = rng.NextDouble() * Math.Tau;
+            var at = layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
+            if (animate && drop.Type.Components.Contains("Weapon")
+                && await SpawnAnimatedReward(instance, player, drop, at, (byte)Math.Clamp(level, 1, 100))) continue;
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            yield return (id, ground, drop.Type.Name);
+            uint id = instance.Ground.Add(ground, player);
+            groundItems.Add((id, ground, drop.Type.Name));
         }
-        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {items.Count} item(s)");
+        Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {groundItems.Count} item(s)");
+        return groundItems;
+    }
+
+    static async Task<bool> SpawnAnimatedReward(InstanceState instance, Player player, ItemDrops.Drop drop,
+        (int X, int Y) at, byte level)
+    {
+        var viewer = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+            ? player : Survivor(instance, player);
+        const string animated = "Metadata/Monsters/AnimatedItem/";
+        // shortcut: use the closest existing hostile animated rig; replace it when the box's native variety mapping is available.
+        string variant = drop.Type.Class switch
+        {
+            "Claw" => "TormentAnimatedWeaponClaw",
+            "Dagger" or "Rune Dagger" => "AnimatedWeaponWest1",
+            "Thrusting One Hand Sword" => "TormentAnimatedWeaponRapier",
+            "One Hand Axe" => "AnimatedWeaponMonster1",
+            "Two Hand Axe" => "AnimatedWeaponMonster2",
+            "One Hand Mace" or "Sceptre" or "Two Hand Mace" => "AnimatedWeaponWest7",
+            "Staff" or "Warstaff" => "AnimatedWeaponDescent2",
+            "Two Hand Sword" => "AnimatedWeaponMonster4",
+            "Bow" => "AnimatedWeaponWest8",
+            "Wand" => "AnimatedWeaponWest6",
+            _ => "AnimatedWeaponMonster3",
+        };
+        if (viewer is null || Monsters.Find(animated + variant) is not { Supported: true } variety) return false;
+        VisibleItem look = new(0, drop.Type.VisualIdentity, drop.Type.Stance,
+            drop.Type.ClassRow is >= 0 and < 255 ? (byte)(drop.Type.ClassRow + 1) : (byte)1);
+        IReadOnlyList<VisibleItem> looks = drop.Type.Class == "Bow"
+            ? [.. variety.Weapons.Where(w => w.Slot != 1), look with { Slot = 1, Stance = 0xff, Type = 0x68 }]
+            : [look];
+        bool admitted = false;
+        try
+        {
+            await SpawnMonster(viewer, variety, level, MonsterRarity.Normal, at.X, at.Y,
+                name: "Animated Weapon", ownedLooks: looks, bulk: true,
+                ownedCurrent: () => ReferenceEquals(viewer.Instance, instance),
+                owned: (_, monster) =>
+                {
+                    monster.NoRewards = true;
+                    monster.AnimatedStrongboxWeapon = drop;
+                    admitted = true;
+                });
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+        {
+            // A body already admitted to this instance keeps the item if its viewer disconnects during spawn output.
+        }
+        return admitted;
     }
 
     public static void Describe(Player player, JsonObject state)

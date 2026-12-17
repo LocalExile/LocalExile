@@ -59,6 +59,7 @@ public static partial class Game
         {
             public uint Id { get; } = id;
             public uint Caster;
+            public ushort Skill;
             public ProjectileVector From = Vector(at), Destination = Vector(at);
             public long StartMove, EndMove, Until, NextPulse, LastDrench, HitAgain;
             public int MoveGeneration;
@@ -80,7 +81,7 @@ public static partial class Game
 
         WaterSphere? waterSphere;
 
-        internal void ReleaseHydrosphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
+        internal void ReleaseHydrosphere(uint caster, ushort skill, int effect, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) aim, Func<bool> current,
             Action<(int X, int Y), int, Func<uint, (int X, int Y), bool>, int, int> hit)
         {
@@ -92,7 +93,7 @@ public static partial class Game
             double duration = Seconds(Stat.BaseSkillEffectDuration);
             if (duration <= 0 || Own(Stat.HydroSphereBasePulseFrequencyMs) <= 0) return;
             var sphere = waterSphere;
-            if (sphere is not null && !HydroCurrent(sphere, Runtime.Now))
+            if (sphere is not null && (sphere.Skill != skill || !HydroCurrent(sphere, Runtime.Now)))
             {
                 RemoveHydrosphere(sphere, retire: false);
                 sphere = null;
@@ -100,6 +101,7 @@ public static partial class Game
             bool created = sphere is null;
             sphere ??= new WaterSphere(Player.TakeObjectId(), aim);
             sphere.Caster = caster;
+            sphere.Skill = skill;
             sphere.Current = current;
             sphere.Hit = hit;
             sphere.DrenchRadius = SkillRadius(Player, HydroDrenchRadius, own, spell: true, effect);
@@ -248,6 +250,14 @@ public static partial class Game
             }, remove: true);
         }
 
+        internal (uint Id, (int X, int Y) Position)? AvailableHydrosphere()
+        {
+            long at = Runtime.Now;
+            if (waterSphere is not { } sphere || sphere.Caster != Player.Id || at < sphere.HitAgain || !HydroCurrent(sphere, at)) return null;
+            var point = sphere.Position(at);
+            return (sphere.Id, ((int)Math.Round(point.X), (int)Math.Round(point.Y)));
+        }
+
         void AddHydrosphereActors(List<ProjectileActor> actors, long at)
         {
             if (waterSphere is { } sphere && at < sphere.Until && at >= sphere.HitAgain)
@@ -270,8 +280,30 @@ public static partial class Game
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
             if (critical && !shot.NoExtraCriticalDamage)
                 hit = hit.Scale(Math.Max(0, shot.CriticalMultiplier) / 100d);
-            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
+            bool ownHit = shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem;
+            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng, ownHit: ownHit);
+            if (ownHit && SkillsFor(Player).EffectId(shot.Effect) == "Frenzy" && (shot.FirstHit?.Claim() ?? true))
+                ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Frenzy hit"));
             return ProjectileHitResult.Hit;
+        }
+
+        internal (uint Id, (int X, int Y) At, int Size)? ReadyHydrosphere()
+        {
+            long at = Runtime.Now;
+            return waterSphere is { } sphere && sphere.Caster == Player.Id && at >= sphere.HitAgain && HydroCurrent(sphere, at)
+                ? (sphere.Id, RoundCell(sphere.Position(at)), HydroBodySize) : null;
+        }
+
+        internal bool HitHydrosphere(uint id, DamagePacket damage, bool critical,
+            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, Random random,
+            int freezeDamageMore = 0)
+        {
+            long at = Runtime.Now;
+            if (waterSphere is not { } sphere || sphere.Id != id || sphere.Caster != Player.Id
+                || at < sphere.HitAgain || !HydroCurrent(sphere, at))
+                return false;
+            ApplyHydroHit(sphere, damage, critical, caster, skill, at, random, freezeDamageMore: freezeDamageMore);
+            return true;
         }
 
         bool RollHydroCritical(ref DamagePacket packet, ushort skill, SupportedGem gem, bool attack,
@@ -284,17 +316,18 @@ public static partial class Game
             return critical;
         }
 
-        internal void HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
+        internal bool HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
             SkillCriticalRoll? criticalRoll, Func<uint, (int X, int Y), bool>? targetFilter,
             double damageMore, int extraShockChance)
         {
-            if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return;
+            if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return false;
             long at = Runtime.Now;
-            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)) return;
+            bool conduit = ConsumesConduitShock(SkillsFor(Player).EffectId(effect));
+            if (at < sphere.HitAgain || !HydroCurrent(sphere, at) || conduit && sphere.ShockedUntil <= at) return false;
             var position = sphere.Position(at);
             if ((position - Vector(centre)).Length > radius
                 || targetFilter?.Invoke(sphere.Id, ((int)Math.Round(position.X), (int)Math.Round(position.Y))) == false
-                || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return;
+                || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return false;
             var supported = SupportedSkill(Player, skill);
             var caster = CharacterPlayerStats(Player);
             var random = AreaRng(Player);
@@ -302,11 +335,33 @@ public static partial class Game
                 .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
             bool crit = RollHydroCritical(ref packet, skill, supported,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
+            if (conduit) sphere.ShockedUntil = 0;
             ApplyHydroHit(sphere, packet.Scale(damageMore), crit, caster, supported.Stats, at, random, extraShockChance);
+            return true;
+        }
+
+        internal bool HydrosphereSkillHit(uint id, ushort skill, SupportedGem source, bool spell,
+            SkillCriticalRoll? criticalRoll, bool? area, SkillCatalog.Unarmed? weapon = null, int? weaponCritical = null,
+            bool criticalOverride = false,
+            int freezeDamageMore = 0, double more = 1)
+        {
+            if (ReadyHydrosphere()?.Id != id
+                || SupportedHitInputsFor(Player, skill, area, weapon, capturedGem: source) is not { } inputs) return false;
+            var caster = CharacterPlayerStats(Player);
+            var random = AreaRng(Player);
+            var packet = new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
+                .Hit(SupportedHitFrom(inputs, suppress: false)).Scale(more).Roll(random);
+            bool critical = criticalOverride || RollCriticalStrike(Player,
+                SupportedCriticalChanceFor(Player, skill, release: false, weaponCritical: weaponCritical), source.Stats,
+                attack: !spell, skillRoll: criticalRoll, playerStats: caster);
+            if (critical && !CriticalHitsDealNoExtraDamage(caster, source.Stats))
+                packet = packet.Scale(Math.Max(0, SupportedCriticalMultiplier(Player, source, weapon, caster)) / 100d);
+            return HitHydrosphere(id, packet, critical, caster, source.Stats, random, freezeDamageMore);
         }
 
         void ApplyHydroHit(WaterSphere sphere, DamagePacket damage, bool critical,
-            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0)
+            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0,
+            bool ownHit = true, int freezeDamageMore = 0)
         {
             sphere.HitAgain = at + sphere.HitCooldown;
             damage = HitRollModifiers.ApplyStrikeDamage(damage, critical, caster);
@@ -317,7 +372,7 @@ public static partial class Game
             // WaterSphere.ot applies a 40% freeze threshold multiplier and 1500% for shock, brittle and sap.
             double baseThreshold = sphere.AilmentThreshold;
             var standard = new MonsterElementalAilments().Inflict(damage, critical, baseThreshold * 15, now, Get,
-                _ => 0, random, area: 1, freezeDamageMultiplier: 37.5);
+                _ => 0, random, area: 1, freezeDamageMultiplier: 37.5 * Math.Max(0, 1 + freezeDamageMore / 100d));
             foreach (var ailment in standard)
             {
                 if (ailment.Kind == MonsterElementalAilments.Kind.Freeze)
@@ -325,6 +380,8 @@ public static partial class Game
                 else if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
                     sphere.ShockedUntil = Math.Max(sphere.ShockedUntil, ProjectileRuntime.Time(ailment.Until));
             }
+            if (FilterReflectedElementalAilments(standard, caster, ownHit))
+                ReflectAilmentsLocked(Player, standard, now, caster, random);
             int Target(uint key) => key is Stat.BrittleAilmentThresholdPlusPctFinal or Stat.SapAilmentThresholdPlusPctFinal ? 1400 : 0;
             foreach (var (ailment, instance) in AlternateAilmentsOnHit(new RuleAilments(), damage, critical, baseThreshold, now, Get, Target, random))
             {

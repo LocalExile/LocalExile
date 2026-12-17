@@ -37,6 +37,11 @@ public static partial class Game
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<uint, int>, MapMods> MapModsByStats = new();
 
+    /// <summary>Whether this connection's instance is a recreated area (a Mirage, map_is_djinn_recreated_area): it copies
+    /// its source map's league content but not the master missions, the doors to other areas or Valdo's reward
+    /// (poewiki Mirage, "Not duplicated").</summary>
+    public static bool IsRecreatedArea(Player player) => MapModsOf(player)?.Get(Stat.MapIsDjinnRecreatedArea) > 0;
+
     const ushort MarkedForDeathBuffRow = 2431;
     static readonly IReadOnlyDictionary<uint, int> MarkedForDeathStats =
         new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 50 };
@@ -583,13 +588,14 @@ public static partial class Game
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
-        int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems);
+        int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems) + mods.Get(Stat.MapBossAdditionalCurrencyToDrop);
         for (int i = 0; i < extraCurrency; i++)
             if (drops.CurrencyDrop(monsterLevel, rng, excludeScrolls: true, weights: weights) is { } cur)
                 yield return cur;
 
         int uniquePermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalUniqueItemPermyriad)
-            + mods.Get(Stat.MapBossChanceToDropAdditionalUniquePermillage) * 10;
+            + mods.Get(Stat.MapBossChanceToDropAdditionalUniquePermillage) * 10
+            + mods.Get(Stat.MapBossAdditionalUniquesToDrop) * 10000;
         if (uniquePermyriad > 0)
         {
             int guaranteed = uniquePermyriad / 10000;
@@ -618,6 +624,9 @@ public static partial class Game
 
         if (!ScarabsDisabled(mods))
         {
+            for (int i = mods.Get(Stat.MapBossAdditionalScarabsToDrop); i > 0; i--)
+                if (drops.Scarab(rng, monsterLevel, mods, weights) is { } extraScarab)
+                    yield return extraScarab;
             foreach (var (statId, prefix) in BossMasterScarabStats)
             {
                 int pct = mods.Get(statId);

@@ -70,6 +70,8 @@ public abstract record ChargeEvent : CombatEvent
         public bool WasNotChilledBefore { get; init; }
     }
 
+    internal sealed record TotemCritical : ChargeEvent;
+
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
     public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent
@@ -97,6 +99,10 @@ public abstract record ChargeEvent : CombatEvent
     {
         internal bool Shared { get; init; }
         internal bool ToMaximum { get; init; }
+        /// <summary>A grant that names its own duration ("for 15 seconds"): the type's charges last that long from now
+        /// instead of the character's charge duration. Null: the character's duration. Zero or less: no charge is
+        /// gained.</summary>
+        public int? DurationMs { get; init; }
     }
 
     /// <summary>The /charges command sets a type's count; null type with 0 clears all.</summary>
@@ -257,6 +263,8 @@ public static class ChargeGains
     {
         public const int All = -int.MaxValue;
         internal bool Shared { get; init; }
+        /// <summary>A duration the grant names (<see cref="ChargeEvent.Grant.DurationMs"/>).</summary>
+        internal int? DurationMs { get; init; }
     }
 
     /// <summary>Whether a chance (percent) succeeds: never at 0 or below, always at 100 or above, otherwise one
@@ -299,7 +307,8 @@ public static class ChargeGains
         switch (e)
         {
             case ChargeEvent.Grant g:
-                if (g.Count > 0) gains.Add(new(g.Type, g.Count, g.Why, g.ToMaximum) { Shared = g.Shared });
+                if (g.Count > 0 && g.DurationMs is null or > 0)
+                    gains.Add(new(g.Type, g.Count, g.Why, g.ToMaximum) { Shared = g.Shared, DurationMs = g.DurationMs });
                 return;
             case ChargeEvent.Set:
                 return;

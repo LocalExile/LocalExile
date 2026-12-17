@@ -111,7 +111,7 @@ public static partial class Game
         }
     }
 
-    static bool BoneFeederHitUnlucky(SpawnedMonster source, double now)
+    internal static bool BoneFeederHitUnlucky(SpawnedMonster source, double now)
     {
         if (!BoneFeederUnluckySources.TryGetValue(source, out var deadlines)) return false;
         foreach (double deadline in deadlines.Values)

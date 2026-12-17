@@ -1263,7 +1263,7 @@ public static partial class Game
                 || raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumberedSlots(player));
             bool offHandEmpty = equipment.All(e => e.Row != PlayerInventories.Offhand1);
             bool axe = weapons.Axe;
-            var rings = ConditionalRings(equipment, activeItems);
+            var rings = ConditionalRings(equipment, activeItems, catalog.Mods);
             var hands = ConditionalHands(equipment, activeItems, catalog.Mods);
             return new(DualWield: weapons.DualWield, Shield: weapons.Shield, TwoHanded: weapons.TwoHand,
                 OneHanded: weapons.OneHand, OffHandEmpty: offHandEmpty, Axe: axe, Auras: auraEffects, Recent: recentEvents,
@@ -1445,7 +1445,8 @@ public static partial class Game
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
         MasteryCounts.ApplyRecharge(passives, nodes, tree);
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
-        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
+        var reflectedRings = RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).ToArray();
+        if (reflectedRings.FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];
         if (treeJewels.Count > 0)
         {
@@ -1505,7 +1506,7 @@ public static partial class Game
         // so an item's first action after a requirement change cannot use the previous inactive cache.
         conditionFlags = RequalifyLifeReservation(conditionFlags, player, active, lifeReservationConditions);
         var qualifiedSlotFlags = new Dictionary<string, bool>(conditionFlags);
-        foreach (var (key, value) in ConditionalRings(equipment, active).Flags) qualifiedSlotFlags[key] = value;
+        foreach (var (key, value) in ConditionalRings(equipment, active, catalog.Mods).Flags) qualifiedSlotFlags[key] = value;
         conditionFlags = qualifiedSlotFlags;
         var curseInputs = SelfCurseConditionInputs(player, itemBonuses, passives, conditionNow, recentEvents);
         bool cursedByVulnerability = Stat.CursedByVulnerability is var cursedKey && curseInputs.GetValueOrDefault(cursedKey) != 0;
@@ -1785,6 +1786,8 @@ public static partial class Game
                     int value = ItemModStats.LocalValue(equipped.Item, catalog.Mods, key);
                     factor *= Math.Max(0m, 100m + value) / 100m;
                 }
+            foreach (var ring in reflectedRings)
+                factor *= Math.Max(0m, 100m + ItemModStats.LocalValue(ring, catalog.Mods, key)) / 100m;
             if (factor != 1)
                 sources[key] = (int)Math.Clamp(decimal.Round((factor - 1) * 100, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
         }
@@ -2664,7 +2667,7 @@ public static partial class Game
             + (activeWeapon.Shield ? RawCriticalSum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
             + (activeWeapon.Bow ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
             + (activeWeapon.Staff ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
-        long groundAccuracy = OwnConsecratedGroundAccuracy(player, sources.GetValueOrDefault);
+        long groundAccuracy = player.FlaskGrounds.AccuracyRatingPct;
         long RawAccuracy(uint name)
         {
             long value = sources.GetValueOrDefault(name);
@@ -3330,8 +3333,9 @@ public static partial class Game
             ShieldEvasionPct: Get(Stat.ShieldEvasionRatingPlusPct),
             ShieldEnergyShieldPct: Get(Stat.ShieldMaximumEnergyShieldPlusPct),
             // Despite its name, shield_armour_+% increases all shield defences (native 0x14272b800).
-            // combined_shield_defences_+% is the native derived value, not a second additive source.
-            SharedShieldDefencesPct: Get(Stat.ShieldArmourPlusPct),
+            // DevotionStats maps Militant Faith's per-10-Devotion shield defences onto combined_shield_defences_+%.
+            SharedShieldDefencesPct: ActorScale.Saturate((long)Get(Stat.ShieldArmourPlusPct)
+                + Get(Stat.CombinedShieldDefencesPlusPct)),
             NoShieldDefences: Get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
                 || Get(Stat.GainNoDefencesFromEquippedShield) != 0,
             // The Armour and Energy Shield Mastery's body increase reaches here only while its named equipment

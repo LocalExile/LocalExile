@@ -190,9 +190,11 @@ public sealed class MonsterPoisons
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
     /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side
     /// "cannot_poison_enemies" row in the client Stats table, so only the real prohibitions are read:
-    /// <c>never_damaging_ailments</c> and the chaos prohibition.</summary>
+    /// global ailment prohibitions and restrictions on chaos damage over time.</summary>
     public static bool Prohibited(Func<uint, int> get) =>
-        get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
+        get(Stat.NeverAnyAilment) != 0 || get(Stat.NeverDamagingAilments) != 0
+        || get(Stat.DealNoPoisonDamageOverTime) != 0
+        || DamageStats.ProhibitedOverTime(DamageType.Chaos, get);
 
     public readonly record struct DurationInputs(int BaseIncreased, int PoisonIncreased, int AllAilmentsIncreased,
         int AdditionalIncreased, double Faster, double Multiplier, int SkillFinal, int PerPoison, double VolkuurFactor = 1)
