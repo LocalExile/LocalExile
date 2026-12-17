@@ -316,7 +316,8 @@ public static partial class Game
         var balance = league.Rules;
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
             && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
-                || BossKits.IsCampaignBoss(variety) || FinalActBossVarieties.Contains(variety.Id));
+                || BossKits.IsCampaignBoss(variety) || BossKits.IsAtlasGuardianOrConqueror(variety)
+                || FinalActBossVarieties.Contains(variety.Id));
         var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
             areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount, killContext);

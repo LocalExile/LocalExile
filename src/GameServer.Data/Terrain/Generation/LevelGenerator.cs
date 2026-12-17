@@ -408,6 +408,8 @@ public static class LevelGenerator
             Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
                 feature: row.Name, featureWorldArea: row.WorldArea);
         }
+        // Both arenas below are their own world area inside the map (like a feature's sub-area): FeatureWorldArea keeps the
+        // map's monsters, room points and transitions out of them (ServerLevels.FeatureAreas).
         // 0x14204e21e (after stat 0x13ae's sub-area): map_elder_boss_variation (stat 0x1a13, an Elder Guardian map)
         // adds one of the guardian's arenas: the ElderBossArenas rows whose +0x10 is the variation, in row order
         // (0x14205b740 sorts by row), Next(count) picks one, then 0x14204d8e0 with the row's WorldAreas key.
@@ -419,7 +421,7 @@ public static class LevelGenerator
             {
                 int wa = arenas.Ref(rows[(int)rng.Next((uint)rows.Count)], 0);
                 if (wa >= 0)
-                    Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+                    Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa), featureWorldArea: wa);
             }
         }
         // 0x14204e41b: map_contains_citadel (stat 0x36eb, a Conqueror map) is an AtlasExiles row + 1; the
@@ -428,7 +430,7 @@ public static class LevelGenerator
         {
             int row = citadels.Find(r => citadels.Ref(r, 0) == conqueror - 1);
             if (row >= 0 && citadels.Ref(row, 0x10) is var wa and >= 0)
-                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+                Add($"Conqueror arena (world area #{wa})", area.SubAreaRow?.Invoke(wa), featureWorldArea: wa);
         }
         return result;
     }

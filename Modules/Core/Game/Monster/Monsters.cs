@@ -1283,8 +1283,8 @@ public static partial class Game
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
         bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
-        byte transitionState = DominusEncounter.StartState(player, variety,
-            BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))));
+        byte transitionState = ElderGuardianStartState(player, variety, DominusEncounter.StartState(player, variety,
+            BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)))));
         var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
             CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
@@ -1465,6 +1465,8 @@ public static partial class Game
                     RegisterForScheduler(player.Area, id, added, AreaTime(player));
                 if (mapStorm) Sirus.RegisterMapStorm(player, id, added);
                 if (owned is not null) owned(id, added);
+                if (!friendly && player.Layout.Id.StartsWith("MapWorldsElder_", StringComparison.Ordinal))
+                    ElderGuardianSpawned(player, id, added);
                 if (!friendly) ApplyPackLeaderMinionModsLocked(player.Area, added);
                 register?.Invoke(id);
             }
@@ -2930,6 +2932,10 @@ public static partial class Game
             a = MonsterNativeCombatCues.ConfigureAttack(nativeVariety, a.Effect!.Value, a);
         // Entry protection: a protected player is not attacked (the planner also skips hostile monsters meanwhile).
         if (!CurrentGameWork || InGracePeriod(player)) return false;
+        // A monster's lightning skill used inside its own storm cloud's range charges it.
+        if (a.Effect is int lightningEffect && player.ProjectileRuntime is { Active: true } orbSession
+            && orbSession.HasHostileStormOrb(id))
+            orbSession.HostileStormOrbOnLightningUse(id, m, lightningEffect);
         // A kit skill that is more than a hit: a travel, a buff on itself, a curse (MonsterSkills).
         // Not a swing the client's walk-up began: that one is the chase's melee clip, whatever the kit chose since.
         if (a.Use is { } skill && !area && begunAt is null)
@@ -3779,7 +3785,7 @@ public static partial class Game
             await ThrowMonsterTraps(player, id, m, a, payload, areaAim);
             return false;
         }
-        if (a.Effect == BeardedSkycallerOrbOfStorms)
+        if (MonsterStormOrb(a.Effect))
         {
             using (ProjectileMutation(player))
             {
@@ -5350,7 +5356,7 @@ public static partial class Game
             forceCritical: forceCritical, damageSuppressed: damageSuppressed);
         // Retail PoE: monster attack crits against players run an independent evasion confirmation roll without
         // advancing evasion entropy; failed confirmation downgrades the critical strike to a normal hit.
-        if (monsterCritical && attackHit && !cannotEvade && hitChance < 100
+        if (monsterCritical && attackHit && !a.GuaranteedAccuracy && !cannotEvade && hitChance < 100
             && !GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.IncomingHitRandom))
         {
             rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out monsterCritical,

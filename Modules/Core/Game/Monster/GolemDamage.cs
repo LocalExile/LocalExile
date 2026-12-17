@@ -152,7 +152,9 @@ public static partial class Game
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
-            GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, hit.Attack, now);
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, hit.Attack, now))
+                GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
         }
     }
 
@@ -555,7 +557,7 @@ public static partial class Game
         if (!attack.Spell && !attack.Secondary)
         {
             if (effects[Stat.AttacksNeverHitYou] != 0) return false;
-            if (!MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
+            if (!attack.GuaranteedAccuracy && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
             {
                 int accuracy = MonsterBlindRating(player, attacker, source,
                     source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
