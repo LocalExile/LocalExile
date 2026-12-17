@@ -38,6 +38,10 @@ public sealed class MonsterCurses(Action? changed = null)
         public bool RemainsOnDeath { get; init; }
         public int LifeRegenerationPct { get; init; }
         public int CursedDamageTaken { get; init; }
+        /// <summary>The caster's Marked Enemy damage taken and Accuracy Rating (Mark the Prey), in percent. The client
+        /// keeps the accuracy in a buff of its own (marked_enemy_accuracy), so the mark's effect does not scale them.</summary>
+        public int MarkedDamageTaken { get; init; }
+        public int MarkedAccuracyPct { get; init; }
         /// <summary>The movement speed this curse reduces while it lasts (a hinder); 0: none.</summary>
         public int HinderPct { get; init; }
         /// <summary>What this curse's hinder adds while it lasts: the life regeneration it takes away and the chaos damage taken, in percent.</summary>
@@ -299,14 +303,15 @@ public sealed class MonsterCurses(Action? changed = null)
     public int DamageTaken(double now)
     {
         if (!hasCursedDamageTaken) return 0;
-        int basePct = 0, latePct = 0;
+        int basePct = 0, latePct = 0, markedPct = 0;
         foreach (var curse in Applications)
             if (curse.IsActiveAt(now))
             {
                 basePct = Math.Max(basePct, curse.CursedDamageTaken);
+                markedPct = Math.Max(markedPct, curse.MarkedDamageTaken);
                 if (curse.LateDamageTakenAt <= now) latePct = Math.Max(latePct, curse.LateDamageTaken);
             }
-        return (int)Math.Min(int.MaxValue, (long)basePct + latePct);
+        return (int)Math.Min(int.MaxValue, (long)basePct + latePct + markedPct);
     }
 
     public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed,
@@ -715,7 +720,7 @@ public sealed class MonsterCurses(Action? changed = null)
             hasHinderRegeneration |= curse.HinderRegenerationReduction > 0 && finiteHinder;
             hasHinderChaosTaken |= curse.HinderChaosTaken > 0 && finiteHinder;
             hasUnnerve |= curse.Unnerves;
-            hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.LateDamageTaken > 0;
+            hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.LateDamageTaken > 0 || curse.MarkedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasDelayedBuff |= curse.Delayed is not null;
             hasMalediction |= double.IsFinite(curse.MaledictionAt);
@@ -728,10 +733,18 @@ public sealed class MonsterCurses(Action? changed = null)
     static Dictionary<uint, int> Aggregate(IEnumerable<Curse> applications)
     {
         Dictionary<uint, int> result = [];
+        int markedAccuracy = 0;
         // The same curse from several casters never stacks; take the strongest application as a whole.
         foreach (var family in applications.GroupBy(c => c.Effect))
+        {
             foreach (var (key, value) in family.MaxBy(Strength)!.Stats)
                 result[key] = result.GetValueOrDefault(key) + value;
+            foreach (var curse in family)
+                if (Math.Abs(curse.MarkedAccuracyPct) > Math.Abs(markedAccuracy)) markedAccuracy = curse.MarkedAccuracyPct;
+        }
+        // Several casters' marked-enemy accuracy buffs do not stack either: the strongest applies.
+        if (markedAccuracy != 0)
+            result[Stat.AccuracyRatingPlusPct] = result.GetValueOrDefault(Stat.AccuracyRatingPlusPct) + markedAccuracy;
         return result;
     }
 }
