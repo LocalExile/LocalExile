@@ -18,6 +18,8 @@ public static partial class Game
                 ? ProjectileSession.Vector(here) : MoltenStrikeGeometry.SwingOrigin(from, here, attack.Range);
             ReleaseMercenaryVaalMoltenStrike(player, id, monster, attack, origin, here, now, sequence);
         }
+        if (attack.Effect == MercenaryFireLightningStrike)
+            ReleaseMercenaryFireLightningStrike(player, id, monster, attack, player.Id, here, now, sequence, outcome is { Blocked: false });
         if (attack.Effect == ExileLightningStrikeEffect && CurrentGameWork)
             QueueExileLightningStrike(player, id, monster, attack, from, aim ?? here, outcome, sequence);
         if (outcome is { Blocked: false }) GainStaticEnergy(player, id, monster, attack);
