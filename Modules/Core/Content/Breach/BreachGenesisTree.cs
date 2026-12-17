@@ -1622,10 +1622,19 @@ public static partial class BreachGenesisTree
             }
             roll -= wScarab;
 
-            if (roll < wCard && drops.Card(rng, ilvl, null) is { } card)
+            if (roll < wCard)
             {
-                results.Add(card.Item);
-                continue;
+                // ESTIMATED: estimated share of decks within card rewards until retail weights are measured.
+                if (rng.Next(4) == 0 && catalog.ById("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } deck)
+                {
+                    results.Add(ItemCatalog.Create(deck));
+                    continue;
+                }
+                if (drops.Card(rng, ilvl, null) is { } card)
+                {
+                    results.Add(card.Item);
+                    continue;
+                }
             }
             roll -= wCard;
 
