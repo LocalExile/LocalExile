@@ -5338,6 +5338,7 @@ public static partial class Game
     {
         /// <summary>The caster and the debuffs its unblocked hit puts on the player (MonsterAttack.Debuffs).</summary>
         public (uint Caster, IReadOnlyList<MonsterDebuffSpec> Specs)? Debuffs { get; init; }
+        internal MercenarySurgeGround? SurgeGround { get; init; }
         /// <summary>The spells this attack hit casts (monster_cast_spell_%_on_attack_hit) and the cell it struck.</summary>
         internal MonsterSiphon? Siphon { get; init; }
         internal (SpawnedMonster Caster, IReadOnlyList<int> Effects, (int X, int Y) At)? AttackHitSpells { get; init; }
@@ -5497,6 +5498,8 @@ public static partial class Game
         var hitRolls = HitRollsFor(stats);
         // The King's Mystic Fetishes leave Portent Vapors: 10% increased damage taken per stack from his hits only.
         bool damageSuppressed = MonsterDamageSuppressed(m, now);
+        double surgeIgnite = !damageSuppressed && a.Effect == MercenaryFlameSurgeEffect
+            ? player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) : 0;
         var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a, player.IncomingHitRandom,
             nearbyStats: null, altarAura: EldritchAltarAuraStats(player, m, stats, now));
         if (a.Effect == BossKits.ThrusterEffect && ThrusterBonus(player, now) is > 0 and int bonus)
@@ -6092,6 +6095,7 @@ public static partial class Game
                 ? new(m, now, NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), MercenaryEssenceDrainEffect, m.Level),
                     Stat.SiphonLifeLeechFromDamagePermyriad)) : null,
             AttackHitSpells = !blocked && attackHit && RollAttackHitSpellsLocked(player, m, now) is { } spells ? (m, spells, here) : null,
+            SurgeGround = !blocked && surgeIgnite > 0 ? CaptureMercenarySurgeGround(player, m, here, now, surgeIgnite) : null,
         };
     }
 
@@ -6429,6 +6433,11 @@ public static partial class Game
                         await ApplyPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds, holder: null, siphon: hit.Siphon);
                     else await ApplyMonsterDebuff(player, debuffs.Caster, spec);
         }
+
+        if (hit.SurgeGround is { } ground && GroundKindOf("Fire") is { } fire)
+            await PlaceHostileGround(player, id, fire,
+                new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = ground.DamagePerMinute },
+                ground.At, ground.Radius, ground.Seconds, combatParticipants: ground.Participants, expectedArea: ground.Area);
 
         if (hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)
             await CastAttackHitSpells(player, id, caster, variety, cast.Effects, cast.At);
