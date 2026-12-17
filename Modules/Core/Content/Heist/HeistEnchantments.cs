@@ -30,7 +30,7 @@ static class HeistEnchantments
         Apply(catalog, type.Class == "Body Armour" ? ArmourAction : WeaponAction, item, type, rng, multiple);
 
     static bool Takes(ItemCatalog.BaseType type, bool weapon) =>
-        weapon ? type.Components.Contains("Weapon") && type.Class != "Fishing Rod" : type.Class == "Body Armour";
+        weapon ? type.Components.Contains("Weapon") && type.Class != "FishingRod" : type.Class == "Body Armour";
 
     static IEnumerable<ModCatalog.Mod> Pool(ModCatalog mods, bool weapon)
     {
