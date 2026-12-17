@@ -395,13 +395,16 @@ public sealed partial class AbyssEncounter
             && arrival[cell.Y * layout.GridW + cell.X];
         bool map = MapDevices.IsMapArea(layout.Hash);
         var taken = area.Taken.ToList();
+        bool shareMapFamily = map && !LeagueFor(player).HardMode;
+        string? mapFamily = null;
         for (int attempt = 0; attempt < wanted * 12 && AllOf(player).Count < wanted; attempt++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } spot) break;
             // Not in another league's space (3.29.2: none inside a Breach Hive).
-            if (MakePlan(layout, spot, rng, Reaches, map ? stats : null) is { } plan
+            if (MakePlan(layout, spot, rng, Reaches, map ? stats : null, mapFamily) is { } plan
                 && !plan.Arms.SelectMany(a => a.Cells).Prepend(spot).Any(c => GameEvents.BlocksLeagueContentAt(player, c)))
             {
+                if (shareMapFamily) mapFamily ??= plan.Family;
                 var state = Begin(player, plan, area.Level, rng);
                 state.Final = false;
                 taken.AddRange(plan.Arms.SelectMany(a => a.Cells));
@@ -779,11 +782,11 @@ public sealed partial class AbyssEncounter
         MakePlan(layout, spot, rng, reaches, null);
 
     static Plan? MakePlan(AreaLayout layout, (int X, int Y) spot, Random rng, Func<(int X, int Y), bool>? reaches,
-        IReadOnlyDictionary<uint, int>? mapStats)
+        IReadOnlyDictionary<uint, int>? mapStats, string? mapFamily = null)
     {
         var families = mapStats is null ? AbyssTables.CampaignFamilies : AbyssTables.Families;
         if (families.Count == 0) return null;
-        var family = families[PickFamily(families, rng, mapStats)];
+        var family = mapFamily is null ? families[PickFamily(families, rng, mapStats)] : families.First(f => f.Name == mapFamily);
         int seed = rng.Next();
         (int X, int Y)? bestPit = null;
         List<Arm>? bestArms = null;
