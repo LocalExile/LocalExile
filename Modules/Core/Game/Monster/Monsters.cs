@@ -3997,6 +3997,13 @@ public static partial class Game
             }
             return false;
         }
+        if (a.Effect == MercenaryElementalTornado)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ProjectilesFor(player).ReleaseMercenaryTornado(id, m, a, seq, beamOrigin, areaAim);
+            return false;
+        }
         if (a.Effect == MercenaryArtilleryBallista && a.Proxy)
         {
             using (ProjectileMutation(player))

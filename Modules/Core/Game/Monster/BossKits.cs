@@ -239,7 +239,7 @@ public static class BossKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (hydraTeleport) return true;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
-        if (MonsterSkills.IsFleshrendRaise(effect)) return true;
+        if (MonsterSkills.IsFleshrendRaise(effect) || effect == MercenaryTemporalAnomaly) return true;
         if (TowerPair.EmpowerSkill(variety, effect) || TowerPair.EmpoweredSkill(variety, effect)
             || TowerProjectiles(variety, effect) || TowerWallHook(variety, effect) || TowerLevitation(variety, effect)
             || variety.Row == TowerPair.Bazur && effect == 6710
@@ -1439,9 +1439,11 @@ public static class BossKits
         if (effect == Game.MercenaryFlameWallEffect)
             return attack with { Ranged = true, Projectile = null, Damage = DamagePacket.Empty,
                 AreaRadius = Game.FlameWallHalfWidth };
-        var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+
         if (effect == Game.MercenaryDivineIreEffect)
             return attack with { AreaRadius = SkillArea.Radius(Game.DivineIreBaseRadius, Get, spell: true) };
+        if (effect == Game.MercenaryElementalTornado)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false, AreaRadius = Game.TornadoRadius };
         if (effect == Game.MercenaryConflagrationEffect)
             return attack with { Ranged = true, AreaRadius = SkillArea.Radius(
                 Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false) };
@@ -1454,7 +1456,7 @@ public static class BossKits
             };
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
-        var kind = ActionClasses.OfEffect(effect);
+
         if (effect == 1530 && catalog.MonsterProjectile(effect) is { } dragonFireball)
             return attack with
             {
