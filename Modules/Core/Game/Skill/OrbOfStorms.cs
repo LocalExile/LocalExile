@@ -16,6 +16,15 @@ public static partial class Game
     internal static int StormOrbLimit(IReadOnlyDictionary<uint, int> stats) =>
         1 + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalStormCloudsAllowed));
 
+    /// <summary>A monster's Orb of Storms recast floor: while all its orbs still stand a new one would evict the oldest,
+    /// and one replaced sooner than its first bolt never strikes.</summary>
+    internal static double MonsterStormOrbCooldown(int? effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (!MonsterStormOrb(effect)) return 0;
+        int duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        return duration > 0 ? duration / 1000d / StormOrbLimit(stats) : 0;
+    }
+
     /// <summary>A monster that fights one of the player's allies casts its orb there. False when the attack is no orb.</summary>
     static bool ReleaseStormOrbAtAlly(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         (int X, int Y) at, double now)
@@ -55,11 +64,40 @@ public static partial class Game
 
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
         // Oldest first: a caster over its limit loses the first of its own.
-        readonly List<(uint Caster, uint Id, uint AreaId)> hostileStormOrbs = [];
+        readonly List<HostileStormOrb> hostileStormOrbs = [];
         readonly HashSet<uint> stormOrbBeams = [];
+
+        sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
+            int chargeCount, double chargedDamageScale)
+        {
+            public readonly uint Caster = caster, Id = id, AreaId = areaId;
+            public readonly (int X, int Y) At = at;
+            public readonly double Radius = radius;
+            public readonly MonsterAttack Hit = hit;
+            public readonly int ChargeCount = chargeCount;
+            public readonly double ChargedDamageScale = chargedDamageScale;
+            public int Charges;
+            public bool Charged => ChargeCount > 0 && Charges >= ChargeCount;
+            public MonsterAttack EffectiveHit => Charged && ChargedDamageScale != 1
+                ? Hit with { Damage = Hit.Damage.Scale(ChargedDamageScale) } : Hit;
+        }
 
         // The orb table and projectile schedule are owned by the area's mutation gate.
         internal bool HasStormOrb(uint caster) => stormOrbs.ContainsKey(caster);
+        internal bool HasHostileStormOrb(uint caster) => hostileStormOrbs.Exists(o => o.Caster == caster);
+
+        /// <summary>A lightning skill used by the casting monster while inside its own storm cloud's range charges the
+        /// cloud (up to the skill's charge count); a charged cloud deals its final charged damage.</summary>
+        internal void HostileStormOrbOnLightningUse(uint caster, SpawnedMonster monster, int effect)
+        {
+            if (hostileStormOrbs.Count == 0 || effect == 5385 || MonsterStormOrb(effect)
+                || !SkillsFor(Player).HasType(effect, "Lightning")) return;
+            var at = monster.Walk.Position(ProjectileWorldTime(Player));
+            foreach (var orb in hostileStormOrbs)
+                if (orb.Caster == caster && orb.ChargeCount > 0 && orb.Charges < orb.ChargeCount
+                    && Dist(at, orb.At) <= orb.Radius)
+                    orb.Charges++;
+        }
 
         internal void ReleaseHostileStormOrb(uint caster, SpawnedMonster monster, MonsterAttack attack, (int X, int Y) at)
         {
@@ -76,13 +114,17 @@ public static partial class Game
             if (radius <= 0) return;
 
             var standing = hostileStormOrbs.Where(o => o.Caster == caster).ToArray();
-            foreach (var oldest in standing.Take(standing.Length + 1 - StormOrbLimit(stats))) Remove(oldest.Id);
+            foreach (var oldest in standing.Take(Math.Max(0, standing.Length + 1 - StormOrbLimit(stats)))) Remove(oldest.Id);
             uint orb = Player.TakeObjectId();
             uint area = Player.TakeObjectId();
-            hostileStormOrbs.Add((caster, orb, area));
+            int chargedPct = Own(Stat.StormCloudChargedDamagePlusPctFinal);
+            int chargeCount = chargedPct > 0 ? Math.Max(1, Own(Stat.StormCloudChargeCount)) : 0;
+            double chargedScale = Math.Max(0, 1 + chargedPct / 100d);
+            var entry = new HostileStormOrb(caster, orb, area, at, radius,
+                attack with { AreaRadius = 0 }, chargeCount, chargedScale);
+            hostileStormOrbs.Add(entry);
             ShowStormOrbObjects(orb, area, at, radius);
             long expires = Runtime.Now + ProjectileRuntime.Time(duration / 1000d);
-            var hit = attack with { AreaRadius = 0 };
             SchedulePulse();
             Runtime.Schedule(expires, () => Remove(orb));
 
@@ -92,10 +134,10 @@ public static partial class Game
             {
                 int index = hostileStormOrbs.FindIndex(o => o.Id == expected);
                 if (index < 0) return;
-                uint marker = hostileStormOrbs[index].AreaId;
+                var removed = hostileStormOrbs[index];
                 hostileStormOrbs.RemoveAt(index);
-                RemoveStormOrbObject(marker);
-                RemoveStormOrbObject(expected);
+                RemoveStormOrbObject(removed.AreaId);
+                RemoveStormOrbObject(removed.Id);
             }
 
             void SchedulePulse()
@@ -112,6 +154,7 @@ public static partial class Game
                 if (!Active || !MonsterPresent(Player, caster, monster) || !monster.Hostile) { Remove(orb); return; }
                 SchedulePulse();
                 double now = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                var hit = entry.EffectiveHit;
                 List<HostileStormOrbTarget> targets = [];
                 foreach (var owner in Player.Frames.Players().Prepend(Player).Distinct())
                 {
@@ -142,7 +185,7 @@ public static partial class Game
                     {
                         // A pulse runs under the casting connection's mutation gate. Resolve a peer hit
                         // only after leaving that gate and entering the peer's own send and mutation path.
-                        Enqueue(() => target.Owner.Frames.Run(() => StrikePeer(target, from, sequence)));
+                        Enqueue(() => target.Owner.Frames.Run(() => StrikePeer(target, from, sequence, hit)));
                         return;
                     }
                     if (target.Ally is { } ally)
@@ -159,7 +202,7 @@ public static partial class Game
             bool CanStrike(Player owner) => !owner.Closed && !owner.LeavingArea && !owner.Paused
                 && ReferenceEquals(owner.Instance, Player.Instance) && !InGracePeriod(owner);
 
-            async Task StrikePeer(HostileStormOrbTarget target, (int X, int Y) from, ushort sequence)
+            async Task StrikePeer(HostileStormOrbTarget target, (int X, int Y) from, ushort sequence, MonsterAttack hit)
             {
                 var owner = target.Owner;
                 MonsterHitOutcome? outcome = null;

@@ -605,6 +605,7 @@ public static class MonsterKits
 
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
+            cd = Math.Max(cd, MonsterStormOrbCooldown(effect, GolemData.Skill(catalog, effect, level).Stats));
             var rawAttack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
             if (effect == ParasiteTreeSummonEffect && rawAttack.Summon is null) continue;
             if (rawAttack.Damage.IsZero && rawAttack.Projectile is null && rawAttack.Summon is null && rawAttack.Ground is null
@@ -659,7 +660,7 @@ public static class MonsterKits
             bool selfBurn = SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
             if (selfBurn && shaped.AreaRadius > 0)
                 shaped = shaped with { AreaAtSelf = true, Range = shaped.AreaRadius, Ranged = false };
-            else if (shaped.Spell && shaped.Ranged && shaped.Summon is null && shaped.Range > 45)
+            else if (!MonsterStormOrb(effect) && shaped.Spell && shaped.Ranged && shaped.Summon is null && shaped.Range > 45)
                 shaped = shaped with { Range = Math.Min(shaped.Range, shaped.Projectile is not null ? 45 : 32) };
 
             if (effect == EyeSpawnerFleshCall)

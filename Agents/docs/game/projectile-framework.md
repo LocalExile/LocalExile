@@ -171,7 +171,8 @@ Sand Spitter's mortar either ([11-skills §17](../protocol/11-skills.md#17-live-
 A spell mortar with `monster_mortar_number_of_forks` (Baranite Sister, Fenumus) is drawn by the client from the action
 alone, all of its landings: each sends two more, 45 degrees to each side of the first flight, as far as the flight that
 ended, and every flight takes its minimum range, its `mortar_projectile_distance_override`, then its scatter from its
-own number. `MortarForks` (`Modules/Core/Game/Projectile/MonsterProjectileAim.cs`) lands the hits in the same cells.
+own number. A wall that stops a flight ends it too; a flight of one cell or less sends none. `MortarForks`
+(`Modules/Core/Game/Projectile/MonsterProjectileAim.cs`) lands the hits in the same cells.
 Here a gem use's primary projectiles get no object (`ProjectileOffense.ClientPredicted`): the client's projectile
 action makes them itself, Fireball's and Spark's alike ([protocol §10](../protocol/11-skills.md#10-projectiles-experimental)).
 The client still needs the skill's stats to draw them right: its sparks live `skill_effect_duration`, which the

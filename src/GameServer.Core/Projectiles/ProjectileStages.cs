@@ -140,9 +140,10 @@ public sealed partial class ProjectileRuntime
             if (recipe.ChildTarget is { } childTarget)
             {
                 var target = childTarget(parent, i, parent.Use.AllocateContinuationIndex!());
-                direction = (target - parent.Position).Unit;
+                var offset = target - parent.Position;
+                if (offset.Length > 1e-6) direction = offset.Unit;
                 use = use with { Aim = target, FirstDirection = parent.Use.FirstDirection ?? parent.Direction,
-                    Profile = child with { Range = Math.Max(.001, (target - parent.Position).Length) } };
+                    Profile = child with { Range = Math.Max(.001, offset.Length) } };
             }
             long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
             if (delay > 0)

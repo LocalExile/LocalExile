@@ -111,6 +111,8 @@ public sealed record ProjectileEmissionRecipe(ProjectileProfile Child, bool Radi
     /// <see cref="ProjectileProfile.Range"/> cells along its direction. It keeps the direction of the first flight in
     /// <see cref="ProjectileUse.FirstDirection"/>.</summary>
     public Func<ProjectileEntity, int, int, ProjectileVector>? ChildTarget { get; init; }
+    /// <summary>Emit these children only when this predicate holds for the projectile whose end or contact triggered them.</summary>
+    public Func<ProjectileEntity, bool>? EmitIf { get; init; }
     /// <summary>Optional individually timed groups emitted after the parent stops.</summary>
     public IReadOnlyList<(long Delay, int Count)>? Waves { get; init; }
 }
@@ -465,6 +467,8 @@ public sealed class ProjectileEntity
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
     internal double DistanceAtSpawn;
+    /// <summary>Distance flown since this entity spawned (a fork child starts with its own flight length).</summary>
+    public double FlightDistance => Distance - DistanceAtSpawn;
     public double Speed { get; internal set; }
     // Immutable for this flight. Keep it with Speed so moving every flight after each contact
     // does not dereference two cold objects (Use.Profile) per movement step.

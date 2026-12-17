@@ -87,11 +87,14 @@ public static partial class Game
                 EndEmission = new(profile with { Count = 2 })
                 {
                     EndReasons = ForkEnds,
+                    // A wall that stops a flight within a cell of its launch sends no children.
+                    EmitIf = static parent => parent.FlightDistance > 1,
                     ChildTarget = (parent, child, number) =>
                     {
                         var first = parent.Use.FirstDirection ?? parent.Direction;
                         var from = new ProjectileVector(Math.Floor(parent.Position.X + .5), Math.Floor(parent.Position.Y + .5));
                         double length = (from - parent.Use.Origin).Length;
+                        if (length <= 1) return from;
                         var step = first.Rotate((child == 0 ? -1 : 1) * Math.PI / 4) * length;
                         var aim = from + new ProjectileVector(Math.Floor(step.X + .5), Math.Floor(step.Y + .5));
                         return MonsterMortarTarget(actor, from, aim, minimumRange, spread, sequence, owner, number, distance);

@@ -307,7 +307,9 @@ public static class BossKits
             var attack = AttackFor(conn, variety, level, effect, (ushort)(0x4000 + kit.Count));
             if (attack.Damage.IsZero && attack.Summon is null && attack.Projectile is null) continue;
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, attack.Range);
-            kit.Add(new(effect, attack, catalog.CooldownMs(effect, effectLevel) / 1000d)
+            double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, GolemData.Skill(SkillsFor(conn), effect, level).Stats));
+            kit.Add(new(effect, attack, cooldown)
             {
                 MinRange = minRange,
                 CooldownGroup = cdGroup,
@@ -1081,8 +1083,7 @@ public static class BossKits
             var stats = GolemData.Skill(catalog, effect, level).Stats;
             // Nor is an Orb of Storms while the caster has all it may keep: a new one takes the oldest away, and an orb
             // replaced sooner than its first bolt never strikes.
-            if (MonsterStormOrb(effect))
-                cooldown = Math.Max(cooldown, stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d / StormOrbLimit(stats));
+            cooldown = Math.Max(cooldown, MonsterStormOrbCooldown(effect, stats));
             var (minRange, cdGroup) = KitSkillConstraints(catalog, effect, level, scaled.Range, stats);
             bool chargedBlast = SkillCatalog.ActionTypeId(effect) == "ChargedBlast";
             // Only hostile direct spells use ordinary engagement distance. The sweep, orb and charged blast

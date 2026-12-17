@@ -419,7 +419,10 @@ public static partial class Game
                     GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, hit.Attack) && hit.Target.Observer!.TryGetTarget(out var ally))
+            {
                 ally.Hit(hit.Enemy, now);
+                GainStaticEnergy(player, hit.Enemy, hit.Monster, hit.Attack);
+            }
         }
     }
 
