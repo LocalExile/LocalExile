@@ -3997,6 +3997,13 @@ public static partial class Game
                     ReleaseMercenaryArtilleryBallista(player, id, m, a, beamOrigin, areaAim, seq);
             return false;
         }
+        if (a.Effect == MercenaryStormRain)
+        {
+            using (ProjectileMutation(player))
+                if (MonsterActionCurrent(player, id, m, action))
+                    ReleaseMercenaryStormRain(player, id, m, a, beamOrigin, areaAim, seq, startedAt);
+            return false;
+        }
         if (a.Effect == MercenaryToxicRain)
         {
             using (ProjectileMutation(player))

@@ -1311,6 +1311,11 @@ public static class BossKits
                 Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
                     Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
             };
+        if (effect == MercenaryStormRain)
+            return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
+                AreaRadius = SkillArea.Radius(10, Get, spell: false),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))) };
         if (effect == MercenaryToxicRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(ToxicRainPodRadius, Get, spell: false),
