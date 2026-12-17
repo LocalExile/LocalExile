@@ -15,8 +15,28 @@ static class KitavaActFive
     internal const string Complete = "a5q6-CompletedBoss";
     const ushort Emerge = 16641 & 0x3fff, SignBeam = 54; // ActionTypes.Emerge and MiscBeams.SignOfPurityBeam
     const ushort DestroySign = 33034 & 0x3fff, SinPickup = 24199 & 0x3fff; // ActionTypes basic skills
-    // pick_up_Sin_01 on all seven character rigs. Start fading at contact so the screen is black at clip end.
-    const double PickupContact = 5.466, PickupDuration = 5.666;
+    // SinPickup (0x1412bd2e0) runs two clips at speed 1.0:
+    // 1) Knockdown (0x62 → knock_down_01 / knocked_down_01: 600 ms on Str/Int/DexInt, 666 ms on the other four rigs),
+    // 2) DodgeBack (0x57 → pick_up_Sin_01 + attached Metadata/NPC/Act5/Sin.ao pick_up_Swordsman_01: 5666 ms, contact 5466 ms).
+    // Start a 0.25 s FadeMove (0.8 * 0.25 = 0.20 s darken) at contact (5.466 s) so full black and 0x01b7 land at 5.666 s;
+    // altClear (0x00cb bit 1, 0x141659f70) holds black through the post-clip Idle blend and dock load before a 1.5 s clear.
+    const double DefaultKnockdownSeconds = 0.666, PickupContactOffset = 5.466, PickupClipDuration = 5.666;
+    const float RescueFadeSeconds = 0.25f;
+    const double RescueTeleportDelay = 0.22, RescueHoldAfterClip = 0.50;
+    const double SignExplosionPeak = 1.299, SignExplosionDuration = 3.333, ArenaRadius = 240;
+    // Bit 15 (0x8000) bypasses Actor::CanStartAction (0x141e941a0) to preempt any active player action immediately;
+    // bit 0 (0x0001) runs in place (0x141e95400) so Lockstep clients skip approach pathing before Knockdown.
+    const ushort SinPickupFlags = 0x8001;
+    static (double FadeAt, double LockDuration) PickupTiming(Player p)
+    {
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
+            ?? Game.SkillsFor(p).ClassFor(p.Character.ClassRow).AnimatedObject;
+        double knockdown = (Animations.ClipLengthMs(ao, "knock_down_01")
+            ?? Animations.ClipLengthMs(ao, "knocked_down_01")) is int ms and > 0
+            ? ms / 1000d
+            : DefaultKnockdownSeconds;
+        return (knockdown + PickupContactOffset, knockdown + PickupClipDuration + RescueHoldAfterClip);
+    }
     static readonly int[] Effects = [6598, 6599, 6600, 6601, 6602, 6590, 6594, 6636, 6638, 6603, 6604, 6619, 6622, 6586];
     static readonly Store<InstanceState, Fight> Fights = new();
     static readonly Store<Player, Exposure> Exposures = new();
@@ -171,6 +191,7 @@ static class KitavaActFive
         internal readonly SemaphoreSlim Gate = new(1);
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
+        readonly HashSet<Player> rescued = [];
         readonly List<Hit> hits = [];
         readonly List<Patch> patches = [];
         readonly List<Visual> visuals = [];
@@ -337,7 +358,7 @@ static class KitavaActFive
             if (beamId != 0 && now >= beamUntil) await EndSignBeam();
             if (stage == 10)
             {
-                foreach (var p in Present.Where(p => !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < 155)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && !p.Character.HasQuestFlag(Complete) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(p, now);
                 return;
             }
             if (!initialized)
@@ -428,15 +449,16 @@ static class KitavaActFive
             if (stage == 8 && now >= deadline)
             {
                 await All(signId, InstanceProtocol.AnimationUpdate(signId, 0, 1));
-                await Fx(c, signAt, Art + "SignOfPurity_destruction/SignOfPurity_destruction_rig.ao", 0, now + 3.333);
-                stage = 9; deadline = now + 3.333; return;
+                for (int i = 0; i < visuals.Count; i++)
+                    if (visuals[i].Id == signId) visuals[i] = visuals[i] with { Until = now + SignExplosionDuration };
+                await Fx(c, signAt, Art + "SignOfPurity_destruction/SignOfPurity_destruction_rig.ao", 0, now + SignExplosionDuration);
+                // Knock players down at buildupend (1299 ms, peak shockwave / screen shake) while the Sign's 3.333 s shatter finishes.
+                stage = 9; deadline = now + SignExplosionPeak; return;
             }
             if (stage == 9 && now >= deadline)
             {
-                visuals.RemoveAll(f => f.Id == signId);
-                await AllRemoval(signId);
                 stage = 10; c.Instance.SetState(Flag("Complete"));
-                foreach (var p in Present.Where(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < 155)) await Finish(p, now);
+                foreach (var p in Present.Where(p => !rescued.Contains(p) && p.PlayerLife > 0 && Distance(p.Walk.Position(now), signAt) < ArenaRadius)) await Finish(p, now);
                 return;
             }
             if (stage is not (1 or 3)) return;
@@ -458,7 +480,7 @@ static class KitavaActFive
             }
             if (now < ready) return;
             var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p)
-                && Distance(p.Walk.Position(now), signAt) < 240);
+                && Distance(p.Walk.Position(now), signAt) < ArenaRadius);
             if (target is null || InGracePeriod(target)) return;
             var aim = target.Walk.Position(now);
             int effect;
@@ -603,6 +625,7 @@ static class KitavaActFive
         }
         async Task Finish(Player p, double now)
         {
+            if (!rescued.Add(p)) return;
             await Leaving(p);
             await SetQuestFlags(p, [Complete]);
             await ClearDock(p);
@@ -610,26 +633,52 @@ static class KitavaActFive
             if (point is null) return;
             var to = p.Layout.Near((point.X, point.Y));
             var targetArea = p.Area;
+            var (fadeAt, lockDuration) = PickupTiming(p);
             bool Current() => CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
+            if (p.ChannelSkill != 0) ChannelReleased(p, Math.Max(now, ProjectileWorldTime(p)));
             (int X, int Y) at;
             using (ProjectileMutation(p))
             {
                 now = Math.Max(now, ProjectileWorldTime(p));
                 Interlocked.Increment(ref p.ActionCount);
+                p.HeldMove = null;
+                p.LockstepCastWindow = null;
+                p.LockstepHold.Clear();
+                p.LockstepSkill.Clear(finishChannel: true);
+                p.LockstepUse = null;
                 at = p.Walk.Cancel(now);
-                p.Walk.BlockMovementUntil(now + PickupDuration, now);
-                p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + PickupDuration);
+                p.Walk.BlockMovementUntil(now + lockDuration, now);
+                p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + lockDuration);
             }
+            ushort sequence = p.Connection.LockstepClient ? NextLockstepSequence(p) : p.NextActionSequence();
             // SinPickup belongs to the player actor (Character.ot), including each party member in the arena.
             await SendWorldRecords(p, p.Id, () => [
-                InstanceProtocol.ActionStarted(p.Id, at.X, at.Y, at.X, at.Y, SinPickup, p.NextActionSequence(), 0x0408),
+                InstanceProtocol.ActionStarted(p.Id, at.X, at.Y, at.X, at.Y, SinPickup, sequence, SinPickupFlags),
                 InstanceProtocol.ActionEnded(p.Id)], "[Kitava A5] SinPickup", still: Current);
             _ = AreaFrames.Start(async () =>
             {
                 try
                 {
-                    await AreaDelay(p, PickupContact);
-                    if (Current()) await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue", still: Current);
+                    await AreaDelay(p, fadeAt);
+                    if (!Current()) return;
+                    await Send(p, InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Kitava A5 Sin rescue");
+                    try
+                    {
+                        await Send(p, InstanceProtocol.FadeMove(p.Id, to.X, to.Y, RescueFadeSeconds, fade: true, altClear: true),
+                            $"0x00cb fade through Kitava A5 Sin rescue to ({to.X}, {to.Y}), {RescueFadeSeconds} s (altClear)");
+                        await AreaDelay(p, RescueTeleportDelay);
+                        if (!Current()) return;
+                        using (ProjectileMutation(p))
+                            p.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(p));
+                        await SendWorldRecord(p, p.Id, () => InstanceProtocol.Teleport(p.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                            $"0x01b7 player through Kitava A5 Sin rescue to ({to.X}, {to.Y})", still: Current);
+                        await AreaDelay(p, 0.05);
+                    }
+                    finally
+                    {
+                        if (!p.Closed && !p.LeavingArea)
+                            await Send(p, InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Kitava A5 Sin rescue");
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
