@@ -237,6 +237,7 @@ public sealed class MonsterFirstBlow(int more)
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
