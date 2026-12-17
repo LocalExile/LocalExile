@@ -60,9 +60,15 @@ public static partial class BestiaryTables
     /// <summary>The CoreLeagues row of the Bestiary, looked up by its Id (a bit of MapDisableLeagues).</summary>
     public static int LeagueRow => leagueRow;
 
+    internal static string CapacityNotice { get; private set; } = "The Menagerie is full. A stored beast was removed to make room.";
+
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
     {
+        CapacityNotice = ClientTables.TableOrEmpty("ClientStrings")
+            .Where(r => r.TextOrNull("Id") == "BestiaryUpdateMonsterDeleted")
+            .Select(r => r.TextOrNull("Text")).FirstOrDefault()
+            ?? CapacityNotice;
         leagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Bestiary").Index;
         missions = [.. ClientTables.TableOrEmpty("EinharMissions").Select(r => new Mission(
             r.TextOrNull("Id") ?? "", r.IntOrNull("__col1") ?? 0, r.IntOrNull("__col2") ?? 0,

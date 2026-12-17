@@ -304,11 +304,16 @@ public static class BestiaryAltar
     public static async Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
         IReadOnlyList<BestiaryCaptures.Beast> evicted)
     {
-        if (player.Closed || !IsSynced(player)) return;
+        if (player.Closed) return;
+        bool synced = IsSynced(player);
         if (evicted.Count > 0)
-            await Send(player, InstanceBestiary.RemoveBeasts([.. evicted.Select(b => BestiaryCaptures.WireId(b.Id))]),
-                $"0x021c {evicted.Count} oldest beast(s) evicted at capacity");
-        if (beasts.Count == 0) return;
+        {
+            if (synced)
+                await Send(player, InstanceBestiary.RemoveBeasts([.. evicted.Select(b => BestiaryCaptures.WireId(b.Id))]),
+                    $"0x021c {evicted.Count} oldest beast(s) evicted at capacity");
+            await PlayerOf(player).Tell(BestiaryTables.CapacityNotice);
+        }
+        if (!synced || beasts.Count == 0) return;
         await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b {beasts.Count} new captured beast(s)");
     }
 
