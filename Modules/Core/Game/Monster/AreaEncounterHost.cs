@@ -105,10 +105,16 @@ public static partial class Game
 
     static bool HasRunnable(IReadOnlyList<EncounterRegistration> rows, GameArea area)
     {
-        for (int i = 0; i < rows.Count; i++)
-            if (rows[i].CanRun is not { } canRun || canRun(area))
-                return true;
-        return false;
+        // This is only a fast path for empty areas. Let StepRows handle a faulty predicate
+        // alongside the rest of its row, without aborting the area frame.
+        try
+        {
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].CanRun is not { } canRun || canRun(area))
+                    return true;
+            return false;
+        }
+        catch (Exception) { return true; }
     }
 
     // Module-static on purpose: the keys are interned area-id strings and the delegates point into this assembly, so
@@ -152,10 +158,12 @@ public static partial class Game
     {
         if (rows.Count == 0) return;
         var runtime = HostFor(area);
+        var updates = AreaUpdateContext.Value;
         Player[]? viewers = null;
         double? now = null;
         for (int i = 0; i < rows.Count; i++)
         {
+            if (updates?.Stop.IsCancellationRequested == true) return;
             var row = rows[i];
             try
             {
@@ -173,7 +181,8 @@ public static partial class Game
                 now ??= AreaTime(runner);
                 await encounter.Step(runner, now.Value);
             }
-            catch (Exception ex)
+            // A retired runner ends the whole pass through AsPlayer, including the all-area rows.
+            catch (Exception ex) when (updates?.Stop.IsCancellationRequested != true && CurrentGameWork)
             {
                 Console.WriteLine($"[gateway] encounter {row.Name} failed: {ServerLog.Describe(ex)}");
             }
