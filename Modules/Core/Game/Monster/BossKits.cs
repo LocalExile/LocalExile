@@ -2797,7 +2797,9 @@ public static class BossKits
             PoisonChance = (int)Math.Clamp((long)Raw(Stat.BaseChanceToPoisonOnHitPct)
                 + Raw(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct), 0, 100),
             PoisonSeconds = Raw(Stat.PoisonDurationIsSkillDuration) != 0
-                ? Math.Max(0, Raw(Stat.BaseSkillEffectDuration)) / 1000d : 0,
+                ? Math.Max(0, Raw(Stat.BaseSkillEffectDuration)) / 1000d
+                : Raw(Stat.ActiveSkillPoisonDurationPlusPctFinal) is > 0 and var poisonDuration
+                    ? Ailments.PoisonDurationSeconds * (1 + poisonDuration / 100d) : 0,
             Ranged = ranged,
             Projectile = projectile,
             Summon = summon,
