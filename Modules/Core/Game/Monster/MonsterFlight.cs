@@ -5,6 +5,37 @@ public static partial class Game
     static bool IsLiveAreaViewer(Player player, GameArea area, InstanceState? instance) =>
         !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && ReferenceEquals(player.Area, area);
 
+    // Direct recipients need separate writes. A shared frame needs only one successful admission.
+    static async Task<bool> SendMonsterUpdate(Player preferred, GameArea area, InstanceState? instance, uint objectId,
+        Func<Player, Task<bool>> send)
+    {
+        if ((Program.ViewOf.Value ?? area.Delta.ViewerOf(objectId, preferred)) is { } owner)
+            return IsLiveAreaViewer(owner, area, instance) && await send(owner);
+
+        var peers = instance?.PlayersSnapshot ?? [];
+        bool admitted = false, shared = false;
+        Exception? failure = null;
+        for (int i = -1; i < peers.Length; i++)
+        {
+            var viewer = i < 0 ? preferred : peers[i];
+            if (i >= 0 && viewer == preferred || !IsLiveAreaViewer(viewer, area, instance)) continue;
+            bool framed = InAreaFrame(viewer);
+            if (framed && shared) continue;
+            try
+            {
+                if (!await send(viewer)) continue;
+                admitted = true;
+                shared |= framed;
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                if (IsLiveAreaViewer(viewer, area, instance)) failure ??= ex;
+            }
+        }
+        if (!admitted && failure is not null) throw failure;
+        return admitted;
+    }
+
     /// <summary>Resolves a live player still attached to <paramref name="area"/> (preferring <paramref name="preferred"/>,
     /// falling back to any active co-op peer in <paramref name="instance"/>).</summary>
     static Player? ResolveLiveAreaViewer(Player preferred, GameArea area, InstanceState? instance)
@@ -122,42 +153,28 @@ public static partial class Game
 
             async Task Publish(bool isStance)
             {
-                var viewer = ResolveLiveAreaViewer(player, area, instance);
-                for (int attempt = 0; attempt < 2 && viewer is not null; attempt++)
+                bool sent = await SendMonsterUpdate(player, area, instance, id, viewer =>
                 {
                     bool Current() => Volatile.Read(ref output.Version) == version && IsLiveAreaViewer(viewer, area, instance)
                         && MonsterFlight.IsCurrent(viewer, id, monster);
-                    if (!Current()) return;
-                    try
+                    byte[]? Record()
                     {
-                        byte[]? Record()
+                        lock (monster.FlightGate)
                         {
-                            lock (monster.FlightGate)
-                            {
-                                if (!Current()) return null;
-                                return isStance ? stancePacket : MonsterPositionCorrection(id, monster,
-                                    monster.Walk.Position(AreaTime(viewer)), InstanceProtocol.WorldOrderKey(id));
-                            }
-                        }
-                        if (await SendWorldRecord(viewer, id, Record, log, Current))
-                        {
-                            lock (monster.FlightGate)
-                                if (output.Version == version)
-                                {
-                                    if (isStance) output.Stance = null;
-                                    else output.ElevationPending = false;
-                                }
-                            return;
+                            if (!Current()) return null;
+                            return isStance ? stancePacket!.ToArray() : MonsterPositionCorrection(id, monster,
+                                monster.Walk.Position(AreaTime(viewer)), InstanceProtocol.WorldOrderKey(id));
                         }
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
-                    {
-                        if (IsLiveAreaViewer(viewer, area, instance) && (attempt != 0 || Peer() is null)) throw;
-                    }
-                    viewer = Peer();
+                    return SendWorldRecord(viewer, id, Record, log, Current);
+                });
+                if (!sent) return;
+                lock (monster.FlightGate)
+                {
+                    if (output.Version != version) return;
+                    if (isStance) output.Stance = null;
+                    else output.ElevationPending = false;
                 }
-
-                Player? Peer() => instance?.PlayersSnapshot.FirstOrDefault(p => p != viewer && IsLiveAreaViewer(p, area, instance));
             }
         }
     }

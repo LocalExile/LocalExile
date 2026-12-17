@@ -133,11 +133,11 @@ public static partial class Game
         bool created;
         try
         {
-            created = await SendWorldCreate(player, id,
+            created = await SendMonsterUpdate(player, area, instance, id, viewer => SendWorldCreate(viewer, id,
                 () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                 log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-                still: () => !retiringPartProps && IsLiveAreaViewer(player, area, instance) && current?.Invoke() != false,
-                wake: true, awaitBirth: false);
+                still: () => !retiringPartProps && IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false,
+                wake: true, awaitBirth: false));
         }
         catch
         {
@@ -259,15 +259,13 @@ public static partial class Game
 
     static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log, Func<bool>? current = null)
     {
-        if (ResolveLiveAreaViewer(preferred, area, instance) is { } viewer)
+        try
         {
-            try
-            {
-                if (await TrySendWorldRemoval(viewer, objectId, log, still: () => IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false))
-                    return;
-            }
-            catch (Exception ex) { TracePartFailure(ex); }
+            if (await SendMonsterUpdate(preferred, area, instance, objectId, viewer =>
+                TrySendWorldRemoval(viewer, objectId, log,
+                    still: () => IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false))) return;
         }
+        catch (Exception ex) { TracePartFailure(ex); }
         if (current?.Invoke() != false) RetireSharedPartObject(area, objectId);
     }
 
@@ -326,8 +324,10 @@ public static partial class Game
                 var stateViewer = ResolveLiveAreaViewer(preferred, area, instance);
                 if (MonsterStateMachine.TrySet(instance, stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue, out var packet)
                     && stateViewer is not null && packet is not null)
-                    await SendWorldRecord(stateViewer, monsterId, packet, null,
-                        still: () => current() && IsLiveAreaViewer(stateViewer, area, instance));
+                    await SendMonsterUpdate(stateViewer, area, instance, monsterId, viewer =>
+                        SendWorldRecord(viewer, monsterId, () => current() && monster.States is { } states
+                            ? InstanceEntities.StateMachineUpdate(monsterId, (byte)MonsterStateMachine.ComponentIndex(monster.Variety), states)
+                            : null, null, still: () => current() && IsLiveAreaViewer(viewer, area, instance)));
             }
             catch (Exception ex) { TracePartFailure(ex); }
         }
