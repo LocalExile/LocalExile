@@ -207,8 +207,8 @@ public static partial class Game
         MonsterModEffects defender, long damage, double physical, long chaos, double now)
     {
         if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
-        GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary);
-        if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+        GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary, attack.EnduranceChargeOnHitPct);
+        if (attack.GrantsFrenzyOnHit || attack.FrenzyChargeOnHitPct > 0 && RandomRolls.Chance(attack.FrenzyChargeOnHitPct, 100, player.IncomingHitRandom)) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
         if (damage <= 0 || defender[Stat.CannotHaveLifeLeechedFrom] != 0) return;
         double elemental = Math.Max(0, damage - chaos - physical);
         LeechFromMonsterHit(source, now, damage, !attack.Spell && !attack.Secondary ? (long)physical : 0,
@@ -562,6 +562,7 @@ public static partial class Game
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Effects[Stat.BaseCannotBeDamaged] != 0) return false;
         var m = g.Monster; var effects = m.Effects;
+        if (actorSource && !reflectedPhysical && MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
@@ -1002,6 +1003,12 @@ public static partial class Game
             {
                 StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
                 EnemyHitAllyLocked(player, attacker, source, attack, effects, damageAfterInterception, retainedPhysical, retainedChaos, now);
+                if (!attack.Spell && !attack.Secondary && !MonsterDamageSuppressed(source, now))
+                {
+                    MercenaryRelicOnAttackHitLocked(player, source, now);
+                    GainEnemyTraumaLocked(player, attacker, source, attack, now);
+                    GainMercenaryChainRage(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
+                }
             }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);

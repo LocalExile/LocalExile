@@ -45,7 +45,7 @@ public static partial class Game
         int chance = attack.FortifyOnMeleeHitPct + monster.Effects[Stat.ChanceToFortifyOnMeleeHitPlusPct];
         int duration = monster.IsAlliedCompanion && attack.Effect is int effect
             ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
-                FortificationSession.DirectMeleeHitDurationMilliseconds) : 0;
+                FortificationSession.DirectMeleeHitDurationMilliseconds) : attack.FortifyOnMeleeHitMilliseconds;
         if (chance <= 0 && duration <= 0 && monster.Effects[FortificationSession.OnMeleeHit] == 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
         int Get(uint key) => key switch

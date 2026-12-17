@@ -17,7 +17,7 @@ public sealed partial class UniqueCatalog
         public bool ExcludeExisting { get; init; }
     }
 
-    internal enum RollSource { RollGroup, GrandSpectrum, ThatWhichWasTaken, RationalDoctrine, MilitantFaith, CorruptedImplicit, Forbidden, Impossible }
+    internal enum RollSource { RollGroup, ThatWhichWasTaken, RationalDoctrine, MilitantFaith, CorruptedImplicit, Forbidden, Impossible }
 
     /// <summary>The random modifier pools of <paramref name="definition"/>, in the order <see cref="Create(Definition, Random)"/>
     /// draws them. Empty when the unique's modifiers are all fixed (named <c>Variants</c> are separate lines). Pools draw
@@ -66,13 +66,6 @@ public sealed partial class UniqueCatalog
                     [.. corrupted.Select(entry => new RollOption(entry.Mod, entry.Weight))])
                     { Source = RollSource.CorruptedImplicit });
         }
-        if (definition.Name == "Grand Spectrum" && GrandSpectrum.VariantsFor(type.Name) is { Count: > 0 } spectrum)
-        {
-            var options = spectrum.Select(id => items.Mods.ById(id)).OfType<ModCatalog.Mod>()
-                .Select(mod => new RollOption(mod)).ToArray();
-            if (options.Length > 0)
-                pools.Add(new RollPool(ModSection.Explicit, 1, options) { Source = RollSource.GrandSpectrum });
-        }
         foreach (var pool in RollGroupPools(definition))
             pools.Add(pool);
         if (ForbiddenJewels.Is(definition.Name))
@@ -101,6 +94,7 @@ public sealed partial class UniqueCatalog
     {
         foreach (var group in definition.RollGroups ?? [])
         {
+            if (group.Variant is not null && group.Variant != definition.CreationVariant) continue;
             int count = group.HighLevel is int level && definition.ItemLevel >= level
                 ? group.HighLevelCount ?? group.Count : group.Count;
             var options = new List<RollOption>();

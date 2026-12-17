@@ -10,6 +10,9 @@ public sealed partial class UniqueCatalog
         // A property, not a positional parameter, so the constructor and Deconstruct compiled mods call stay as they
         // were.
         public ModSection Section { get; init; } = ModSection.Explicit;
+
+        /// <summary>The variant that draws this group (its name), or null when every variant draws it.</summary>
+        public string? Variant { get; init; }
     }
 
     public sealed partial record Definition

@@ -45,6 +45,8 @@ public static partial class Game
 
     internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
         (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
+    internal const int MercenaryShatteringSteel = 10038;
+    internal const int MercenarySplittingSteel = 11456;
 
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
@@ -69,7 +71,34 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null)
+        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
+    {
+        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits);
+        if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
+        int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
+        var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
+        int Get(uint key) => NativeMonsterStat(stats, key);
+        if (effect == MercenaryStationaryShield)
+        {
+            var catalog = SkillsFor(session.Player);
+            double shardSpeed = catalog.Projectile("Metadata/Projectiles/TrarthanShieldThrowSecondary") is { Speed: > 0 } shard
+                ? Math.Max(.1, ProjectileSpeed.CellsPerSecond(shard.Speed, key => m.Effects[key],
+                    key => ActorScale.Saturate((long)m.Effects[key] + NativeMonsterStat(stats, key)),
+                    Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")))
+                : use.Profile.Speed;
+            return MercenaryStationaryShieldRelease(use,
+                key => ActorScale.Saturate((long)Get(key) + m.Effects[key]), shardSpeed);
+        }
+        return use.Payload is HostileProjectileOffense { LancingSteelHits: { } hits }
+            ? AimLancingSteelCluster(session, use, Get(Stat.LancingSteelTargetingRangePlusPct), hits.Targets.Contains) : use;
+    }
+
+    static ProjectileUse BuildMonsterProjectile(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor,
+        (int X, int Y)? orderedAim, ushort sequence, (int X, int Y)? releasedFrom,
+        bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -95,6 +124,8 @@ public static partial class Game
                 : player.Companion is { } comp && comp.EntityId == targetId && CompanionAliveInArea(player, comp)
                     ? comp.Monster.Walk.Position(now) : player.Walk.Position(now)
             : player.Walk.Position(now)));
+        if (a.Effect is int cloneEffect && IsMercenaryArrowClone(cloneEffect))
+            return MercenaryCloneArrowFlight(session, id, m, a, projectile, cloneEffect, from, aim, action, sequence);
         // A barrage follow-up aimed at where its target stands now turns the monster to it through the session outbox.
         if (TurnToShot && turn && orderedAim is null && releasedFrom is null && (aim - from).Length >= 1)
             session.World(id, GameServer.Core.Protocol.Instance.InstanceProtocol.Orientation(id,
@@ -104,11 +135,12 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
+        bool sharpshooter = grantedEffect == MercenaryVaalIceShot && m.Variety?.Row == MercenarySharpshooterVariety;
         bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -290,6 +322,37 @@ public static partial class Game
             };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        if (nativeEffect is MercenaryShatteringSteel or MercenarySplittingSteel)
+        {
+            bool splits = nativeEffect == MercenarySplittingSteel;
+            string steelEffect = splits ? "SplittingSteel" : "ShatteringSteel";
+            int SteelStat(uint key) => splits && key == Stat.NumberOfAdditionalProjectiles
+                ? SkillStat(key) + count - 1 : SkillStat(key);
+            var steel = GatewayProjectileSkillProfiles.Resolve(steelEffect, projectile.Metadata, SteelStat, speed, attack: true);
+            double areaScale = effects.AreaScaleFactor;
+            steel = GatewayProjectileSkillProfiles.ScaleAreas(steel, steelEffect, SteelStat, spell: false, areaScale * areaScale);
+            profile = steel with
+            {
+                Count = splits ? steel.Count : count,
+                ParallelOrigins = steel.ParallelOrigins is { } parallel ? parallel with { PointsPerSide = count / 2 } : null,
+                Radius = profile.Radius,
+                HideVisual = profile.HideVisual,
+            };
+        }
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if (nativeEffect == MercenaryLancingSteel)
+        {
+            int spent = lancingSteelSpent ?? SpendMercenarySteel(player.Area, id, m, SkillStat(Stat.SteelAmmoConsumedPerUse));
+            long bonus = (long)SkillStat(Stat.NumberOfProjectilesToFirePlusPctFinalPerSteelAmmoConsumed) * spent;
+            var lancing = GatewayProjectileSkillProfiles.Resolve("LancingSteel", projectile.Metadata, SkillStat, speed, attack: true);
+            profile = profile with
+            {
+                Count = (int)Math.Clamp(count * (100 + bonus) / 100, 1, 256),
+                SequentialDelay = lancing.SequentialDelay,
+                SpreadRadians = 0,
+            };
+            steelHits = lancingSteelHits ?? new(DamageFactor(SkillStat(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
         if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
             profile = profile with
             {
@@ -304,6 +367,7 @@ public static partial class Game
         if (!profile.Lobbed)
         {
             bool alwaysPierce = nativeEffect == LitaniusCurseNova
+                || nativeEffect == MercenaryScourgeMenace && SkillStat(Stat.BaseArrowsAlwaysPierce) != 0
                 || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
                 || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
             int skillPierce = SkillStat(Stat.ProjectileNumberOfTargetsToPierce);
@@ -564,7 +628,7 @@ public static partial class Game
             System.Diagnostics.Debug.Assert(profile.Pierce == -1);
         }
         DamagePacket? coneDamage = null;
-        if (nativeEffect == AntalieIceShot)
+        if (IsHostileIceShot(nativeEffect))
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
             var ice = GatewayProjectileSkillProfiles.Resolve("IceShot", projectile.Metadata, Own, speed, attack: true, arrows: true);
@@ -724,6 +788,7 @@ public static partial class Game
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
                         ProjectileDamagePct = effects[Stat.ProjectileDamagePlusPct],
                         PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
+                        LancingSteelHits = steelHits,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         HostileVenomGyre = venomGyre ? HostileVenomGyreCapture.From(SkillStat) : null,
                         OnEnd = chaoticBurst is not null ? chaoticBurst : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
@@ -785,7 +850,7 @@ public static partial class Game
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
     static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
-        attack.Effect == LightningReprisal || IsSandwornFrostBlades(monster.Variety, attack.Effect)
+        attack.Effect is LightningReprisal or MercenaryShatteringSteel || IsSandwornFrostBlades(monster.Variety, attack.Effect)
         || (monster.Variety?.Row, attack.Effect) is (6050, ErebixCurtain.Payload) or (6688, SiloGasMortar)
             or (4316, 4800) or (4184, 4802 or 4803)
         || monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
@@ -989,12 +1054,22 @@ public static partial class Game
         // One spread and speed roll per spear keeps party collision on the visible trajectory.
         (double Angle, double Speed)? roll = attack.Effect == BossMoves.GreustSpearBarrageEffect ? RollSpear(target) : null;
         var from = source.Walk.Position(AreaTime(target));
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll);
+        int? steelSpent = null;
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if ((attack.Effect ?? attack.ReleaseEffect) == MercenaryLancingSteel)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(target), MercenaryLancingSteel, source.Level);
+            steelSpent = SpendMercenarySteel(target.Area, actor, source, NativeMonsterStat(stats, Stat.SteelAmmoConsumedPerUse));
+            steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
+        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll,
+            lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll);
+            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll,
+                lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
         }
     }
 
@@ -1026,7 +1101,8 @@ public static partial class Game
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
         bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
-        (double Angle, double Speed)? sharedRoll = null)
+        (double Angle, double Speed)? sharedRoll = null,
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
     {
         if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
         {
@@ -1038,8 +1114,18 @@ public static partial class Game
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
-                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll));
+            () =>
+            {
+                var use = MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
+                    turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll,
+                    lancingSteelSpent: lancingSteelSpent, lancingSteelHits: lancingSteelHits);
+                if (a.Effect is (MercenaryVaalIceShot or MercenaryIceShot) && m.SummonerId is null)
+                {
+                    var aim = ((int)Math.Round(use.Aim.X), (int)Math.Round(use.Aim.Y));
+                    OnMercenaryIceShotRelease(session, id, m, a, projectile, aim);
+                }
+                return use;
+            });
         if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
@@ -1137,7 +1223,7 @@ public static partial class Game
                 projectileContact: !contact.IsArea, sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
@@ -1148,7 +1234,7 @@ public static partial class Game
                 sequence: shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
         {
@@ -1158,11 +1244,12 @@ public static partial class Game
             var damage = shot.Attack.Damage;
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
+            double multiplier = shot.LancingSteelHits is null ? contact.Multiplier : shot.ContactMultiplier(contact);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = damage.Scale(contact.Multiplier) }, now, shot.Sequence);
+                shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
-            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            return Accepted(landed);
         }
         if (contact.Target.Id != player.Id)
         {
@@ -1177,7 +1264,7 @@ public static partial class Game
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
                         HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
-                    return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+                    return Accepted(landed);
                 }
             return ProjectileHitResult.Miss;
         }
@@ -1196,7 +1283,14 @@ public static partial class Game
             AttachMonsterFuseArrow(session, shot, contact);
         if (!outcome.Blocked && player.PlayerLife > 0)
             session.AttachHostileSnare(contact, shot);
-        return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
+        return outcome.Blocked ? ProjectileHitResult.Blocked : Accepted(true);
+
+        ProjectileHitResult Accepted(bool landed)
+        {
+            if (!landed) return ProjectileHitResult.Miss;
+            shot.LancingSteelHits?.Targets.Add(contact.Target);
+            return ProjectileHitResult.Hit;
+        }
     }
 
     static void QueueMercenaryLightningArrow(ProjectileSession session, ProjectileDamage contact,
@@ -1274,6 +1368,14 @@ public static partial class Game
         var origin = ProjectileSession.Vector(at);
         var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
+        int? steelSpent = null;
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
+        if ((attack.Effect ?? attack.ReleaseEffect) == MercenaryLancingSteel)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), MercenaryLancingSteel, source.Level);
+            steelSpent = SpendMercenarySteel(area, id, source, NativeMonsterStat(stats, Stat.SteelAmmoConsumedPerUse));
+            steelHits = new(DamageFactor(NativeMonsterStat(stats, Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget)));
+        }
         // Each session independently owns its copy of the flight. Queue on the peer that will run it so the initiating
         // connection leaving the area cannot cancel the volley for the remaining party members.
         foreach (var peer in peers)
@@ -1289,7 +1391,8 @@ public static partial class Game
                 if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
                     || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
                 var use = MonsterProjectileUse(peerSession, id, source, shot, projectile, action,
-                    orderedAim: aim, sequence: sequence, releasedFrom: at);
+                    orderedAim: aim, sequence: sequence, releasedFrom: at,
+                    lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
                 use = use with
                 {
                     Origin = origin, Aim = origin + direction,
@@ -1381,6 +1484,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public DamagePacket? AreaDamage { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
+    internal ProjectileOffense.LancingSteelHitSeries? LancingSteelHits { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
     public int ProjectileDamagePct { get; init; }
@@ -1394,7 +1498,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 
     public double ContactMultiplier(ProjectileDamage contact) =>
         ContactMultiplierAt(contact.Multiplier, contact.Projectile.Distance)
-        * (contact.Phase > 0 && HostileVenomGyre is { } venom ? venom.ReturnMore : 1);
+        * (contact.Phase > 0 && HostileVenomGyre is { } venom ? venom.ReturnMore : 1)
+        * (LancingSteelHits is { } steel && steel.Targets.Contains(contact.Target) ? steel.RepeatMultiplier : 1);
 
     public double ContactMultiplierAt(double baseMultiplier, double distance)
     {
@@ -1412,6 +1517,9 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     /// <summary>What the shot does where it stops (a hit, a wall, its range or its landing): the ground its skill leaves
     /// (MonsterAttack.Ground). Run after the flight's end, outside the runtime's lock.</summary>
     public Func<(int X, int Y), Task>? OnEnd { get; init; }
+    /// <summary>End callback that also receives the projectile's termination reason (only for callers that distinguish
+    /// a landing from a hit, wall, lifetime or distance stop).</summary>
+    public Func<(int X, int Y), ProjectileEndReason, Task>? OnEndReason { get; init; }
 }
 
 /// <summary>A shot of a server object that is no monster (a Trial of Ascendancy's dart trap). Its own rule commits a

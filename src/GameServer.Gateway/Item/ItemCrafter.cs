@@ -142,6 +142,8 @@ public static class ItemCrafter
             {
                 foreach (var (selectable, resolved) in uniques.Selectable(definition))
                 {
+                    // Without a variant it would be one of the named entries again.
+                    if (resolved.CreationVariant is null && resolved.Variants is { Length: > 0 }) continue;
                     var templateRandom = new Random(0);
                     var resolvedForTemplate = uniques.ResolveVariant(resolved, templateRandom);
                     var template = uniques.Create(resolvedForTemplate, templateRandom);

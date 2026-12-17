@@ -304,7 +304,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             m.SwingGeneration = ++m.ActionGeneration;
             cadence.BeginSwing(m, m.ActionGeneration);
             // The order names this attack's skill: what it used now goes on cooldown.
-            BossKits.Consume(m, a, now);
+            if (a.Effect != MercenaryDivineRetribution) BossKits.Consume(m, a, now);
             plan.Swings.Add((id, m, m.ActionGeneration));
             return new(true, inReach, blockedShot);
         }

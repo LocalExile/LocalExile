@@ -3,6 +3,12 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int MercenaryAlchemistsMark = 12211;
+    internal const ushort AlchemistsMarkPlayerRow = 2093;
+    const int AlchemistGroundBaseRadius = 22;
+
+    static readonly RuleTable<SpawnedMonster, AlchemistMarkCooldowns> MonsterAlchemistMarkTimers = new();
+
     sealed class AlchemistMarkCooldowns
     {
         public GameArea? Area;
@@ -36,7 +42,7 @@ public static partial class Game
     {
         int radius = skill.GetValueOrDefault(Stat.AlchemistsMarkTotalRadius);
         if (radius <= 0)
-            radius = SkillRadius(player, 22, skill, spell: true, SkillsFor(player).EffectRow("AlchemistsMark"), caster);
+            radius = SkillRadius(player, AlchemistGroundBaseRadius, skill, spell: true, SkillsFor(player).EffectRow("AlchemistsMark"), caster);
         double seconds = SkillDurationModifiers.Seconds(skill.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             caster.GetValueOrDefault, skill.GetValueOrDefault);
         return (radius, seconds, skill.GetValueOrDefault(Stat.AlchemistsMarkGroundFireArtVariation),
@@ -88,6 +94,51 @@ public static partial class Game
         state.ReadyAt = now + 1;
         ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
             : GainFlaskCharges(player, (_, _) => charges, "non-unique hit"));
+    }
+
+    static void MercenaryAlchemistGroundOnAilmentLocked(Player player, uint sourceId, DamageType type, double now,
+        IReadOnlyDictionary<uint, int> victimStats)
+    {
+        var area = player.Area;
+        if (!DebuffsOf.TryGetValue(player, out var debuffs) || !ReferenceEquals(debuffs.Area, player.Layout)
+            || !debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out var mark) || mark.Until <= now
+            || PlayerUnaffectedByCurse(player, victimStats.GetValueOrDefault, AlchemistsMarkPlayerRow)
+            || !area.Monsters.TryGetValue(mark.Caster, out var caster) || !caster.Hostile
+            || sourceId != mark.Caster || !area.Monsters.TryGetValue(sourceId, out var source) || !ReferenceEquals(source, caster)
+            || !source.Hostile || !source.CanFight(player) || !caster.CanFight(player)
+            || MonsterDamageSuppressed(caster, now)) return;
+        bool fire = type == DamageType.Fire;
+        uint stat = fire ? Stat.AlchemistsMarkIgniterCreatesBurningGroundPctIgniteDamage
+            : Stat.AlchemistsMarkPoisonerCreatesCausticGroundPctPoisonDamage;
+        int ratio = mark.Stats.GetValueOrDefault(stat);
+        if (ratio <= 0) return;
+        var timers = MonsterAlchemistMarkTimers.GetOrCreateValue(caster);
+        timers.SyncArea(area);
+        ref double ready = ref (fire ? ref timers.FireReady : ref timers.ChaosReady);
+        if (now < ready) return;
+        var native = NativeMonsterSkillStats(SkillsFor(player), MercenaryAlchemistsMark, caster.Level);
+        int Get(uint key) => NativeMonsterStat(native, key);
+        uint artStat = fire ? Stat.AlchemistsMarkGroundFireArtVariation : Stat.AlchemistsMarkGroundCausticArtVariation;
+        int variation = mark.Stats.GetValueOrDefault(artStat) is var markedVariation && markedVariation != 0
+            ? markedVariation : Get(artStat);
+        if (GroundKindOf(fire ? "Fire" : "CausticCloud", variation) is not { } kind) return;
+        double strongest = fire ? player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now)
+            : player.IncomingAilments.StrongestPoisonPerSecond(now);
+        int perMinute = ActorScale.Saturate((long)Math.Round(strongest * (ratio / 100d) * 60));
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            key => caster.Effects[key], Get);
+        if (perMinute <= 0 || seconds <= 0) return;
+        ready = now + 1;
+        int totalRadius = mark.Stats.GetValueOrDefault(Stat.AlchemistsMarkTotalRadius);
+        double radius = totalRadius > 0
+            ? totalRadius
+            : SkillArea.Radius(AlchemistGroundBaseRadius, Get, spell: true) * caster.Effects.AreaScaleFactor;
+        var at = player.Walk.Position(now);
+        var stats = new Dictionary<uint, int>
+            { [fire ? Stat.BaseFireDamageTakenPerMinute : Stat.BaseChaosDamageTakenPerMinute] = perMinute };
+        var participants = caster.CombatParticipants;
+        ProjectilesFor(player).EnqueueLater(() => PlaceHostileGround(player, caster.ObjectId, kind, stats, at, radius, seconds,
+            combatParticipants: participants, expectedArea: area));
     }
 
     static void AlchemistGroundOnAilmentLocked(Player player, SpawnedMonster target, DamageType type, double now)
