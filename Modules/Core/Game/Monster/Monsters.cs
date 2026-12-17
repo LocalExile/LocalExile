@@ -3116,6 +3116,11 @@ public static partial class Game
             if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             var (from, playerAt) = (order.From, order.Player);
+            if (a.Effect == MercenaryBurrow)
+            {
+                var landing = MovementLanding(player, MercenaryBurrow, from, playerAt);
+                playerAt = player.Layout.WalkableFor(landing.X, landing.Y, LivingCollision.Size(m)) ? landing : from;
+            }
             (beamOrigin, beamAim) = (from, playerAt);
             summonAim = parasiteTree ?? playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
@@ -3767,6 +3772,11 @@ public static partial class Game
         if (a.Effect is 4308 or 4316)
         {
             await ScreechWave(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            return false;
+        }
+        if (a.Effect == MercenaryBurrow)
+        {
+            await RunMercenaryBurrow(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
         if (m.Variety?.Row == 6207 && a.Effect == 5940)
