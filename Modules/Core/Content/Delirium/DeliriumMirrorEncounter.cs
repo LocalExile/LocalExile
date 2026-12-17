@@ -74,7 +74,9 @@ public sealed class DeliriumMirrorEncounter
         "AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion3",
         "AfflictionMinion4", "AfflictionMinion5_", "AfflictionMinion6_",
     ];
-    static readonly string[] BossVarieties = [SimulacrumRules.Omniphobia, SimulacrumRules.Kosis];
+    const string WildOmniphobia = SimulacrumRules.Omniphobia + "Wild";
+    const string WildKosis = SimulacrumRules.Kosis + "Wild";
+    static readonly string[] BossVarieties = [WildOmniphobia, WildKosis];
 
     readonly ConditionalWeakTable<InstanceState, MirrorState> _states = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
@@ -363,6 +365,17 @@ public sealed class DeliriumMirrorEncounter
             state.Level = (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         if (state.MapTier == 0 && MapRunOf(player) is { } tierRun) state.MapTier = tierRun.Area.Tier;
         var stats = instance.AreaStats(() => AreaLeagueStats(player));
+        // Previous map snapshots recorded the Simulacrum variety and used only guaranteed slots on scarab maps.
+        foreach (string old in new[] { SimulacrumRules.Omniphobia, SimulacrumRules.Kosis })
+        {
+            if (state.RolledBosses.Remove(old)) state.RolledBosses.Add(old + "Wild");
+            if (!state.SpawnedBosses.Remove(old)) continue;
+            string key = (stats.GetValueOrDefault(Stat.MapAfflictionContainsBosses) > 0 ? "scarab:" : "") + old + "Wild";
+            state.SpawnedBosses.Add(key);
+            if (state.RewardedBossVarieties.Remove(old)) state.RewardedBossVarieties.Add(key);
+            foreach (uint id in state.Bosses.Keys.ToArray())
+                if (state.Bosses[id] == old) state.Bosses[id] = key;
+        }
         state.DoubleDistanceScaling = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
         state.SuppressRewardTypes = !state.IsDeliriousMap && SuppressMirrorRewardTypes(stats);
         if (state.SuppressRewardTypes)
@@ -1258,7 +1271,7 @@ public sealed class DeliriumMirrorEncounter
             drop.Rarity *= (100.0 + inbuilt * (1.0 + d)) / (100.0 + inbuilt);
         }
         string variety = drop.Monster.VarietyId;
-        bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
+        bool boss = variety is WildOmniphobia or WildKosis or SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
         // poewiki Delirium: "Enemies killed in the fog in maps can drop Cluster Jewels and Simulacrum Splinters".
         if (!MapDevices.IsMapArea(drop.Player.Layout.Hash)) return;
@@ -1649,12 +1662,12 @@ public sealed class DeliriumMirrorEncounter
         {
             // Roll each eligible natural boss once, scaling the map depth by the Atlas modifier.
             double chance = state.DepthPercent * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct) / 100.0);
-            if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(SimulacrumRules.Omniphobia)
-                && state.RolledBosses.Add(SimulacrumRules.Omniphobia) && rng.NextDouble() * 100 < chance)
-                return SimulacrumRules.Omniphobia;
-            if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(SimulacrumRules.Kosis)
-                && state.RolledBosses.Add(SimulacrumRules.Kosis) && rng.NextDouble() * 100 < chance)
-                return SimulacrumRules.Kosis;
+            if (state.Spawned >= 5 && !state.SpawnedBosses.Contains(WildOmniphobia)
+                && state.RolledBosses.Add(WildOmniphobia) && rng.NextDouble() * 100 < chance)
+                return WildOmniphobia;
+            if (state.Spawned >= 10 && state.MapTier >= 11 && !state.SpawnedBosses.Contains(WildKosis)
+                && state.RolledBosses.Add(WildKosis) && rng.NextDouble() * 100 < chance)
+                return WildKosis;
             return null;
         }
         int bossChancePct = stats.GetValueOrDefault(Stat.MapAfflictionEncounterBossChancePlusPct);
