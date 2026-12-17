@@ -59,6 +59,8 @@ static class AbyssCrystalSpires
         if (now < state.Next) return;
         // Stepped before the count check, so an arena with fewer than two spires left scans once per interval, not every tick.
         state.Next = now + Interval;
+        if (!player.Area.Monsters.Values.Any(m => !m.Dead && m.Life > 0
+            && m.Variety?.Id == "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2")) return;
         var spires = player.Area.Monsters.Where(p => !p.Value.Dead && p.Value.Life > 0 && p.Value.Variety?.Id == Spire)
             .OrderBy(p => p.Key).ToList();
         if (spires.Count < 2) return;
@@ -84,11 +86,11 @@ static class AbyssCrystalSpires
     }
 
     /// <summary>Whether <paramref name="p"/> lies within <see cref="HalfWidth"/> of the segment <paramref name="a"/>–<paramref name="b"/>.</summary>
-    internal static bool OnLine((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    internal static bool OnLine((int X, int Y) p, (int X, int Y) a, (int X, int Y) b, double width = HalfWidth)
     {
         double dx = b.X - a.X, dy = b.Y - a.Y, len2 = dx * dx + dy * dy;
         double t = len2 == 0 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / len2, 0, 1);
         double ex = a.X + t * dx - p.X, ey = a.Y + t * dy - p.Y;
-        return ex * ex + ey * ey <= HalfWidth * HalfWidth;
+        return ex * ex + ey * ey <= width * width;
     }
 }
