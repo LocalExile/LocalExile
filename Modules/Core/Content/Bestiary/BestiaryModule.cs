@@ -173,7 +173,7 @@ public sealed class BestiaryModule : IModule
                 return true;
             }
             var beast = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData).FirstOrDefault(b => BestiaryCaptures.WireId(b.Id) == wire);
-            string? why = beast is null ? "That beast is not in your Menagerie." : await BestiaryItemise.TakeOut(player, beast.Id, payOrb: true);
+            string? why = beast is null ? "That beast is not in your Menagerie." : await BestiaryItemise.TakeOut(player, beast.Id);
             if (why is not null) await PlayerOf(player).Tell(why);
             return true;
         });

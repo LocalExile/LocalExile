@@ -32,8 +32,7 @@ public static class InstanceBestiary
     /// the Bestiary book's Release Beast. u16 BE: the beast's id in the list.</summary>
     public const ushort ReleaseId = 0x222;
 
-    /// <summary>C→S 0x221 (4 bytes, beside Release): [ESTIMATE] a Bestiary Orb used on a beast in the Bestiary, u16 BE the
-    /// beast's id in the list, as Release.</summary>
+    /// <summary>C→S 0x221 (4 bytes): itemise the selected beast from the Bestiary. u16 BE: its id in the list.</summary>
     public const ushort ItemiseId = 0x221;
     public const int ReleaseLength = 4;
 
