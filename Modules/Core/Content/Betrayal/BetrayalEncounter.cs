@@ -1019,7 +1019,9 @@ public sealed partial class BetrayalEncounter
         int drops = 0;
         if (live.Pending == PendingGrant.Veils && plan.Raid == null && MapModsOf(player) is { } mods)
         {
-            drops = AreaRng(player).Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct) ? 1 : 0;
+            // Estimate the member's base chance independently of the Atlas bonus.
+            drops = AreaRng(player).Next(100) < 20 ? 1 : 0;
+            if (AreaRng(player).Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct)) drops++;
             if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
                 && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
         }
