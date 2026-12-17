@@ -1583,6 +1583,7 @@ public static partial class Game
                 return ProjectileHitResult.Blocked;
             }
             int directDamage = damage;
+            double arctic = MonsterArcticArmourFactor(target, ProjectileWorldTime(Player));
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
@@ -1591,13 +1592,14 @@ public static partial class Game
             double totemPhysicalLeech = canTotemLeech
                 ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
-                LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, critical, contact.Target.Id, takenRules);
+                LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, MonsterArcticInt(damage, arctic), at, player, critical,
+                    contact.Target.Id, takenRules);
             else if (canTotemLeech)
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
             else if (!shot.FromTrapOrMine && !shot.FromTotem)
             {
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
-                LeechOnHitTargetLocked(Player, target, taken, damage,
+                LeechOnHitTargetLocked(Player, target, MonsterArcticPacket(taken, arctic), MonsterArcticInt(damage, arctic),
                     MasteryMechanics.WithClawHandGain(shot.Leech, player, shot.WeaponClass, shot.WeaponLocal, shot.OffHandWeapon),
                     contact.Target.Id, critical);
             }
@@ -1623,7 +1625,7 @@ public static partial class Game
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             // Before the hit is applied: its stun can give it Culling Strike, and it aggravates only the bleeding that was there.
-            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
+            var projStun = OwnerStun(Player, shot.Effect, target, MonsterArcticInt(damage, arctic), mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
                 localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             var cull = Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
                     bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
@@ -1643,7 +1645,7 @@ public static partial class Game
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
-                LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech,
+                LeechFromTotemHitLocked(Player, target, MonsterArcticInt(directDamage, arctic), at, player, critical, totemPhysicalLeech,
                     SkillsFor(Player).EffectId(shot.Effect));
                 if (!shot.Spell && target.Hostile && !target.EntranceGrace
                     && shot.SkillStats.GetValueOrDefault(Stat.BaseLifeGainPerTarget) is > 0 and var gain
@@ -1651,7 +1653,8 @@ public static partial class Game
                     source.Life = (uint)Math.Min(source.MaxLife, (long)source.Life + gain);
                 if (canTotemLeech && taken is { } totemTaken)
                     GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
-                        target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
+                        target, MonsterArcticPacket(totemTaken, arctic), MonsterArcticInt(directDamage, arctic),
+                        lifeBefore, critical, shot.Leech, at);
             }
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
@@ -1663,7 +1666,7 @@ public static partial class Game
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).
             if (ownHit && target.Hostile)
-                CrueltyOnHitLocked(Player, shot.SourceSkill, damage, lifeBefore, target.MaxLife, shot.SkillStats, at);
+                CrueltyOnHitLocked(Player, shot.SourceSkill, MonsterArcticInt(damage, arctic), lifeBefore, target.MaxLife, shot.SkillStats, at);
             if (!shot.Spell) ReleaseCriticalTrigger(Player, this, shot.CriticalTrigger, critical, target.Hostile,
                 target.Walk.Position(at), at);
             else if (!shot.FromTrapOrMine)
@@ -1721,7 +1724,8 @@ public static partial class Game
             {
                 bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;
                 bool isProjectileHit = !contact.IsArea || shot.ProjectileAttack == true;
-                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player,
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, MonsterArcticPacket(taken!, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, at, player,
                     shot.SkillStats, spell: shot.Spell, secondary: secondary, projectile: isProjectileHit);
                 if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                     ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, monster: target, projectile: isProjectileHit);
@@ -1994,13 +1998,16 @@ public static partial class Game
                 var area = Player.Area;
                 double multiplier = p.DamageMultiplier * cluster.Multiplier;
                 RainArt(value.Position, "Metadata/Effects/Spells/cluster_burst/mini.ao", 1, value.Radius);
-                Enqueue(() => ShareMercenaryKineticBlast(Player, area, kineticBlast, (x, y), value.Radius, multiplier));
+                Enqueue(() => ShareMercenaryKineticBlast(Player, area, kineticBlast, value.Projectile, (x, y), value.Radius, multiplier));
             }
             if (value.Kind == ProjectileEventKind.Area && value.Stage == HostileVaalBurningArrowBlast
                 && p.Use.Payload is HostileProjectileOffense { Attack.Effect: MercenaryVaalBurningArrow } burningArrow)
             {
                 var area = Player.Area;
-                Enqueue(() => ShareMercenaryVaalBurningArrowBlast(Player, area, burningArrow, (x, y), value.Radius));
+                double multiplier = value.Projectile.DamageMultiplier
+                    * (value.Projectile.Profile.ContactArea?.Multiplier ?? 1);
+                Enqueue(() => ShareMercenaryVaalBurningArrowBlast(Player, area, burningArrow, value.Projectile,
+                    (x, y), value.Radius, multiplier));
             }
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)

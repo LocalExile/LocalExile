@@ -88,7 +88,8 @@ public static partial class Game
             int Own(uint key) => stats.GetValueOrDefault(key);
             int Source(uint key) => monster.Effects[key];
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
-            double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own);
+            double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own,
+                SkillDurationModifiers.Kinds.Secondary);
             double areaScale = monster.Effects.AreaScaleFactor > 0 ? monster.Effects.AreaScaleFactor : 1;
             int radius = (int)Math.Round(SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Own, spell: true) * areaScale);
             int exposure = InflictedExposure(key => Own(key) + Source(key), DamageType.Cold, Own(Stat.BaseColdDamageResistancePct));
@@ -97,8 +98,9 @@ public static partial class Game
             var recoveryStats = new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery };
             System.Diagnostics.Debug.Assert(duration > 0 && radius > 0 && debuff > 0 && recovery < 0);
             var area = Player.Area;
-            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, caster, monster) && monster.Hostile;
+            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
             bool Covers(Player target, double now) => !target.Closed && !target.LeavingArea && !target.Paused
+                && !target.Immune && target.PendingTransfer is null
                 && ReferenceEquals(target.Area, area) && target.PlayerLife > 0 && !InGracePeriod(target)
                 && monster.CanFight(target) && Dist(centre, target.Walk.Position(now)) <= radius;
 

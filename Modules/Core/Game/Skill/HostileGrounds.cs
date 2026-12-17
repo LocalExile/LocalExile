@@ -52,7 +52,7 @@ public static partial class Game
             for (int i = set.Active.Count - 1; i >= 0; i--)
             {
                 var debuff = set.Active[i];
-                if (debuff.Holder is null || !ReferenceEquals(debuff.Holder, holders.GetValueOrDefault(debuff.Row == 0 ? MercenaryToxicPodBuff : debuff.Row))) continue;
+                if (debuff.Holder is null || !holders.Values.Any(holder => ReferenceEquals(holder, debuff.Holder))) continue;
                 ClearPlayerDebuff(player, debuff);
                 set.Active.RemoveAt(i);
             }

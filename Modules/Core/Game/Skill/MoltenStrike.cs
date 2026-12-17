@@ -534,14 +534,16 @@ public static partial class Game
                         skillStats: skillStats, meleeKill: true);
                     continue;
                 }
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                double arctic = MonsterArcticArmourFactor(m, ProjectileWorldTime(player));
+                LeechOnHitTargetLocked(player, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(damage, arctic), leech, id, critical);
                 int directDamage = damage;
                 var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player),
                     critical ? criticalImpale : impale, more);
                 damage = impaleResult.Damage;
                 ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
+                var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
                     var priorStun = stun.OnStunDuration;
@@ -592,7 +594,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, now, AreaRng(player));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.
-                CrueltyOnHitLocked(player, skillId, damage, lifeBefore, m.MaxLife, skillStats, now);
+                CrueltyOnHitLocked(player, skillId, MonsterArcticInt(damage, arctic), lifeBefore, m.MaxLife, skillStats, now);
 
                 GainValourFromMeleeLocked(player, m, hit.Life == 0, now, playerStats);
                 if (isStrikeTarget) hitOrigins.Add(ProjectileSession.Vector(mAt));
@@ -675,7 +677,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, MonsterArcticPacket(taken, arctic),
+                    MonsterArcticInt(directDamage, arctic), critical, now, playerStats, skillStats);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }

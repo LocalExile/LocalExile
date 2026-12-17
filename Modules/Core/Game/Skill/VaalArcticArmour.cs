@@ -1,4 +1,6 @@
 
+using GameServer.Core.World;
+
 public static partial class Game
 {
     internal const int MercenaryVaalArcticArmour = 12340;
@@ -20,58 +22,146 @@ public static partial class Game
 
     static readonly RuleTable<Player, VaalArcticArmourState> VaalArcticArmours = new();
 
-    sealed class MonsterArcticArmour(double until, int hits, int damageChange)
+    const string MonsterArcticArmourEsRegenKey = "monster vaal arctic armour es regen";
+
+    sealed class MonsterArcticArmour(double until, int hits, int damageChange, int shieldRegen)
     {
         public readonly double Until = until;
         public readonly int DamageChange = damageChange;
+        public readonly int ShieldRegen = shieldRegen;
         public int Hits = hits;
+        public AreaTimer? Timer;
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterArcticArmour> MonsterArcticArmours = new();
 
     static bool MonsterArcticArmourActive(SpawnedMonster monster, double now) =>
-        MonsterArcticArmours.TryGetValue(monster, out var state) && now < state.Until;
+        monster.HasMonsterArcticArmour && MonsterArcticArmours.TryGetValue(monster, out var state) && now < state.Until;
+
+    internal static double MonsterArcticArmourFactor(SpawnedMonster monster, double now) =>
+        !monster.Invulnerable && MonsterArcticArmourActive(monster, now) && MonsterArcticArmours.TryGetValue(monster, out var state)
+            ? Math.Max(0, 100L + state.DamageChange) / 100d : 1;
+
+    internal static int MonsterArcticInt(int value, double factor) =>
+        factor == 1 ? value : (int)(value * factor);
+
+    internal static DamagePacket MonsterArcticPacket(DamagePacket packet, double factor) =>
+        factor == 1 ? packet : packet.Scale(factor);
 
     internal static void StartMonsterArcticArmour(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, MonsterSkillUse use)
     {
-        int hits = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourNumberOfHitsAbsorbed);
-        int change = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits);
+        var raw = GolemData.Skill(SkillsFor(player), MercenaryVaalArcticArmour, monster.Level).Stats;
+        int Raw(uint key) => raw.GetValueOrDefault(key);
+        int hits = Raw(Stat.VaalArcticArmourNumberOfHitsAbsorbed);
+        int change = Raw(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits);
+        if (hits <= 0) hits = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourNumberOfHitsAbsorbed);
+        if (change >= 0) change = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits);
+        int baseMs = Raw(Stat.BaseSkillEffectDuration);
+        if (baseMs <= 0) baseMs = (int)Math.Round(use.Seconds * 1000d);
+        double seconds = SkillDurationModifiers.Seconds(baseMs, key => monster.Effects[key], Raw,
+            SkillDurationModifiers.Kinds.Vaal);
+        if (seconds <= 0) seconds = use.Seconds;
         System.Diagnostics.Debug.Assert(hits > 0 && change < 0);
-        if (hits <= 0 || use.Seconds <= 0) return;
+        if (hits <= 0 || change >= 0 || seconds <= 0) return;
+        int shieldRegen = Raw(Stat.BaseEnergyShieldRegenerationRatePerMinute);
         using var mutation = ProjectileMutation(player);
         if (!MonsterPresent(player, id, monster)) return;
         var area = player.Area;
         double now = AreaTime(player);
-        MonsterArcticArmours.Remove(monster);
-        var state = MonsterArcticArmours.GetValue(monster, _ => new(now + use.Seconds, hits, change));
+        ClearMonsterArcticArmourLocked(area, id, monster);
+        var state = new MonsterArcticArmour(now + seconds, hits, change, shieldRegen);
+        MonsterArcticArmours.AddOrUpdate(monster, state);
+        monster.HasMonsterArcticArmour = true;
+        if (shieldRegen > 0)
+            monster.SetTemporaryStats(MonsterArcticArmourEsRegenKey, new Dictionary<uint, int>
+            {
+                [Stat.BaseEnergyShieldRegenerationRatePerMinute] = shieldRegen,
+            });
         monster.Walk.Cancel(now);
         area.Buffs.Set(id, new(VaalArcticArmourIceRow, id, attack.SkillId,
-            Values: [unchecked((uint)change)], U68: Buff.Seconds(use.Seconds)));
-        area.Timers.Add(new AreaTimer
+            Values: [unchecked((uint)change)], U68: Buff.Seconds(seconds)));
+        var timer = new AreaTimer
         {
-            EndFrame = area.Frame + AreaDelayFrames(use.Seconds),
-            Source = CombatLifetime,
+            EndFrame = area.Frame + AreaDelayFrames(seconds),
+            Owner = new EntityId(id),
+            Source = CombatLifetime is { IsActive: true } lifetime ? lifetime : null,
             OnEnd = _ =>
             {
                 if (MonsterArcticArmours.TryGetValue(monster, out var active) && ReferenceEquals(active, state))
-                    EndMonsterArcticArmour(area, id, monster);
+                    ClearMonsterArcticArmourLocked(area, id, monster);
             },
-        }, area.Frame);
+            OnCancel = () =>
+            {
+                if (MonsterArcticArmours.TryGetValue(monster, out var active) && ReferenceEquals(active, state))
+                    ClearMonsterArcticArmourLocked(area, id, monster);
+            },
+        };
+        state.Timer = timer;
+        area.Timers.Add(timer, area.Frame);
     }
 
-    static void EndMonsterArcticArmour(GameArea area, uint id, SpawnedMonster monster)
+    internal static void ClearMonsterArcticArmourLocked(GameArea area, uint id, SpawnedMonster monster)
     {
-        if (!MonsterArcticArmours.Remove(monster)) return;
+        if (!MonsterArcticArmours.TryGetValue(monster, out var state)) return;
+        MonsterArcticArmours.Remove(monster);
+        monster.HasMonsterArcticArmour = false;
+        monster.RemoveTemporaryStats(MonsterArcticArmourEsRegenKey);
+        var timer = state.Timer;
+        state.Timer = null;
+        timer?.Cancel();
         if (ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster))
             area.Buffs.Clear(id, VaalArcticArmourIceRow, id);
     }
 
+    static void EndMonsterArcticArmour(GameArea area, uint id, SpawnedMonster monster) =>
+        ClearMonsterArcticArmourLocked(area, id, monster);
+
+    internal static void RemoveMonsterArcticArmoursOnUnload()
+    {
+        List<(MonsterArcticArmour State, GameArea Area, uint Id)> all = [];
+        foreach (var (monster, state) in MonsterArcticArmours)
+        {
+            monster.HasMonsterArcticArmour = false;
+            monster.RemoveTemporaryStats(MonsterArcticArmourEsRegenKey);
+            if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0) all.Add((state, area, id));
+        }
+        MonsterArcticArmours.Clear();
+        foreach (var (state, area, id) in all)
+        {
+            var timer = state.Timer;
+            state.Timer = null;
+            timer?.Cancel();
+            void Remove(GameArea world) => world.Buffs.Clear(id, VaalArcticArmourIceRow, id);
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+    }
+
     static double MonsterArcticArmourHit(GameArea area, SpawnedMonster monster, int damage, double now)
     {
-        if (damage <= 0 || monster.Invulnerable || !MonsterArcticArmours.TryGetValue(monster, out var state)
-            || now >= state.Until) return 1;
-        if (--state.Hits == 0) EndMonsterArcticArmour(area, monster.ObjectId, monster);
-        return Math.Max(0, 100L + state.DamageChange) / 100d;
+        if (damage <= 0 || monster.Invulnerable || !monster.HasMonsterArcticArmour
+            || !MonsterArcticArmours.TryGetValue(monster, out var state)) return 1;
+        if (now >= state.Until)
+        {
+            EndMonsterArcticArmour(area, monster.ObjectId, monster);
+            return 1;
+        }
+        double factor;
+        bool ended;
+        lock (state)
+        {
+            factor = Math.Max(0, 100L + state.DamageChange) / 100d;
+            ended = --state.Hits == 0;
+        }
+        if (ended) EndMonsterArcticArmour(area, monster.ObjectId, monster);
+        return factor;
+    }
+
+    /// <summary>Clears kit-bound self-buffs and defensive state when a live monster is given a new kit.</summary>
+    public static void ClearMonsterKitState(SpawnedMonster monster)
+    {
+        if (monster.ActiveArea is not { } area || monster.ObjectId is 0) return;
+        MonsterSkills.ClearMonsterBuffsLocked(area, monster.ObjectId, monster);
     }
 
     static bool VaalArcticArmourCurrent(Player player, VaalArcticArmourState state, double at) =>

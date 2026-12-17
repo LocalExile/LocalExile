@@ -77,12 +77,14 @@ public static partial class Game
             double areaScale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
             int radius = (int)Math.Round(SkillArea.Radius(SkillArea.BaseRadius(MercenaryChaosCascade, Own), Own, spell: true) * areaScale);
             var area = Player.Area;
-            bool Current() => Active && ReferenceEquals(Player.Area, area);
+            bool Current() => Active && ReferenceEquals(Player.Area, area)
+                && MonsterAreaAlive(area, id, source) && source.Hostile;
             System.Diagnostics.Debug.Assert(radius > 0 && Own(Stat.UpheavalNumberOfSpikes) > 1);
-            ScheduleGlacialCascade(MercenaryChaosCascade, from, aim, own, new Dictionary<uint, int>(), () => radius, Current, pulse =>
+            ScheduleGlacialCascade(MercenaryChaosCascade, from, aim, own, source.Effects.Stats, () => radius, Current, pulse =>
             {
+                if (!MeleeArcSight(Player, from, pulse.Centre)) return;
                 var part = attack with { Damage = damage.Scale(pulse.DamageMore) };
-                var peers = AreaPlayers(Player).ToArray();
+                var peers = AreaPlayers(Player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
                 Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
                     part, pulse.Centre, pulse.Radius, sequence, current: Current))));
             });

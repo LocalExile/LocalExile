@@ -1749,6 +1749,7 @@ public static partial class Game
             if (nextKit is { Count: > 0 } && mods.Effects.Ids.Count > 0)
                 nextKit = BossKits.ScaleOwnedKit(nextKit, mods.Effects, body.Level);
             body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
+            ClearMonsterKitState(body);
             GameHooks.RunMonsterSpawned(player, id, body);
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
             InitMonsterAegisLocked(player, id, body);
@@ -3444,7 +3445,11 @@ public static partial class Game
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
             if (await WaitMonsterActionTime(player, id, m, action, contact))
-                ReleaseMercenaryEyeOfWinter(player, id, m, a, eye, beamAim, seq);
+            {
+                using (ProjectileMutation(player))
+                    if (MonsterActionCurrent(player, id, m, action))
+                        ReleaseMercenaryEyeOfWinter(player, id, m, a, eye, beamAim, seq);
+            }
             return false;
         }
         if (a.Effect == SandSpitterColdBarrage && a.Projectile is { } coldMortar && m.Variety is { } spitter
@@ -4952,14 +4957,15 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, Func<bool>? current = null, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
             && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster) && (current?.Invoke() ?? true);
         if (!monster.CanFight(peer) || !InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
-            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers, coverage, contactLimit, targets, admitContact));
+            aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers, coverage, contactLimit, targets, admitContact,
+            minionDamageFactor));
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -5104,7 +5110,7 @@ public static partial class Game
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
         (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
     {
         if (a.Damage.IsZero)
         {
@@ -5120,7 +5126,7 @@ public static partial class Game
                 using (ProjectileMutation(player, phase: "send"))
                 {
                     if (!still() || player.Paused || player.PlayerLife == 0) return null;
-                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers, coverage: coverage, contactLimit: contactLimit, targets: targets, admitContact: admitContact))?.HitPacket;
+                    var bytes = (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence, pathFrom, reaveFrom, hitOnce, covers: covers, coverage: coverage, contactLimit: contactLimit, targets: targets, admitContact: admitContact, minionDamageFactor: minionDamageFactor))?.HitPacket;
                     return bytes;
                 }
             });
@@ -5151,15 +5157,16 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null, bool includePeerAllies = false,
         Func<object, (int X, int Y), bool>? covers = null, Func<(int X, int Y), bool>? coverage = null, int contactLimit = int.MaxValue, IReadOnlySet<uint>? targets = null,
-        Func<uint, bool>? admitContact = null)
+        Func<uint, bool>? admitContact = null, double minionDamageFactor = 1)
     {
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
-        MonsterAttack HitAt((int X, int Y) position, uint target)
+        MonsterAttack HitAt((int X, int Y) position, uint target, bool minion = false)
         {
             int more = a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3 ? a.DamageMoreAtAreaCentre : 0;
-            double factor = DamageFactor(more) * DamageFactor(a.FirstBlow?.MoreAgainst(target) ?? 0);
+            double factor = DamageFactor(more) * DamageFactor(a.FirstBlow?.MoreAgainst(target) ?? 0)
+                * (minion && minionDamageFactor != 1 ? minionDamageFactor : 1);
             return factor == 1 ? a : a with { Damage = a.Damage.Scale(factor) };
         }
         ReaveArc? reave = null;
@@ -5232,16 +5239,16 @@ public static partial class Game
             .Concat(player.Summons.Fighters.Values).ToArray())
             if (!golem.Monster.Dead && Touches(golem.Monster) && TryContact(golem.Id))
             {
-                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id), now,
+                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id, minion: true), now,
                     area: true, reflectedPhysical: false, sequence: sequence);
             }
         if (DarkEffigies.TryGetValue(player, out var effigy) && Touches(effigy.Body) && TryContact(effigy.Id))
         {
-            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id), now, sequence);
+            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id, minion: true), now, sequence);
         }
         if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && Touches(comp.Monster) && TryContact(comp.EntityId))
         {
-            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId), now,
+            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId, minion: true), now,
                 area: true, sequence: sequence);
         }
         var centre = Closest(here);
@@ -6156,8 +6163,11 @@ public static partial class Game
                     DamageType.Cold => Stat.BaseColdDamageResistancePct,
                     _ => Stat.BaseLightningDamageResistancePct,
                 };
+                double exposureSeconds = SkillDurationModifiers.Seconds(
+                    own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
+                    key => m.Effects[key], own.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary);
                 MonsterDebuffSpec exposure = new(ExposureBuffRows[index], new Dictionary<uint, int> { [resistance] = magnitude },
-                    own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d);
+                    exposureSeconds);
                 hitDebuffs = hitDebuffs is null ? [exposure] : [.. hitDebuffs, exposure];
             }
         }

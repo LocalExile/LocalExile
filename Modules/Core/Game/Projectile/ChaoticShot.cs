@@ -10,32 +10,43 @@ public static partial class Game
         damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
             get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
 
-    static ProjectileProfile ChaoticShotProfile(ProjectileProfile profile, Func<uint, int> get)
+    // GeometryAttack row 93, column __col6 = 16 cells. Read once: the arrow can release many bursts in a session.
+    static readonly Lazy<int> ChaoticBurstRadius = new(() =>
+    {
+        int geometryId = ClientTables.Table("GrantedEffects")[MercenaryChaoticBurst].Int("SkillID");
+        var table = ClientTables.TableOrNull("GeometryAttack");
+        var row = table?.FirstOrDefault(row => row.Int("Id") == geometryId);
+        return row?.IntOrNull("__col6") ?? 16;
+    });
+
+    static ProjectileProfile ChaoticShotProfile(ProjectileProfile profile, Func<uint, int> get, double distance)
     {
         int count = get(Stat.NumberOfProjectilesOverride);
         int variation = get(Stat.DeceleratingProjectileSpeedVariationPlusPct);
         System.Diagnostics.Debug.Assert(count == 1 && variation == 150);
+        double stopRange = Math.Clamp(distance, 1, profile.Range);
+        double deceleration = Math.Max(1, variation) / 100d;
         return profile with
         {
-            Count = Math.Max(1, count), SpreadRadians = 0,
-            SpeedVariationPercent = Math.Clamp(variation / 2, 0, 99),
-            Legs = _ => new ChaoticShotLegs(profile.Speed),
+            Count = Math.Max(1, count), SpreadRadians = 0, Range = stopRange,
+            ContactArea = null, EndArea = null,
+            CannotChain = true, CannotFork = true, CannotSplit = true, CannotReturn = true,
+            Legs = _ => new ChaoticShotLegs(stopRange, profile.Speed, deceleration),
         };
     }
 
     static Func<(int X, int Y), Task> ChaoticBurst(Player player, GameArea area, uint id, SpawnedMonster monster,
-        MonsterCatalog.Variety variety, ushort skill, ushort sequence)
+        MonsterCatalog.Variety variety, ushort skill, ushort sequence, int poisonChance)
     {
         var stats = GolemData.Skill(SkillsFor(player), MercenaryChaoticBurst, monster.Level).Stats;
-        int geometryId = ClientTables.Table("GrantedEffects")[MercenaryChaoticBurst].Int("SkillID");
-        var geometry = ClientTables.Table("GeometryAttack").FirstOrDefault(row => row.Int("Id") == geometryId);
-        double radius = SkillArea.Radius(geometry.IntOrNull("__col6") ?? 16, stats.GetValueOrDefault, spell: false)
+        double radius = SkillArea.Radius(ChaoticBurstRadius.Value, stats.GetValueOrDefault, spell: false)
             * monster.Effects.AreaScaleFactor;
-        var attack = BossKits.AttackFor(player, variety, monster.Level, MercenaryChaoticBurst, skill);
+        var attack = BossKits.TriggeredHit(player, monster, variety, MercenaryChaoticBurst, skill);
         attack = attack with
         {
             Effect = MercenaryChaoticBurst, AreaRadius = radius, Ranged = true, Projectile = null,
             Damage = ChaoticShotDamage(attack.Damage, stats.GetValueOrDefault),
+            PoisonChance = Math.Max(attack.PoisonChance, poisonChance),
         };
         return Impact;
 
@@ -44,40 +55,35 @@ public static partial class Game
             if (!ReferenceEquals(player.Area, area)) return;
             HashSet<uint> struck = [];
             foreach (var peer in AreaPlayers(player).ToArray())
-                await MonsterPeerAreaHit(peer, area, id, monster, attack, at, radius, sequence, hitOnce: struck);
+                await MonsterPeerAreaHit(peer, area, id, monster, attack, at, radius, sequence, hitOnce: struck,
+                    current: () => MonsterAreaAlive(area, id, monster) && monster.Hostile);
         }
     }
 
-    // shortcut: the native stop time is not in the tables; calibrate the 0.85 s approximation against client flight.
-    sealed class ChaoticShotLegs(double speed) : IProjectileLegs
+    // The arrow loses speed linearly with distance and stops on the aim cell; the runtime advances equal legs
+    // while the reported speed falls from the launch speed to the decelerated one.
+    sealed class ChaoticShotLegs(double range, double speed, double variation) : IProjectileLegs
     {
         const int Segments = 8;
-        const double Seconds = .85;
-        ProjectileVector origin, direction;
-        double launchSpeed;
         int segment;
+        ProjectileVector direction;
 
-        public double Lifetime => Seconds + 1;
+        public double Lifetime => 1 + range / Math.Max(1, speed) * (1 + variation);
         public bool EndsAfterLegs => true;
-        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim) => First(from, aim, speed);
-        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim, double releasedSpeed)
+
+        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
         {
-            origin = from;
             direction = (aim - from).Unit;
-            launchSpeed = releasedSpeed;
             return Next(from, blocked: false);
         }
 
         public ProjectileLeg Next(ProjectileVector from, bool blocked)
         {
-            segment++;
-            double fraction = (double)segment / Segments;
-            double distance = launchSpeed * Seconds * fraction * (1 - .5 * fraction);
-            double averageSpeed = launchSpeed * (1 - (segment - .5) / Segments);
-            return new(origin + direction * distance, averageSpeed);
+            double progress = segment++ / (double)Segments;
+            return new(from + direction * (range / Segments), Math.Max(1, speed / (1 + variation * progress)));
         }
 
         public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked) =>
-            !blocked && segment < Segments ? new(Next(from, blocked)) : null;
+            blocked || segment >= Segments ? null : new(Next(from, blocked));
     }
 }

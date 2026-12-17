@@ -22,7 +22,10 @@ public static partial class Game
     {
         if (!MonsterStormOrb(effect)) return 0;
         int duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
-        return duration > 0 ? duration / 1000d / StormOrbLimit(stats) : 0;
+        if (duration > 0) return duration / 1000d / StormOrbLimit(stats);
+        int interval = stats.GetValueOrDefault(Stat.OrbOfStormsBaseBoltFrequencyMs);
+        int hits = stats.GetValueOrDefault(Stat.OrbOfStormsMaximumNumberOfHits);
+        return hits > 0 && interval > 0 ? hits * interval / 1000d : interval > 0 ? interval / 1000d : 0;
     }
 
     /// <summary>A monster that fights one of the player's allies casts its orb there. False when the attack is no orb.</summary>

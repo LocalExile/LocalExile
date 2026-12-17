@@ -100,7 +100,8 @@ public static partial class Game
             var area = Player.Area;
             var lifetime = CombatLifetime;
             double areaScale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
-            bool Current() => Active && ReferenceEquals(CombatLifetime, lifetime) && ReferenceEquals(Player.Area, area);
+            bool Current() => Active && ReferenceEquals(CombatLifetime, lifetime) && ReferenceEquals(Player.Area, area)
+                && MonsterAreaAlive(area, id, source) && source.Hostile;
             long spacing = Math.Max(1, ProjectileRuntime.Time(Math.Max(TickSeconds, stageSeconds)));
             System.Diagnostics.Debug.Assert(own.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage) < 0);
             ScheduleVaalFlameblastStages(aim, spacing, 0, Current, own.GetValueOrDefault, own, (stacks, radius) =>
@@ -108,7 +109,7 @@ public static partial class Game
                 var (_, hit, ailment) = FlameblastRelease(own, stacks);
                 var explosion = attack with { Damage = attack.Damage.Scale(hit),
                     DamagingAilmentFactor = attack.DamagingAilmentFactor * (hit > 0 ? ailment / hit : 1) };
-                var peers = AreaPlayers(Player).ToArray();
+                var peers = AreaPlayers(Player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
                 Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, id, source,
                     explosion, aim, radius * areaScale, sequence, current: Current))));
             }, areaScale);

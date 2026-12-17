@@ -76,7 +76,11 @@ public static partial class Game
     }
 
     public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
-        long nowQuanta, long dueQuanta, bool syncClient, bool nativeSkill = false)
+        long nowQuanta, long dueQuanta, bool syncClient) =>
+        RegisterVoltaxicBurstCast(player, actorId, skillId, effect, nowQuanta, dueQuanta, syncClient, nativeSkill: false);
+
+    public static ulong RegisterVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect,
+        long nowQuanta, long dueQuanta, bool syncClient, bool nativeSkill)
     {
         var state = VoltaxicBursts.GetOrCreateValue(player);
         ulong castId;
@@ -102,7 +106,12 @@ public static partial class Game
     }
 
     public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
-        long nowQuanta, bool syncClient, out int remainingStacks, bool nativeSkill = false)
+        long nowQuanta, bool syncClient, out int remainingStacks) =>
+        TryConsumeVoltaxicBurstCast(player, actorId, skillId, effect, castId, nowQuanta, syncClient, out remainingStacks,
+            nativeSkill: false);
+
+    public static bool TryConsumeVoltaxicBurstCast(Player player, uint actorId, ushort skillId, int effect, ulong castId,
+        long nowQuanta, bool syncClient, out int remainingStacks, bool nativeSkill)
     {
         remainingStacks = 0;
         if (!VoltaxicBursts.TryGetValue(player, out var state)) return false;

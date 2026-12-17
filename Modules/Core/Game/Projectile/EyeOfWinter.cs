@@ -15,17 +15,20 @@ public static partial class Game
         var origin = ProjectileSession.Vector(at);
         var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
-        // shortcut: flights arbitrate contact per connection, use an area-owned volley if peers overlap one path.
-        EncounterProjectiles(player).Enqueue(() => Task.WhenAll(peers.Select(Release)));
-
-        Task Release(Player peer)
+        foreach (var peer in peers)
         {
-            if (peer.PlayerUpdatesState is not PlayerUpdatesState updates) return Task.CompletedTask;
-            return AsPlayer(peer, updates, () =>
+            if (peer.Closed || peer.LeavingArea || peer.PendingTransfer is not null || peer.Immune
+                || peer.PlayerUpdatesState is not PlayerUpdatesState updates || !ReferenceEquals(peer.Area, area)) continue;
+            ProjectileSession peerSession;
+            try { peerSession = ProjectilesFor(peer); }
+            catch (OperationCanceledException) { continue; }
+            peerSession.Enqueue(() => AsPlayer(peer, updates, () =>
             {
                 using var mutation = ProjectileMutation(peer);
                 if (!ReferenceEquals(peer.Area, area) || !MonsterPresent(peer, id, source)
-                    || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
+                    || !MonsterActionCurrent(peer, id, source, action)
+                    || !source.CanFight(peer) || peer.Paused || peer.PlayerLife == 0 || InGracePeriod(peer))
+                    return Task.CompletedTask;
                 var session = EncounterProjectiles(peer);
                 var use = MonsterProjectileUse(session, id, source, shot, projectile, action,
                     orderedAim: aim, sequence: sequence, releasedFrom: at);
@@ -35,7 +38,7 @@ public static partial class Game
                 };
                 session.ReleaseNow(configure?.Invoke(use) ?? use);
                 return Task.CompletedTask;
-            });
+            }));
         }
     }
 

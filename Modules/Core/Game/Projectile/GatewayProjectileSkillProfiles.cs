@@ -25,7 +25,7 @@ public static class GatewayProjectileSkillProfiles
         { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Returned };
     static readonly IReadOnlySet<ProjectileEndReason> ShatteringSteelStops =
         new HashSet<ProjectileEndReason>(TerminalStops) { ProjectileEndReason.Lifetime };
-    static readonly IReadOnlySet<ProjectileEndReason> NonContactStops = new HashSet<ProjectileEndReason>
+    internal static readonly IReadOnlySet<ProjectileEndReason> NonContactStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Distance, ProjectileEndReason.Returned };
 
     internal const string EssenceDrainBurstStage = "essence-drain-burst";
@@ -503,7 +503,7 @@ public static class GatewayProjectileSkillProfiles
         TornadoShotBaseDirection(parent.Use.Sequence, (uint)(2 + parent.ContinuationIndex), parent.Use.Owner.Id,
             parent.Use.RepeatsLeft);
 
-    static Func<float> KineticBlastPlacementRandom(ProjectileEntity source, int index)
+    internal static Func<float> KineticBlastPlacementRandom(ProjectileEntity source, int index)
     {
         var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(index + 2),
             source.Use.Owner.Id, source.Use.RepeatsLeft, 0, 0, 0, 0]);

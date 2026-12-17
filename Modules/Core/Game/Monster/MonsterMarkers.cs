@@ -198,8 +198,8 @@ public static partial class Game
     static Task StrikeMarker(Player peer, GameArea area, PendingStrike pending)
     {
         var (marker, sequence, hitOnce) = pending;
-        bool Owner() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)
-            && MarkerOwnerPresent(area, marker)
+        bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
+            && ReferenceEquals(peer.Area, area) && MarkerOwnerPresent(area, marker)
             && (!IsMercenaryEarthquake(marker.Effect) || marker.Monster.CanFight(peer));
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
@@ -254,7 +254,8 @@ public static partial class Game
         double now = area.Time;
         if (monster.SwingGeneration == action && monster.Attack is { InPlace: true } && !monster.Ailments.Idle
             && MonsterActionFactor(monster, now) == 0) return false;
-        return now >= monster.FlinchUntil && MonsterSummonMayActForArea(area, monster, now);
+        return now >= monster.FlinchUntil && !MonsterArcticArmourActive(monster, now)
+            && MonsterSummonMayActForArea(area, monster, now);
     }
 
     static bool MonsterSummonMayActForArea(GameArea area, SpawnedMonster child, double now)

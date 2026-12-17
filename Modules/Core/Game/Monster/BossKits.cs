@@ -1304,18 +1304,14 @@ public static class BossKits
             };
         }
         if (effect == MercenaryArtilleryBallista && body)
-            return attack with
+            return ApplyNativeConversion(attack with
             {
                 Summon = null, Projectile = null, AreaAtSelf = false, StationaryAttack = true, Ranged = true,
                 AreaRadius = SkillArea.Radius(10, Get, spell: false),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
-            };
+            }, level);
         if (effect == MercenaryStormRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
-                AreaRadius = SkillArea.Radius(10, Get, spell: false),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))) };
+                AreaRadius = SkillArea.Radius(10, Get, spell: false) };
         if (effect == MercenaryToxicRain)
             return attack with { Ranged = true, Projectile = null, AreaAtSelf = false,
                 AreaRadius = SkillArea.Radius(ToxicRainPodRadius, Get, spell: false),
@@ -1327,9 +1323,6 @@ public static class BossKits
                 Projectile = null,
                 AreaRadius = SkillArea.BaseRadius(null, Get),
                 AreaAtSelf = effect == Game.MercenaryReturningConvictionWave,
-                Damage = attack.Damage.Convert(new DamageConversion()
-                    .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))
-                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
             };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
@@ -1728,9 +1721,7 @@ public static class BossKits
                 Count = Math.Max(1, Get(Stat.BaseNumberOfArrows)) + Get(Stat.NumberOfAdditionalProjectiles),
                 SpreadRadians = Math.PI / 6,
             };
-            var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                Get(Stat.SkillPhysicalDamagePctToConvertToLightning)));
-            return attack with { Ranged = true, Damage = damage, Projectile = encounterShot, ReleaseEffect = effect,
+            return attack with { Ranged = true, Projectile = encounterShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, encounterShot) };
         }
         if (effect is AntalieVaalBurningArrow or MercenaryVaalBurningArrow
@@ -1738,9 +1729,7 @@ public static class BossKits
         {
             var burningArrow = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
                 catalog.ProjectileContactCells(arrow.Id) ?? 1);
-            var fireDamage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                Get(Stat.SkillPhysicalDamagePctToConvertToFire)));
-            return attack with { Ranged = true, Damage = fireDamage, Projectile = burningArrow, ReleaseEffect = effect,
+            return attack with { Ranged = true, Projectile = burningArrow, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, burningArrow) };
         }
         if ((effect == MercenaryKineticBolt || IsMercenaryKineticBlast(effect))
@@ -2572,7 +2561,7 @@ public static class BossKits
         // geometry row; use the monster's base melee damage so the landing slam deals physical damage.
         bool movementSlam = spell && damage.IsZero && catalog.IsMovement(effect) && !BossMoves.IsTeleport(catalog, effect)
             && catalog.EffectId(effect) is { } eid && (eid.Contains("LeapSlam", StringComparison.Ordinal) || eid.Contains("Slam", StringComparison.Ordinal));
-        if ((!spell || movementSlam) && damage.IsZero)
+        if ((!spell || movementSlam || effect == MercenaryChaoticShot) && damage.IsZero)
         {
             var (min, max) = Monsters.BaseDamage(variety, actorLevel) ?? (1, 1);
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);

@@ -949,7 +949,10 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, at, damage, takenRules);
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
-                LeechOnHitTargetLocked(player, m, defaultTaken, damage,
+                double arcticPreview = MonsterArcticArmourFactor(m, contactAt);
+                LeechOnHitTargetLocked(player, m,
+                    arcticPreview == 1 ? defaultTaken : defaultTaken.Scale(arcticPreview),
+                    arcticPreview == 1 ? damage : (int)(damage * arcticPreview),
                     Game.WithExertedAttackLeech(
                         MasteryMechanics.WithClawHandGain(
                             HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
@@ -965,6 +968,16 @@ public static partial class Game
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
                 impaleStored = m.Impale.Bonus;
+                int impaleDamage = damage - directDamage;
+                double armourFactor = MonsterArcticArmourHit(player.Area, m, damage, contactAt);
+                if (armourFactor != 1)
+                {
+                    damage = (int)(damage * armourFactor);
+                    chaosDamage = (int)(chaosDamage * armourFactor);
+                    directDamage = (int)(directDamage * armourFactor);
+                    defaultTaken = defaultTaken.Scale(armourFactor);
+                    impaleDamage = Math.Max(0, damage - directDamage);
+                }
                 var fortificationDamage = RawFortificationDamage(ownRolled, critical, criticalMultiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, ownPenetration, weapon.Melee);
                 int overlordFortifyMs = ClusterNotableMechanics.OverlordFortifyMs(playerStats, weapon.ItemClass);
@@ -987,21 +1000,13 @@ public static partial class Game
                         }
                     };
                 }
-                int impaleDamage = damage - directDamage;
-                double armourFactor = MonsterArcticArmourHit(player.Area, m, damage, contactAt);
-                if (armourFactor != 1)
-                {
-                    damage = (int)(damage * armourFactor);
-                    chaosDamage = (int)(chaosDamage * armourFactor);
-                    impaleDamage = (int)(impaleDamage * armourFactor);
-                }
                 bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
                 int initialChaosDamage = chaosDamage;
                 bool defaultLowLifeBeforeHit = EnemyOnLowLife(m);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
-                int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, damage - directDamage,
+                int afterAegis = AbsorbMonsterAegisLocked(player.Area, m, damage, impaleDamage,
                     chaosDamage, defaultTaken, null, contactAt);
                 int afterShell = AbsorbSomaticShell(m, afterAegis, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
@@ -4717,6 +4722,7 @@ public static partial class Game
             damage = (int)(damage * armourFactor);
             chaosDamage = (int)(chaosDamage * armourFactor);
             totalImpaleBonus = (int)(totalImpaleBonus * armourFactor);
+            breakdown = breakdown?.Scale(armourFactor);
         }
         if (playerSource && damage > 0 && damageOverTimeType is null)
         {

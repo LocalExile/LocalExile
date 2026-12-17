@@ -51,23 +51,23 @@ public static partial class Game
 
     static BladeTrapMotion MonsterBladeTrapMotion(SpawnedMonster source, IReadOnlyDictionary<uint, int> stats)
     {
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
         bool dualWield = source.Variety is { } variety && HasOffHandWeapon(variety);
         int speed = Get(Stat.BaseWeaponTrapRotationSpeedPlusPct)
             + (dualWield ? Get(Stat.WeaponTrapRotationSpeedPlusPctIfDualWielding) : 0);
         int rotation = Get(Stat.BaseWeaponTrapTotalRotationPct)
             + (dualWield ? Get(Stat.WeaponTrapTotalRotationPctIfDualWielding) : 0);
         double rate = 2 * Math.Max(.01, 1 + speed / 100d);
-        double scale = source.Effects.AreaScaleFactor > 0 ? source.Effects.AreaScaleFactor : 1;
         return new(rate, rotation / (100d * rate),
-            SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false) * scale, speed, rotation);
+            SkillArea.Radius(stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false), speed, rotation);
     }
 
     static void StartMonsterBladeTrap(Player player, MonsterPlacedObjects.Trap trap, BladeTrapMotion motion, ushort sequence)
     {
+        if (motion.Seconds <= 0 || motion.TurnsPerSecond <= 0 || motion.Radius <= 0) return;
         System.Diagnostics.Debug.Assert(motion.Seconds > 0 && motion.Radius > 0);
         using var mutation = ProjectileMutation(player);
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var runtime = session.Runtime;
         var area = player.Area;
         var readyAfter = new Dictionary<uint, long>();
@@ -87,7 +87,7 @@ public static partial class Game
             double radiansPerQuantum = motion.TurnsPerSecond * Math.Tau / ProjectileRuntime.QuantaPerSecond;
             double angle = -Math.PI / 2 - (previous - start) * radiansPerQuantum;
             double sweep = (at - previous) * radiansPerQuantum;
-            var peers = AreaPlayers(player).ToArray();
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
             // shortcut: both arcs use the monster's skill packet until the monster attack data carries per-hand damage.
             session.Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
                 trap.Monster, trap.Payload, trap.At, motion.Radius, sequence, current: Current,
@@ -111,7 +111,7 @@ public static partial class Game
     static void StartBladeTrap(Player player, PlacedSkills.Placed placed, BladeTrapSpin spin, bool currentSkill, double more)
     {
         if (spin.Seconds <= 0 || spin.TurnsPerSecond <= 0 || spin.Radius <= 0) return;
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var first = placed with { Offense = spin.First };
         var second = ReferenceEquals(spin.First, spin.Second) ? first : placed with { Offense = spin.Second };
         var firstTargets = new List<KeyValuePair<uint, SpawnedMonster>>();

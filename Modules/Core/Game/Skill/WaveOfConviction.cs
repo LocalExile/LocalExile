@@ -50,12 +50,12 @@ public static partial class Game
             var area = Player.Area;
             var own = GolemData.Skill(SkillsFor(Player), effect, monster.Level).Stats;
             int Get(uint key) => own.GetValueOrDefault(key) + monster.Effects[key];
-            int radiusPct = SkillArea.RadiusPercent(Get, spell: true, monster.Effects.AreaScaleFactor * monster.Effects.AreaScaleFactor);
+            int radiusPct = SkillArea.RadiusPercent(Get, spell: true);
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 key => monster.Effects[key], own.GetValueOrDefault) + .15;
             System.Diagnostics.Debug.Assert(own.GetValueOrDefault(Stat.BaseSkillEffectDuration) > 0);
             bool Current() => ReferenceEquals(Player.Area, area)
-                && ReferenceEquals(area.Monsters.GetValueOrDefault(actor), monster);
+                && MonsterAreaAlive(area, actor, monster) && monster.Hostile;
             ScheduleConvictionWave(actor, origin, aim, effect == MercenaryReturningConvictionWave, radiusPct, duration,
                 Current, (scan, covers, seen) =>
                 {

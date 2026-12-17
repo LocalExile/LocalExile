@@ -4,8 +4,6 @@ Part of the [Roadmap](../Roadmap.md); what already works in this area is in
 [status/monsters.md](../status/monsters.md).
 Items keep the Roadmap's priority groups, and are in rough priority order within each group.
 
-Check mercenary attack timing on additional weapon stances when animation event data changes.
-
 ## 2. The world
 
 ### Monsters: beyond `/spawn_mob`
@@ -77,6 +75,7 @@ Check mercenary attack timing on additional weapon stances when animation event 
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
   Compare hostile mercenary channel release timing and strike visuals with reference encounters.
+  Check mercenary attack timing on additional weapon stances when animation event data changes.
   Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.
   Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
   Calibrate Tunnelslam travel speed against reference timings at known distances.

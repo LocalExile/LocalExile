@@ -105,6 +105,8 @@ public static partial class Game
         readonly HashSet<Snare> activeSnares = new(ReferenceEqualityComparer.Instance);
         readonly List<Snare> hostilePlayerSnares = [];
         internal double HostileSnareMovementFactor { get; private set; } = 1;
+        double snareSampleAt = double.NaN;
+        ProjectileVector snareMoveDirection;
 
         sealed record HostileSnare(uint Anchor, uint Beam, (int X, int Y) At)
         {
@@ -193,8 +195,16 @@ public static partial class Game
         void ClearEnsnares()
         {
             while (hostileSnares.Count > 0) RemoveHostileSnare(hostileSnares[^1]);
+            bool hadTethers = HostileSnareMovementFactor != 1 || hostilePlayerSnares.Count > 0;
             hostilePlayerSnares.Clear();
             HostileSnareMovementFactor = 1;
+            snareSampleAt = double.NaN;
+            snareMoveDirection = default;
+            if (hadTethers)
+            {
+                if (Active) Enqueue(() => Active ? RefreshDebuffedPlayer(Player) : Task.CompletedTask);
+                else _ = AreaFrames.Start(() => RefreshDebuffedPlayer(Player));
+            }
             Snare[] owned;
             lock (activeSnares)
             {
@@ -230,11 +240,8 @@ public static partial class Game
                 hitPlayer = key.Id == Player.Id;
                 var stats = NativeMonsterSkillStats(SkillsFor(Player), MercenaryEnsnaringArrow, shot.Monster.Level);
                 int Native(uint stat) => NativeMonsterStat(stats, stat);
-                spec = new(Math.Clamp(Native(Stat.TetheringArrowDisplayRopeLimit), 1, 3),
-                    (int)Math.Round(SkillArea.Radius(SnareBaseRadius, Native, spell: false) * shot.Monster.Effects.AreaScaleFactor),
-                    Native(Stat.TetheredMovementSpeedPlusPctFinalPerRope), Native(Stat.TetheredMovementSpeedPlusPctFinalPerRopeVsRare),
-                    Native(Stat.TetheredMovementSpeedPlusPctFinalPerRopeVsUnique),
-                    Native(Stat.TetheredEnemiesTakeAttackProjectileDamageTakenPlusPct));
+                int Get(uint stat) => ActorScale.Saturate((long)Native(stat) + shot.Monster.Effects[stat]);
+                spec = CaptureEnsnare(Get, Get);
             }
             if (spec is null) return;
             SpawnedMonster? monster = null;
@@ -358,14 +365,33 @@ public static partial class Game
 
         void RefreshHostileSnareMovement(double now, ProjectileVector position)
         {
-            double factor = 1;
-            if (Player.Walk.Moving(now))
+            bool moving = Player.Walk.Moving(now);
+            if (moving)
             {
-                var facing = Vector(Player.Walk.Facing(now));
+                if (!double.IsFinite(snareSampleAt))
+                    snareSampleAt = now;
+                else if (now > snareSampleAt)
+                {
+                    var delta = position - snareSamplePosition;
+                    if (delta.X != 0 || delta.Y != 0) snareMoveDirection = delta;
+                    snareSampleAt = now;
+                }
+                snareSamplePosition = position;
+            }
+            else
+            {
+                snareMoveDirection = default;
+                snareSampleAt = now;
+                snareSamplePosition = position;
+            }
+            double factor = 1;
+            if (moving && (snareMoveDirection.X != 0 || snareMoveDirection.Y != 0))
+            {
                 foreach (var rope in hostilePlayerSnares)
                 {
                     var radial = position - rope.Anchor;
-                    if (radial.Length <= rope.Radius && radial.X * facing.X + radial.Y * facing.Y > 0)
+                    if (radial.Length <= rope.Radius
+                        && radial.X * snareMoveDirection.X + radial.Y * snareMoveDirection.Y > 0)
                         factor *= Math.Clamp(1 + rope.Slow / 100d, .01, 1);
                 }
             }
@@ -373,6 +399,8 @@ public static partial class Game
             HostileSnareMovementFactor = factor;
             Enqueue(() => Active ? RefreshDebuffedPlayer(Player) : Task.CompletedTask);
         }
+
+        ProjectileVector snareSamplePosition;
 
         void RemoveEnsnare(Snare rope)
         {

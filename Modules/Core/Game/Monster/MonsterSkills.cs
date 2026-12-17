@@ -1536,6 +1536,7 @@ public static partial class MonsterSkills
     /// monster keeps no stale BuffStats, active entry or client buff row.</summary>
     internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
     {
+        ClearMonsterArcticArmourLocked(area, id, monster);
         if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
         foreach (var buff in buffs.Active)
             if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);

@@ -12,7 +12,9 @@ public static partial class Game
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
         int Radius, int Hinder, int DamageTaken, HinderModifiers Modifiers, double Start, double End, Func<bool> Current, SpawnedMonster? HostileCaster)
     {
-        public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0 && Current();
+        public bool Hostile => HostileCaster is not null;
+        public bool Active(double at) => at >= Start && at < End && Current()
+            && (Hostile || Source.Active && Source.Player.PlayerLife > 0);
     }
 
     static readonly RuleTable<GameArea, Dictionary<uint, VoidSphere>> VoidSpheres = new();
@@ -31,16 +33,44 @@ public static partial class Game
         return (int)Math.Round(slow * Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d));
     }
 
-    static readonly RuleTable<Player, object> HostileVoidSphereHolders = new();
+    sealed class HostileVoidSphereHold
+    {
+        public readonly object Holder = new();
+        public uint Caster;
+        public int Slow;
+    }
+
+    static readonly RuleTable<Player, HostileVoidSphereHold> HostileVoidSphereHolders = new();
+
+    internal static void RemoveHostileVoidSphereHindersOnUnload()
+    {
+        foreach (var (player, hold) in HostileVoidSphereHolders.ToArray())
+        {
+            HostileVoidSphereHolders.Remove(player);
+            if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+                for (int i = set.Active.Count - 1; i >= 0; i--)
+                {
+                    var debuff = set.Active[i];
+                    if (!ReferenceEquals(debuff.Holder, hold.Holder)) continue;
+                    ClearPlayerDebuff(player, debuff);
+                    set.Active.RemoveAt(i);
+                }
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        HostileVoidSphereHolders.Clear();
+    }
 
     static async Task TickHostileVoidSphereHinder(Player player)
     {
         var area = player.Area;
-        HostileVoidSphereHolders.TryGetValue(player, out var holder);
-        if (!VoidSpheres.TryGetValue(area, out var spheres) && holder is null) return;
+        HostileVoidSphereHolders.TryGetValue(player, out var hold);
+        if (!VoidSpheres.TryGetValue(area, out var spheres) && hold is null) return;
+        double initialNow = AreaTime(player);
+        if (hold is null && (spheres is null
+            || !spheres.Values.Any(sphere => sphere.Hostile && sphere.Active(initialNow)))) return;
         uint caster = 0;
         int slow = 0;
-        if (spheres is not null)
+        if (spheres is not null && spheres.Values.Any(sphere => sphere.Hostile && sphere.Active(initialNow)))
             await SendWorldBatch(player, [], _ =>
             {
                 if (!ReferenceEquals(player.Area, area) || player.PlayerLife == 0 || player.Paused || InGracePeriod(player)) return null;
@@ -62,12 +92,18 @@ public static partial class Game
             });
         if (!ReferenceEquals(player.Area, area)) return;
         if (slow > 0)
-            await HoldPlayerDebuff(player, holder ?? HostileVoidSphereHolders.GetValue(player, static _ => new()),
-                HinderedBuffRow, caster, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -slow, [Stat.IsHindered] = 1 });
-        else if (holder is not null)
+        {
+            if (hold is not null && hold.Slow == slow && hold.Caster == caster && HasPlayerDebuff(player, HinderedBuffRow)) return;
+            hold ??= HostileVoidSphereHolders.GetValue(player, static _ => new HostileVoidSphereHold());
+            hold.Slow = slow;
+            hold.Caster = caster;
+            await HoldPlayerDebuff(player, hold.Holder, HinderedBuffRow, caster,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -slow, [Stat.IsHindered] = 1 });
+        }
+        else if (hold is not null)
         {
             HostileVoidSphereHolders.Remove(player);
-            await ReleasePlayerDebuff(player, holder);
+            await ReleasePlayerDebuff(player, hold.Holder);
         }
     }
 
@@ -79,7 +115,7 @@ public static partial class Game
             || target is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null }) return 0;
         double taken = 0;
         foreach (var sphere in spheres.Values)
-            if (sphere.DamageTaken > 0 && sphere.Active(now) && sphere.Current())
+            if (!sphere.Hostile && sphere.DamageTaken > 0 && sphere.Active(now) && sphere.Current())
                 taken = Math.Max(taken, sphere.DamageTaken * (1 - Dist(target.Walk.Position(now), sphere.Centre) / sphere.Radius));
         return (int)Math.Round(taken);
     }
@@ -94,7 +130,7 @@ public static partial class Game
         if (effect <= 0) return strongest;
         var at = target.Walk.Position(now);
         foreach (var sphere in spheres.Values)
-            if (sphere.Hinder > 0 && sphere.Active(now) && Dist(at, sphere.Centre) is double distance && distance < sphere.Radius
+            if (!sphere.Hostile && sphere.Hinder > 0 && sphere.Active(now) && Dist(at, sphere.Centre) is double distance && distance < sphere.Radius
                 && (int)Math.Round(sphere.Hinder * (1 - distance / sphere.Radius) * effect) > 0)
                 strongest = strongest.Strongest(sphere.Modifiers);
         return strongest;
@@ -179,11 +215,17 @@ public static partial class Game
             double rate = 1 + ((double)Own(Stat.BlackholePulseFrequencyPlusPct) + Source(Stat.BlackholePulseFrequencyPlusPct)) / 100d;
             long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
             var area = Player.Area;
-            bool Current() => Active && ReferenceEquals(Player.Area, area) && MonsterPresent(Player, caster, monster) && monster.Hostile;
+            bool Current() => Active && ReferenceEquals(Player.Area, area)
+                && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
+            var hitAttack = attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                    Own(Stat.SkillPhysicalDamagePctToConvertToChaos))),
+            };
             ReleaseVoidSphere(caster, new VoidSpherePattern(duration, interval, radius, hinder, 0, default, false), centre, Current, (at, reach, _) =>
             {
-                var peers = AreaPlayers(Player).ToArray();
-                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, caster, monster, attack,
+                var peers = AreaPlayers(Player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
+                Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, caster, monster, hitAttack,
                     at, reach, sequence, current: Current))));
             }, monster);
         }

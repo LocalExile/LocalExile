@@ -380,20 +380,31 @@ public static partial class Game
             double offset = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), SkillStat, spell: false)
                 * effects.AreaScaleFactor;
             System.Diagnostics.Debug.Assert(boltBursts > 0 && radius > 0 && offset > 0);
+            var contactArea = new ProjectileAreaRecipe(MercenaryKineticBlastStage, radius,
+                Math.Clamp(boltBursts + (clustering ? count - 1 : 0), 1, 256), offset,
+                DamageFactor(SkillStat(Stat.ActiveSkillAreaDamagePlusPctFinal)))
+            {
+                ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true, UpdateTimer = true,
+                Delay = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterDelaySeconds),
+                Interval = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterIntervalSeconds),
+                PlacementAttempts = GatewayProjectileSkillProfiles.ClusterPlacementAttempts,
+                MinimumOffset = offset,
+                NativePlacementRandom = GatewayProjectileSkillProfiles.KineticBlastPlacementRandom,
+                IncludeTargetSize = true, RequireOpenAreaEndpoint = true,
+                CentreOnContactTargetBelowSize = 5,
+                ExtraCountChancePercent = SkillStat(Stat.KineticBlastPctChanceForAdditionalBlast),
+            };
             profile = profile with
             {
                 Count = clustering ? 1 : profile.Count,
                 CannotSplit = clustering,
+                CountConsumer = clustering ? ProjectileCountConsumer.ContactAreas : ProjectileCountConsumer.Primary,
+                ContactAreaOnForceWall = clustering,
                 ContactAreaReplacesDirectContact = false,
-                ContactArea = new(MercenaryKineticBlastStage, radius,
-                    Math.Clamp(boltBursts + (clustering ? count - 1 : 0), 1, 256), offset,
-                    DamageFactor(SkillStat(Stat.ActiveSkillAreaDamagePlusPctFinal)))
-                {
-                    ExcludeContactTarget = true, SectorPlacement = true, RespectTerrain = true, UpdateTimer = true,
-                    Delay = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterDelaySeconds),
-                    Interval = ProjectileRuntime.Time(GatewayProjectileSkillProfiles.ClusterIntervalSeconds),
-                    PlacementAttempts = GatewayProjectileSkillProfiles.ClusterPlacementAttempts,
-                },
+                ContactArea = contactArea,
+                EndArea = contactArea,
+                EndAreaReasons = GatewayProjectileSkillProfiles.NonContactStops,
+                EndAreaOnReturnTurnaround = true,
             };
         }
         if (m.Variety?.Row is 5312 or 5313 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
@@ -522,7 +533,7 @@ public static partial class Game
             };
         }
         if (nativeEffect == MercenaryChaoticShot)
-            profile = ChaoticShotProfile(profile, SkillStat);
+            profile = ChaoticShotProfile(profile, SkillStat, distance);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
         if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)
@@ -585,7 +596,8 @@ public static partial class Game
                 profile = profile with { Range = speed * SkillStat(Stat.BaseSkillEffectDuration) / 1000d };
             }
             if (profile.Pulse is { } pulse)
-                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
+                profile = profile with { Pulse = pulse with
+                    { Radius = SkillArea.Radius(radius, SkillStat, spell: true) * effects.AreaScaleFactor } };
         }
         if (toruulThrow || spectralTrap)
         {
@@ -687,7 +699,7 @@ public static partial class Game
         if (forks > 0)
             profile = MortarForks(profile, forks, from, projectile.MinimumRange, mortarForkSpread, mortarDistance, sequence, id);
         var chaoticBurst = nativeEffect == MercenaryChaoticShot && m.Variety is { } archer
-            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence) : null;
+            ? ChaoticBurst(player, projectileArea, id, m, archer, a.SkillId, sequence, a.PoisonChance) : null;
         var use = new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 ReturnPoint = spectralTrap ? origin : null,
@@ -1186,10 +1198,7 @@ public static partial class Game
         var centre = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
         uint primary = contact.Target.Id;
         double radius = shot.LightningArrowRadius;
-        var attack = HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)) with
-        {
-            Projectile = null, AreaRadius = radius,
-        };
+        var attack = HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)) with { AreaRadius = 0 };
         session.Enqueue(async () =>
         {
             if (!ReferenceEquals(player.Area, area)) return;
@@ -1197,9 +1206,10 @@ public static partial class Game
             HashSet<uint> targets = [];
             await SendWorldBatch(player, [], _ =>
             {
-                if (!ReferenceEquals(player.Area, area)) return null;
-                targets = EncounterCombatTargets(peers, area, shot.Monster, AreaTime(player))
-                    .Where(target => target.Id != primary).DistinctBy(target => target.Id)
+                if (!ReferenceEquals(player.Area, area)
+                    || !MonsterAreaAlive(area, shot.MonsterId, shot.Monster) || !shot.Monster.Hostile) return null;
+                targets = MercenaryCombatTargets(peers, area, shot.Monster, AreaTime(player))
+                    .Where(target => target.Id != primary)
                     .Select(target => (target.Id, Distance: Dist(centre, target.Position)))
                     .Where(target => target.Distance <= radius)
                     .OrderBy(target => target.Distance).ThenBy(target => target.Id)
@@ -1210,39 +1220,40 @@ public static partial class Game
             HashSet<uint> struck = [];
             foreach (var peer in peers)
                 await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
-                    hitOnce: struck, targets: targets);
+                    hitOnce: struck, targets: targets,
+                    current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                    minionDamageFactor: shot.MinionDamageFactor);
         });
     }
 
     static async Task ShareMercenaryKineticBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
-        (int X, int Y) centre, double radius, double multiplier)
+        ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
     {
         if (!ReferenceEquals(firingView.Area, area)) return;
-        var attack = shot.Attack with { AreaRadius = radius, Projectile = null, Damage = shot.Attack.Damage.Scale(multiplier) };
+        double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
+        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
         HashSet<uint> hit = [];
-        foreach (var peer in AreaPlayers(firingView).Where(peer => !ReferenceEquals(peer, firingView)).ToArray())
-            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence, hitOnce: hit);
+        foreach (var peer in AreaPlayers(firingView)
+            .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
+            await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
+                hitOnce: hit,
+                current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                minionDamageFactor: shot.MinionDamageFactor);
     }
 
     static async Task ShareMercenaryVaalBurningArrowBlast(Player firingView, GameArea area, HostileProjectileOffense shot,
-        (int X, int Y) centre, double radius)
+        ProjectileEntity projectile, (int X, int Y) centre, double radius, double multiplier)
     {
         if (!ReferenceEquals(firingView.Area, area)) return;
-        var peers = AreaPlayers(firingView).Where(peer => !ReferenceEquals(peer, firingView)
-            && !peer.Paused && peer.Connection.PlayerSent).ToArray();
-        HashSet<uint> targets = [];
-        await SendWorldBatch(firingView, [], _ =>
-        {
-            if (ReferenceEquals(firingView.Area, area))
-                targets = EncounterCombatTargets(peers, area, shot.Monster, AreaTime(firingView)).Select(target => target.Id).ToHashSet();
-            return null;
-        });
-        if (targets.Count == 0) return;
-        var attack = shot.Attack with { AreaRadius = radius };
+        double contactMultiplier = shot.ContactMultiplierAt(multiplier, projectile.Distance);
+        var attack = HostileContactAttack(firingView, shot, projectile, isArea: true, contactMultiplier, radius);
         HashSet<uint> struck = [];
-        foreach (var peer in peers)
+        foreach (var peer in AreaPlayers(firingView)
+            .Where(peer => !ReferenceEquals(peer, firingView) && !peer.Paused && peer.PlayerLife > 0).ToArray())
             await MonsterPeerAreaHit(peer, area, shot.MonsterId, shot.Monster, attack, centre, radius, shot.Sequence,
-                hitOnce: struck, targets: targets);
+                hitOnce: struck,
+                current: () => MonsterAreaAlive(area, shot.MonsterId, shot.Monster) && shot.Monster.Hostile,
+                minionDamageFactor: shot.MinionDamageFactor);
     }
 
     static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
@@ -1307,18 +1318,46 @@ public static partial class Game
 
     static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
     {
-        var damage = contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
-        if (HostileWallAugment(player, contact.Projectile) is { } wall)
+        double areaRadius = shot.Attack.AreaRadius;
+        if (contact.IsArea)
+        {
+            if (contact.Projectile.Profile.ContactArea is { } contactArea && contactArea.Stage == contact.Stage)
+                areaRadius = contactArea.Radius;
+            else if (contact.Projectile.Profile.EndArea is { } endArea && endArea.Stage == contact.Stage)
+                areaRadius = endArea.Radius;
+        }
+        return HostileContactAttack(player, shot, contact.Projectile, contact.IsArea, multiplier, areaRadius);
+    }
+
+    static MonsterAttack HostileContactAttack(Player player, HostileProjectileOffense shot, ProjectileEntity projectile,
+        bool isArea, double multiplier, double areaRadius)
+    {
+        var damage = isArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
+        if (HostileWallAugment(player, projectile) is { } wall)
             damage = damage.Add(DamageType.Fire, wall.AddedFire);
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
             Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
-            AreaRadius = contact.Stage == MercenaryKineticBlastStage && contact.Projectile.Profile.ContactArea is { } blast
-                ? blast.Radius : shot.Attack.AreaRadius,
-            ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
-            ProjectileContact = !contact.IsArea,
+            AreaRadius = isArea ? areaRadius : shot.Attack.AreaRadius,
+            ProjectileFormCriticalIncreasePct = projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
+            ProjectileContact = !isArea,
+        };
+    }
+
+    internal static MonsterAttack HostileAreaAttack(HostileProjectileOffense shot, double baseMultiplier, double distance, double radius)
+    {
+        double multiplier = shot.ContactMultiplierAt(baseMultiplier, distance);
+        var damage = shot.AreaDamage ?? shot.Attack.Damage;
+        return shot.Attack with
+        {
+            Damage = damage.Scale(multiplier),
+            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+                ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
+            AreaRadius = radius,
+            ProjectileFormCriticalIncreasePct = 0,
+            ProjectileContact = false,
         };
     }
 }
@@ -1343,13 +1382,16 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     internal static double CloseRangeFactor(int penaltyPct, double distance) =>
         1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
 
-    public double ContactMultiplier(ProjectileDamage contact)
+    public double ContactMultiplier(ProjectileDamage contact) =>
+        ContactMultiplierAt(contact.Multiplier, contact.Projectile.Distance);
+
+    public double ContactMultiplierAt(double baseMultiplier, double distance)
     {
-        double factor = contact.Multiplier;
+        double factor = baseMultiplier;
         if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
         if (CloseRangePenaltyPct != 0)
-            factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
-        if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            factor *= CloseRangeFactor(CloseRangePenaltyPct, distance);
+        if (PointBlank) factor *= WardBreakEffects.PointBlank(distance);
         return factor;
     }
     /// <summary>The action that released this shot, retained for the client's hit lookup (0x141e977f0).</summary>

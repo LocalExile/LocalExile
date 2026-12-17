@@ -54,7 +54,7 @@ public static partial class Game
                 targets.AddRange(player.Area.MonstersNear(point, strikes.Radius));
                 PlacedAreaDamageLocked(player, placed, point, strikes.Radius, now, more, currentSkill, spellDamage,
                     spatialSpell: true, sharedCritical: critical, selected: targets);
-            });
+            }, refreshPlayerStats: true);
     }
 
     static LightningSpireStrikes MonsterLightningSpirePattern(Player player, SpawnedMonster source, IReadOnlyDictionary<uint, int> own)
@@ -78,7 +78,7 @@ public static partial class Game
         ushort sequence)
     {
         using var mutation = ProjectileMutation(player);
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var area = player.Area;
         bool Current() => ReferenceEquals(player.Area, area)
             && area.Monsters.GetValueOrDefault(trap.Owner) == trap.Monster
@@ -86,17 +86,17 @@ public static partial class Game
         System.Diagnostics.Debug.Assert(strikes.Count > 0 && strikes.IntervalMs > 0 && strikes.Radius > 0);
         ScheduleLightningSpireStrikes(player, trap.Id, trap.At, strikes, Current, (point, _) =>
         {
-            var peers = AreaPlayers(player).ToArray();
+            var peers = AreaPlayers(player).Where(peer => !peer.Paused && peer.PlayerLife > 0).ToArray();
             session.Enqueue(() => Task.WhenAll(peers.Select(peer => MonsterPeerAreaHit(peer, area, trap.Owner,
                 trap.Monster, trap.Payload, point, strikes.Radius, sequence, current: Current))));
-        });
+        }, refreshPlayerStats: false);
     }
 
     static void ScheduleLightningSpireStrikes(Player player, uint id, (int X, int Y) centre, LightningSpireStrikes strikes,
-        Func<bool> current, Action<(int X, int Y), double> hit)
+        Func<bool> current, Action<(int X, int Y), double> hit, bool refreshPlayerStats)
     {
         if (strikes.Seconds <= 0 || strikes.IntervalMs <= 0 || strikes.Count <= 0) return;
-        var session = ProjectilesFor(player);
+        var session = EncounterProjectiles(player);
         var runtime = session.Runtime;
         long start = runtime.Now;
         long end = start + ProjectileRuntime.Time(strikes.Seconds);
@@ -112,7 +112,7 @@ public static partial class Game
             if (!session.Active || !current()) return;
             long at = runtime.Now;
             double now = at / (double)ProjectileRuntime.QuantaPerSecond;
-            using var stats = new PlayerStatScope(player, fresh: true);
+            using PlayerStatScope stats = refreshPlayerStats ? new PlayerStatScope(player, fresh: true) : default;
             // The detached action starts at detail 2 and advances its hit frame even when terrain rejects a strike.
             var random = new AnimationVariantSelector.NativeRandom([LightningSpireSequence, 2, 0, id, actionFrame]);
             for (int i = 0; i < strikes.Count; i++, actionFrame++)

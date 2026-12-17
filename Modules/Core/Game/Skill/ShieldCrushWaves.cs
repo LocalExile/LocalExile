@@ -1,24 +1,5 @@
 public static partial class Game
 {
-    static IEnumerable<(uint Id, (int X, int Y) Position)> EncounterCombatTargets(IEnumerable<Player> peers,
-        GameArea area, SpawnedMonster source, double now)
-    {
-        foreach (var peer in peers)
-        {
-            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area) || !source.CanFight(peer)
-                || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
-            yield return (peer.Id, peer.Walk.Position(now));
-            foreach (var golem in peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values).Concat(peer.Summons.Fighters.Values))
-                if (!golem.Monster.Dead && golem.Monster.Life > 0) yield return (golem.Id, golem.Monster.Walk.Position(now));
-            if (DarkEffigies.TryGetValue(peer, out var effigy) && DarkEffigyCurrent(effigy, now))
-                yield return (effigy.Id, effigy.Body.Walk.Position(now));
-            if (peer.Companion is { } comp && CompanionAliveInArea(peer, comp))
-                yield return (comp.EntityId, comp.Monster.Walk.Position(now));
-            foreach (var totem in peer.Totems.All)
-                if (totem.Alive(now)) yield return (totem.Id, totem.At);
-        }
-    }
-
     const int MercenaryShieldCrushEffect = 12019;
 
     static async Task ReleaseMercenaryShieldCrush(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
@@ -27,7 +8,7 @@ public static partial class Game
         var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MercenaryShieldCrushEffect, monster.Level).Stats;
         int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + monster.Effects[key]);
-        var waves = ShieldCrushWaves.At(from, aim, Get, monster.Effects.AreaScaleFactor);
+        var waves = ShieldCrushWaves.At(from, aim, Get, 1);
         var variety = monster.Variety;
         var clip = variety?.AnimatedObject is string ao
             ? Animations.ActAnimationEvents(ao, SkillAnimations.StanceName(variety.Weapons), "ShieldBash", "wave") : null;
@@ -48,7 +29,7 @@ public static partial class Game
             {
                 if (!Current()) return null;
                 double now = AreaTime(player);
-                foreach (var (target, at) in EncounterCombatTargets(peers, area, monster, now).DistinctBy(t => t.Id))
+                foreach (var (target, at) in MercenaryCombatTargets(peers, area, monster, now))
                 {
                     int body = area.Monsters.TryGetValue(target, out var actor)
                         ? Math.Max(0, LivingCollision.Size(actor)) : LivingCollision.PlayerSize;
@@ -119,7 +100,8 @@ internal sealed class ShieldCrushUse(ShieldCrushWaves waves, bool reversed, doub
     readonly HashSet<uint> _firstSideTargets = [];
 
     internal double Fraction(double fallback) => animation is { Times.Count: 3 } clip
-        ? (double)clip.Times[Phase] / clip.LengthMs : fallback;
+        ? (double)clip.Times[Phase] / clip.LengthMs
+        : Math.Min(1, fallback + Phase * .1 / Math.Max(.01, attackSeconds));
 
     internal double DueAt => start + attackSeconds * Fraction(0);
 

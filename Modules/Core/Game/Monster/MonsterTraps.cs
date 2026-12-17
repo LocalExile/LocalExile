@@ -41,7 +41,11 @@ public static partial class Game
     // The trap's skill: its own stats with the trap flags cleared, as the player's proxy is (PlaceSkill), so the object
     // plays the skill rather than another throw.
     public static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
-        IReadOnlyDictionary<uint, int> stats, SpawnedMonster? source = null)
+        IReadOnlyDictionary<uint, int> stats) =>
+        MonsterTrapSkill(player, owner, a, effect, level, stats, source: null);
+
+    public static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
+        IReadOnlyDictionary<uint, int> stats, SpawnedMonster? source)
     {
         var payload = new Dictionary<uint, int>(stats);
         foreach (uint flag in new[] { Stat.IsTrap, Stat.IsRemoteMine, Stat.BaseSkillIsTrapped, Stat.BaseSkillIsMined })
@@ -54,7 +58,8 @@ public static partial class Game
             payload[Stat.LightningTowerTrapNumberOfBeams] = strikes.Count;
             payload[Stat.LightningTowerTrapIntervalDurationMs] = strikes.IntervalMs;
             payload[Stat.SkillEffectDuration] = (int)Math.Round(strikes.Seconds * 1000);
-            payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = (strikes.Radius - 12) * 100 / 12;
+            payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] =
+                (int)Math.Round((strikes.Radius / 12d - 1) * 100);
         }
         if (effect == MercenaryBladeTrap && source is not null)
         {
@@ -326,10 +331,12 @@ public static partial class Game
                     var trapArea = player.Area;
                     foreach (var peer in AreaPlayers(player))
                         if (ReferenceEquals(peer.Area, trapArea) && !peer.Closed && !peer.LeavingArea
-                            && peer.PendingTransfer is null && peer.Connection.PlayerSent && trap.Monster.CanFight(peer))
+                            && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0
+                            && peer.Connection.PlayerSent && trap.Monster.CanFight(peer))
                             LaunchDetachedMonsterProjectile(peer, trap.Owner, trap.Monster, payload, projectile,
                                 trap.At, () => ReferenceEquals(peer.Area, trapArea)
-                                    && ReferenceEquals(trapArea.Monsters.GetValueOrDefault(trap.Owner), trap.Monster), sequence, 0, aim);
+                                    && ReferenceEquals(trapArea.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
+                                    && trap.Monster.Hostile, sequence, 0, aim);
                 }
                 else
                     LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,
