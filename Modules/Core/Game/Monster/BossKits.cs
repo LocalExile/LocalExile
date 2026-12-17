@@ -2245,9 +2245,11 @@ public static class BossKits
             double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(25, Get, spell: false);
             return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, Projectile = null, Stationary = true };
         }
-        if (effectId == "PhoenixFirebomb" || effectId == "ExileDarkPact" && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
+        if (effectId == "PhoenixFirebomb" || (effectId == "ExileDarkPact" || effect == 5954)
+            && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
         {
-            int fallback = 14 + (effectId == "ExileDarkPact" ? Get(Stat.SkeletalChainsNoMinionsRadiusPlus) : 0);
+            int fallback = effect == 5954 ? SkillArea.BaseRadius("DarkPact", Get)
+                : 14 + (effectId == "ExileDarkPact" ? Get(Stat.SkeletalChainsNoMinionsRadiusPlus) : 0);
             double selfRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(fallback, Get, spell: true);
             return attack with
             {
