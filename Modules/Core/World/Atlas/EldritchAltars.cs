@@ -453,6 +453,10 @@ public static class EldritchAltars
         int[] targetCandidates = allowBossTarget
             ? [TargetPlayer, TargetInfluencedMonsters, TargetMapBoss]
             : [TargetPlayer, TargetInfluencedMonsters];
+        var availableTargets = targetCandidates.Where(target =>
+            GetPool(boss, target, isUpside: false, hardMode).Any(mod => !offeredDownsides.Contains(mod.ModRow))
+            && GetPool(boss, target, isUpside: true, hardMode).Any(mod => mod.Weight > 0)).ToArray();
+        if (availableTargets.Length < 2) return null;
 
         bool hasEldritchGaze = (areaStats?.GetValueOrDefault(Stat.AtlasKeystoneEldritchGaze) ?? 0) > 0;
         bool applyTangleAltarScaling = boss == PrimordialBoss.Tangle || !hasEldritchGaze;
@@ -473,23 +477,10 @@ public static class EldritchAltars
         bool extraInfluencePair = otherInfluenceChance > 0 && rng.Next(100) < otherInfluenceChance;
         var otherBoss = boss == PrimordialBoss.Tangle ? PrimordialBoss.CleansingFire : PrimordialBoss.Tangle;
 
-        AltarOption? RollOne(HashSet<int> usedModRows)
+        AltarOption? RollOne(int target)
         {
-            int target = targetCandidates[rng.Next(targetCandidates.Length)];
             var downsidePool = GetPool(boss, target, isUpside: false, hardMode);
             var upsidePool = GetPool(boss, target, isUpside: true, hardMode);
-            if (downsidePool.Count == 0 || upsidePool.Count == 0)
-            {
-                // Try any available target type.
-                foreach (int alt in targetCandidates)
-                {
-                    downsidePool = GetPool(boss, alt, isUpside: false, hardMode);
-                    upsidePool = GetPool(boss, alt, isUpside: true, hardMode);
-                    if (downsidePool.Count > 0 && upsidePool.Count > 0) { target = alt; break; }
-                }
-            }
-            if (downsidePool.Count == 0 || upsidePool.Count == 0) return null;
-
             var downsides = new List<RolledMod>(3);
             var upsides = new List<RolledMod>(3);
 
@@ -527,9 +518,11 @@ public static class EldritchAltars
             return new AltarOption(target, downsides, upsides);
         }
 
-        var used = new HashSet<int>();
-        var c1 = RollOne(used);
-        var c2 = RollOne(used);
+        int first = rng.Next(availableTargets.Length);
+        int second = rng.Next(availableTargets.Length - 1);
+        if (second >= first) second++;
+        var c1 = RollOne(availableTargets[first]);
+        var c2 = RollOne(availableTargets[second]);
         return c1 is not null && c2 is not null ? (c1, c2) : null;
     }
 
