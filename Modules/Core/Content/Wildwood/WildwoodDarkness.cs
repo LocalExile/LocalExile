@@ -110,21 +110,33 @@ public sealed class WildwoodDarkness
         BurnSegment(x, y, x, y, radius);
     }
 
+    static readonly List<int> NoRooms = [];
+
     /// <summary>
-    /// Advances the Sacred Wisp tracker to <c>(x, y)</c>: burns newly uncovered darkness along the movement segment,
-    /// drains fuel only for newly cleared sub-cells (walking over already-lit ground spends zero fuel), and checks
-    /// <c>featureroom</c> auto-reveals. Returns whether fuel changed and any newly revealed clearing indices.
+    /// Advances a single shared tracker to <c>(x, y)</c> from its own last cell. Prefer the explicit
+    /// <see cref="Advance(int, int, int, int)"/> overload for co-op, where each player has their own segment.
     /// </summary>
     public (bool FuelChanged, List<int> NewlyRevealedRooms) Advance(int x, int y)
     {
-        var newlyRevealed = new List<int>();
-        if (!ContainsCell(x, y)) return (false, newlyRevealed);
-
+        if (!ContainsCell(x, y)) return (false, NoRooms);
         int prevX = LastX == 0 && LastY == 0 ? x : LastX;
         int prevY = LastX == 0 && LastY == 0 ? y : LastY;
-        if (!ContainsCell(prevX, prevY)) { prevX = x; prevY = y; }
         LastX = x;
         LastY = y;
+        return Advance(prevX, prevY, x, y);
+    }
+
+    /// <summary>
+    /// Advances the Sacred Wisp tracker from <c>(prevX, prevY)</c> to <c>(x, y)</c>: burns newly uncovered darkness
+    /// along that player's movement segment, drains fuel only for newly cleared sub-cells (walking over already-lit
+    /// ground spends zero fuel), and checks <c>featureroom</c> auto-reveals. Returns whether fuel changed and any
+    /// newly revealed clearing indices.
+    /// </summary>
+    public (bool FuelChanged, List<int> NewlyRevealedRooms) Advance(int prevX, int prevY, int x, int y)
+    {
+        List<int>? newlyRevealed = null;
+        if (!ContainsCell(x, y)) return (false, NoRooms);
+        if (!ContainsCell(prevX, prevY)) { prevX = x; prevY = y; }
 
         uint beforeFuel = RemainingFuel;
         if (RemainingFuel > 0)
@@ -153,7 +165,7 @@ public sealed class WildwoodDarkness
                 if (dx * dx + dy * dy <= r * r)
                 {
                     room.Revealed = true;
-                    newlyRevealed.Add(i);
+                    (newlyRevealed ??= []).Add(i);
                     var burst = new AzmeriRuleset.LightBurst(
                         Elapsed: 0f,
                         Duration: 2f,
@@ -170,7 +182,7 @@ public sealed class WildwoodDarkness
             }
         }
 
-        return (RemainingFuel != beforeFuel, newlyRevealed);
+        return (RemainingFuel != beforeFuel, newlyRevealed ?? NoRooms);
     }
 
     /// <summary>Restores Sacred Wisp fuel (capped at <see cref="MaxFuel"/>) and returns true if fuel increased.</summary>
@@ -202,14 +214,17 @@ public sealed class WildwoodDarkness
         }
     }
 
-    /// <summary>Builds a Mode 0 wire snapshot reflecting the current darkness bitmap, bursts, and revealed rooms.</summary>
-    public byte[] BuildSnapshot(byte rulesetRow = AzmeriRuleset.RulesetRow)
+    /// <summary>Builds a Mode 0 wire snapshot for the shared tracker reflecting the current darkness bitmap, bursts, and revealed rooms.</summary>
+    public byte[] BuildSnapshot(byte rulesetRow = AzmeriRuleset.RulesetRow) => BuildSnapshot(LastX, LastY, rulesetRow);
+
+    /// <summary>Builds a Mode 0 wire snapshot for a player's tracker at <c>(trackerX, trackerY)</c>.</summary>
+    public byte[] BuildSnapshot(int trackerX, int trackerY, byte rulesetRow = AzmeriRuleset.RulesetRow)
     {
         Span<bool> revealed = _featureRooms.Count <= 64
             ? stackalloc bool[_featureRooms.Count]
             : new bool[_featureRooms.Count];
         for (int i = 0; i < _featureRooms.Count; i++) revealed[i] = _featureRooms[i].Revealed;
-        return AzmeriRuleset.Snapshot(LastX, LastY, RemainingFuel, MaxFuel, revealed, _bursts, _grid, rulesetRow);
+        return AzmeriRuleset.Snapshot(trackerX, trackerY, RemainingFuel, MaxFuel, revealed, _bursts, _grid, rulesetRow);
     }
 
     int BurnCircle(int cx, int cy, int radius) => BurnSegment(cx, cy, cx, cy, radius);

@@ -53,6 +53,8 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         public readonly int[] Wisps = new int[AzmeriRuleset.DustTypeCount];
         public readonly HashSet<Player> Inside = [];
         public readonly Dictionary<Player, WildwoodDarkness.Exposure> Exposures = [];
+        public readonly Dictionary<Player, (int X, int Y)> TrackerCells = [];
+        public double LastBurstAt = double.NaN;
         public readonly ConcurrentDictionary<uint, Pickup> Pickups = [];
         public readonly ConcurrentDictionary<uint, WildwoodPhenomena.Interactable> Interactables = [];
         public readonly HashSet<uint> WildwoodMonsters = [];
@@ -191,7 +193,21 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
     readonly Store<InstanceState, Live> _lives = new();
 
-    public void Clear() => _lives.Clear();
+    public void Clear()
+    {
+        foreach (var (_, live) in _lives)
+        {
+            foreach (var (player, exposure) in live.Exposures)
+            {
+                if (player.Frames.Area is { } area)
+                    area.Buffs.Clear(player.Id, WildwoodTables.DarknessDebuffRow, player.Id);
+                exposure.Reset();
+            }
+            live.Exposures.Clear();
+            live.TrackerCells.Clear();
+        }
+        _lives.Clear();
+    }
 
     Live? LiveOf(Player player) =>
         player.Instance is { } inst && _lives.TryGetValue(inst, out var live) ? live : null;
@@ -278,6 +294,9 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
         bool eligible = overrideCtx?.Eligible ?? (isMap && areaLevel >= Math.Clamp(settings.MinAreaLevel, 1, 100));
         if (!eligible) return false;
+        // map_extra_content_has_no_base_chance_to_spawn removes only the natural base chance; an explicit mod
+        // override or MapAzmeriLeague/forced/test path above still wins.
+        if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 && overrideCtx?.OverrideChancePct is null) return false;
 
         int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? settings.SpawnChancePct, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
@@ -563,8 +582,20 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         {
             if (!IsInsideLocked(live, player) || live.Sealed) return;
 
-            live.Darkness.TickBursts((float)seconds);
-            var (fuelChanged, _) = live.Darkness.Advance(pos.X, pos.Y);
+            // Bursts advance with area time, not once per party member's tick.
+            if (double.IsNaN(live.LastBurstAt))
+            {
+                live.Darkness.TickBursts((float)seconds);
+                live.LastBurstAt = now;
+            }
+            else if (now > live.LastBurstAt)
+            {
+                live.Darkness.TickBursts((float)(now - live.LastBurstAt));
+                live.LastBurstAt = now;
+            }
+            var tracker = live.TrackerCells.TryGetValue(player, out var lastCell) ? lastCell : live.LandingCell;
+            var (fuelChanged, _) = live.Darkness.Advance(tracker.X, tracker.Y, pos.X, pos.Y);
+            live.TrackerCells[player] = (pos.X, pos.Y);
             byte rulesetRow = WildwoodTables.RulesetRow ?? AzmeriRuleset.RulesetRow;
             if (fuelChanged)
             {
@@ -593,8 +624,9 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
             // Collect nearby wisps, fuel resupplies, and light bombs.
             bool walletChanged = false;
             bool fuelRefilled = false;
-            var bursts = new List<(int X, int Y)>();
-            var playerStats = CharacterPlayerStats(player);
+            List<(int X, int Y)>? bursts = null;
+            IReadOnlyDictionary<uint, int>? playerStats = null;
+            Random? pickupRng = null;
             var settings = getSettings();
 
             foreach (var pickup in live.Pickups.Values)
@@ -608,7 +640,9 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
                 switch (pickup.Kind)
                 {
                     case PickupKind.Wisp:
-                        int gained = CalculateWispYield(pickup.DustType, pickup.Tier, playerStats, settings, AreaRng(player));
+                        playerStats ??= CharacterPlayerStats(player);
+                        pickupRng ??= AreaRng(player);
+                        int gained = CalculateWispYield(pickup.DustType, pickup.Tier, playerStats, settings, pickupRng);
                         live.Wisps[pickup.DustType] = Math.Min(ushort.MaxValue, live.Wisps[pickup.DustType] + gained);
                         walletChanged = true;
                         break;
@@ -620,7 +654,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
                     case PickupKind.LightBomb:
                         live.Darkness.AddBurst(pickup.X, pickup.Y, LightBombRadius, LightBombDuration);
-                        bursts.Add((pickup.X, pickup.Y));
+                        (bursts ??= []).Add((pickup.X, pickup.Y));
                         break;
                 }
             }
@@ -632,12 +666,13 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
                 foreach (var c in ClientsOf(player))
                     await Send(c, fuelPkt, "0x02c9 AzmeriRules mode 1 refuel");
             }
-            foreach (var (bx, by) in bursts)
-            {
-                byte[] burstPkt = AzmeriRuleset.AddLightBurst(bx, by, LightBombRadius, LightBombDuration, rulesetRow);
-                foreach (var c in ClientsOf(player))
-                    await Send(c, burstPkt, "0x02c9 AzmeriRules mode 5 light bomb");
-            }
+            if (bursts is not null)
+                foreach (var (bx, by) in bursts)
+                {
+                    byte[] burstPkt = AzmeriRuleset.AddLightBurst(bx, by, LightBombRadius, LightBombDuration, rulesetRow);
+                    foreach (var c in ClientsOf(player))
+                        await Send(c, burstPkt, "0x02c9 AzmeriRules mode 5 light bomb");
+                }
 
             // Ebon Affliction (azmeri_darkness_debuff): builds outside revealed light, banishes at 10 stacks.
             bool inDarkness = !live.Darkness.IsRevealed(pos.X, pos.Y);
@@ -721,12 +756,13 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
             return true;
         }
 
+        if (!IsInsideLocked(live, player)) return false;
         return await phenomena.TryUseInteractableAsync(player, live, use, requestedAt);
     }
 
     public async Task<bool> OnRulesetAction(Player player, ReadOnlyMemory<byte> payload)
     {
-        if (LiveOf(player) is not { } live) return false;
+        if (LiveOf(player) is not { } live || !IsInsideLocked(live, player)) return false;
         if (!AzmeriRuleset.TryReadConvertDust(payload.Span, out uint entityId, out byte targetDustType))
             return false;
         return await phenomena.HandleConvertDustAsync(player, live, entityId, targetDustType);
@@ -747,8 +783,9 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
             }
 
             lock (live.Inside) live.Inside.Add(player);
+            live.TrackerCells[player] = live.LandingCell;
             byte rulesetRow = WildwoodTables.RulesetRow ?? AzmeriRuleset.RulesetRow;
-            await Send(player, live.Darkness.BuildSnapshot(rulesetRow), "0x02c9 AzmeriRules mode 0 snapshot");
+            await Send(player, live.Darkness.BuildSnapshot(live.LandingCell.X, live.LandingCell.Y, rulesetRow), "0x02c9 AzmeriRules mode 0 snapshot");
             await Send(player, AzmeriRuleset.LightTracker(player.Id, rulesetRow), $"0x02c9 AzmeriRules mode 3 tracker 0x{player.Id:x}");
             await live.BroadcastWalletAsync(player);
         }
@@ -828,8 +865,9 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
             }
             if (!wasInside) return;
 
+            live.TrackerCells.Remove(player);
             player.Area.Buffs.Clear(player.Id, WildwoodTables.DarknessDebuffRow, player.Id);
-            if (live.Exposures.TryGetValue(player, out var exp)) exp.Reset();
+            if (live.Exposures.Remove(player, out var exp)) exp.Reset();
 
             if (sealNow)
             {
@@ -839,12 +877,20 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
                 wild = live.Wisps[AzmeriRuleset.DustWild];
                 vivid = live.Wisps[AzmeriRuleset.DustVivid];
                 primal = live.Wisps[AzmeriRuleset.DustPrimal];
+                // The wisp wallet was dispersed once; a later shop/spend request cannot draw it again.
+                live.Wisps[AzmeriRuleset.DustWild] = 0;
+                live.Wisps[AzmeriRuleset.DustVivid] = 0;
+                live.Wisps[AzmeriRuleset.DustPrimal] = 0;
 
-                // Permanently seal the Twisted Burrow (one-way lock: no re-entry).
-                var smClosed = new StateMachineData([0], 0, ["open"]).Set("open", 0);
+                // Permanently seal the Twisted Burrow (one-way lock: open=3 plays close_01/idle_closed_forever_01
+                // and hides the minimap icon, with the entrance re-blocked).
+                var smClosed = new StateMachineData([0], 0, ["open"]).Set("open", 3);
                 await EndRecord(player, live.BurrowEntranceId,
                     InstanceEntities.StateMachineUpdate(live.BurrowEntranceId, WildwoodWire.EntranceStateMachineIndex, smClosed),
-                    "Wildwood Burrow sealed (open=0)");
+                    "Wildwood Burrow sealed (open=3)");
+                await EndRecord(player, live.BurrowEntranceId,
+                    InstanceEntities.BlockageUpdate(live.BurrowEntranceId, true),
+                    "Wildwood Burrow re-block");
                 await EndRecord(player, live.BurrowTransitionId,
                     InstanceEntities.TransitionableUpdate(live.BurrowTransitionId, WildwoodWire.EntranceTransitionableIndex, 1),
                     "Wildwood Burrow transition disabled");
@@ -922,17 +968,17 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
     public (int Wild, int Vivid, int Primal) ReadWisps(Player player)
     {
-        if (LiveOf(player) is not { } live) return (0, 0, 0);
+        if (LiveOf(player) is not { } live || live.Sealed) return (0, 0, 0);
         return (live.Wisps[AzmeriRuleset.DustWild], live.Wisps[AzmeriRuleset.DustVivid], live.Wisps[AzmeriRuleset.DustPrimal]);
     }
 
     public bool TrySpendWisps(Player player, int dustType, int amount)
     {
-        if (amount <= 0 || (uint)dustType >= AzmeriRuleset.DustTypeCount || LiveOf(player) is not { } live)
+        if (amount <= 0 || (uint)dustType >= AzmeriRuleset.DustTypeCount || LiveOf(player) is not { } live || live.Sealed)
             return false;
         lock (live.Wisps)
         {
-            if (live.Wisps[dustType] < amount) return false;
+            if (live.Sealed || live.Wisps[dustType] < amount) return false;
             live.Wisps[dustType] -= amount;
         }
         _ = live.BroadcastWalletAsync(player);

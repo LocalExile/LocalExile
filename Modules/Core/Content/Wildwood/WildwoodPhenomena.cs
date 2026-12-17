@@ -37,7 +37,19 @@ public sealed class WildwoodPhenomena
 
     readonly Store<Player, PlayerBuffState> _playerBuffs = new();
 
-    public void Clear() => _playerBuffs.Clear();
+    public void Clear()
+    {
+        foreach (var (player, state) in _playerBuffs)
+        {
+            if (player.Frames.Area is { } area)
+            {
+                if (state.Procession is { } proc) area.Buffs.Clear(player.Id, proc.BuffRow, player.Id);
+                if (state.Effigy is { } eff) area.Buffs.Clear(player.Id, eff.BuffRow, player.Id);
+            }
+            InvalidatePlayerStatSources(player);
+        }
+        _playerBuffs.Clear();
+    }
 
     PlayerBuffState BuffStateOf(Player player) => _playerBuffs.GetOrCreateValue(player);
 
@@ -300,11 +312,17 @@ public sealed class WildwoodPhenomena
     {
         if (targetDustType >= AzmeriRuleset.DustTypeCount) return false;
         if (!live.Interactables.TryGetValue(converterEntityId, out var obj) || obj.Kind != Kind.Converter) return false;
+        lock (live.Inside)
+            if (!live.Inside.Contains(player)) return false;
+        if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (obj.X, obj.Y), InteractReach)) return false;
 
         await live.Gate.WaitAsync();
         try
         {
             if (obj.Used) return true;
+            lock (live.Inside)
+                if (!live.Inside.Contains(player)) return true;
+            if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (obj.X, obj.Y), InteractReach)) return true;
             int converted = 0;
             for (int i = 0; i < AzmeriRuleset.DustTypeCount; i++)
             {
@@ -484,12 +502,15 @@ public sealed class WildwoodPhenomena
         if (!hasProc && !hasEff) return stats;
         var merged = new Dictionary<uint, int>(stats);
         bool hardMode = LeagueFor(player).HardMode;
+        // Experience modifiers are applied once by ApplyExperience (which also enforces Leporine's no-XP rule);
+        // folding the same BuffTemplate stats into the character sheet would stack them twice (Rat ×16, Effigy ×6).
+        static bool IsExperienceStat(uint key) => key is Stat.ExperienceGainPlusPct or Stat.NoExperienceGain;
         if (st.Procession is { } proc)
             foreach (var (k, v) in hardMode ? proc.HardmodeStats : proc.Stats)
-                merged[k] = merged.GetValueOrDefault(k) + v;
+                if (!IsExperienceStat(k)) merged[k] = merged.GetValueOrDefault(k) + v;
         if (hasEff && st.Effigy is { } eff)
             foreach (var (k, v) in eff.Stats)
-                merged[k] = merged.GetValueOrDefault(k) + v;
+                if (!IsExperienceStat(k)) merged[k] = merged.GetValueOrDefault(k) + v;
         return merged;
     }
 

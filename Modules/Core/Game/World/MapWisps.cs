@@ -95,7 +95,8 @@ public static class MapWisps
     }
 
     /// <summary>Empowers already-living parent-map monsters immediately when wisps disperse from the Viridian Wildwood,
-    /// stacking cleanly with any existing Scarab wisps and publishing their visual buffs.</summary>
+    /// stacking cleanly with any existing Scarab wisps, preserving all non-wisp mods/effects, and publishing their
+    /// visual buffs, walk speed and client stats.</summary>
     public static int EmpowerLivingMonsters(Player player, ReadOnlySpan<int> budget, Func<int, int, bool>? skipCell = null)
     {
         if (Kinds.Count != 3 || budget.Length < 3 || (budget[0] <= 0 && budget[1] <= 0 && budget[2] <= 0))
@@ -104,7 +105,7 @@ public static class MapWisps
         int empowered = 0;
         foreach (var (id, monster) in player.Area.Monsters)
         {
-            if (monster.Dead || monster.Life == 0 || monster.NoRewards || monster.Variety is not { } variety) continue;
+            if (monster.Dead || monster.Life == 0 || monster.NoRewards || !monster.Hostile || monster.Variety is not { } variety) continue;
             if (monster.Mods.Effects[Stat.CannotHaveAzmeriDust] > 0) continue;
             if (variety.Id.StartsWith("Metadata/Monsters/Daemon/", StringComparison.Ordinal)) continue;
             var pos = monster.Walk.Position(now);
@@ -119,24 +120,126 @@ public static class MapWisps
             for (int i = 0; i < 3; i++)
                 combined[i] = Math.Clamp(monster.Mods.Effects[Kinds[i].Amount] + added[i], 0, MaxDispersedPerColor);
 
-            MonsterModSet baseMods = monster.Mods;
-            if (baseMods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
-            {
-                var stripped = AffixesForRevival(baseMods);
-                var cleanedSources = baseMods.AppliedSources
-                    .Where(s => !string.Equals(s, Content, StringComparison.Ordinal) && !string.Equals(s, WildwoodSource, StringComparison.Ordinal))
-                    .ToArray();
-                baseMods = MonsterModRolls.Create(stripped, baseMods.NameWords, monster.Rarity, (byte)Math.Clamp((int)monster.Level, 1, 100)) with
-                {
-                    AppliedSources = cleanedSources,
-                };
-            }
-
+            var baseMods = StripWisps(monster.Mods);
             monster.Mods = ApplyAmounts(baseMods, combined, WildwoodSource);
+            monster.RebuildStats();
+            double walkSpeed = monster.Effects.MovementSpeed(variety.MovementSpeed)
+                * MonsterSpeedRoll.Factor(monster.SpeedRoll) * monster.Movement.SpeedFactor;
+            monster.Walk.SetSpeed(walkSpeed, now);
             Show(player, id, monster);
+            PublishLivingMonsterStats(player, id, monster, variety, monster.Mods);
             empowered++;
         }
         return empowered;
+    }
+
+    static bool IsWispSource(string source) =>
+        string.Equals(source, Content, StringComparison.Ordinal)
+        || string.Equals(source, WildwoodSource, StringComparison.Ordinal)
+        || string.Equals(source, "ThoroughExploration", StringComparison.Ordinal);
+
+    /// <summary>Removes only the wisp mods and their exact stat contribution from a monster's mods, keeping every other
+    /// mod, species/map/shrine/influence effect and <see cref="MonsterModSet"/> field intact.</summary>
+    static MonsterModSet StripWisps(MonsterModSet mods)
+    {
+        if (Kinds.Count != 3) return mods;
+        var old = new int[3];
+        for (int i = 0; i < 3; i++) old[i] = mods.Effects[Kinds[i].Amount];
+        bool hasWispMod = false;
+        for (int i = 0; i < mods.Mods.Count && !hasWispMod; i++)
+        {
+            uint hash = mods.Mods[i].Hash;
+            for (int k = 0; k < Kinds.Count; k++)
+                if (Kinds[k].Hash == hash) { hasWispMod = true; break; }
+        }
+        if (!hasWispMod && mods.Effects[Stat.NumberOfWispTypesOnMonster] <= 0) return mods;
+
+        var effects = new Dictionary<uint, int>(mods.Effects.Ids);
+        void Sub(uint key, long delta)
+        {
+            if (delta == 0) return;
+            int next = ActorScale.Saturate((long)effects.GetValueOrDefault(key) - delta);
+            if (next == 0) effects.Remove(key);
+            else effects[key] = next;
+        }
+        int types = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            int amount = old[i];
+            if (amount <= 0) continue;
+            types++;
+            Sub(Kinds[i].Amount, amount);
+            Sub(Stat.MonsterDifficultyTankinessPlusPct, amount / 25);
+            if (i == 0)
+            {
+                int speed = amount / 100;
+                Sub(Stat.AttackCastMovementSpeedPlusPct, speed);
+                Sub(Stat.FromLeagueItemQuantityPlusPctPermyriad, amount * 5 / 2);
+                if (speed > 0)
+                {
+                    Sub(Stat.BaseMovementVelocityPlusPct, speed);
+                    Sub(Stat.AttackAndCastSpeedPlusPct, speed);
+                }
+            }
+            else if (i == 1)
+            {
+                Sub(Stat.NumberOfAdditionalProjectiles, amount / RollSize);
+                Sub(Stat.AreaOfEffectPlusPctFinalFromAzmeriDust, amount / 100);
+                Sub(Stat.FromLeagueItemRarityPlusPctPermyriad, amount * 5);
+            }
+            else
+            {
+                Sub(Stat.CriticalStrikeChancePlusPctFinalFromAzmeriDust, amount / 20);
+                Sub(Stat.BaseCriticalStrikeMultiplierPlus, amount / 40);
+                Sub(Stat.ChanceToDropCurrencyPerItemPermyriadFromAzmeriDust, amount / 2);
+            }
+        }
+        Sub(Stat.NumberOfWispTypesOnMonster, types);
+        Sub(Stat.BaseSkillAreaOfEffectPlusPct, mods.WispAddedBaseSkillAreaOfEffectPct);
+        Sub(Stat.CriticalStrikeChancePlusPct, mods.WispAddedCriticalStrikeChancePct);
+
+        var kept = new List<ItemMod>(mods.Mods.Count);
+        foreach (var mod in mods.Mods)
+        {
+            bool wisp = false;
+            for (int k = 0; k < Kinds.Count; k++)
+                if (Kinds[k].Hash == mod.Hash) { wisp = true; break; }
+            if (!wisp) kept.Add(mod);
+        }
+        var sources = new List<string>(mods.AppliedSources.Count);
+        foreach (string source in mods.AppliedSources)
+            if (!IsWispSource(source)) sources.Add(source);
+        return mods with
+        {
+            Mods = kept,
+            Effects = effects.Count == 0 ? MonsterModEffects.None : new MonsterModEffects(effects),
+            AppliedSources = sources,
+            WispAddedBaseSkillAreaOfEffectPct = 0,
+            WispAddedCriticalStrikeChancePct = 0,
+        };
+    }
+
+    static void PublishLivingMonsterStats(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety, MonsterModSet mods)
+    {
+        int baseLife = Monsters.BaseLife(variety, monster.Level) ?? 100;
+        var client = new List<(uint Key, int Value)>();
+        foreach (var stat in MonsterModClientStats(mods.Effects, monster.MaxLife, baseLife)) client.Add(stat);
+        if (client.Count == 0) return;
+        if (player.Instance?.World.MonsterOrigins.TryGetValue(id, out var origin) == true)
+        {
+            var keys = new HashSet<uint>(client.Count);
+            foreach (var (key, _) in client) keys.Add(key);
+            var merged = new List<(uint Key, int Value)>();
+            if (origin.Object.Stats is { } stats)
+                foreach (var stat in stats)
+                    if (!keys.Contains(stat.Key)) merged.Add(stat);
+            merged.AddRange(client);
+            player.Instance.World.MonsterOrigins[id] = origin with
+            {
+                Object = origin.Object with { Mods = mods.Mods, NameWords = mods.NameWords, Stats = merged },
+            };
+        }
+        SetStats(player, id, client);
     }
 
     // Revival rebuilds rarity and species effects first. Reapply the saved colours once at the usual spawn stage.
@@ -228,11 +331,25 @@ public static class MapWisps
             stats[Stat.AttackAndCastSpeedPlusPct] = speed;
         }
         // Existing monster kits read the ordinary increased stats. Convert the native more modifiers at this roll's inputs.
+        int addedArea = 0, addedCrit = 0;
         if (stats.GetValueOrDefault(Stat.AreaOfEffectPlusPctFinalFromAzmeriDust) is int area and > 0)
-            stats[Stat.BaseSkillAreaOfEffectPlusPct] = ActorScale.Saturate((100L + mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]) * area / 100);
+        {
+            addedArea = ActorScale.Saturate((100L + mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]) * area / 100);
+            stats[Stat.BaseSkillAreaOfEffectPlusPct] = addedArea;
+        }
         if (stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctFinalFromAzmeriDust) is int crit and > 0)
-            stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((100L + mods.Effects[Stat.CriticalStrikeChancePlusPct]) * crit / 100);
-        return mods with { Mods = all, Effects = mods.Effects.Combine(stats), AppliedSources = [.. mods.AppliedSources, source] };
+        {
+            addedCrit = ActorScale.Saturate((100L + mods.Effects[Stat.CriticalStrikeChancePlusPct]) * crit / 100);
+            stats[Stat.CriticalStrikeChancePlusPct] = addedCrit;
+        }
+        return mods with
+        {
+            Mods = all,
+            Effects = mods.Effects.Combine(stats),
+            AppliedSources = [.. mods.AppliedSources, source],
+            WispAddedBaseSkillAreaOfEffectPct = addedArea,
+            WispAddedCriticalStrikeChancePct = addedCrit,
+        };
     }
 
     public static void Show(Player player, uint id, SpawnedMonster monster)

@@ -138,6 +138,9 @@ public static class WildwoodWire
 
     public static byte[] AzmeriChestBlob(string chestType, int x, int y, bool opened = false, bool locked = false, string? model = null)
     {
+        // EncounterChest* rows have no .ot model of their own; they are Chests.dat rows whose AOFiles model the client
+        // gets through the Animated component (OmenChest's own .ot keeps Model null unless a caller overrides it).
+        model ??= QuestObjectTypes.Find(chestType)?.Model;
         var sm = new StateMachineData([locked ? 1 : 0], 0, ["locked"]);
         if (locked) sm = sm.Set("locked", 1);
         return new QuestObject(x, y, ComponentsOf(chestType, ChestFallback), Model: model, TransitionState: (byte)(opened ? 2 : 1), Opened: opened)
