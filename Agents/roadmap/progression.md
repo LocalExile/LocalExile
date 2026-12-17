@@ -78,11 +78,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   It composes with Steel Willed; allocation/refund/reload, Iron Reflexes and supported damage have automated coverage.
   Other Daughter of Oshabi mechanics remain separate work; the Phrecia mod supplies client admission.
 - **Next:** Bloodline notables still without a consumer ([ascendancies](../docs/game/ascendancies.md) "Bloodlines").
-  Chaos: Corruption's Embrace (keystones by corrupted count; Sacrifice of Blood is Blood Barrier) and the Priests of
-  Yaomac, Kopec and Kamasa with Vaal souls per minute. Shepherd of Souls, Everlasting Sacrifice, Blood Barrier and
-  passive Vaal soul gain have no consumer yet (PR #1918, which had them, closed unmerged).
   Velka: the bar of the stored Brine Rot and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
-  Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty). Olroth: Volatile Runes.
+  Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty).
   Delirious: the insanity effects. Cryogenesis still misses target-state added damage and warcry global base damage.
 - **Known:** family gem levels for Herald, Vaal, Link and Raise Zombie reach the common effective skill level.
   Connected allocation/refund/reload has automated coverage (#244).

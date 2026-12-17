@@ -276,7 +276,7 @@ public static partial class Game
         await WhilePaused(player);
         if (Replaced() || player.Closed || !Current()) return;
 
-        double repeatMore = repeat > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1;
+        double repeatMore = (repeat > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1) * (paidVaal?.PactDamageMore ?? 1);
         var results = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, bool Critical, string? Resistance,
             List<byte[]>? Ignited, string IgniteLog, List<byte[]>? Bled, string BleedLog, StunHit Stun)>();
         var deaths = new List<(uint Id, SpawnedMonster M)>();

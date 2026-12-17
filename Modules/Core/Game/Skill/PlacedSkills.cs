@@ -828,6 +828,7 @@ public static partial class Game
                             Source = admission.Source,
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
+                            VaalDamageMore = vaalUse?.PactDamageMore ?? 1,
                             EnemiesCanTrigger = enemiesCanTrigger,
                             TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
                             ExtraUses = admission.Mine ? Math.Max(0, Get(Stat.MineExtraUses)) : 0,
@@ -1393,6 +1394,7 @@ public static partial class Game
         if (vaal && !BeginVaalPlacedPayload(player, original, currentSkill, SupportedSkill(player, original.Skill), payloadLifetime))
             return;
         var placed = PrepareInventionRelease(original, now, bytes, out int inventionArea, out double releaseMore);
+        releaseMore *= placed.VaalDamageMore;
         SupportedGem? AreaGem(SupportedGem gem) => inventionArea != 0
             ? gem with { Stats = WithInventionArea(gem.Stats, inventionArea) } : null;
         if (placed.Mine && placed.Chain > 0)
