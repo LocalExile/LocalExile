@@ -25,6 +25,8 @@ public static partial class BestiaryTables
         public int CapturableRow { get; init; } = -1;
         public bool Unique { get; init; }
         public int MinLevel { get; init; }
+        internal bool Harvest { get; init; }
+        internal int SpawnWeight { get; init; } = 100;
     }
 
     /// <summary>What an area's mission holds: the EinharMissions row, the red beast kinds drawn, and the yellow beasts' count
@@ -33,6 +35,7 @@ public static partial class BestiaryTables
 
     static IReadOnlyList<Mission> missions = [];
     static int leagueRow = -1;
+    const int MinHarvestLevel = 81;
     static IReadOnlyList<RedKind> redPool = [];
     static HashSet<ushort> capturable = [];
     static IReadOnlyList<(ushort Row, int Weight)> fallback = [];
@@ -60,9 +63,15 @@ public static partial class BestiaryTables
     /// <summary>The CoreLeagues row of the Bestiary, looked up by its Id (a bit of MapDisableLeagues).</summary>
     public static int LeagueRow => leagueRow;
 
+    internal static string CapacityNotice { get; private set; } = "The Menagerie is full. A stored beast was removed to make room.";
+
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
     {
+        CapacityNotice = ClientTables.TableOrEmpty("ClientStrings")
+            .Where(r => r.TextOrNull("Id") == "BestiaryUpdateMonsterDeleted")
+            .Select(r => r.TextOrNull("Text")).FirstOrDefault()
+            ?? CapacityNotice;
         leagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Bestiary").Index;
         missions = [.. ClientTables.TableOrEmpty("EinharMissions").Select(r => new Mission(
             r.TextOrNull("Id") ?? "", r.IntOrNull("__col1") ?? 0, r.IntOrNull("__col2") ?? 0,
@@ -88,8 +97,10 @@ public static partial class BestiaryTables
         // The red beast is one of the Menagerie's own capturable beasts: BestiaryEncounters also lists the four spirit
         // bosses, Harvest beasts, Azmeri gull, and uncapturable leftovers (e.g. PurgeHound), none of which a mission
         // spawns. The table has no weights, so each is as likely.
+        static bool HarvestAtlas(ClientRow row) =>
+            row.TextOrNull("Id")?.StartsWith("HarvestBeastAtlas", StringComparison.Ordinal) == true;
         redPool = [.. ClientTables.TableOrEmpty("BestiaryEncounters")
-            .Where(r => (r.TextOrNull("MonsterSpawnerId") ?? "").StartsWith("Metadata/Monsters/LeagueBestiary/MenagerieSpawners/", StringComparison.Ordinal)
+            .Where(r => (HarvestAtlas(r) || (r.TextOrNull("MonsterSpawnerId") ?? "").StartsWith("Metadata/Monsters/LeagueBestiary/MenagerieSpawners/", StringComparison.Ordinal))
                 && !(r.TextOrNull("Id") ?? "").EndsWith("SpiritBoss", StringComparison.Ordinal)
                 && Writable(r.IntOrNull("MonsterVarietiesKey"))
                 && capturable.Contains((ushort)r.Int("MonsterVarietiesKey")))
@@ -97,7 +108,11 @@ public static partial class BestiaryTables
                 r.IntOrNull("MonsterPacksKey") is int pack && entries.TryGetValue(pack, out var members)
                     ? [.. members.Where(m => m.Flag == 1 && m.Weight > 0).Select(m => (m.Row, m.Weight))] : [])
             {
-                MinLevel = r.IntOrNull("MonsterPacksKey") is int pk ? packMinLevel.GetValueOrDefault(pk) : 0,
+                MinLevel = HarvestAtlas(r) ? MinHarvestLevel
+                    : r.IntOrNull("MonsterPacksKey") is int pk ? packMinLevel.GetValueOrDefault(pk) : 0,
+                Harvest = HarvestAtlas(r),
+                // ESTIMATED: Harvest weights reflect relative rarity until current ordinary-encounter rates are measured.
+                SpawnWeight = !HarvestAtlas(r) ? 100 : r.TextOrNull("Id") == "HarvestBeastAtlasParasiteGreen" ? 1 : 3,
             })
             .DistinctBy(k => k.Row)];
         // EinharPackFallback: per Tags row the MonsterPacks Einhar uses when an area's own packs hold no beast. Which tag an
@@ -199,11 +214,11 @@ public static partial class BestiaryTables
 
     public static RedKind DrawRed(IReadOnlyList<RedKind> pool, Random rng, IReadOnlyDictionary<uint, int>? stats)
     {
-        if (stats is null) return pool[rng.Next(pool.Count)];
+        stats ??= new Dictionary<uint, int>();
         // The client has no encounter weights. Natural Selection gives each Bestiary group equal
         // weight before applying family bonuses, favouring the less represented groups [ESTIMATE].
         bool natural = stats.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0;
-        long Weight(RedKind kind) => (natural && CaptureOf(kind.Row) is { } capture
+        long Weight(RedKind kind) => kind.SpawnWeight * (natural && CaptureOf(kind.Row) is { } capture
             ? 1000 / groupSizes.GetValueOrDefault(capture.Group, 1) : 1) * Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
         {
             "SeaCreatures" => Stat.MapRedBeastFromDeepChancePlusPct,
@@ -231,7 +246,7 @@ public static partial class BestiaryTables
         int baseRed = mission.BaseRedChance >= 100 || (mission.BaseRedChance > 0 && rng.Next(100) < mission.BaseRedChance) ? 1 : 0;
         int redCount = Math.Max(mission.Red, baseRed);
         var eligible = redPool.Where(k => k.MinLevel <= level).ToList();
-        if (eligible.Count == 0) eligible = [.. redPool];
+        if (eligible.Count == 0) eligible = [.. redPool.Where(k => !k.Harvest)];
         var reds = new List<RedKind>();
         for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(DrawRed(eligible, rng, stats));
         var pool = YellowPool(areaId);

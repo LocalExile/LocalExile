@@ -250,6 +250,9 @@ public sealed partial class UltimatumModule : IModule
         return p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     }
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
+    static int AstrolabeTier(Player p) =>
+        Stats(p) is { } area && area.GetValueOrDefault(Stat.MapAstrolabeUltimatumMonsterRewardAndDifficulty) > 0
+            ? Math.Max(0, area.GetValueOrDefault(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
     static UltimatumTables.OfferRules OfferRules(Player p)
     {
         var stats = Stats(p);
@@ -973,6 +976,12 @@ public sealed partial class UltimatumModule : IModule
                 if (stat == Stat.Of("resist_all_%"))
                     stats[Stat.BaseResistAllElementsPct] = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + rolled.Values[i];
             }
+        }
+        int tier = AstrolabeTier(p);
+        if (tier > 0)
+        {
+            stats[MonsterModCatalog.EncounterLifeStat] = stats.GetValueOrDefault(MonsterModCatalog.EncounterLifeStat) + 30 * tier;
+            stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + 20 * tier;
         }
         stats[Stat.MonsterSlainExperiencePlusPct] = S(p, "map_ultimatum_monster_experience_+%");
         int atlasDamage = Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal);

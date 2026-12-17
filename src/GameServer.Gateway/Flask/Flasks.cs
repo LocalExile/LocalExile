@@ -115,6 +115,10 @@ public static class Flasks
         public bool CopyManaToLife { get; set; }
         public uint ItemId { get; init; }
         public int RecoverLifeAtEndPct { get; init; }
+        /// <summary>The part of this effect's life recovery its holder gets (1: all of it), including the
+        /// <see cref="LifePerSecond"/> and any mana it copies to life. What the allies nearby have instead runs as
+        /// effects of their own; this one keeps its time, its queue and what counts as a life flask.</summary>
+        public double LifeShare { get; init; } = 1;
         public bool RestoresMana => ManaPerSecond > 0 || ManaAtEnd > 0;
 
         /// <summary>Whether a full pool ends it: a life effect when life is full, a mana one when mana is (a hybrid one when
@@ -360,7 +364,7 @@ public static class Flasks
             List<Effect> ended = [];
             void Run(Running r, double started, double seconds)
             {
-                life += r.Effect.LifePerSecond * seconds;
+                life += r.Effect.LifePerSecond * r.Effect.LifeShare * seconds;
                 double end = started + seconds;
                 double manaSeconds = r.Effect.ManaPerSecond > 0
                     ? manaRestrictions?.ManaRecoverySeconds(started, end) ?? seconds : seconds;

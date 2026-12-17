@@ -272,9 +272,13 @@ public static class BlightAnointing
         return ok;
     }
 
-    static bool IsUniqueOrAmulet(Item item, ItemCatalog.BaseType baseType, ModCatalog mods)
+    /// <summary>Talisman amulet bases cannot be anointed (client <c>BlightCraftingUIInfo</c>).</summary>
+    internal static bool IsTalismanBase(ItemCatalog.BaseType baseType) =>
+        baseType.Class == "Amulet" && baseType.Id.StartsWith("Metadata/Items/Amulets/Talismans/", StringComparison.Ordinal);
+
+    internal static bool IsUniqueOrAmulet(Item item, ItemCatalog.BaseType baseType, ModCatalog mods)
     {
-        if (baseType.Class == "Amulet") return true;
+        if (baseType.Class == "Amulet") return !IsTalismanBase(baseType);
         if (item.Rarity == ItemRarity.Unique)
         {
             if (item.NameWords.Any(_blightUniqueWords.Contains)) return true;

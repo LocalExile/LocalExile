@@ -235,9 +235,16 @@ public static class SanctumTables
         "Metadata/Items/Currency/CurrencyHellscapeModValues",
     };
 
-    /// <summary>Whether a SanctumDeferredRewardCategories row may be offered on <paramref name="floor"/> (0-based).</summary>
-    public static bool OfferedOnFloor(int category, int floor) =>
+    /// <summary>Whether a reward category can appear on <paramref name="floor"/> (0-based).</summary>
+    public static bool OfferedOnFloor(int category, int floor) => OfferedOnFloor(category, floor, existingPreview: false);
+
+    /// <summary>Whether a reward category can appear on <paramref name="floor"/> (0-based). A saved floor preview
+    /// may still contain Veiled Scarabs from the Sextant migration; fresh offers exclude them.</summary>
+    /// <remarks>SanctumSelectionDisplayOverride row 99 (RewardCategory 22, Item 208 CurrencyStackedScarab) has the legacy
+    /// Id CurrencyAwakenedSextant3; legacy previews map through it unchanged, while fresh rolls skip the category.</remarks>
+    public static bool OfferedOnFloor(int category, int floor, bool existingPreview) =>
         DeferredCategories.TryGetValue(category, out var cat) && !string.IsNullOrEmpty(cat.BaseItemId)
+        && (existingPreview || cat.BaseItemId != global::Game.VeiledScarab)
         && (floor >= TopCurrencyFirstFloor || !TopCurrencies.Contains(cat.BaseItemId));
     public static IReadOnlyList<DeferredRewardInfo> DeferredRewards { get; private set; } = [];
     public static IReadOnlyDictionary<int, int> LifeScalingByLevel { get; private set; } = new Dictionary<int, int>();

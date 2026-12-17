@@ -87,6 +87,13 @@ public sealed class PlayerMinions
         /// <summary>This player's own view (a quest item's ground object or private minion roster update): its create
         /// and records are sent with the player as the viewer, so they never enter the area's shared record.</summary>
         public bool Private { get; init; }
+
+        // Preserve the grounded fallback, but sample elevation only when the correction is admitted.
+        public float? TeleportGroundZ { get; private init; }
+
+        public static Output Teleport(uint id, SpawnedMonster monster, (int X, int Y) at, string? log = null,
+            float groundZ = InstanceProtocol.FollowTerrainZ) =>
+            new([], log, id, monster, At: at, WorldId: id) { TeleportGroundZ = groundZ };
     }
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,

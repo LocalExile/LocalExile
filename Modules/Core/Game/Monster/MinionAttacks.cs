@@ -163,10 +163,12 @@ public static partial class Game
         var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
         double nearestPick = double.MaxValue;
+        bool chooseSkill = chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1;
+        MonsterAttack? pickedAttack = null;
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
-            if (targetId == id || !MinionMayTarget(t)) continue;
+            if (targetId == id || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = ReferenceEquals(initial, t) && d <= range
@@ -175,16 +177,27 @@ public static partial class Game
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
             if (!prey && (d >= nearestPick || outside)) continue;
+            double distance = Dist(to, at);
+            MonsterAttack? candidate = null;
+            if (chooseSkill && !MonsterFlight.IsMeleeReachable(t))
+            {
+                // Check the rotation without spending opener state on a candidate we may not pick.
+                double gap = Math.Max(0, distance - LivingCollision.Size(t));
+                int slot = UtilityAbilitySelector.BestRotation(new(player, id, m, now, gap, CachedAreaLists: true), out _, t);
+                if (slot < 0) continue;
+                candidate = m.Kit[slot].Attack;
+            }
+            pickedAttack = candidate;
             nearestPick = d;
-            nearest = Dist(to, at);
+            nearest = distance;
             best = new(targetId, t, to, false, default);
             if (prey) break;
         }
         if (best is not { } picked) return null;
-        if (chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1)
+        if (chooseSkill)
         {
             double rangeToBody = Math.Max(0, nearest - LivingCollision.Size(picked.Monster));
-            a = m.Attack = MonsterAbilitySelection.Select(new(player, id, m, now, rangeToBody, CachedAreaLists: true)) ?? a;
+            a = m.Attack = pickedAttack ?? MonsterAbilitySelection.Select(new(player, id, m, now, rangeToBody, CachedAreaLists: true)) ?? a;
         }
         double reach = MinionReach(a, picked.Monster), fraction = nearest > 0 ? Math.Max(0, reach - 1) / nearest : 0;
         var toTarget = picked.At;
@@ -289,8 +302,10 @@ public static partial class Game
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
-            || !ReferenceEquals(self, m) || t.Dead || t.Life == 0 || !t.Hostile
+            || !ReferenceEquals(self, m) || !ValidMinionCombatTarget(player, t)
             || !player.Area.Monsters.TryGetValue(targetId, out var current) || !ReferenceEquals(current, t)) return null;
+        bool melee = MonsterAttackIsMelee(a);
+        if (melee && !projectileContact && !MonsterFlight.IsMeleeReachable(t)) return null;
         var at = m.Walk.Position(now);
         var targetAt = t.Walk.Position(now);
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
@@ -369,7 +384,7 @@ public static partial class Game
         if (supported is not null && beast is not null)
         {
             int bloodlust = GolemStat(beast.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
-            if (!a.Spell && !a.Secondary && !a.Ranged && bloodlust != 0 && t.Bleeds.IgnitedAt(now))
+            if (MonsterAttackIsMelee(a) && bloodlust != 0 && t.Bleeds.IgnitedAt(now))
                 offense = offense.ScalePhysicalOrigin(Math.Max(0, 1 + bloodlust / 100d));
             ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
             controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
@@ -458,7 +473,6 @@ public static partial class Game
                     || (supported?.Stats.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
-        bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
@@ -713,7 +727,7 @@ public static partial class Game
             || !player.Minions.Owns(previous.Id, previous.Monster) || previous.Monster.Dead
             || !BeastSourceGenerationCurrentLocked(player, beast.Source)) return;
         var next = player.Area.MonstersNear(at, attack.Range)
-            .Where(entry => !entry.Value.WorldHidden && MinionMayTarget(entry.Value)
+            .Where(entry => ValidMinionCombatTarget(player, entry.Value) && MonsterFlight.IsMeleeReachable(entry.Value)
                 && Dist(at, entry.Value.Walk.Position(now)) <= MinionReach(attack, entry.Value) + 2)
             .OrderBy(entry => entry.Key == previous.TargetId ? 0 : 1)
             .ThenBy(entry => Dist(at, entry.Value.Walk.Position(now))).FirstOrDefault();
@@ -826,7 +840,8 @@ public static partial class Game
                         {
                             foreach (var (otherId, other) in player.Area.MonstersNear(to, splash.Radius).ToArray())
                             {
-                                if (otherId == target.Id || other.WorldHidden || !MinionMayTarget(other)) continue;
+                                if (otherId == target.Id || !ValidMinionCombatTarget(player, other)
+                                    || !MonsterFlight.IsMeleeReachable(other)) continue;
                                 var otherAt = other.Walk.Position(now);
                                 if (Dist(otherAt, to) > splash.Radius + LivingCollision.Size(other)) continue;
                                 if (MinionHitTargetLocked(player, id, m, otherId, other, now, random,

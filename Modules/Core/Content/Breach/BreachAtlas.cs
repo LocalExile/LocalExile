@@ -95,6 +95,11 @@ public sealed record BreachAtlas
     public int MysteriousWombgiftChancePct { get; init; }
     public int MapQuantity { get; init; }
     public int MapPackSize { get; init; }
+    /// <summary>Runic Astrolabe Breach mission tier: completed maps in the region while
+    /// <c>map_astrolabe_breach_monster_reward_and_difficulty</c> is present (0 when the map has no Breach Astrolabe).</summary>
+    public int AstrolabeTier { get; init; }
+    public int AstrolabeRewardPct => AstrolabeTier * 25;
+    public double AstrolabeRewardFactor => 1.0 + AstrolabeRewardPct / 100.0;
 
     // Element weighting (legacy + Flaring Embers / Unstoppable Avalanche)
     public int XophWeightPct { get; init; }
@@ -186,6 +191,8 @@ public sealed record BreachAtlas
             MysteriousWombgiftChancePct = S(Stat.MapBreachMysteriousWombgiftChancePlusPct),
             MapQuantity = mapMods?.Quantity ?? 0,
             MapPackSize = mapMods?.PackSize ?? 0,
+            AstrolabeTier = S(Stat.MapAstrolabeBreachMonsterRewardAndDifficulty) > 0
+                ? Math.Max(0, S(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0,
 
             XophWeightPct = S(Stat.MapBreachChanceToBeXophPlusPct),
             TulWeightPct = S(Stat.MapBreachChanceToBeTulPlusPct),
@@ -235,25 +242,44 @@ public sealed record BreachAtlas
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
     public double EffectiveCollapseSeconds => BaseCollapseSeconds + AdditionalSecondsBeforeCollapse;
 
+    internal static int DefenceHiveblood(int baseAmount, int areaLevel, bool fortress = false)
+    {
+        // ESTIMATED: interpolate between T1 and the published level-83 maximum until intermediate values are known.
+        double progress = Math.Clamp((areaLevel - 68) / 15.0, 0, 1);
+        return (int)Math.Round(baseAmount * (1 + progress * (fortress ? 0.25 : 0.50)));
+    }
+
     /// <summary>Scales a base Hiveblood reward by map/Atlas Hiveblood quantity, broken spawners (Adaptive Reaction),
-    /// and player <c>brequel_resource_gained_+%</c>.</summary>
+    /// player <c>brequel_resource_gained_+%</c>, area quantity and the Runic Astrolabe Breach reward factor.</summary>
     public int ScaleHiveblood(Player player, int baseAmount, int brokenSpawners = 0, bool enragedBonus = false)
     {
         if (baseAmount <= 0) return 0;
         int playerBonus = CharacterPlayerStats(player).GetValueOrDefault(Stat.BrequelResourceGainedPlusPct);
         int spawnerBonus = brokenSpawners * HivebloodAndWombgiftPerBrokenSpawnerPct;
         int totalPct = HivebloodQuantityPct + playerBonus + spawnerBonus + (enragedBonus ? 30 : 0);
-        return Math.Max(1, (int)Math.Round(baseAmount * Math.Max(0.25, 1.0 + totalPct / 100.0)));
+        var (areaQuantity, _) = global::Game.AreaQuantityRarityPct(global::Game.MapModsOf(player), player.Instance);
+        double areaFactor = Math.Max(0.0, 100.0 + areaQuantity) / 100.0;
+        return Math.Max(1, (int)Math.Round(baseAmount * Math.Max(0.25, 1.0 + totalPct / 100.0) * areaFactor * AstrolabeRewardFactor));
     }
 
-    /// <summary>Multiplier applied to Wombgift drop chances from Atlas quantity + Adaptive Reaction + fortress chest bonus.</summary>
+    /// <summary>Multiplier applied to Wombgift drop chances from Atlas quantity + Adaptive Reaction + fortress chest bonus
+    /// and the Runic Astrolabe Breach reward factor.</summary>
     public double WombgiftChanceFactor(int brokenSpawners = 0, bool fortressChest = false, bool enragedBonus = false)
     {
         int totalPct = WombgiftQuantityPct
             + brokenSpawners * HivebloodAndWombgiftPerBrokenSpawnerPct
             + (fortressChest ? FortressChestWombgiftChancePct : 0)
             + (enragedBonus ? 25 : 0);
-        return Math.Max(0.25, 1.0 + totalPct / 100.0);
+        return Math.Max(0.25, 1.0 + totalPct / 100.0) * AstrolabeRewardFactor;
+    }
+
+    /// <summary>Applies the Runic Astrolabe Breach reward factor to a Breach monster's drops (all Breach content:
+    /// Unstable waves, Vruun, Hive packs and Fortress guards/waves).</summary>
+    internal void ApplyAstrolabeReward(DropRoll drop)
+    {
+        if (AstrolabeRewardPct <= 0) return;
+        drop.Quantity *= AstrolabeRewardFactor;
+        drop.Rarity *= AstrolabeRewardFactor;
     }
 
     internal int RollWombgiftQuantity(int count, Random rng)
@@ -296,16 +322,18 @@ public sealed record BreachAtlas
         return MonsterRarity.Normal;
     }
 
-    /// <summary>Builds extra monster mods for Breach / Hive monsters (life scaling, Atlas monster life/damage,
-    /// Adaptive Reaction toughness per broken spawner, Incensed Swarm / Resonant Cascade enrage).</summary>
+    /// <summary>Builds extra monster mods for Breach / Hive / Fortress monsters (life scaling, Atlas monster life/damage,
+    /// Runic Astrolabe difficulty, Adaptive Reaction toughness per broken spawner, Incensed Swarm / Resonant Cascade enrage).</summary>
     public MonsterModSet? BuildMonsterMods(int level, bool isBoss, int brokenSpawners = 0, int breachesOpened = 0, bool enraged = false)
     {
         // A wild boss (Vruun) has no Breach level scaling: its MonsterMapBoss mod already gives it the map boss life
         // (poedb's level-68 Vruun, 919,686, is 6,127 x 6.6 x 7.98 x 2.85 with nothing more); BreachBossLifeScalingPerLevel
         // (x11.44 at 83) is the Breachlords' in their domains, and on top it gave a T16 Vruun ~400 million life.
         int lifeScale = isBoss ? 0 : BreachTables.LifeScale(level);
-        int extraLife = lifeScale + MonstersLifePct + (enraged ? 35 : 0);
-        int extraDmg = MonstersDamagePct + (enraged ? 25 : 0);
+        int astrolabeLife = AstrolabeTier * 30;
+        int astrolabeDmg = AstrolabeTier * 20;
+        int extraLife = lifeScale + MonstersLifePct + astrolabeLife + (enraged ? 35 : 0);
+        int extraDmg = MonstersDamagePct + astrolabeDmg + (enraged ? 25 : 0);
         int toughness = brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct;
         int extraSpeed = Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened + (enraged ? 20 : 0);
         if (extraLife == 0 && extraDmg == 0 && extraSpeed == 0 && toughness == 0) return null;

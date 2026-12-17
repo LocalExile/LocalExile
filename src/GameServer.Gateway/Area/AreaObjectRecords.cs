@@ -190,6 +190,28 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    /// <summary>Records a shared create for later joiners without sending it to anyone now. Used for props created
+    /// while no viewer is in the area (for example a part break dispatched after the last viewer left); a client that
+    /// joins later receives the create from <see cref="Join"/>. Returns false when the id is reserved or invalid.</summary>
+    public bool RecordSharedCreate(uint entity, byte[] bytes, string? log = null)
+    {
+        if (bytes.Length < 18 || BinaryPrimitives.ReadUInt16BigEndian(bytes) != InstanceEntities.CreateObjectId
+            || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != entity) return false;
+        var copy = bytes.ToArray();
+        BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
+        BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
+        var record = new AreaDelta.Record(entity, copy, log, WorldOrder.Last, AreaDelta.Kind.Create);
+        lock (objects)
+        {
+            if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantMonsters.ContainsKey(entity))
+                return false;
+            objects[entity] = [record];
+            directRecipients.Remove(entity);
+            ClearSnapshotsLocked(entity);
+            return true;
+        }
+    }
+
     static (ushort Message, byte Component) Kind(AreaDelta.Record record) => (BinaryPrimitives.ReadUInt16BigEndian(record.Bytes),
         BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) == InstanceEntities.ComponentUpdateId && record.Bytes.Length > 14 ? record.Bytes[14] : (byte)0);
 
@@ -205,6 +227,18 @@ public sealed class AreaObjectRecords(GameArea area)
                 || !positionedTypes.Contains(BinaryPrimitives.ReadUInt32BigEndian(bytes[12..]))
                 || BinaryPrimitives.ReadUInt16BigEndian(bytes[16..]) < 10 || bytes[19] != 0) return null;
             return (BinaryPrimitives.ReadInt32LittleEndian(bytes[20..]), BinaryPrimitives.ReadInt32LittleEndian(bytes[24..]));
+        }
+    }
+
+    internal byte[]? EffectCreate(uint id)
+    {
+        lock (objects)
+        {
+            if (!objects.TryGetValue(id, out var records)) return null;
+            var bytes = records[0].Bytes;
+            return bytes.Length >= 16 && BinaryPrimitives.ReadUInt16BigEndian(bytes) == InstanceEntities.CreateObjectId
+                && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(12)) == InstanceEntities.ObjectTypeHash(EffectObject.TypePath)
+                ? bytes : null;
         }
     }
 

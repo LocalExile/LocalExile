@@ -215,6 +215,7 @@ public sealed partial class UltimatumModule
                 with { Corrupted = true };
         }
         int tier = Math.Max(1, round + S(p, "map_ultimatum_reward_tiers_+"));
+        tier += (tier * AstrolabeTier(p) + 2) / 4;
         var weighted = category == "currency_items"
             ? DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true,
                 accepts: tier < 9 ? HighTierUltimatumCurrency : null)

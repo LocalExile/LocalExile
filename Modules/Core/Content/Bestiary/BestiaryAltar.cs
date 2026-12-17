@@ -300,15 +300,27 @@ public static class BestiaryAltar
     public static Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts) =>
         Captured(player, beasts, []);
 
-    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a synced client.</summary>
+    /// <summary>Compatibility overload for callers compiled before species-progress refreshes.</summary>
+    public static Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
+        IReadOnlyList<BestiaryCaptures.Beast> evicted) =>
+        Captured(player, beasts, evicted, refreshSpecies: false);
+
+    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a synced client,
+    /// refreshing the species/recipe progress when <paramref name="refreshSpecies"/> is true.</summary>
     public static async Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
-        IReadOnlyList<BestiaryCaptures.Beast> evicted)
+        IReadOnlyList<BestiaryCaptures.Beast> evicted, bool refreshSpecies)
     {
-        if (player.Closed || !IsSynced(player)) return;
+        if (player.Closed) return;
+        bool synced = IsSynced(player);
         if (evicted.Count > 0)
-            await Send(player, InstanceBestiary.RemoveBeasts([.. evicted.Select(b => BestiaryCaptures.WireId(b.Id))]),
-                $"0x021c {evicted.Count} oldest beast(s) evicted at capacity");
-        if (beasts.Count == 0) return;
+        {
+            if (synced)
+                await Send(player, InstanceBestiary.RemoveBeasts([.. evicted.Select(b => BestiaryCaptures.WireId(b.Id))]),
+                    $"0x021c {evicted.Count} oldest beast(s) evicted at capacity");
+            await PlayerOf(player).Tell(BestiaryTables.CapacityNotice);
+        }
+        if (!synced || beasts.Count == 0) return;
+        if (refreshSpecies) await SendProgress(player);
         await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b {beasts.Count} new captured beast(s)");
     }
 
@@ -331,11 +343,16 @@ public static class BestiaryAltar
     {
         if (!MarkSynced(player)) return;
         var beasts = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
-        // Every recipe of the player's game mode is unlocked; the captured kinds mark the book.
-        var recipes = BestiaryRecipes.All.Where(r => Offered(player, r)).Select(r => r.Row).ToList();
-        await Send(player, InstanceBestiary.Progress(beasts.Select(b => b.CapturableRow).Distinct(), recipes),
-            $"0x0220 Bestiary progress: {recipes.Count} recipes unlocked");
+        BestiaryCaptures.RememberSpecies(player, beasts);
+        await SendProgress(player);
         await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b captured beasts: {beasts.Count}");
+    }
+
+    static Task SendProgress(Player player)
+    {
+        var recipes = BestiaryRecipes.All.Where(r => Offered(player, r)).Select(r => r.Row).ToList();
+        return Send(player, InstanceBestiary.Progress(BestiaryCaptures.Species(player), recipes),
+            $"0x0220 Bestiary progress: {recipes.Count} recipes unlocked");
     }
 
     /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0.</summary>

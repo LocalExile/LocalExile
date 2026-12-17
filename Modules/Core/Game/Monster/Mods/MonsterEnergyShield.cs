@@ -29,6 +29,38 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, MonsterEsState> MonsterEsStates = new();
     static readonly RuleTable<GameArea, AreaMonsterEsCounter> AreaMonsterEsCounts = new();
 
+    sealed class KosisBeamState
+    {
+        public int Generation;
+        public ushort Sequence;
+    }
+
+    // Module-owned so a hot reload/unload drops it with the module (RuleTable empties on unload), keeping Kosis beam
+    // state out of the Gateway actor.
+    static readonly RuleTable<SpawnedMonster, KosisBeamState> KosisBeams = new();
+
+    internal static bool HasKosisBeam(SpawnedMonster m) => KosisBeams.TryGetValue(m, out _);
+
+    internal static (int Generation, ushort Sequence)? KosisBeamOf(SpawnedMonster m) =>
+        KosisBeams.TryGetValue(m, out var beam) ? (beam.Generation, beam.Sequence) : null;
+
+    internal static void SetKosisBeam(SpawnedMonster m, int generation, ushort sequence)
+    {
+        if (KosisBeams.TryGetValue(m, out var beam))
+        {
+            beam.Generation = generation;
+            beam.Sequence = sequence;
+        }
+        else KosisBeams.Add(m, new KosisBeamState { Generation = generation, Sequence = sequence });
+    }
+
+    internal static (int Generation, ushort Sequence)? ClearKosisBeam(SpawnedMonster m)
+    {
+        if (!KosisBeams.TryGetValue(m, out var beam)) return null;
+        KosisBeams.Remove(m);
+        return (beam.Generation, beam.Sequence);
+    }
+
     static bool HasAreaMonsterEs(GameArea area) =>
         AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0;
 
@@ -158,6 +190,11 @@ public static partial class Game
         if (absorbed > 0)
         {
             state.Current -= absorbed;
+            if (state.Current == 0 && KosisBeamOf(m) is { } beam && beam.Generation == m.ActionGeneration)
+            {
+                m.ActionGeneration++;
+                CancelMonsterAction(area, m);
+            }
             if (m.ObjectId != 0) area.Life.Set(m.ObjectId, AreaLife.EnergyShieldPool, state.Current);
         }
         return (shieldDamage - (int)absorbed) + bypassDamage;

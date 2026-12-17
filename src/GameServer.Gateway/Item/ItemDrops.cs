@@ -1923,12 +1923,14 @@ public sealed class ItemDrops
         }
         if (fractionalOthers is { Count: > 0 })
         {
-            // Mutually-exclusive guaranteed fragment pools (e.g. Shaper 0.50/0.50, Elder 0.50/0.50, T17 0.50/0.50 or
-            // 0.34/0.33/0.33) always pick at least one fragment, plus Area IIQ bonus fragments on T17 bosses.
+            // A mutually exclusive pool picks one reward; only fragment pools gain bonus rolls from Area IIQ.
             if (fractionalOthers.Count >= 2 && fractionalOtherSum is >= 0.95 and <= 1.05)
             {
-                int fragDrops = 1 + RollExactCount(Math.Max(0, (double.IsFinite(fragmentQuantityFactor) ? fragmentQuantityFactor : 1.0) - 1.0), random);
-                for (int f = 0; f < fragDrops; f++)
+                int drops = 1;
+                if (double.IsFinite(fragmentQuantityFactor) && fragmentQuantityFactor > 1
+                    && fractionalOthers.All(entry => catalog.Find(entry.Row.ItemId)?.Class == "MapFragment"))
+                    drops += RollExactCount(fragmentQuantityFactor - 1.0, random);
+                for (int f = 0; f < drops; f++)
                     if (Pick(fractionalOthers, random) is { } chosenOther
                         && catalog.Find(chosenOther.ItemId) is { Supported: true } type)
                         result.Add(new(ItemCatalog.Create(type) with { ItemLevel = dropLevel }, type));

@@ -522,7 +522,8 @@ public static partial class Game
         FlushTemporaryAuraRenewalsLocked(player);
         player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
                 && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
-                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row)),
+                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row))
+                && (b.Tag == 0 || !IsPlayerCurseRow(b.Row)),   // a hex on the player: its tag is a running number, which can be one of these two
             player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
                 auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))));
         PresentAvianPhaseLocked(player);

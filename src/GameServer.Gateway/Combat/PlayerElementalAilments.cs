@@ -819,7 +819,9 @@ public sealed class PlayerElementalAilments
             {
                 if (old.Until == until) return false;
                 effects[index] = old with { Until = until };
-                return true;
+                // Extending a still-running hold of the same magnitude does not change the stats or presentation;
+                // a shortened hold does.
+                return until < old.Until;
             }
             // Keep elapsed periods for damage integration, without bridging a gap between holds.
             effects[index] = old with { Until = Math.Min(old.Until, now), Holder = null };

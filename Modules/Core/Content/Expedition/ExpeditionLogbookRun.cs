@@ -384,7 +384,7 @@ public static class ExpeditionLogbookRun
         }
 
         // 3. Build MapDevice run and activate BEFORE sending removal; restore the Logbook if activation throws.
-        MapDevice.OpenMap open;
+        MapDevice.Activation activation;
         int areaLevel;
         try
         {
@@ -412,7 +412,7 @@ public static class ExpeditionLogbookRun
             var returnCell = player.Layout.Near(anchor);
             var origin = new MapDevice.Origin(player.Layout.Hash, player.InstanceNumber, returnCell.X, returnCell.Y);
 
-            open = MapDevice.Activate(
+            activation = MapDevice.ActivateTracked(
                 CharacterName(player),
                 mapArea,
                 mapMods,
@@ -430,6 +430,11 @@ public static class ExpeditionLogbookRun
             Saves.Atomically(() => items.Put(ExpeditionLocker.MapMissionRow, consumed));
             throw;
         }
+        MapDevice.OpenMap open = activation.Map;
+        // The device activation closes the character's (and same-entrance) previous runs; publish each so shaped
+        // objectives settle instead of a Logbook silently replacing an unfinished Shaped Region map.
+        foreach (var replaced in activation.Closed)
+            await GameEvents.NotifyMapClosed(player, replaced);
 
         // Sync empty inv 41 to the client and clear the Map window state (client hides ExpeditionMapWindow on 0x00d9).
         if (player.ModuleWindow == ExpeditionLocker.MapWindow)

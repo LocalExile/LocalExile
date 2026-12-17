@@ -20,6 +20,7 @@ public sealed class AbyssModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(_encounter.Clear));
+        module.Lifetime.Own(new Cleanup(AbyssEncounter.CleanupLichBeams));
         module.Lifetime.Own(RegisterDeliriumPauseSource(_encounter.IsActivePause));
         GameEvents.MapOpening.Add(id, AbyssScarabs.Opening);
         GameEvents.MapOpening.Add(id, AbyssZorath.Opening);
@@ -38,6 +39,7 @@ public sealed class AbyssModule : IModule
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => _encounter.Tick(player, seconds)));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("AbyssLeagueBoss", AbyssEncounter.AdvanceLichBeams));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);
         GameEvents.Experience.Add(id, _encounter.OnExperience);

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Core.World;
 using static GameServer.Modules.Breach.BreachTables;
 
@@ -272,6 +273,7 @@ public sealed class BreachBosses
         public double NextOrbAt { get; set; }
         public double NextDialogueAt { get; set; }
         public List<uint> Orbs { get; set; } = [];
+        public List<BreachFortress.FortressChest> Coffers { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal bool ObjectsCreated;
     }
@@ -328,6 +330,28 @@ public sealed class BreachBosses
             DescensionAltarId = instance.World.TakeObjectId(),
         };
 
+        // The Coffers follow the native Breachlord tower boss_corridor topology (boss_corridor_01..04.arm,
+        // BreachTowerBoss_01); sampled generated room_points do not always list those corridor rooms, so this may place
+        // fewer (or no) coffers there, but when the rooms exist each contributes one corridor coffer.
+        foreach (var room in (level?.Records ?? []).SelectMany(record => record.Rooms).Distinct())
+        {
+            if (!room.Room.Path.Contains("/breachtower/rooms/boss_corridor_", StringComparison.OrdinalIgnoreCase)) continue;
+            var spot = room.Room.Points.Take(room.Room.PointCount)
+                .Select(point => AreaObjects.Place(room, point.X, point.Y, point.Angle))
+                .FirstOrDefault(at => player.Layout.WalkableFor(at.X, at.Y, 1)
+                    && !state.Coffers.Any(c => c.X == at.X && c.Y == at.Y), (X: -1, Y: -1, Angle: 0f));
+            if (spot.X < 0) continue;
+            // ESTIMATED: one coffer per native corridor until the per-seed server placement rule is known.
+            state.Coffers.Add(new()
+            {
+                Id = instance.World.TakeObjectId(),
+                X = spot.X,
+                Y = spot.Y,
+                Rotation = spot.Angle,
+                Model = BrequelChestModels[state.Coffers.Count % BrequelChestModels.Length],
+            });
+        }
+
         _pinnacle.AddOrUpdate(instance, state);
         SavePinnacle(instance, state);
         await PresentPinnacleObjects(player, state);
@@ -365,6 +389,9 @@ public sealed class BreachBosses
         await CreateWorldObject(player, state.DescensionAltarId, DescensionObjectType, state.AltarX, state.AltarY, state.AltarRot,
             log: $"0x02bb BreachlordDescensionObject 0x{state.DescensionAltarId:x}",
             states: [("visible", state.Phase == 4 ? 1 : 0), ("enabled", state.Phase == 4 ? 1 : 0)]);
+        foreach (var coffer in state.Coffers)
+            await CreateWorldObject(player, coffer.Id, ChestBaseType, coffer.X, coffer.Y, coffer.Rotation,
+                model: coffer.Model, opened: coffer.Opened, states: [("open", coffer.Opened ? 1 : 0)]);
     }
 
     static readonly IReadOnlyDictionary<uint, int> TulHinderStats = new Dictionary<uint, int>
@@ -581,12 +608,14 @@ public sealed class BreachBosses
         // (set flags before spawning exit portal so UpdateShownTransitions never collides with it).
         var atlas = BreachAtlas.From(runner);
         var rng = AreaRng(runner);
+        // ESTIMATED: use the observed payout range uniformly until its exact distribution is measured.
+        int baseBlood = rng.Next(1500, 2301);
         foreach (var member in members)
         {
             await SetQuestFlags(member, [DefeatedFlag]);
             if (!member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated))
                 await SetLeagueQuestFlags(member, [BreachHub.LqfEshAndTulDefeated]);
-            await GiveHiveblood(member, atlas.ScaleHiveblood(member, 500));
+            await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
             if (MakeWombgift(member, AncientWombgift, state.Level, rng) is { } ancient)
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY), ancient, "Hive Colony Ancient Wombgift");
             for (int i = 0; i < 2; i++)
@@ -631,11 +660,13 @@ public sealed class BreachBosses
         if (player.Layout.Id != BossAreaId || player.Instance is not { } instance || PinnacleOf(instance) is not { } state) return false;
         bool isAltar = state.DescensionAltarId != 0 && use.TargetId == state.DescensionAltarId;
         bool isExit = state.ExitPortalId != 0 && use.TargetId == state.ExitPortalId;
-        if (!isAltar && !isExit) return false;
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+        var coffer = state.Coffers.Find(c => c.Id == use.TargetId);
+        if (!isAltar && !isExit && coffer is null) return false;
+        if (coffer is { Opened: true } || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
 
-        (int X, int Y) cell = isAltar ? (state.AltarX, state.AltarY) : (state.ArenaX, state.ArenaY - 16);
-        int reach = isAltar ? 6 : 8;
+        (int X, int Y) cell = coffer is not null ? (coffer.X, coffer.Y)
+            : isAltar ? (state.AltarX, state.AltarY) : (state.ArenaX, state.ArenaY - 16);
+        int reach = coffer is not null ? 4 : isAltar ? 6 : 8;
         if (!TryBeginObjectWalk(player, requestedAt, cell.X, cell.Y, reach, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -646,7 +677,25 @@ public sealed class BreachBosses
         try
         {
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
-            if (isAltar && state.Phase == 4 && Descendancies.Find("Breachlord") is { } bloodline)
+            if (coffer is not null)
+            {
+                await state.Gate.WaitAsync();
+                try
+                {
+                    if (coffer.Opened || !PlayerActionCurrent(player, action)) return true;
+                    coffer.Opened = true;
+                    SavePinnacle(instance, state);
+                }
+                finally { state.Gate.Release(); }
+
+                await ShowChestOpened(player, coffer.Id, coffer.X, coffer.Y, coffer.Rotation, coffer.Model);
+                var placed = await PlaceBreachChestRewards(player, cell, state.Level, BreachAtlas.From(player),
+                    AreaRng(player), isFortress: true);
+                if (placed.Count > 0)
+                    await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                        viewer => PresentBreachChestRewards(viewer, placed));
+            }
+            else if (isAltar && state.Phase == 4 && Descendancies.Find("Breachlord") is { } bloodline)
                 await TryOpenBloodlineAltar(player, bloodline.Index);
             else if (isExit && state.Phase == 4)
             {

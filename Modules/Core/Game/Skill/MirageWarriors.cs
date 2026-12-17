@@ -516,7 +516,7 @@ public static partial class Game
                     var here = w.Monster.Walk.Position(now);
                     if (w.Phase == MirageWarriorPhase.Seeking)
                     {
-                        var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now);
+                        var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now, MeleeAttack(player, w.LinkedEffect.Effect));
                         if (target is not { } picked) continue;
                         w.TargetId = picked.Id;
                         if (!w.Repeating && w.ActivatedAt is null)
@@ -649,12 +649,18 @@ public static partial class Game
         return baseReach;
     }
 
+    static bool MirageMeleeVictim(SpawnedMonster m) =>
+        m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false } && MonsterFlight.IsMeleeReachable(m);
+
     static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? PickMirageWarriorTargetLocked(
-        Player player, (int X, int Y) from, uint currentTarget, double now)
+        Player player, (int X, int Y) from, uint currentTarget, double now, bool melee)
     {
+        bool Eligible(SpawnedMonster m) => MinionMayTarget(m) && m.OwnerId is null && !m.WorldHidden
+            && (!melee || MonsterFlight.IsMeleeReachable(m));
+
         // Keep current alive target if still within aggro range.
         if (currentTarget != 0 && player.Area.Monsters.TryGetValue(currentTarget, out var kept)
-            && MinionMayTarget(kept) && kept.OwnerId is null && !kept.WorldHidden)
+            && Eligible(kept))
         {
             var keptAt = kept.Walk.Position(now);
             if (Dist(from, keptAt) <= MirageWarriorAggroRange)
@@ -665,7 +671,7 @@ public static partial class Game
         double bestDistance = double.MaxValue;
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (!MinionMayTarget(m) || m.OwnerId is not null || m.WorldHidden) continue;
+            if (!Eligible(m)) continue;
             var at = m.Walk.Position(now);
             double d = Dist(from, at);
             if (d > MirageWarriorAggroRange) continue;
@@ -870,19 +876,20 @@ public static partial class Game
                 if (isArea)
                 {
                     victims = [.. player.Area.Monsters
-                        .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                        .Where(e => MirageMeleeVictim(e.Value))
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                         .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value)))];
                 }
                 else
                 {
                     victims = [];
-                    if (targetMonster is not null && Dist(warriorPos, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
+                    if (targetMonster is not null && MonsterFlight.IsMeleeReachable(targetMonster)
+                        && Dist(warriorPos, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
                         victims.Add((targetId, targetMonster, aim));
                     else if (!followUp)
                     {
                         var fallback = player.Area.Monsters
-                            .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                            .Where(e => MirageMeleeVictim(e.Value))
                             .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                             .Where(e => Dist(warriorPos, e.At) <= radius + Math.Max(0, LivingCollision.Size(e.Value)) + 2)
                             .OrderBy(e => Dist(warriorPos, e.At)).FirstOrDefault();
@@ -907,7 +914,7 @@ public static partial class Game
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
-                    if (m.Dead || m.Life == 0) continue;
+                    if (m.Dead || m.Life == 0 || !MonsterFlight.IsMeleeReachable(m)) continue;
                     var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
                     int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats, ownerAttack: false);
                     bool mainHit = true, offHit = false;
@@ -1126,8 +1133,7 @@ public static partial class Game
                         if (reach <= 0) continue;
                         foreach (var (nearId, nearby) in player.Area.MonstersNear(targetAt, reach))
                         {
-                            if (nearId == id || !nearby.Hostile || nearby.Dead || nearby.Life == 0
-                                || nearby.OwnerId is not null || nearby.WorldHidden) continue;
+                            if (nearId == id || !MirageMeleeVictim(nearby)) continue;
                             var nearAt = nearby.Walk.Position(now);
                             double distance = Dist(nearAt, targetAt);
                             if (distance > reach) continue;

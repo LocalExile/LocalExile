@@ -86,10 +86,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   divination buffs, degrading-speed flasks, Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks'
   own buff icons, and crit-taken / unusable-flask charge rules); Oriath explosion parity remains open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
+- The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
+  and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and
+  for the mana-flask copy-to-life, Indigon's life on mana-flask use and utility-flask instant life. Mana stays the
+  user's. Blood of the Karui's end-of-effect full-life recovery stays on the user (poewiki, The Druggery);
+  `local_flask_minion_heal_%` and the share do not stack on the same minion. NPC allies, hired mercenaries and
+  totems get nothing. Untested on a client: a flask used at full life, and the shared mana, Indigon and utility life.
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
   weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str
-  all-resistance, Bramblejack melee physical reflect, block lightning return, and Matua Tupuna block tar ground.
+  all-resistance, Bramblejack melee physical reflect, block lightning return, Matua Tupuna block tar ground,
+  and The Supreme Truth's Hallowing Flame on the attack hits of its own hand.
+- Ambu's Charge: a party member within 6 metres (the tables omit a radius; PoEDB/wiki gives 6 m) has the wearer's
+  maximum Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers
+  each keep their own. Hired mercenaries and minions get nothing; a wearer whose own maximum is 0 shares 0.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
@@ -307,7 +317,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Hinekora's Lock** (server rules verified live; the Awakener's Orb's two-item 0x29e preview and the Shift by-type
   0x29f preview live 2026-12-11).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
-  Anointing clears the foresight.
+  Anointing clears the foresight; talisman bases cannot be anointed.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).

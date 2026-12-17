@@ -1004,7 +1004,7 @@ public static partial class MonsterSkills
             double now = AreaTime(player);
             departure = monster.Walk.Position(now);
             monster.Walk.Teleport(destination.X, destination.Y, now);
-            return InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+            return MonsterPositionCorrection(id, monster, destination);
         })) return;
         if (attack.Damage.IsZero) return;
         double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 16) * monster.Effects.AreaScaleFactor;

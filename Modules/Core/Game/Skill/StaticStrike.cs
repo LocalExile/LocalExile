@@ -287,7 +287,8 @@ static partial class Game
         (uint Id, (int X, int Y) Position)? sphere)
     {
         var primary = player.Area.MonstersNear(from, radius)
-            .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
+            .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null
+                && MonsterFlight.IsMeleeReachable(p.Value))
             .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)));
         if (sphere is { } ready && MeleeArcSight(player, from, ready.Position))
             primary = primary.Append(ready);
@@ -304,7 +305,8 @@ static partial class Game
             for (int chain = 0; chain < chains; chain++)
             {
                 var next = player.Area.MonstersNear(origin, chainRadius)
-                    .Where(p => !visited.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
+                    .Where(p => !visited.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null
+                        && MonsterFlight.IsMeleeReachable(p.Value))
                     .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
                     .Where(p => Dist(origin, p.Position) <= chainRadius)
                     .OrderBy(p => Dist(origin, p.Position)).ThenBy(p => p.Id)

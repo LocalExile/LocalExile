@@ -227,7 +227,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
 
     /// <summary>The kit slot the legacy comparison would keep, or -1 when none is eligible. It mirrors
     /// <c>BossKits.ChooseCore</c>'s rotation exactly; the preludes were already handled.</summary>
-    static int BestRotation(in MonsterAbilityContext context, out double score)
+    internal static int BestRotation(in MonsterAbilityContext context, out double score, SpawnedMonster? target = null)
     {
         score = double.NegativeInfinity;
         var monster = context.Monster;
@@ -265,6 +265,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
             var entry = kit[i];
             if (entry.ContinuationOnly) continue;
             var attack = entry.Attack;
+            if (target is not null && !Game.MonsterAttackCanReach(target, attack)) continue;
             if (attack.Range < context.Distance) continue;
             if (BossKits.BlocksRanged(attack, context.RangedBlocked)) continue;
             double minRange = attack.Use is { MinRange: > 0 } use

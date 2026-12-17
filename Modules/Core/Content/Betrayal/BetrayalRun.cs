@@ -228,6 +228,17 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         }
     }
 
+    public bool WithdrawReinforcement()
+    {
+        lock (gate)
+        {
+            if (stage != Stage.Fight) return false;
+            stage = Stage.Done;
+            timers.Clear();
+            return true;
+        }
+    }
+
     /// <summary>Puts <paramref name="what"/> <paramref name="frames"/> frames from now.</summary>
     public void After(int frames, Due what)
     {

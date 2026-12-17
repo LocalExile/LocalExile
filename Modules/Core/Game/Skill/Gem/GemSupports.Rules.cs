@@ -1070,9 +1070,11 @@ public static partial class Game
             }, m.HallowingFlameUntil - now));
     }
 
-    // Hallow Support & Guardian Marshal of Divinity: melee hits inflict Hallowing Flame; an attack by another attacker
-    // (another player or a minion) against that enemy gains its share of physical damage as extra fire and removes it.
-    // The inflictor's own attacks never consume its flames.
+    // Hallow Support, Guardian Marshal of Divinity and The Supreme Truth's local_inflict_hallowing_flame_on_hit: melee
+    // hits inflict Hallowing Flame; an attack by another attacker (another player or a minion) against that enemy gains
+    // its share of physical damage as extra fire and removes it. The inflictor's own attacks never consume its flames.
+    // All melee sources combine into one infliction per hit (Hallow Support + Marshal of Divinity + the weapon), so a
+    // Guardian with Marshal of Divinity (cap 2) still gets one flame from one hit.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
@@ -1081,13 +1083,25 @@ public static partial class Game
     {
         playerStats ??= CharacterPlayerStats(player);
         bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
+        bool fromWeapon = skill is not null && skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) != 0;
         int ascendancyChance = playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct);
         bool fromAscendancy = ascendancyChance > 0 && RandomRolls.Chance(ascendancyChance, 100, AreaRng(player));
-        if (!fromSupport && !fromAscendancy) return;
+        if (!fromSupport && !fromAscendancy && !fromWeapon) return;
 
         int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
+    }
+
+    /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
+    /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
+    /// like Hallow Support's.</summary>
+    static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
+            || m is not { Hostile: true, Invulnerable: false }) return;
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
     }
 
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];

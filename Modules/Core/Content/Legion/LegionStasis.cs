@@ -277,10 +277,15 @@ static class LegionStasis
     /// then to <paramref name="standing"/> (outside the encounter's lock, for a reveal when the shatter has already passed).
     /// When a general is planned and <paramref name="monolithRotation"/> is finite, the axis aligns the general's army with the monolith's forward direction.
     /// <paramref name="monolithId"/> is written into each unit's <c>owning_initiator</c> state (with <c>present=0</c>).</summary>
+    internal static int AstrolabeTier(Player player) =>
+        MapModsOf(player) is { } mods && mods.Get(Stat.MapAstrolabeLegionMonsterRewardAndDifficulty) > 0
+            ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
+
     public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
     {
         var rng = global::Game.AreaRng(player);
         var frozenStats = FrozenStats(frozenDamageTakenPct);
+        int astrolabe = AstrolabeTier(player);
         int generalArmy = Array.FindIndex(plan.Factions, f => f.Squads.Any(s => s.Tier == 3));
         double axis = generalArmy >= 0 && float.IsFinite(monolithRotation)
             ? monolithRotation + (generalArmy == 0 ? -Math.PI / 2 : Math.PI / 2)
@@ -325,7 +330,8 @@ static class LegionStasis
             if (!chest && player.Area.Monsters.TryGetValue(id, out var spawned))
             {
                 baseLife = spawned.MaxLife;
-                double mult = InitialLifeMultiplier(rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct);
+                double mult = InitialLifeMultiplier(rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct)
+                    * (1.0 + astrolabe * 0.30);
                 if (mult > 1.001)
                 {
                     spawned.MaxLife = (uint)Math.Clamp(Math.Round(spawned.MaxLife * mult), 1, uint.MaxValue);
@@ -499,13 +505,18 @@ static class LegionStasis
         var (x, y) = monster.Walk.Position(global::Game.AreaTime(player));
         float rotation = member.Facing is float f && float.IsFinite(f) ? f : (float)Math.Atan2(cx - x, -(cy - y));
         int difficulty = LegionScarabs.Difficulty(member.Breakouts, member.Spread);
-        bool carryRewardLife = sextantLifePct > 0 || (lifePerRewardPct > 0 && member.Rewards is { Length: > 0 });
+        int astrolabe = AstrolabeTier(player);
+        bool carryRewardLife = astrolabe > 0 || sextantLifePct > 0 || (lifePerRewardPct > 0 && member.Rewards is { Length: > 0 });
+        var effects = difficulty > 0
+            ? new MonsterModEffects(LegionScarabs.Stats(difficulty, null).ToDictionary(s => s.Key, s => s.Value))
+            : MonsterModEffects.None;
+        effects = effects.Plus(Stat.DamagePlusPct, astrolabe * 20);
         uint id = await SpawnMonster(player, variety, monster.Level, monster.Rarity, x, y, mods: monster.Mods,
             friendly: false, unrisen: false, alone: false, instanceOwned: true, bulk: true, log: false, placement: MonsterPlacement.Established,
             rotation: rotation,
             ownedMaximumLife: carryRewardLife ? monster.MaxLife : null,
             extraStats: RewardStats(member.Rewards, false),   // the icon, shown
-            extraMods: difficulty > 0 ? new MonsterModSet([], [], new MonsterModEffects(LegionScarabs.Stats(difficulty, null).ToDictionary(s => s.Key, s => s.Value))) : null,
+            extraMods: difficulty > 0 || astrolabe > 0 ? MonsterModSet.None with { Effects = effects } : null,
             shape: o =>
             {
                 var sm = (o.StateMachine ?? variety.StateMachine)?.Set("present", 1).Set("breakout", 1).Set("activated", 1);

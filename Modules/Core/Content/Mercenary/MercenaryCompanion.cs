@@ -2312,9 +2312,7 @@ public sealed partial class MercenaryModule
                 comp.TargetId = null;
                 comp.BlockedTargetSince = double.PositiveInfinity;
                 comp.BlockedTargetsUntil.Clear();
-                player.Minions.OutputQueue.Add(new(
-                    InstanceProtocol.Teleport(comp.EntityId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                    "mercenary teleports to player", comp.EntityId, m, WorldId: comp.EntityId));
+                player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(comp.EntityId, m, dest, "mercenary teleports to player"));
                 goto FlushAsync;
             }
 
@@ -2631,8 +2629,7 @@ public sealed partial class MercenaryModule
                 }
                 var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
                 if (TryCompanionSmokeMineTeleport(player, m, from, trap.At, now))
-                    player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(comp.EntityId, trap.At.X, trap.At.Y),
-                        null, comp.EntityId, m, WorldId: comp.EntityId));
+                    player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(comp.EntityId, m, trap.At, groundZ: 0));
                 int move = own.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
                 long mineDuration = own.GetValueOrDefault(Stat.AdditiveMineDurationModifiersApplyToBuffEffectDuration) != 0
                     ? (long)m.Effects[Stat.MineDurationPlusPct] + own.GetValueOrDefault(Stat.MineDurationPlusPct) : 0;
@@ -2838,7 +2835,7 @@ public sealed partial class MercenaryModule
                 continue;
             }
 
-            var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
+            var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange, summon: s.BodyAttack);
             if (tgt is not { } enemy) continue;
             if (Dist(s.At, enemy.At) > Math.Max(45, s.BodyAttack.Range) + LivingCollision.Size(enemy.Monster)) continue;
 
@@ -3076,6 +3073,11 @@ public sealed partial class MercenaryModule
     static bool CompanionSeesLocked(Player player, (int X, int Y) from, (int X, int Y) to) =>
         player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(from, to, sight, 1);
 
+    static bool CompanionCanReach(CompanionRuntime comp, SpawnedMonster enemy, double now) =>
+        MonsterFlight.IsMeleeReachable(enemy) || comp.Kit.Any(k => k.TriggerThreshold <= 0
+            && !k.Attack.Damage.IsZero && comp.Cooldowns.GetValueOrDefault(k.Effect) <= now
+            && MonsterAttackCanReach(enemy, k.Attack));
+
     /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
     /// MaxAgroRange 200 (a Raised Zombie: 45 and 45), so it notices an enemy within 105 cells of itself and keeps chasing
     /// the one it fights until that enemy is 200 cells away (<see cref="Game.MonsterNoticeRange"/>,
@@ -3089,7 +3091,7 @@ public sealed partial class MercenaryModule
         PruneBlockedTargets(comp.BlockedTargetsUntil, now);
         if (comp.TargetId is uint held
             && (!comp.BlockedTargetsUntil.TryGetValue(held, out double blockedUntil) || now >= blockedUntil)
-            && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current))
+            && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current) && CompanionCanReach(comp, current, now))
         {
             var at = current.Walk.Position(now);
             // An enemy behind a wall is not kept, so one beside it takes over.
@@ -3097,7 +3099,7 @@ public sealed partial class MercenaryModule
                 && CompanionSeesLocked(player, here, at))
                 return (held, current, at);
         }
-        var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance, comp.BlockedTargetsUntil);
+        var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance, comp);
         comp.TargetId = best?.Id;
         return best;
     }
@@ -3116,7 +3118,7 @@ public sealed partial class MercenaryModule
     // Skips recently blocked/walled targets and prefers line-of-sight enemies over enemies behind walls.
     static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? NearestCompanionTargetLocked(
         Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach,
-        Dictionary<uint, double>? blockedUntil = null)
+        CompanionRuntime? comp = null, MonsterAttack? summon = null)
     {
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestClear = null;
         double bestClearDist = double.MaxValue;
@@ -3125,7 +3127,9 @@ public sealed partial class MercenaryModule
         foreach (var (id, enemy) in player.Area.Monsters)
         {
             if (!MinionMayTarget(enemy)) continue;
-            if (blockedUntil is not null && blockedUntil.TryGetValue(id, out double until) && now < until) continue;
+            if (comp is not null && (comp.BlockedTargetsUntil.TryGetValue(id, out double until) && now < until
+                || !CompanionCanReach(comp, enemy, now))) continue;
+            if (summon is not null && !MonsterAttackCanReach(enemy, summon)) continue;
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
             if (d > reach || Dist(ownerAt, at) > ownerReach) continue;
@@ -3322,7 +3326,7 @@ public sealed partial class MercenaryModule
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null
                 || skill.Effect is 982 or 8910) continue;
-            if (!IsReady(skill)) continue;
+            if (!IsReady(skill) || !MonsterAttackCanReach(target, skill.Attack)) continue;
             if (!sightClear && !skill.Attack.AreaAtSelf) continue;
             double reach = skill.Effect == 2529 ? Math.Max(skill.Attack.Range, 32) : skill.Attack.Range;
             if (distance > reach + targetSize + lockstepGrace) continue;
@@ -3374,7 +3378,7 @@ public sealed partial class MercenaryModule
             foreach (var skill in comp.Kit)
             {
                 if (skill.TriggerThreshold > 0 || skill.Attack.Use is not { Shape: MonsterSkillShape.Travel } use) continue;
-                if (!IsReady(skill)) continue;
+                if (!IsReady(skill) || !MonsterAttackCanReach(target, skill.Attack)) continue;
                 double minR = Math.Max(skill.MinRange, Math.Max(use.MinRange, 10));
                 if (distance < minR || distance > skill.Attack.Range + targetSize) continue;
                 if (CompanionTravelLanding(player, comp.Monster, here, targetAt) is { } landing)
@@ -5222,8 +5226,7 @@ public sealed partial class MercenaryModule
                     {
                         actor.Walk.Teleport(target.X, target.Y, at);
                         if (comp.ArcticTrailAt is not null) comp.ArcticTrailAt = target;
-                        session.World(comp.EntityId, InstanceProtocol.Teleport(comp.EntityId, target.X, target.Y,
-                            worldZ: InstanceProtocol.FollowTerrainZ), "mercenary Blink Arrow landing");
+                        session.World(comp.EntityId, () => MonsterPositionCorrection(comp.EntityId, actor, target), "mercenary Blink Arrow landing");
                     }
                     const int cloneAttackEffect = 469; // BlinkMirrorArrowMelee
                     var cloneAt = blink ? here : target;
@@ -7799,8 +7802,8 @@ public sealed partial class MercenaryModule
                     || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(current, previous, sight, 1)) return;
                 actor.Walk.Teleport(previous.X, previous.Y, when);
                 if (comp.ArcticTrailAt is not null) comp.ArcticTrailAt = previous;
-                session.World(comp.EntityId, InstanceProtocol.Teleport(comp.EntityId, previous.X, previous.Y,
-                    worldZ: InstanceProtocol.FollowTerrainZ), "mercenary Flame Dash repeat");
+                var landing = previous;
+                session.World(comp.EntityId, () => MonsterPositionCorrection(comp.EntityId, actor, landing), "mercenary Flame Dash repeat");
                 Lay(current, previous);
                 (previous, current) = (current, previous);
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, current,

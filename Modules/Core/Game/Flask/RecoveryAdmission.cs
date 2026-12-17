@@ -59,7 +59,14 @@ public static partial class Game
         }
         if (use.ManaPerUse > 0)
             player.RecentEvents.Record("used_mana_flask", now);
-        ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
+        int manaFlaskLifePct = use.ManaPerUse > 0 ? Math.Max(0, character(Stat.RecoverPctMaximumLifeOnManaFlaskUse)) : 0;
+        bool sharesLife = use.LifePerUse > 0 || copyLife || manaFlaskLifePct > 0;
+        double toAllies = sharesLife ? AllyFlaskShare(character) : 0;
+        bool ownMinionsHandled = ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local,
+            copyLife, toAllies, manaFlaskLifePct, character, now);
+        if (toAllies > 0)
+            ShareLifeFlaskLocked(player, (byte)slot, recovery, toAllies, copyLife, manaFlaskLifePct, ownMinionsHandled,
+                character, now);
         static void RaiseFlaskUseEvent(Player player, uint flaskId, string flaskKind)
         {
             if (!(EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse)) && !GameEvents.Combat.Any)
@@ -84,7 +91,7 @@ public static partial class Game
         int unreservedMana = UnreservedMana(player);
         var effectiveRecovery = recovery with
         {
-            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife,
+            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife * (1 - toAllies),
             InstantMana = character(Stat.NoManaRecovery) != 0 ? 0 : recovery.InstantMana,
         };
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
@@ -101,7 +108,7 @@ public static partial class Game
             life = VaalImmortalCallLife(player, life - removed, now);
         }
         (player.PlayerLife, player.PlayerMana) = (life, mana);
-        if (life > 0) ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, use.ManaPerUse > 0, character);
+        if (life > 0) ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, use.ManaPerUse > 0, character, 1 - toAllies);
         if (life == 0)
         {
             player.InvalidateIncomingHits();
@@ -109,7 +116,7 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
-            player.EnergyShield.Gain(recovery.InstantLife, Math.Min(EnergyShieldRecoveryCeiling(player, character),
+            player.EnergyShield.Gain(recovery.InstantLife * (1 - toAllies), Math.Min(EnergyShieldRecoveryCeiling(player, character),
                 EnergyShieldGainCeiling(player)));
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
@@ -140,9 +147,22 @@ public static partial class Game
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
             player.FlaskEffects.Start(new((byte)slot, 0, 0, recovery.ExtraLife / FlaskRecovery.ExtraLifeSeconds, 0, now, now + FlaskRecovery.ExtraLifeSeconds,
-                LifeStays: recovery.LifeStaysAtFull)
-                { ItemId = flask.Id });
+                LifeStays: recovery.LifeStaysAtFull || toAllies > 0)
+                { ItemId = flask.Id, LifeShare = 1 - toAllies });
         var effects = Flasks.RecoveryEffects(recovery, (byte)slot, now, () => player.NextBuff++, FlaskEffectLifeBuffRow, FlaskEffectManaBuffRow, flask.Id);
+        // The part on its user lasts its whole time, also at full life (poewiki, The Druggery). LifeShare also scales the
+        // mana-to-life copy in AdvanceFlaskRecovery; the mana itself stays the user's.
+        if (toAllies > 0)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var effect = effects[i] with { LifeShare = 1 - toAllies };
+                if (effect.LifePerSecond > 0) effect = effect with { LifeStays = true };
+                effects[i] = effect;
+            }
+        }
+        // Blood of the Karui's "Recover Full Life at the end of the Effect" is applied to the user, not to nearby Allies
+        // (poewiki, The Druggery Interactions), so it is not scaled by the share or threaded to the recipients.
         int recoveryAtEnd = local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration);
         if (recoveryAtEnd > 0 && effects.FindIndex(static effect => effect.LifePerSecond > 0) is >= 0 and var lifeEffect)
             effects[lifeEffect] = effects[lifeEffect] with { RecoverLifeAtEndPct = recoveryAtEnd };
@@ -169,7 +189,7 @@ public static partial class Game
         bool withDuration = Environment.GetEnvironmentVariable("Game_FLASK_BUFF_DURATION") != "0";
         foreach (var effect in effects)
         {
-            uint perMinute = (uint)Math.Round((effect.LifePerSecond + effect.ManaPerSecond) * 60);
+            uint perMinute = (uint)Math.Round((effect.LifePerSecond * effect.LifeShare + effect.ManaPerSecond) * 60);
             double duration = effect.Ends - effect.Started;
             if (FlaskBuffs)
             {

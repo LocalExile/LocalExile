@@ -167,13 +167,12 @@ public static partial class Game
         if (!Current()) return;
         for (int i = 0; i < summons && Current(); i++) await SummonElementalRelic(player, now);
 
-        bytes.Clear(); aurasChanged = false;
+        aurasChanged = false;
         if (!Current() || player.Closed || player.LeavingArea) return;
         var here = player.Walk.Position(now);
         foreach (var minion in player.Minions.All)
         {
             var m = minion.Monster;
-            bytes.Clear();
             // RelicTeleport: the AI follows within the aggro range only (MonsterVarieties MaxAgroRange, 150 for the
             // relics), so from beyond it the minion jumps to him (as /mob_tp). shortcut: the threshold is the aggro
             // range, the game's is not in the data (RelicTeleport has no stats).
@@ -182,10 +181,8 @@ public static partial class Game
                 var (x, y) = NextToPlayer(player, LivingCollision.Size(m), minion.Id);
                 m.Walk = player.NewMonsterWalk(minion.Id, x, y, m.Walk.Speed, LivingCollision.Size(m), false);
                 m.LastTarget = null;
-                bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
+                player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, (x, y), "minion teleport"));
             }
-            if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "minion teleport", minion.Id, m, WorldId: minion.Id));
-            bytes.Clear();
             if (minion.OwnerAura is not { } aura)
             {
                 SyncNativeMinionAuras(player, minion, now);

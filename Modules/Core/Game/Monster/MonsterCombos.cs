@@ -1153,7 +1153,7 @@ public static class MonsterCombos
                         if (!await SendMonsterAction(player, id, m, action, () =>
                             {
                                 m.Walk.Teleport(destination.X, destination.Y, AreaTime(player));
-                                return InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                                return MonsterPositionCorrection(id, m, destination);
                             })) return;
                         break;
                     }

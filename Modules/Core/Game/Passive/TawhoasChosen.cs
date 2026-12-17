@@ -397,19 +397,20 @@ public static partial class Game
                 if (isArea)
                 {
                     victims = [.. player.Area.Monsters
-                        .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                        .Where(e => MirageMeleeVictim(e.Value))
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                         .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value)))];
                 }
                 else
                 {
                     victims = [];
-                    if (targetMonster is not null && Dist(origin, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
+                    if (targetMonster is not null && MonsterFlight.IsMeleeReachable(targetMonster)
+                        && Dist(origin, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
                         victims.Add((chieftain.TargetId, targetMonster, aim));
                     else
                     {
                         var fallback = player.Area.Monsters
-                            .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                            .Where(e => MirageMeleeVictim(e.Value))
                             .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                             .Where(e => Dist(origin, e.At) <= radius + Math.Max(0, LivingCollision.Size(e.Value)) + 2)
                             .OrderBy(e => Dist(origin, e.At)).FirstOrDefault();
@@ -422,7 +423,7 @@ public static partial class Game
                     foreach (var (_, _, primaryAt) in victims.ToArray())
                         foreach (var (id, m) in player.Area.MonstersNear(primaryAt, splashSettings.Radius))
                         {
-                            if (!m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null || m.WorldHidden) continue;
+                            if (!MirageMeleeVictim(m)) continue;
                             var mAt = m.Walk.Position(now);
                             if (Dist(mAt, primaryAt) <= splashSettings.Radius && struck.Add(id))
                             {
@@ -440,7 +441,7 @@ public static partial class Game
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)
                 {
-                    if (m.Dead || m.Life == 0) continue;
+                    if (m.Dead || m.Life == 0 || !MonsterFlight.IsMeleeReachable(m)) continue;
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
                     int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;

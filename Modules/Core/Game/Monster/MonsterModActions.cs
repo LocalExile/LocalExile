@@ -230,7 +230,7 @@ public static partial class Game
             byte[] action = InstanceProtocol.ActionStartedNow(monsterId, here.X, here.Y, aim.X, aim.Y, skillId, seq, flags,
                 targetObjectId: targetObjectId);
             return wasMoving
-                ? [.. InstanceProtocol.Teleport(monsterId, here.X, here.Y, worldZ: InstanceProtocol.FollowTerrainZ), .. action]
+                ? [.. MonsterPositionCorrection(monsterId, monster, here), .. action]
                 : action;
         }
     }

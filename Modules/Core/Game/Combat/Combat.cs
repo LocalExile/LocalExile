@@ -654,7 +654,7 @@ public static partial class Game
         if (started) duration = LockstepAttackSeconds(player, use.SkillId, use.Sequence);
         player.NextAttackAt = AttackTiming.After(begun, player.NextAttackAt, duration);
         criticalRoll = CaptureSkillCriticalRoll(player, SkillCatalog.FirstSkillId);
-        inReach = shootInPlace || SwingInReach(player, m, stop, target, weapon.Range + 2);
+        inReach = shootInPlace || ((!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(m)) && SwingInReach(player, m, stop, target, weapon.Range + 2));
         LockstepAttackOver(player, action);
         if (!inReach)
         {
@@ -722,7 +722,7 @@ public static partial class Game
         byte[]? memoryBuff;
         using (ProjectileMutation(player))
             (spirit, echo, memoryBuff) = StrikeExtrasLocked(player, use.SkillId, attackEffect, ownPenetration ?? new Dictionary<uint, int>(), stop, target,
-                use.Sequence, use.TargetId, ProjectileWorldTime(player), exertedTargets: ancestralTargets);
+                use.Sequence, use.TargetId, ProjectileWorldTime(player), exertedTargets: ancestralTargets, meleeOnly: weapon.Melee && !ranged);
         if (memoryBuff is not null)
             await SendWorldRecord(player, player.Id, memoryBuff, $"0x01c1 player buff skill_location_memory for skill 0x{use.SkillId:x4}");
         // The hit lands at the attack animation's contact keyframe (data/animation-contacts.json), not a fixed half: the
@@ -738,11 +738,13 @@ public static partial class Game
         if (!await HitTarget(use.TargetId, m, target)) return;
         List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
         double now2 = AreaTime(player);
-        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0)
+        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
+                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
             .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
         // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
         // default attack's own).
         if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
+                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
                 && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
             .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
             extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
@@ -758,7 +760,7 @@ public static partial class Game
                 foreach (var (sourceId, splashAt) in splashOrigins)
                     foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
                         if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && sm.Walk.Position(splashNow) is var smAt
+                            && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
                             && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                             && MeleeArcSight(player, splashAt, smAt))
                             splashTargets.Add((sid, sm, smAt));
@@ -788,7 +790,9 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return true;
+                if (m.Dead || m.Life == 0 || player.Area.Monsters.GetValueOrDefault(targetId) != m
+                    || (weapon.Melee && !ranged && !MonsterFlight.IsMeleeReachable(m))
+                    || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} cancelled by a later action");
@@ -997,7 +1001,10 @@ public static partial class Game
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
                         .WithHand(playerStats, AttackHand.Main),
                     m, playerStats, ownPenetration, contactAt, AreaRng(player));
+                var partHit = m.Invulnerable || directDamage <= 0 ? null : CaptureMonsterPartHit(player, m);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
+                if (partHit is { } capturedPartHit)
+                    ProcessMonsterPartHitLocked(player, m, capturedPartHit, directDamage, m.Walk.Position(contactAt), player.Walk.Position(contactAt), contactAt);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
@@ -1026,12 +1033,16 @@ public static partial class Game
                     stageStarts = false;
                 }
                 life = m.Life;
+                var weaponDebuffStats = WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources,
+                    offHand: hand == AttackHand.Off,
+                    otherWeapon: hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null,
+                    weaponClass: weapon.ItemClass);
                 if (weapon.Melee)
                 {
                     GainValourFromMeleeLocked(player, m, life == 0, at, playerStats);
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
-                    HallowOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
+                    HallowOnMeleeHit(player, m, weaponDebuffStats, contactAt, playerStats);
                     ExcommunicateOnMeleeHit(player, m, ownPenetration, contactAt, playerStats);
                 }
                 m.PlayerHitAt = AreaTime(player);
@@ -1068,8 +1079,7 @@ public static partial class Game
                 int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
-                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off,
-                        weaponClass: weapon.ItemClass),
+                    weaponDebuffStats,
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
@@ -1077,7 +1087,8 @@ public static partial class Game
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                     meleeStrike: weapon.Melee, defaultWeaponAttack: true,
-                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon));
+                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, ownPenetration, spell: false, weapon),
+                    hallowHandledByMelee: weapon.Melee);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
@@ -1497,7 +1508,8 @@ public static partial class Game
             now = AreaTime(player);
             // A lockstep client's swing began at the start of its goal frame, tested against the monster's cell then.
             target = m.Walk.Position(started ? begun : now);
-            if (!SwingInReach(player, m, stop, target, admitReach))
+            if ((projectile is null && MeleeAttack(player, gem.Effect) && !MonsterFlight.IsMeleeReachable(m))
+                || !SwingInReach(player, m, stop, target, admitReach))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x} out of reach: {Dist(stop, target):0.0} > {admitReach:0.#}");
                 LockstepAttackOver(player, action);
@@ -4331,6 +4343,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused) return false;
             if (cooldownUse is not null ? !cooldownUse.Current(player) : actionToken is int token && !PlayerActionCurrent(player, token)) return false;
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return false;
+            if (melee && !MonsterFlight.IsMeleeReachable(m)) return false;
             if (damageAtContact is not null) damage = damageAtContact();
             hit = HitUnlessBlockedLocked(player, m, damage, playerSource);
             if (hit is { StageStarts: true } staged)
@@ -4631,7 +4644,8 @@ public static partial class Game
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
         DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
-        DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true)
+        DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true,
+        (int X, int Y)? partOrigin = null)
     {
         if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -4663,6 +4677,7 @@ public static partial class Game
         {
             damage = (int)Math.Round(damage * partyScale);
             chaosDamage = (int)Math.Round(chaosDamage * partyScale);
+            impaleBonus = (int)Math.Round(impaleBonus * partyScale);
             breakdown = breakdown?.Scale(partyScale);
             if (impale is { } unscaled) impale = unscaled with { Physical = unscaled.Physical * partyScale };
         }
@@ -4703,6 +4718,8 @@ public static partial class Game
         var hitStats = cullPlayer ?? playerStats;
         if (hitContact && !dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
+        var partHit = hitContact && !dot && !reflected && !m.Invulnerable && damage > totalImpaleBonus
+            ? CaptureMonsterPartHit(player, m) : null;
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
             : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
@@ -4729,6 +4746,9 @@ public static partial class Game
         }
         if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
+        if (partHit is { } capturedPartHit)
+            ProcessMonsterPartHitLocked(player, m, capturedPartHit, damage - totalImpaleBonus, m.Walk.Position(hitNow),
+                partOrigin ?? allyAt ?? player.Walk.Position(hitNow), hitNow);
         if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {

@@ -124,6 +124,8 @@ public static partial class Game
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
+        bool melee = MonsterAttackIsMelee(attack);
+        if (melee && !projectile && !MonsterFlight.IsMeleeReachable(target)) return false;
         var effects = hitEffects ?? source.Effects;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         bool attackHit = !attack.Spell && !attack.Secondary;
@@ -164,7 +166,6 @@ public static partial class Game
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
-        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
         int increasedCrit = 0, extraMultiplier = 0, additionalCritical = 0;
         double moreCrit = 1;
         bool forceCritical = false;
