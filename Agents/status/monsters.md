@@ -344,6 +344,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   spells use the generic area and projectile shapes. Companion auras apply gear aura area, per-aura effect, pool
   bonuses (defences, resistances, speed, crit), and clear Blasphemy hexes when enemies leave range. Verified live on
   3.29.3d.
+  Companion DoTs route through shield, Soul Link, ailment immunity and death cleanup; Luminary scales companion minions,
+  excludes synthetic Kalandra's Touch copies from Legendary Arms, keeps item auras out of Bestowed Knighthood, restricts
+  Loyal Bodyguard recoup to hits, and wires Golden Glory flask light radius and Link self-effect (not checked live).
+  Shared Player/Mercenary/Animate Guardian equipment auras and uniques cover Perquil's Toe, Kingmaker, Legacy of Fury,
+  Garb of the Ephemeral, Crown of the Tyrant, influenced helmets (#2447), Enmity's Embrace, Marylene's Fallacy,
+  Headhunter, Lioneye's Glare, Kaom's Binding, Timeclasp, Mask of the Tribunal, The Unblinking Eye, Crystallised
+  Omniscience, Squirming Terror, Zahndethus' Cassock and Wake of Destruction (not checked live).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
