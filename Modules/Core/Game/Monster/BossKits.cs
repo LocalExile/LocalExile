@@ -2018,9 +2018,20 @@ public static class BossKits
                 Range = selfArea && !setOff ? reach : attack.Range,
                 Ground = ground,
             };
-            if (catalog.EffectId(effect) == "StormCallAltMercenary"
+            if (effect == Game.MercenaryBloodStormCallEffect
                 || catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
-                return Game.StormCallStrikeOf(catalog, effect, level) is { } strike ? attack with { Strike = strike } : null;
+            {
+                if (Game.StormCallStrikeOf(catalog, effect, level) is not { } strike) return null;
+                if (effect == Game.MercenaryBloodStormCallEffect
+                    && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var blood
+                    && Get(Stat.BaseSecondarySkillEffectDuration) is > 0 and var duration)
+                {
+                    ground = new MonsterGroundSpec("Blood", Game.TrarthusBloodArt,
+                        new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = blood }, reach,
+                        SkillDurationModifiers.Seconds(duration, _ => 0, Get, SkillDurationModifiers.Kinds.Secondary));
+                }
+                return attack with { Strike = strike, Ground = ground };
+            }
             return attack;
         }
         // A trap's skill with neither a projectile nor an area hits whoever set it off (MonsterTraps: Bear Trap).
