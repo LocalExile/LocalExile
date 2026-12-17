@@ -808,7 +808,7 @@ public sealed partial class BestiaryEncounter
         var random = AreaRng(player);
         var recipients = Clients(player).Where(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase)
             || Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
-        var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)>();
+        var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)>();
         Saves.Atomically(() =>
         {
             foreach (var peer in recipients)
@@ -820,7 +820,8 @@ public sealed partial class BestiaryEncounter
                 var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies, out var evicted);
                 if (credited.Count > 0)
                 {
-                    updates.Add((peer, credited, evicted));
+                    bool newSpecies = BestiaryCaptures.RememberSpecies(peer, credited.Concat(evicted));
+                    updates.Add((peer, credited, evicted, newSpecies));
                     Console.WriteLine($"[bestiary] captured {variety.Id} for {CharacterName(peer)}: {credited.Count} copy/copies, source={key}");
                 }
             }
@@ -829,11 +830,11 @@ public sealed partial class BestiaryEncounter
         if (updates.Count > 0) _ = PushCapturedAsync(updates);
     }
 
-    static async Task PushCapturedAsync(List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)> updates)
+    static async Task PushCapturedAsync(List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)> updates)
     {
-        foreach (var (peer, added, evicted) in updates)
+        foreach (var (peer, added, evicted, newSpecies) in updates)
         {
-            try { await BestiaryAltar.Captured(peer, added, evicted); }
+            try { await BestiaryAltar.Captured(peer, added, evicted, newSpecies); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }

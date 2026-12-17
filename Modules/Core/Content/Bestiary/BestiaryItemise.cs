@@ -76,16 +76,18 @@ public static class BestiaryItemise
         var items = ItemsOf(player);
         IReadOnlyList<BestiaryCaptures.Beast> added = [];
         IReadOnlyList<BestiaryCaptures.Beast> evicted = [];
+        bool newSpecies = false;
         bool done = Saves.Atomically(() =>
         {
             if (items.Remove(row, used.Id) is null) return false;
             added = BestiaryCaptures.Restore(world.AccountData, beast, out evicted);
+            newSpecies = BestiaryCaptures.RememberSpecies(player, evicted);
             return added.Count > 0;
         });
         if (!done) return true;
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [used.Id], []),
             "Imprinted Bestiary Orb used");
-        await BestiaryAltar.Captured(player, added, evicted);
+        await BestiaryAltar.Captured(player, added, evicted, newSpecies);
         return true;
     }
 }
