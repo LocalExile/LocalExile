@@ -917,6 +917,20 @@ public sealed partial class BetrayalEncounter
             // ever queued for a non-minion). Invulnerable already holds through the kneel gate (LifePhases.Active).
             body.TemporaryAllyUntil = double.PositiveInfinity;
         }
+        if (!live.Reinforcement && plan.Job == Job.Transportation)
+            foreach (var companion in AllOf(player).Where(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight))
+            {
+                await companion.Gate.WaitAsync();
+                try
+                {
+                    // A member already down keeps its normal MakeChoice even if its tick has not run yet.
+                    if (companion.Run.MemberBody is SpawnedMonster ally
+                        && (ally.Dead || ally.Life == 0 || ally.LifePhases?.CanBegin(ally.Life, ally.MaxLife) == true))
+                        continue;
+                    await Leave(player, companion, retreat: true);
+                }
+                finally { Persist(player, companion); companion.Gate.Release(); }
+            }
         var all = AllOf(player);
         // Fight advances before the first write. Even if two kneels overlap,
         // cleanup sees the defeated stages while offers still wait for both.
@@ -1092,7 +1106,7 @@ public sealed partial class BetrayalEncounter
                 await BetrayalRewards.DropLeader(Owner(player) ?? player, run);
                 break;
             case BetrayalRun.Due.RemovePortal:
-                await SendWorldRemoval(player, run.Portal, $"0x02bd entrance portal 0x{run.Portal:x}");
+                await RemoveEntrancePortal(player, run);
                 run.Portal = 0;
                 break;
             case BetrayalRun.Due.RemoveSpawners:
@@ -1472,11 +1486,12 @@ public sealed partial class BetrayalEncounter
 
     /// <summary>The mission ends: the member leaves the fight without dying (it is taken out of the area's monsters), and it,
     /// Jun and the carts are removed together [capture 1/1]. The guards stay, as part of the area.</summary>
-    async Task Leave(Player player, Live live)
+    async Task Leave(Player player, Live live, bool retreat = false)
     {
         var run = live.Run;
-        if (!run.Advance(BetrayalRun.Stage.Chosen)) return;
+        if (!(retreat ? run.WithdrawReinforcement() : run.Advance(BetrayalRun.Stage.Chosen))) return;
         await RemoveDeparting(player, run);
+        if (retreat) await RemoveEntrancePortal(player, run);
     }
 
     static async Task RemoveDeparting(Player player, BetrayalRun run, bool failed = false)
@@ -1531,6 +1546,14 @@ public sealed partial class BetrayalEncounter
             await SendWorldRemoval(player, spawner, $"0x02bd assassination portal 0x{spawner:x}");
             run.Spawners.RemoveAt(0);
         }
+    }
+
+    static async Task RemoveEntrancePortal(Player player, BetrayalRun run)
+    {
+        if (run.Portal == 0) return;
+        uint portal = run.Portal;
+        run.Portal = 0;
+        await SendWorldRemoval(player, portal, $"0x02bd entrance portal 0x{portal:x}");
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
