@@ -192,6 +192,9 @@ public static partial class Game
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: false, mine: false, trap: false), duration)).DamagePerSecond;
             int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var br ? br : 16;
             int radius = Own(Stat.DisplayFixedArea) != 0 ? baseRadius : SkillArea.Radius(baseRadius, Get, spell: false);
+            int fullLifeDamage = Own(Stat.SupportDamageWhileOnFullLifePlusPctFinal);
+            if (fullLifeDamage != 0 && AttackSupportOnFullLife(Player))
+                dps *= DamageFactor(fullLifeDamage);
             PlaceTypedDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own), coldKind: ColdGroundKind.Katabasis);
         }
