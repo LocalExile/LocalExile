@@ -4704,9 +4704,12 @@ public static partial class Game
         if (InGracePeriod(player)) return null;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
-        MonsterAttack HitAt((int X, int Y) position) =>
-            a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3
-                ? a with { Damage = a.Damage.Scale(DamageFactor(a.DamageMoreAtAreaCentre)) } : a;
+        MonsterAttack HitAt((int X, int Y) position, uint target)
+        {
+            int more = a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3 ? a.DamageMoreAtAreaCentre : 0;
+            double factor = DamageFactor(more) * DamageFactor(a.FirstBlow?.MoreAgainst(target) ?? 0);
+            return factor == 1 ? a : a with { Damage = a.Damage.Scale(factor) };
+        }
         ReaveArc? reave = null;
         int reaveStages = 0, reaveCap = 0;
         if (reaveFrom is { } from)
@@ -4774,23 +4777,23 @@ public static partial class Game
             if (!golem.Monster.Dead && hitOnce?.Contains(golem.Id) != true && Touches(golem.Monster))
             {
                 hitOnce?.Add(golem.Id);
-                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now)), now, area: true);
+                allyHit |= GolemTakeHitLocked(player, golem, id, m, HitAt(golem.Monster.Walk.Position(now), golem.Id), now, area: true);
             }
         if (DarkEffigies.TryGetValue(player, out var effigy) && hitOnce?.Contains(effigy.Id) != true && Touches(effigy.Body))
         {
             hitOnce?.Add(effigy.Id);
-            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now)), now);
+            allyHit |= DarkEffigyEnemyHitLocked(effigy, id, m, HitAt(effigy.Body.Walk.Position(now), effigy.Id), now);
         }
         if (player.Companion is { } comp && CompanionAliveInArea(player, comp) && hitOnce?.Contains(comp.EntityId) != true && Touches(comp.Monster))
         {
             hitOnce?.Add(comp.EntityId);
-            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now)), now, area: true);
+            allyHit |= CompanionTakeEnemyHitLocked(player, comp, id, m, HitAt(comp.Monster.Walk.Position(now), comp.EntityId), now, area: true);
         }
         var centre = Closest(here);
         MonsterHitOutcome? outcome = null;
         if (player.PlayerLife > 0 && (reave is { } sweep ? sweep.Covers(here, LivingCollision.PlayerSize) : Inside(here, centre))
             && hitOnce?.Add(player.Id) != false)
-            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here), now, here,
+            outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         if (reave is not null && (allyHit || outcome is { Blocked: false }))
             GainMonsterReaveStage(m, now, reaveStages, reaveCap);

@@ -127,9 +127,12 @@ public static partial class MonsterSkills
         return null;
     }
 
-    /// <summary>A Cyclone that spins along a walk to its target. The one of Lunaris and her sisters (LunarisCyclone) plays the
-    /// action WhirlingCharge, the same walk.</summary>
-    internal static bool IsCyclone(int effect) => effect == 2542 || SkillCatalog.ActionTypeId(effect) == "Cyclone";
+    /// <summary>A Cyclone that spins along a walk to its target, or a whirling charge, the same walk over a longer way.</summary>
+    internal static bool IsCyclone(int effect) => SkillCatalog.ActionTypeId(effect) == "Cyclone" || IsWhirlingCharge(effect);
+
+    /// <summary>The action WhirlingCharge: the Bone Stalkers' and the Vaal constructs' spin, Vagan's, Kirac's, the Guardian of the
+    /// Phoenix' and the Cyclone of Lunaris and her sisters.</summary>
+    internal static bool IsWhirlingCharge(int effect) => SkillCatalog.ActionTypeId(effect) == "WhirlingCharge";
 
     /// <summary>Its use, with its stats at the monster's level and its look; null when the skill is a plain hit.</summary>
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
@@ -1266,6 +1269,9 @@ public static partial class MonsterSkills
 
     public const int CycloneMaxDistance = 35;
     const int CycloneMinDistance = 8, CycloneOvershoot = 6;
+    /// <summary>A whirling charge whose aim is nearer goes this far along the line to it, through whoever stands there
+    /// (3.29.3c <c>0x141c296b0</c>: dx² + dy² below 0x900).</summary>
+    public const int WhirlingChargeDistance = 48;
 
     static void NotifyEnemyTravelLocked(Player player, SpawnedMonster enemy, (int X, int Y) from, double now)
     {
@@ -1283,6 +1289,9 @@ public static partial class MonsterSkills
         var own = a.Effect is int eff ? GolemData.Skill(SkillsFor(player), eff, m.Level).Stats : null;
         int speedMore = own?.GetValueOrDefault(Stat.CycloneMovementSpeedPlusPctFinal) ?? 0;
         double radius = SkillArea.Radius(16, key => own?.GetValueOrDefault(key) ?? 0, spell: false) * m.Effects.AreaScaleFactor;
+        bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
+        // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
+        int firstMore = own?.GetValueOrDefault(Stat.ComboAttackFirstHitDamagePlusPctFinal) ?? 0;
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1292,7 +1301,7 @@ public static partial class MonsterSkills
             double now = AreaTime(player);
             double preStart = LockstepOrderStart(player, now);
             (int X, int Y) preFrom = m.Walk.Position(preStart), prePlayer = player.Walk.Position(preStart);
-            if (CycloneDestination(player, m, preFrom, prePlayer) is not { } dest) return null;
+            if (CycloneDestination(player, m, preFrom, prePlayer, whirl) is not { } dest) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, now, seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
@@ -1303,7 +1312,7 @@ public static partial class MonsterSkills
                 : (m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : m.Walk.Speed);
             double cycloneSpeed = Math.Max(4.0, m.Walk.Speed * Math.Max(0.25, 1 + speedMore / 100.0));
             m.Walk.SetSpeed(cycloneSpeed, startedAt);
-            m.Walk.Charge(target.X, target.Y, CycloneMaxDistance, startedAt);
+            m.Walk.Charge(target.X, target.Y, whirl ? (int)Dist(from, target) + 1 : CycloneMaxDistance, startedAt);
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
@@ -1314,7 +1323,11 @@ public static partial class MonsterSkills
         try
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
-            var hitAttack = a with { Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius };
+            var hitAttack = a with
+            {
+                Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius,
+                FirstBlow = firstMore != 0 ? new(firstMore) : null,
+            };
             var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
@@ -1353,12 +1366,13 @@ public static partial class MonsterSkills
         }
     }
 
-    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    public static (int X, int Y)? CycloneDestination(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt,
+        bool whirl = false)
     {
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y;
         double d = Math.Sqrt(dx * dx + dy * dy);
         if (d < 0.5) (dx, dy, d) = (1, 0, 1);
-        double desired = Math.Clamp(d + CycloneOvershoot, CycloneMinDistance, CycloneMaxDistance);
+        double desired = whirl ? Math.Max(d, WhirlingChargeDistance) : Math.Clamp(d + CycloneOvershoot, CycloneMinDistance, CycloneMaxDistance);
         var intended = (from.X + (int)Math.Round(dx / d * desired), from.Y + (int)Math.Round(dy / d * desired));
         (int X, int Y)? lastValid = null;
         int size = Math.Max(0, LivingCollision.Size(m));

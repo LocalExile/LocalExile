@@ -307,6 +307,11 @@ placement algorithms remain unknown.
   it at each contact, hit or miss (`Game.CastCycloneSpells`): Chayula, the Sandworn Slaves, the Aspect of Destruction, the Forged
   Cage Mauler, Lunaris and her sisters of the maps (whose spin is the action WhirlingCharge). Estimates: a contact is each damage tick of the spin; the spell is aimed at the
   target.
+- **Whirling charge** (the action WhirlingCharge: Thresher, Stoneskin Flayer, Vault Custodian, Vagan, Baranite Purge Knight, Kirac,
+  Guardian of the Phoenix, Lunaris and her sisters of the maps) is the Cyclone's walk with a distance of its own (3.29.3c
+  `0x141c296b0`): an aim nearer than 48 cells is put 48 cells away on the same line, and the spin ends with the walk. Its first blow
+  carries `combo_attack_first_hit_damage_+%_final`. Estimates: the blows fall as the Cyclone's do, the first one is counted for
+  each target, and the radius is the Cyclone's with the skill's own area modifier.
 - **Rarity life:** a magic, rare or unique monster has `monster_life_+%_final_from_rarity` of its rarity's monster mod
   (Mods.dat MonsterMagic2 148, MonsterRare2 390, MonsterUnique2 698) on top of its base life; the Gateway applies it
   and sends the stat and the final `maximum_life` in the monster's Stats (the client applies no modifier itself: with
