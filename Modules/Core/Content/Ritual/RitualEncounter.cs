@@ -320,8 +320,8 @@ public sealed class RitualEncounter
         int campaignForced = RitualTables.CampaignForcedAltars(player.Layout.Id);
         if (!isMap)
         {
-            if (campaignForced > 0 && !ClientHasQuestFlag(player, "ForcedRitualUsedNorthernForest")
-                && !ClientHasQuestFlag(player, "ForcedRitualUsedDreadThicket"))
+            if (campaignForced > 0 && (CampaignForcedFlag(player.Layout.Id) is not { } usedFlag
+                || !ClientHasQuestFlag(player, usedFlag)))
                 return (1, campaignForced, "campaign MapActsRitualSpawn");
             return (0, 0, "campaign area without Ritual");
         }
@@ -337,6 +337,13 @@ public sealed class RitualEncounter
             new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false),
             LeagueChances.Ritual), 0, "the area's roll");
     }
+
+    static string? CampaignForcedFlag(string areaId) => areaId switch
+    {
+        "1_2_8" => "ForcedRitualUsedNorthernForest",
+        "1_2_13" => "ForcedRitualUsedDreadThicket",
+        _ => null,
+    };
 
     public string? Populate(AreaPopulated area)
     {
@@ -764,10 +771,8 @@ public sealed class RitualEncounter
             if (!ClientHasQuestFlag(peer, RitualFoundFlag)) flags.Add(RitualFoundFlag);
             if (!ClientHasQuestFlag(peer, "RitualAltarSeen")) flags.Add("RitualAltarSeen");
             if (!ClientHasQuestFlag(peer, RitualProgress1Flag)) flags.Add(RitualProgress1Flag);
-            if (player.Layout.Id == "1_2_8" && !ClientHasQuestFlag(peer, "ForcedRitualUsedNorthernForest"))
-                flags.Add("ForcedRitualUsedNorthernForest");
-            else if (player.Layout.Id == "1_2_13" && !ClientHasQuestFlag(peer, "ForcedRitualUsedDreadThicket"))
-                flags.Add("ForcedRitualUsedDreadThicket");
+            if (CampaignForcedFlag(player.Layout.Id) is { } usedFlag && !ClientHasQuestFlag(peer, usedFlag))
+                flags.Add(usedFlag);
             if (flags.Count > 0) await SetQuestFlags(peer, flags);
         }
     }
