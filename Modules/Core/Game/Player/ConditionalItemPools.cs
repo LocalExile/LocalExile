@@ -112,7 +112,7 @@ public static partial class Game
         };
         var activeRings = activeItems?.ToArray() ?? EquipmentForStats(player)
             .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
-        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
+        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings, ItemsFor(player).Mods).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;

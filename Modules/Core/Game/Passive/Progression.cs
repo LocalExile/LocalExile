@@ -1506,7 +1506,7 @@ public static partial class Game
         // so an item's first action after a requirement change cannot use the previous inactive cache.
         conditionFlags = RequalifyLifeReservation(conditionFlags, player, active, lifeReservationConditions);
         var qualifiedSlotFlags = new Dictionary<string, bool>(conditionFlags);
-        foreach (var (key, value) in ConditionalRings(equipment, active).Flags) qualifiedSlotFlags[key] = value;
+        foreach (var (key, value) in ConditionalRings(equipment, active, catalog.Mods).Flags) qualifiedSlotFlags[key] = value;
         conditionFlags = qualifiedSlotFlags;
         var curseInputs = SelfCurseConditionInputs(player, itemBonuses, passives, conditionNow, recentEvents);
         bool cursedByVulnerability = Stat.CursedByVulnerability is var cursedKey && curseInputs.GetValueOrDefault(cursedKey) != 0;
