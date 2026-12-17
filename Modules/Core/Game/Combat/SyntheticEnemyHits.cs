@@ -121,6 +121,7 @@ public static partial class Game
             if (suppressed && player.PlayerLife > 0 && RandomRolls.Chance(
                 stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnSuppressPct), 100, player.IncomingHitRandom))
                 player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
+            if (spell && suppressed) OnSuppressedEnemySpellLocked(player, source, stats, now);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
