@@ -326,10 +326,11 @@ public static partial class Game
         int allowed = CriticalProhibitedBy(player, attack: false, own) ? 0 : chance;
         int extraRolls = CriticalExtraRollsFor(onLowLife(), player, own);
         bool bifurcate = Flag(Stat.SpellCriticalStrikesBifurcate);
+        bool stable = Flag(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting);
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical,
-            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.EffectiveChance(allowed, extraRolls, bifurcate, stable));
         yield return (Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical,
-            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate));
+            CriticalStrikePolicy.DoubleCriticalChance(allowed, extraRolls, bifurcate, stable));
     }
 
     // The melee context of an attack's damage modifiers. An attack gem classifies

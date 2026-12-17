@@ -681,7 +681,7 @@ public static partial class Game
         int chance = (int)Math.Clamp(block, 0, maxBlock);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
-                blockLuck > 0, blockLuck < 0);
+                blockLuck > 0, blockLuck < 0, stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0);
         void RecordIncoming(bool tookDamage, bool suppressedSpell, long lifeDamage)
         {
             if (!CompanionDefences.TryGetValue(comp, out var binding)) return;
@@ -825,7 +825,8 @@ public static partial class Game
             && Blinded(player, attacker, now))
             increased += blindedSpell;
         if (!acrobatics && suppression > 0 && spellHit && !attack.CannotBeBlockedDodgedOrSuppressed
-            && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
+            && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0,
+                unlucky: false, stable: effects[Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting] != 0))
         {
             suppressionFactor -= AllySuppressionEffect(effects, suppressedRecently) / 100d;
             if (actorSource) AllySuppressedSpellLocked(player, comp.EntityId, attacker, source, effects, now);

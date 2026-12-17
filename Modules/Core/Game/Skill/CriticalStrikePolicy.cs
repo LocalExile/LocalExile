@@ -27,16 +27,27 @@ public static class CriticalStrikePolicy
                 [ordinary, lowLife, onLow, focus, isFocused, sharp]), -1, 1);
     }
 
+    internal static bool IsUnexciting(IReadOnlyDictionary<uint, int>? stats, IReadOnlyDictionary<uint, int>? own = null) =>
+        (stats?.GetValueOrDefault(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) ?? 0) != 0
+        || (own?.GetValueOrDefault(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) ?? 0) != 0;
+
     /// <summary>Retain the existing normal critical draw (chance &gt; 0, Next(10000)); a lucky/unlucky policy adds
     /// one draw after that original draw. This local ordering preserves the zero-extra-roll path, and is not a
     /// claim about the official server's RNG sequence. Both draws occur even when the first decides the result.</summary>
-    public static bool Roll(int chancePerMyriad, Random random, int extraRolls)
+    public static bool Roll(int chancePerMyriad, Random random, int extraRolls) =>
+        Roll(chancePerMyriad, random, extraRolls, stable: false);
+
+    /// <summary>Critical strike roll with Runegraft of Stability (<paramref name="stable"/>): when active and
+    /// <paramref name="extraRolls"/> is non-zero, draws three rolls and keeps the median (effective chance p²(3 − 2p)).</summary>
+    public static bool Roll(int chancePerMyriad, Random random, int extraRolls, bool stable)
     {
         if (chancePerMyriad <= 0) return false;
-        bool first = random.Next(10_000) < chancePerMyriad;
-        if (extraRolls == 0) return first;
-        bool second = random.Next(10_000) < chancePerMyriad;
-        return extraRolls > 0 ? first || second : first && second;
+        int first = random.Next(10_000);
+        if (extraRolls == 0) return first < chancePerMyriad;
+        if (stable)
+            return GameServer.Core.World.RandomRolls.Median(first, random.Next(10_000), random.Next(10_000)) < chancePerMyriad;
+        int second = random.Next(10_000);
+        return (extraRolls > 0 ? Math.Min(first, second) : Math.Max(first, second)) < chancePerMyriad;
     }
 
     /// <summary>Expected damage per attempted hit before target mitigation. Attack accuracy weights both landing
@@ -45,13 +56,17 @@ public static class CriticalStrikePolicy
     public static double DamageFactor(int chancePerMyriad, int multiplier, int extraRolls = 0, int hitChance = 100)
         => DamageFactor(null, chancePerMyriad, multiplier, extraRolls, hitChance);
 
+    public static double DamageFactor(int chancePerMyriad, int multiplier, int extraRolls, int hitChance, bool stable)
+        => DamageFactor(null, chancePerMyriad, multiplier, extraRolls, hitChance, bifurcate: false, stable: stable);
+
     internal static double DamageFactor(IReadOnlyDictionary<uint, int>? stats, int chancePerMyriad,
-        int multiplier, int extraRolls, int hitChance = 100, bool bifurcate = false)
+        int multiplier, int extraRolls, int hitChance = 100, bool bifurcate = false, bool stable = false)
     {
+        bool unexciting = stable || IsUnexciting(stats);
         double normal = stats is null ? 1 : HitRollModifiers.StrikeDamageFactor(false, stats);
         double critical = stats is null ? 1 : HitRollModifiers.StrikeDamageFactor(true, stats);
         double landed = Math.Clamp(hitChance, 0, 100) / 100.0;
-        double chance = LuckyChance(chancePerMyriad, extraRolls) * landed;
+        double chance = LuckyChance(chancePerMyriad, extraRolls, unexciting) * landed;
         double twice = bifurcate ? chance * chance : 0;
         if (bifurcate) chance = 1 - (1 - chance) * (1 - chance);
         double code = landed * ((1 - chance) * normal + critical *
@@ -61,12 +76,15 @@ public static class CriticalStrikePolicy
     }
 
     /// <summary>The Offence panel's "Effective Chance for Critical Strike" (permyriad): the chance after the luck
-    /// policy (one extra roll, best or worst of two) and, for spells whose critical strikes bifurcate (the Assassin's
-    /// <c>spell_critical_strikes_bifurcate</c>), after the second independent roll: 1 − (1 − c)². Path of Building's
-    /// CalcOffence (16de4b82, BifurcateCrit) uses the same composition.</summary>
-    public static int EffectiveChance(int chancePerMyriad, int extraRolls = 0, bool bifurcate = false)
+    /// policy (one extra roll, best or worst of two; or median of three with Runegraft of Stability) and, for spells
+    /// whose critical strikes bifurcate (the Assassin's <c>spell_critical_strikes_bifurcate</c>), after the second
+    /// independent roll: 1 − (1 − c)². Path of Building's CalcOffence (16de4b82, BifurcateCrit) uses the same composition.</summary>
+    public static int EffectiveChance(int chancePerMyriad, int extraRolls = 0, bool bifurcate = false) =>
+        EffectiveChance(chancePerMyriad, extraRolls, bifurcate, stable: false);
+
+    public static int EffectiveChance(int chancePerMyriad, int extraRolls, bool bifurcate, bool stable)
     {
-        double chance = LuckyChance(chancePerMyriad, extraRolls);
+        double chance = LuckyChance(chancePerMyriad, extraRolls, stable);
         if (bifurcate) chance = 1 - (1 - chance) * (1 - chance);
         int code = (int)Math.Round(chance * 10_000);
         return !Quantities.HasOverrides ? code
@@ -76,9 +94,12 @@ public static class CriticalStrikePolicy
 
     /// <summary>The chance for a bifurcating spell hit to be "twice critical": both independent rolls succeed, c² of the
     /// chance after luck; 0 without bifurcation.</summary>
-    public static int DoubleCriticalChance(int chancePerMyriad, int extraRolls = 0, bool bifurcate = false)
+    public static int DoubleCriticalChance(int chancePerMyriad, int extraRolls = 0, bool bifurcate = false) =>
+        DoubleCriticalChance(chancePerMyriad, extraRolls, bifurcate, stable: false);
+
+    public static int DoubleCriticalChance(int chancePerMyriad, int extraRolls, bool bifurcate, bool stable)
     {
-        double chance = LuckyChance(chancePerMyriad, extraRolls);
+        double chance = LuckyChance(chancePerMyriad, extraRolls, stable);
         int code = !bifurcate ? 0 : (int)Math.Round(chance * chance * 10_000);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("crit_double_critical_chance", code, ChanceBifurcateInputs,
@@ -103,30 +124,33 @@ public static class CriticalStrikePolicy
         int? finalChance = null)
     {
         bool Has(uint key) => stats.GetValueOrDefault(key) != 0 || own.GetValueOrDefault(key) != 0;
+        bool stable = IsUnexciting(stats, own);
         bool finalOnly = Has(Stat.SpellSkillsNeverCritExceptOnFinalRepeat);
         bool forced = repeats > 0 && Has(Stat.SpellSkillsAlwaysCritOnFinalRepeat)
             && !Game.CriticalProhibitedBy(stats, attack: false, own);
         int ordinary = finalOnly ? 0 : chance;
-        int effective = EffectiveChance(ordinary, luck, bifurcate);
-        int twice = DoubleCriticalChance(ordinary, luck, bifurcate);
-        double factor = DamageFactor(stats, ordinary, multiplier, luck, bifurcate: bifurcate);
+        int effective = EffectiveChance(ordinary, luck, bifurcate, stable);
+        int twice = DoubleCriticalChance(ordinary, luck, bifurcate, stable);
+        double factor = DamageFactor(stats, ordinary, multiplier, luck, bifurcate: bifurcate, stable: stable);
         if (repeats <= 0) return (ordinary, effective, twice, factor);
         int lastMultiplier = FinalRepeatMultiplier(multiplier, stats, own);
         int final = forced ? 10_000 : finalChance ?? chance;
         if (!forced && final == ordinary && lastMultiplier == multiplier) return (ordinary, effective, twice, factor);
 
         int Average(int initial, int last) => (int)Math.Round(((double)initial * repeats + last) / (repeats + 1d));
-        double lastFactor = DamageFactor(stats, final, lastMultiplier, luck, bifurcate: !forced && bifurcate);
-        return (Average(ordinary, final), Average(effective, EffectiveChance(final, luck, bifurcate)),
-            Average(twice, forced ? 0 : DoubleCriticalChance(final, luck, bifurcate)),
+        double lastFactor = DamageFactor(stats, final, lastMultiplier, luck, bifurcate: !forced && bifurcate, stable: stable);
+        return (Average(ordinary, final), Average(effective, EffectiveChance(final, luck, bifurcate, stable)),
+            Average(twice, forced ? 0 : DoubleCriticalChance(final, luck, bifurcate, stable)),
             (factor * repeats + lastFactor) / (repeats + 1d));
     }
 
-    static double LuckyChance(int chancePerMyriad, int extraRolls)
+    static double LuckyChance(int chancePerMyriad, int extraRolls, bool stable = false)
     {
         double chance = Math.Clamp(chancePerMyriad, 0, 10_000) / 10_000.0;
+        if (extraRolls == 0) return chance;
+        if (stable) return chance * chance * (3 - 2 * chance);
         if (extraRolls > 0) chance = 1 - (1 - chance) * (1 - chance);
-        else if (extraRolls < 0) chance *= chance;
+        else chance *= chance;
         return chance;
     }
 

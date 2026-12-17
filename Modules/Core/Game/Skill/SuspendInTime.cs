@@ -58,7 +58,8 @@ public static partial class Game
             {
                 ActualCaster = caster,
                 CriticalTrigger = null,
-                CriticalRoll = new(CriticalExtraRollsFor(Player, caster, shot.SkillStats)),
+                CriticalRoll = new(CriticalExtraRollsFor(Player, caster, shot.SkillStats),
+                    CriticalStrikePolicy.IsUnexciting(caster, shot.SkillStats)),
                 FirstHit = null,
                 ForbiddenRite = shot.ForbiddenRite is { } rite ? rite with { Backlash = 0 } : null,
                 Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
