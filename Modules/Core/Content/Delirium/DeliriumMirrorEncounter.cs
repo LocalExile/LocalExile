@@ -1335,10 +1335,10 @@ public sealed class DeliriumMirrorEncounter
                 if (!state.RewardedBossVarieties.Add(boss)) return;
                 state.RewardedBosses.Add(kill.Monster.ObjectId);
             }
-            bool deliriousMap = state.IsDeliriousMap;
+            bool immediateRewards = state.IsDeliriousMap || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0;
             int[]? prevCounts = null;
             int prevSplinters = state.Splinters;
-            if (deliriousMap)
+            if (immediateRewards)
             {
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
@@ -1368,7 +1368,7 @@ public sealed class DeliriumMirrorEncounter
                 for (int i = 0; i < existingRewardTypes; i++)
                     state.RewardCounts[i]++;
             }
-            if (deliriousMap && prevCounts is not null)
+            if (prevCounts is not null)
             {
                 List<int>? dropTypes = null;
                 List<int>? dropCounts = null;
@@ -1506,7 +1506,9 @@ public sealed class DeliriumMirrorEncounter
         foreach (uint id in gone)
             await SendWorldRemoval(player, id, $"0x02bd Delirium monster 0x{id:x} removed (encounter ended)");
 
-        var loot = DeliriumModule.RollMirrorRewards(player, level, rewards, counts, splinters);
+        var loot = player.Instance.AreaStats(() => AreaLeagueStats(player))
+            .GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
+            ? [] : DeliriumModule.RollMirrorRewards(player, level, rewards, counts, splinters);
         await DropLootAt(player, player.Walk.Position(AreaTime(player)), loot);
 
         string reason = byPlayer ? "Delirium encounter ended." : "The Delirium fog has dissipated.";
