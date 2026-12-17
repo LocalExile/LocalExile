@@ -183,8 +183,9 @@ public static partial class Game
             var entrants = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, player.Area)
                 && !peer.Closed && !peer.LeavingArea && !peer.Paused && peer.PendingTransfer is null
                 && peer.Connection.PlayerSent && peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
-            foreach (var trap in placed.Traps.Values.ToArray())
+            foreach (var original in placed.Traps.Values.ToArray())
             {
+                var trap = original;
                 if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(trap.Id).IsReady) continue;
                 bool owner = trap.Friendly is { } mine ? GolemCurrent(player, mine.Owner)
                     : ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
