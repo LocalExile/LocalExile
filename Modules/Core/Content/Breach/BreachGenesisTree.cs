@@ -1592,8 +1592,17 @@ public static partial class BreachGenesisTree
             double wGem = 20 * commonMult;
             double wRareReward = 15 * rarerMult;
             double wFruit = otherFruits ? 12 * ((eqFruitMult + curFruitMult + uniqFruitMult) / 3.0) : 0;
-            double total = wScarab + wCard + wGem + wRareReward + wFruit;
+            // ESTIMATED: high-level gifts have a small special-map chance; use 83 and a rare weight of 2 until measured.
+            double wSpecialMap = ilvl >= 83 ? 2 * rarerMult : 0;
+            double total = wScarab + wCard + wGem + wRareReward + wFruit + wSpecialMap;
             double roll = rng.NextDouble() * total;
+
+            if (roll < wSpecialMap && AtlasKeystoneMechanics.RollSpecialMap(player, ilvl, rng) is { } special)
+            {
+                results.Add(special);
+                continue;
+            }
+            roll = Math.Max(0, roll - wSpecialMap);
 
             if (roll < wFruit && otherFruits)
             {
