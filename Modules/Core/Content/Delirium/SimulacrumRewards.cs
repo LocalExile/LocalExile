@@ -226,6 +226,10 @@ public sealed partial class DeliriumModule
                     ItemLevel = rolls.Level,
                     Identified = reward.Identified && rolls.Catalog.ByHash(reward.TypeHash)?.Class != "Jewel",
                 });
+        // ESTIMATED: estimated gem chance until the Kosis wave drop rate is measured.
+        if (run.KosisSpawnedThisWave && random.NextDouble() < 0.02
+            && rolls.Catalog.Find("Metadata/Items/Gems/SupportGemBloodsoakedBanner") is { Supported: true } banner)
+            result.Add(ItemCatalog.Create(banner) with { ItemLevel = 1 });
         // A cluster jewel is part of each wave's Delirium rewards, with its own native enchantments and rolled affixes.
         if (rolls.PickClusterJewel() is { } cluster)
             result.Add(rolls.Rolls.Roll(ItemCatalog.Create(cluster) with { ItemLevel = rolls.Level }, ItemRarity.Rare, random) with { Identified = false });
