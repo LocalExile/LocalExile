@@ -1390,8 +1390,11 @@ public static partial class Game
                 shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
-            if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
-                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+            if (contact.IsArea && shot.ExplosiveBlast is { } blast)
+            {
+                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical, BurningTarget(Player, target, at)) };
+                immolateResolved = true;
+            }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
                 shot = shot.ScaleDamage(steel.RepeatMultiplier);
@@ -1798,7 +1801,8 @@ public static partial class Game
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
-                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
+                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed,
+                    ailmentOwned: playerAilmentOwned);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
                     || !shot.Spell && (CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)
@@ -1818,6 +1822,8 @@ public static partial class Game
             if (ownHit)
                 ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
                     primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+            else if (shot.FromTotem && critical && !immune && target.Hostile)
+                ChargesOf(Player).Enqueue(new ChargeEvent.TotemCritical());
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");

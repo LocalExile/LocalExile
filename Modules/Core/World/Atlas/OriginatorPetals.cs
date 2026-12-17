@@ -13,7 +13,7 @@ namespace GameServer.Modules.Atlas;
 /// (poewiki, "Memory influenced map"), so the count is saved with the character when it leaves one.
 /// ESTIMATED: the petals of a kill, one for each Power of the monster (1 normal, 2 magic, 10 rare, 20 unique); retail publishes no
 /// number. A summoned monster that gives no items gives none. The Memory Altar lines that consume petals are
-/// <see cref="MemoryAltarPetals"/>. The clusters on the ground are not implemented.
+/// <see cref="MemoryAltarPetals"/>; the ground clusters are <see cref="OriginatorPetalClusters"/>.
 /// </summary>
 internal static class OriginatorPetals
 {

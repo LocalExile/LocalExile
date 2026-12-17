@@ -372,7 +372,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         observed[Charges.ConversionFlag(ChargeType.Endurance)] = stats(Charges.ConversionFlag(ChargeType.Endurance));
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
-        if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
+        if (e is ChargeEvent.Hit { Critical: true } or ChargeEvent.TotemCritical)
+            Degeneration.CritUntil = now + RecentlySeconds;
+        if (e is ChargeEvent.TotemCritical) return;
         if (e is ChargeEvent.Set set)
         {
             foreach (var type in set.Type is { } only ? [only] : Charges.Types)
@@ -517,7 +519,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         // Per-charge duration uses the number this gain actually leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
+        // A named duration times only this gain; the cached limits keep the character's own duration.
+        var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
+        if (timed.DurationMs <= 0)
+        {
+            log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges last 0 s");
+            return;
+        }
+        var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
@@ -528,7 +537,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
-            (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
+            (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {

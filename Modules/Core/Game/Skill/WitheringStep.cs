@@ -111,21 +111,67 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         if (state.Gem is not { } gem) return;
-        playerStats ??= CharacterPlayerStats(player);
+        double at = now;
+        ApplyWitheringStepWitherLocked(player, gem, player.Walk.Position(at), state.WitheredTargets, player.Id, at,
+            playerStats ?? CharacterPlayerStats(player));
+    }
+
+    static void ApplyWitheringStepWitherLocked(Player player, SupportedGem gem, (int X, int Y) centre,
+        HashSet<uint> targets, uint caster, double now, IReadOnlyDictionary<uint, int> playerStats)
+    {
         int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
         int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + playerStats.GetValueOrDefault(stat));
         int stacks = Math.Max(1, Own(Stat.SlitherWitherStacks));
         double witherSeconds = WitherDurationSeconds(
             SkillDurationModifiers.Seconds(Own(Stat.ActiveSkillWitheredBaseDurationMs), playerStats.GetValueOrDefault, Own), Get);
         int radius = SkillRadius(player, WitheringStepBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
-        var centre = player.Walk.Position(now);
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius))
         {
-            if (state.WitheredTargets.Contains(id) || !monster.Hostile || monster.Dead || monster.Life == 0
+            if (targets.Contains(id) || !monster.Hostile || monster.Dead || monster.Life == 0
                 || monster.WorldHidden || monster.Invulnerable || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
-            state.WitheredTargets.Add(id);
-            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, player.Id, random: null, applyResistances: true, reflectTo: player);
+            targets.Add(id);
+            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, caster == player.Id ? caster : null,
+                AreaRng(player), applyResistances: true, reflectTo: caster == player.Id ? player : null);
+        }
+    }
+
+    static void StartWitheringStepTotem(Player player, ProjectileSession session, TotemState.Totem totem, object? lifetime)
+    {
+        var gem = SupportedSkill(player, totem.SkillId);
+        var stats = TotemCasterStats(CharacterPlayerStats(player));
+        int Input(uint key) => stats.GetValueOrDefault(key);
+        double effectBonus = Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct)
+            + Input(Stat.BuffEffectOnSelfPlusPct)
+            + gem.Stats.GetValueOrDefault(Stat.ElusiveEffectPlusPct)
+            + Input(Stat.SlitherElusiveEffectPlusPct) + gem.Stats.GetValueOrDefault(Stat.SlitherElusiveEffectPlusPct);
+        double initial = Math.Max(0, 100d + effectBonus);
+        double minimum = Math.Max(0, Input(Stat.ElusiveMinimumEffectPct));
+        double lossRate = 20 * Math.Max(.01, 1 + Input(Stat.ElusiveLossRatePlusPct) / 100d);
+        double rising = Math.Max(0, Input(Stat.ElusiveTicksUpInsteadForXMs)) / 1000d;
+        double duration = Math.Max(0, 2 * rising + (initial - minimum) / lossRate);
+        long first = Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(totem.NextCast));
+        long until = first + GameServer.Core.Projectiles.ProjectileRuntime.Time(duration);
+        var cooldown = CooldownForSkill(player, totem.SkillId);
+        var targets = new HashSet<uint>();
+        totem.NextCast = until / (double)GameServer.Core.Projectiles.ProjectileRuntime.QuantaPerSecond;
+        if (cooldown is { } plan) totem.Cooldown?.Hold(plan.BaseMilliseconds);
+
+        bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+        int castInterruption = totem.CastInterruption;
+        bool Pending() => castInterruption == totem.CastInterruption && Current();
+        session.ScheduleContact(first, Pending, Step);
+        session.ScheduleContact(until, Current, () =>
+        {
+            if (cooldown is { } ending) totem.Cooldown?.Resume(ProjectileWorldTime(player), ending.BaseMilliseconds);
+        });
+
+        void Step()
+        {
+            if (session.Runtime.Now >= until || AreaTime(player) < totem.StunnedUntil) return;
+            ApplyWitheringStepWitherLocked(player, gem, totem.At, targets, totem.Id, ProjectileWorldTime(player), stats);
+            long next = session.Runtime.Now + GameServer.Core.Projectiles.ProjectileRuntime.TickQuanta;
+            if (next < until) session.ScheduleContact(next, Current, Step);
         }
     }
 

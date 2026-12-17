@@ -75,7 +75,9 @@ public static partial class Game
             if (duration <= 0) return;
             bool trap = shot.FromTrapOrMine && !shot.FromMine;
             bool recentMine = shot.FromMine && Player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(Player));
-                double baseDps = ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct, shot.FromTotem, trap, shot.FromMine, recentMine);
+            double baseDps = ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct, shot.FromTotem, trap, shot.FromMine, recentMine);
+            if (shot.FromTotem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int perTotem and not 0)
+                baseDps *= TotemDamageMorePerAllowance(Player, shot.Effect, own, MergeSkillStats(player, own), perTotem);
             double dps = new SkillDamageContext(SkillHitKind.Attack, shot.ActualCaster ?? player)
                 .OverTime(new(DamageType.Chaos, baseDps * shot.DotProfileMore * (shot.Mirage ? MirageDamageFactor(own) : 1), duration))
                 .DamagePerSecond;

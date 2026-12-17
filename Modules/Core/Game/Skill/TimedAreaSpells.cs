@@ -107,7 +107,7 @@ public static partial class Game
                 }
                 if (FrostBombEffect(effect))
                 {
-                    var pattern = CaptureFrostBomb(gem.Effect, source.Stats, CharacterPlayerStats(Player).GetValueOrDefault);
+                    var pattern = CaptureFrostBomb(gem.Effect, WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat), CharacterPlayerStats(Player).GetValueOrDefault);
                     if (suspendExtraAreas is not null && !sacrifice.Triggered)
                         SuspendFrostBomb(gem, source, aim, suspendExtraAreas, pattern, more, beidatMore);
                     ReleaseFrostBomb(pattern, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
@@ -124,7 +124,7 @@ public static partial class Game
                 }
                 if (HydrosphereEffect(effect))
                 {
-                    ReleaseHydrosphere(Player.Id, gem.Effect, source.Stats, aim, Current,
+                    ReleaseHydrosphere(Player.Id, gem.Id, gem.Effect, source.Stats, aim, Current,
                         (centre, radius, drenched, cold, lightning) => Hit(centre, radius, ProjectileWorldTime(Player),
                             targetFilter: drenched, spellSource: HydroDamageSource(source, cold, lightning)));
                     return;
@@ -141,7 +141,8 @@ public static partial class Game
                     var element = TornadoElement(Player, source);
                     var damage = TornadoDamageSource(source, element);
                     ReleaseTornado(gem.Effect, gem.Level, source, element, origin ?? Player.Walk.Position(now), aim, Current,
-                        (centre, radius) => Hit(centre, radius, ProjectileWorldTime(Player), spellSource: damage));
+                        (centre, radius) => Hit(centre, radius, ProjectileWorldTime(Player), spellSource: damage),
+                        areaStats: WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat));
                     return;
                 }
                 if (effect == "BallLightningAltY")
@@ -159,6 +160,7 @@ public static partial class Game
                     {
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                             sequence: sequence, sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
+                            repeat: effect == "OrbOfStormsAltX" ? repeat : 0,
                             contactTargets: targets, radiusOverride: reach, onHit: struck, hitAndAilmentMore: more * beidatMore,
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
@@ -169,7 +171,7 @@ public static partial class Game
                 if (BladefallEffect(effect))
                 {
                     var from = origin ?? Player.Walk.Position(now);
-                    var pattern = CaptureBladefall(gem.Effect, source.Stats);
+                    var pattern = CaptureBladefall(gem.Effect, WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat));
                     if (suspendExtraAreas is not null && !sacrifice.Triggered)
                         SuspendBladefall(gem, source, from, aim, suspendExtraAreas, pattern, more, beidatMore);
                     ReleaseBladefall(gem.Id, pattern, from, aim, Current, volley =>

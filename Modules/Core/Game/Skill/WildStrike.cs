@@ -20,9 +20,11 @@ public static partial class Game
         int repeat, bool cryExerted, RuthlessUse ruthless, int ancestralTargets, int? rallyingDamage, Func<DamageType?> selectElement, TraumaUse? traumaUse = null)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-        uint primary = LightningStrikeTarget(player, from, aim, targetId, now);
-        player.Area.Monsters.TryGetValue(primary, out var monster);
         var source = SupportedSkill(player, skillId);
+        var weapon = HandWeapon(player, AttackHandFor(player, skillId, sequence));
+        int reach = MeleeSkillReach(player, weapon, gem.Effect, source.Stats);
+        uint primary = LightningStrikeTarget(player, from, aim, targetId, now, contactReach: reach);
+        player.Area.Monsters.TryGetValue(primary, out var monster);
         var playerStats = CharacterPlayerStats(player);
         var element = selectElement();
         if (element is null) return null;
@@ -32,7 +34,7 @@ public static partial class Game
         double more = MeleeRepeatDamageMore(player, skillId, repeat);
         var contact = AreaSkillHitForUse(ruthless, player, skillId, gem, from, at,
             immediate: true, sequence: sequence, criticalRoll: critical, targetId: primary,
-            radiusOverride: WeaponFor(player).Range + (monster?.StopRange ?? 0), damageMore: more,
+            radiusOverride: reach + (monster?.StopRange ?? 0), damageMore: more,
             onHit: NoteContact, scheduledSession: session, cryExerted: cryExerted, repeat: repeat,
             targetFilter: (id, _) => id == primary, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
             traumaUse: traumaUse);
@@ -82,7 +84,7 @@ public static partial class Game
         {
             int chainRangeIncrease = ActorScale.Add(Stat.ChainingRangePlusPct,
                 playerStats.GetValueOrDefault(Stat.ChainingRangePlusPct), source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct));
-            ReleaseWildStrikeArc(session, followup, primary, source.Stats.GetValueOrDefault(Stat.AdditionalBeamOnlyChains),
+            ReleaseWildStrikeArc(session, followup, primary, 0,
                 45 * Math.Max(0, 1 + chainRangeIncrease / 100d));
         }
     }
@@ -123,7 +125,7 @@ public static partial class Game
         var seen = new HashSet<ProjectileActorKey> { primary };
         var centre = use.Origin;
         long now = session.Runtime.Now;
-        int chains = (int)Math.Clamp((long)use.Profile.Chain + beamChains, 0, 256);
+        int chains = Math.Clamp(use.Profile.Chain + beamChains, 0, 256);
         for (int i = 0; i <= chains; i++)
         {
             var target = session.ActorsNear(centre, chainRange, now)

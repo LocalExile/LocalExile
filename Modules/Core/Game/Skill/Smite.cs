@@ -19,7 +19,7 @@ public static partial class Game
         ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, int recovery,
         CooldownUseTicket? ticket, SkillCriticalRoll critical, ushort sequence, double? swingAt, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
-        TraumaUse? traumaUse = null)
+        TraumaUse? traumaUse = null, double useDamageMore = 1)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -45,7 +45,7 @@ public static partial class Game
                 var hit = index > 0 && repeatTargets is not null
                     ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(target, aim);
                 ReleaseSmite(player, session, id, gem, from, hit.At, hit.Target,
-                    critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
+                    critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse, useDamageMore);
             });
         }
         return Task.CompletedTask;
@@ -55,10 +55,12 @@ public static partial class Game
         ProjectileSession session, ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, SkillCriticalRoll critical, ushort sequence,
         int repeat, RuthlessUse ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
-        TraumaUse? traumaUse = null)
+        TraumaUse? traumaUse = null, double useDamageMore = 1, RetainedAreaAttack? proxy = null)
     {
-        var skill = SupportedSkill(player, id);
+        var skill = proxy?.Gem ?? SupportedSkill(player, id);
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
+        var weapon = HandWeapon(player, AttackHandFor(player, id, sequence));
+        int strikeReach = MeleeSkillReach(player, weapon, gem.Effect, skill.Stats);
         double now = ProjectileWorldTime(player);
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
         var stats = CharacterPlayerStats(player);
@@ -84,20 +86,23 @@ public static partial class Game
         {
             var task = AreaSkillHitForUse(ruthless, player, id, gem, origin ?? from, at,
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
-                radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
+                radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect)
+                    : strikeReach + Math.Max(4, player.Area.Monsters.GetValueOrDefault(single.Value)?.StopRange ?? 0),
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
-                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
+                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse,
+                retainedAttack: proxy, hitAndAilmentMore: useDamageMore);
             if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Smite contact must not yield.");
             task.GetAwaiter().GetResult();
         }
-        uint primary = LightningStrikeTarget(player, from, aim, target, now);
+        uint primary = LightningStrikeTarget(player, from, aim, target, now, contactReach: strikeReach);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
+        bool primaryHit = hit;
         var (spirits, echo, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
             exertedTargets: ancestralTargets, recordLocation: repeat == 0);
         if (echo is { } previous)
         {
-            uint oldTarget = LightningStrikeTarget(player, previous.Player, previous.Centre, 0, now);
+            uint oldTarget = LightningStrikeTarget(player, previous.Player, previous.Centre, 0, now, contactReach: strikeReach);
             if (oldTarget != 0 && oldTarget != primary && player.Area.Monsters.TryGetValue(oldTarget, out var oldEnemy))
             {
                 var at = oldEnemy.Walk.Position(now);
@@ -105,6 +110,7 @@ public static partial class Game
                 if (!centres.Contains(at)) centres.Add(at);
             }
         }
+        var beforeSpirits = !primaryHit && ancestralTargets > 0 ? once?.ToHashSet() : null;
         if (spirits.Count > 0)
         {
             foreach (uint extra in spirits)
@@ -115,6 +121,8 @@ public static partial class Game
                     if (!centres.Contains(at)) centres.Add(at);
                 }
         }
+        if (!primaryHit && ancestralTargets > 0 && once is not null)
+            once.ExceptWith(spirits.Where(id => !beforeSpirits!.Contains(id)));
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         var (strike, spear) = SmiteArt(SkillArtVariation(player, gem.Gem));
         foreach (var at in centres)
@@ -123,7 +131,7 @@ public static partial class Game
             if (spear is not null) session.Enqueue(() => PresentMeleeImpact(player, spear, from, at));
             Hit(at);
         }
-        if (!hit) return;
+        if (!hit || proxy is not null) return;
         double seconds = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration), stats, skill.Stats, vaal);
         if (seconds <= 0) return;
         // Normal and Vaal Smite grant one family of buff: keep the stronger live version.

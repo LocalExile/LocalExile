@@ -339,7 +339,7 @@ public static partial class Game
         double radius = MinionFireRadius(guardian, effects[Stat.DesecrateOnBlockBaseRadius]);
         double basis = effects[Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute] / 60d;
         var (dps, _, _) = MinionHazardDamage(player, guardian, now, basis, area: true);
-        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.Prohibited(DamageType.Chaos, stat => effects[stat])) return;
+        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.ProhibitedOverTime(DamageType.Chaos, stat => effects[stat])) return;
         var at = guardian.Monster.Walk.Position(now);
         const int effect = (int)Stat.DesecrateOnBlockPctChanceToCreate;
         if (guardian.Hazards.FirstOrDefault(h => h.Effect == effect && h.At == at && h.Radius == radius) is { } existing)
@@ -700,13 +700,15 @@ public static partial class Game
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);
             int lightning = source.Ailments.ShockPhysicalConversion(now);
-            if (fire > 0 || lightning > 0)
+            int cold = source.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+            if (fire > 0 || cold > 0 || lightning > 0)
             {
                 var conversions = new Dictionary<uint, int>();
-                AddAilmentConversions(conversions, fire, lightning);
+                AddAilmentConversions(conversions, fire, cold, lightning);
                 rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }
+        if (!reflectedPhysical) rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = !GolemChaosBypassesEnergyShield(g);
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
@@ -968,6 +970,7 @@ public static partial class Game
         if (!blocked)
         {
             EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+            if (actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
             if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
                 ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
             if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))
@@ -1060,7 +1063,8 @@ public static partial class Game
         if (attacker != 0 && Own(Stat.ChillEnemyWhenHitDurationMs) is > 0 and var milliseconds
             && GolemBlockAttackerCurrent(player, attacker, source))
             InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
-                milliseconds / 1000d, now, Own, name => source.Effects[name], stated: 10));
+                milliseconds / 1000d, now, Own, name => source.Effects[name], stated: 10), countAsInflicted: true,
+                ownAilment: false);
         int groundLevel = golem.Definition.Kind == "AnimatedGuardian"
             && golem.Equipment.TryGetValue(PlayerInventories.Helmet, out var helmet)
             ? ItemModStats.LocalValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayCastLevelXShockGroundWhenHit)
@@ -1089,7 +1093,7 @@ public static partial class Game
         }
         if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, random))
             InflictedLocked(player, source, source.Ailments.Freeze(1, now, Own, name => source.Effects[name],
-                AilmentArea(Own, _ => 0, spell: false)));
+                AilmentArea(Own, _ => 0, spell: false)), countAsInflicted: true, ownAilment: false);
     }
 
     static void RecoupMinionHit(GolemState.Golem fighter, DamagePacket taken, double now, bool suppressed, bool critical, bool enemyHit)

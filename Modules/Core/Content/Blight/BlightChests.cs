@@ -33,7 +33,6 @@ public static class BlightChests
 
     const int MaxReopensPerChest = 5;
     const string CordBeltId = "Metadata/Items/Belts/BeltFaridun";
-    const string OilExtractorId = "Metadata/Items/Currency/CurrencyExtractOil";
 
     static readonly string[] BlightUniqueNames =
     [
@@ -60,7 +59,6 @@ public static class BlightChests
         ("Essences", 6),
         ("Fragments", 5),
         ("Scarabs", 5),
-        ("Fossils", 5),
         ("Harbinger", 4),
         ("Breach", 4),
     ];
@@ -572,11 +570,6 @@ public static class BlightChests
                 for (int i = 0; i < oilRolls; i++)
                     if (RollOil(catalog, level, rng, tierUpChance, uberBlighted, blighted, corrupted) is { } oil) items.Add(oil);
 
-                // Oil Extractor chance (map_blight_oil_chests_drop_oil_extractor_chance_% + small natural chance in maps).
-                int extractorChance = (level >= 68 ? (int)LootConstants.Get("blight.chest.oil_extractor_chance_pct", 4) : 0) + areaStats.GetValueOrDefault(Stat.MapBlightOilChestsDropOilExtractorChancePct);
-                if (extractorChance > 0 && rng.Next(100) < extractorChance && catalog.Find(OilExtractorId) is { Supported: true } extBt)
-                    items.Add(ItemCatalog.Create(extBt) with { ItemLevel = (byte)Math.Clamp(level, 1, 100), StackSize = 1 });
-
                 // Chance for a Blighted Map (or Blight-ravaged Map if Blooming + T14+, or inside Blighted/Ravaged maps!).
                 int blightedMapChance = (int)LootConstants.Get("blight.chest.blighted_map_chance_pct", 20) + areaStats.GetValueOrDefault(Stat.MapBlightChestBlightedMapChancePlusPct) / 5
                     + areaStats.GetValueOrDefault(Stat.MapBlightEncounterBlightedMapRewardChancePlusPct) / 5;
@@ -685,7 +678,6 @@ public static class BlightChests
             }
             case "Essences":
             case "Essences2":
-            case "Fossils":
             case "Gems":
             case "Breach":
             case "Harbinger":
@@ -767,7 +759,6 @@ public static class BlightChests
         "Essences" or "Essences2" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
             && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
             && !NonDropEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
-        "Fossils" => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),

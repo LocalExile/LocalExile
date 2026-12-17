@@ -29,7 +29,7 @@ static partial class Game
     /// Life and Energy Shield as its debuff deals damage.</summary>
     internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
         SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
-        bool fromTotem = false)
+        TotemState.Totem? castingTotem = null)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
@@ -43,11 +43,11 @@ static partial class Game
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
+        if (!(perSecond > 0) || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return null;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
-        double leechMore = actualCaster is null && placedMine is null && !fromTotem ? EnergyLeechDotMore(player, Own) : 1;
+        double leechMore = actualCaster is null && placedMine is null && castingTotem is null ? EnergyLeechDotMore(player, Own) : 1;
         double more = EssenceDrainSupportMore.Aggregate(leechMore,
             (m, name) => m * DamageFactor(Own(name)));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
@@ -58,7 +58,7 @@ static partial class Game
                 + (double)Get(Stat.TrapOrMineDamagePlusPct);
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
         }
-        if (fromTotem)
+        if (castingTotem is not null)
         {
             increased += Get(Stat.TotemDamagePlusPct);
             more *= TotemDamageMorePerAllowance(player, effect, own, CharacterPlayerStats(player),
@@ -74,9 +74,10 @@ static partial class Game
         return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
-            FromProxy = fromTotem || placedMine.HasValue,
+            FromProxy = castingTotem is not null || placedMine.HasValue,
             CanSpread = id != "EssenceDrainAltY",
-            LossPermyriad = id == "EssenceDrainAltX" ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
+            CastingTotem = castingTotem,
+            LossPermyriad = id == "EssenceDrainAltX" && placedMine is null ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
         };
     }
 
@@ -92,6 +93,7 @@ static partial class Game
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
     public static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
     {
+        m.EssenceDrain.SetExpiryRate(now, m.RecipientDebuffRate);
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");
@@ -245,6 +247,23 @@ static partial class Game
 
     sealed class EssenceDrainLoss { public double Fraction; }
     static readonly RuleTable<Player, EssenceDrainLoss> EssenceDrainLosses = new();
+    static readonly RuleTable<TotemState.Totem, EssenceDrainLoss> TotemEssenceDrainLosses = new();
+
+    static void ApplyTotemEssenceDrainLossLocked(Player owner, TotemState.Totem totem, double amount)
+    {
+        double now = AreaTime(owner);
+        if (!totem.Alive(now) || !owner.Totems.Living(now).Contains(totem)) return;
+        var loss = TotemEssenceDrainLosses.GetOrCreateValue(totem);
+        double total = loss.Fraction + amount;
+        double spent = Math.Floor(total);
+        loss.Fraction = total - spent;
+        if (TotemVitality.TryGetValue(totem, out var vitality))
+            vitality.Shield.Spend((uint)Math.Min(vitality.Shield.Current, spent));
+        totem.Life -= (uint)Math.Min(totem.Life, spent);
+        if (totem.Life != 0) return;
+        totem.DiedAt = now;
+        TotemsDiedLocked(owner, now, CharacterPlayerStats(owner));
+    }
 
     static (int? DeathEpoch, bool EsSpent) CreditEssenceDrainLossLocked(Player runner, Player? caster, double amount)
     {
@@ -328,12 +347,9 @@ static partial class Game
                 var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
                     (cast, dealt, _) =>
                     {
-                        double actual = Math.Min(dealt, Math.Max(0, before - sum));
                         sum += dealt;
                         if (dealt > 0) lastDamaging = cast;
                         if (winner is null && sum >= before) winner = cast;
-                        if (cast.LossPermyriad > 0 && actual > 0 && !m.Invulnerable)
-                            (losses ??= []).Add((cast, actual));
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
@@ -346,13 +362,11 @@ static partial class Game
                                 regeneration += earned;
                             }
                         }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
-                    ? RavenousDealtFactor(caster, m) : 1);
+                    ? RavenousDealtFactor(caster, m) : 1,
+                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)));
                 ShowEssenceDrain(player, id, m);
-                if (damage <= 0)
-                {
-                    ApplyLosses(1);
-                    continue;
-                }
+                ApplyLosses();
+                if (damage <= 0) continue;
                 if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
@@ -363,7 +377,6 @@ static partial class Game
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
-                ApplyLosses(Math.Clamp((before - m.Life) / Math.Min(damage, before), 0, 1));
                 if (recoveries is not null && m.Life < before)
                 {
                     double applied = sum > 0 ? Math.Clamp((before - m.Life) / sum, 0, 1) : 1;
@@ -387,12 +400,19 @@ static partial class Game
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
 
-                void ApplyLosses(double applied)
+                void ApplyLosses()
                 {
-                    if (losses is null || applied <= 0) return;
-                    foreach (var (cast, actual) in losses)
+                    if (losses is null) return;
+                    foreach (var (cast, basis) in losses)
                     {
-                        var (deathEpoch, esSpent) = CreditEssenceDrainLossLocked(player, cast.Caster, actual * applied * cast.LossPermyriad / 10_000d);
+                        double loss = basis * cast.LossPermyriad / 10_000d;
+                        if (cast.CastingTotem is { } totem)
+                        {
+                            if (DotOwner(player, cast.Caster) is { } totemOwner)
+                                ApplyTotemEssenceDrainLossLocked(totemOwner, totem, loss);
+                            continue;
+                        }
+                        var (deathEpoch, esSpent) = CreditEssenceDrainLossLocked(player, cast.Caster, loss);
                         if (deathEpoch is int lethal) runnerDeathEpoch = lethal;
                         runnerEsSpent |= esSpent;
                     }

@@ -1,5 +1,6 @@
 using DamageType = GameServer.Core.World.DamageType;
 using GameServer.Core.Protocol.Instance;
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 
 public static partial class Game
@@ -100,6 +101,7 @@ public static partial class Game
                 else result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
             translated = result;
         }
+        translated = translated.ToFrozenDictionary();
         GrantsForMonsters.AddOrUpdate(stats, new(rows, translated));
         return translated;
     }

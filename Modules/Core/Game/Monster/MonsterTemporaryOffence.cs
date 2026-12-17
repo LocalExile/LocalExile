@@ -19,6 +19,22 @@ public static partial class Game
             ? DamagePacket.Of(type, hit[type]) : hit;
     }
 
+    // The stats TemporaryMonsterDamage reads from a source, so a self-buff that carries only speed or
+    // on-hit stats does not force a per-hit conversion pass.
+    static readonly uint[] TemporaryDamageStats =
+    [
+        Stat.DamagePlusPct, Stat.PhysicalDamagePlusPct, Stat.FireDamagePlusPct, Stat.ColdDamagePlusPct,
+        Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct,
+        Stat.AttackMinimumAddedFireDamage, Stat.AttackMaximumAddedFireDamage,
+        Stat.AttackMinimumAddedLightningDamage, Stat.AttackMaximumAddedLightningDamage,
+        Stat.SpellMinimumAddedFireDamage, Stat.SpellMaximumAddedFireDamage,
+        Stat.PhysicalDamagePctToAddAsFire, Stat.PhysicalDamagePctToAddAsCold,
+        Stat.PhysicalDamagePctToAddAsLightning, Stat.PhysicalDamagePctToAddAsChaos,
+        Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.ElementalDamagePctToAddAsChaos,
+        Stat.BaseConvertPctPhysicalDamageToRandomElement, Stat.PhysicalDamagePctToAddAsRandomElement,
+        Stat.SpellDamageAuraSpellDamagePlusPctFinal, Stat.WrathAuraSpellLightningDamagePlusPctFinal,
+    ];
+
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false) =>
@@ -26,9 +42,13 @@ public static partial class Game
 
     static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell)
     {
-        int buffExtraFire = monster.BuffStats?.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) ?? 0;
+        var buffs = monster.BuffStats;
+        bool buffDamage = false;
+        if (buffs is { Count: > 0 })
+            for (int i = 0; i < TemporaryDamageStats.Length && !buffDamage; i++)
+                buffDamage = buffs.GetValueOrDefault(TemporaryDamageStats[i]) != 0;
         int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
-        if (randomGain <= 0 && monster.EncounterStats is null && buffExtraFire == 0)
+        if (randomGain <= 0 && monster.EncounterStats is null && !buffDamage)
         {
             if (monster.TemporaryStats.Count == 0) return hit;
             if (monster.TemporaryStats.Count == 1)
@@ -44,11 +64,7 @@ public static partial class Game
         }
         if (monster.EncounterStats is { } encounter) Add(encounter);
         foreach (var source in monster.TemporaryStats.Values) Add(source);
-        if (buffExtraFire != 0)
-        {
-            uint stat = Stat.PhysicalDamagePctToAddAsFire;
-            extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + buffExtraFire);
-        }
+        if (buffs is not null) Add(buffs);
         return TemporaryMonsterDamage(hit, extra, random, attack, spell);
     }
 

@@ -179,7 +179,6 @@ public sealed partial class MercenaryModule : IModule
                 if (p.Area.Driven && !p.Area.Owned) p.Area.Defer(Clear);
                 else Clear(p.Area);
             }
-            PendingWarrants.Clear();
             Plans.Clear();
             runs.Clear();
             toldEncounter.Clear();

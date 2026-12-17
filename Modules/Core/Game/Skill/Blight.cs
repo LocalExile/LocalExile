@@ -156,7 +156,6 @@ public static partial class Game
 
         double dps = BlightDamage(Own, caster, seconds, pact
             * FocusedChannelMore(elapsed, Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct)));
-        var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
 
@@ -165,6 +164,10 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
+            int surgeMore = Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+            if (surgeMore != 0 && ArcaneSurgeActive(player, now))
+                dps *= Math.Max(0, 1 + surgeMore / 100d);
+            var cast = new BlightCast(player, dps, maximum, effectId == "BlightAltX", ShieldedEnemyChaosMore(Get));
             var origin = player.Walk.Position(now);
             var direction = channel.DirectionFrom(origin);
             foreach (var (id, monster) in player.Area.MonstersNear(origin, radius))
@@ -192,14 +195,14 @@ public static partial class Game
     static double BlightDamage(Func<uint, int> own, IReadOnlyDictionary<uint, int> caster, double seconds, double more)
     {
         int Get(uint key) => own(key) + caster.GetValueOrDefault(key);
-        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + own(stat) / 100d);
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
             : own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
@@ -222,7 +225,8 @@ public static partial class Game
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = ChaosAreaDotSupportMore.Aggregate(1d, (factor, key) => factor * Math.Max(0, 1 + Get(key) / 100d));
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
+            || DamageStats.ProhibitedOverTime(DamageType.Chaos, Own) ? 0
             : unitDps * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
@@ -280,7 +284,9 @@ public static partial class Game
                 recipient = BlightOn(area, targetId, target, now);
                 recipient.Accrue(target, now);
             }
-            recipient.Add(layer, target);
+            double until = RecipientEffectTime.RetimedDeadline(layer.Until, now,
+                source.RecipientDebuffRate, target.RecipientDebuffRate);
+            recipient.Add(layer with { Until = until }, target);
         }
         if (recipient is not null) PresentBlight(area, targetId, recipient);
     }

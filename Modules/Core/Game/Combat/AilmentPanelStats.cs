@@ -41,7 +41,7 @@ public static class AilmentPanelStats
         public bool Dead { get; init; }
         internal bool TargetBleeding { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
-        internal bool CapturePoisonAgainstVines { get; init; }
+        public bool CapturePoisonAgainstVines { get; init; }
         internal bool PoisonTargetConditionsKnown { get; init; }
         internal bool TriggeredSpell { get; init; }
         public HitIncreases TargetIncreases { get; init; }
@@ -248,7 +248,15 @@ public static class AilmentPanelStats
     {
         // The ailment deals its own type: a prohibition of that type stops it whatever its base (PoB CalcOffence gates
         // bleed on canDeal.Physical, poison on canDeal.Chaos and ignite on canDeal.Fire).
-        if (get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(ailmentType, get, context.Attack))
+        if (get(Stat.NeverAnyAilment) != 0 || get(Stat.NeverDamagingAilments) != 0
+            || DamageStats.ProhibitedOverTime(ailmentType, get, context.Attack)
+            || ailment switch
+            {
+                "bleeding" => get(Stat.DealNoBleedDamageOverTime) != 0,
+                "ignite" => get(Stat.DealNoIgniteDamageOverTime) != 0,
+                "poison" => get(Stat.DealNoPoisonDamageOverTime) != 0,
+                _ => false,
+            })
             return (0, 0);
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
         double common = DamageStats.GlobalDamageIncrease(get) + get(Stat.DamageOverTimePlusPct) + get(Stat.BaseAilmentDamagePlusPct)
@@ -366,6 +374,7 @@ public static class AilmentPanelStats
                 ? Math.Max(0, 1 + equipmentMore / 100.0) : 1)
             * DamageStats.QuillRainMore(get)
             * DamageStats.WeaponTreeDamageMore(get)
+            * DamageStats.ReflectedChillDamageFactor(get)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);

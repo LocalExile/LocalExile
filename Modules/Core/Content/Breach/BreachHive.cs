@@ -175,7 +175,7 @@ public sealed class BreachHive
         public HashSet<uint> EnragedMonsterIds { get; set; } = [];
         internal bool EnrageActive => EnragedWave || EnrageStartingWave <= Wave;
         public double ShieldUntil { get; set; }
-        public double AuraUntil { get; set; }
+        public Dictionary<uint, double> AuraUntilByPlayer { get; set; } = [];
         public double DecoyUntil { get; set; }
         public int DecoyX { get; set; }
         public int DecoyY { get; set; }
@@ -866,12 +866,15 @@ public sealed class BreachHive
                 }
 
                 // Enhanced Flame Aura periodic burn around players
-                if (hive.AuraUntil > now && now >= hive.NextAuraTickAt)
+                if (hive.AuraUntilByPlayer.Count > 0 && now >= hive.NextAuraTickAt)
                 {
                     hive.NextAuraTickAt = now + 1.0;
+                    foreach (uint id in hive.AuraUntilByPlayer.Keys.Where(id => hive.AuraUntilByPlayer[id] <= now).ToArray())
+                        hive.AuraUntilByPlayer.Remove(id);
                     var burn = FlameBurnHit(AreaLevel(runner), atlas);
                     foreach (var m in members)
                     {
+                        if (m.PlayerLife == 0 || !hive.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
                         var at = m.Walk.Position(now);
                         await DamageHiveMonstersNear(runner, hive, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Hive walls near its bearer down too.
@@ -1410,8 +1413,9 @@ public sealed class BreachHive
                 await PlayerOf(player).Tell("Ailith raises a protective shield!");
                 break;
             case 6: // ChayulaEnhancedFlameAuraDaemon: Gain an Enhanced Flame
-                hive.AuraUntil = now + 12.0;
-                hive.NextAuraTickAt = now + 0.5;
+                if (hive.AuraUntilByPlayer.Count == 0)
+                    hive.NextAuraTickAt = now + 0.5;
+                hive.AuraUntilByPlayer[player.Id] = now + 12.0;
                 await PlayerOf(player).Tell("Enhanced Flame surges around you!");
                 break;
             case 7: // ChayulaMinefieldDaemon: Summons Grasping Hands (its daemon's skill is GSChayulaSkillFreezePulse)

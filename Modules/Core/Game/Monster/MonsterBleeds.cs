@@ -58,7 +58,9 @@ public static partial class Game
             ? new(0, 0, 0, 0, 0, 0, Stacks: stacks, Aggravate: aggravate, CriticalAggravate: criticalAggravate,
                 NeverFromCrit: neverFromCrit) { AggravateOlderThanMs = aggravateOlderMs }
             : MonsterIgnites.Settings.None;
-        if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverDamagingAilments) != 0) return AggravateOnlyOrNone();
+        if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverAnyAilment) != 0 || get(Stat.NeverDamagingAilments) != 0
+            || get(Stat.DealNoBleedDamageOverTime) != 0
+            || DamageStats.ProhibitedOverTime(DamageType.Physical, get, attack: true)) return AggravateOnlyOrNone();
         double fasterInc = (double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster);
         double faster = Math.Max(0, 1 + fasterInc / 100.0);
         if (Quantities.HasOverrides)
@@ -127,7 +129,7 @@ public static partial class Game
             : SupportedAilmentRowsFrom(capturedInputs, "main_hand", additionalIncreased);
         bool bow = capturedInputs?.WieldingBow ?? (weapon ?? WeaponFor(player)).Bow;
         return WithOverheat(player, skillId, BleedSettings(rows, "main_hand", get,
-            weapon is null ? MainHandLocalSources(player) : weapon.LocalSources, melee, bow, player: player));
+            weapon is null ? MainHandLocalSources(player) : weapon.LocalSources, melee, bow, player: player), capturedInputs);
     }
 
     /// <summary>The default melee attack's bleed, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>

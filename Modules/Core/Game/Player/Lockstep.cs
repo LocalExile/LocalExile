@@ -96,7 +96,7 @@ public static partial class Game
                 if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
 
                 var m = player.Area.Monsters.GetValueOrDefault(target);
-                if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill))
+                if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target))
                 {
                     if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is { } cell)
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));

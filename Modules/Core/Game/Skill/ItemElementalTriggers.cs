@@ -7,40 +7,43 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage) =>
-        ApplyItemHitLocked(player, id, target, now, stats, gem, attack, chance, multiplier, criticalRoll, rolls,
-            packet, mods, penetration, random, out damage, out _, out _);
-
-    static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
-        IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
-        SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted, LeechSources? leech = null)
+        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted,
+        out int appliedMultiplier, out HitTakenRules takenRules, LeechSources? leech = null, bool canCull = false,
+        int blockedPct = 0, int? confirmChance = null, ImpaleRules? impale = null, ImpaleRules? criticalImpale = null)
     {
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
-                gem.Stats, attack, criticalRoll, stats);
+                gem.Stats, attack, criticalRoll, stats)
+            && (confirmChance is null || EvasionEntropy.ConfirmsCritical(confirmChance.Value, player.AttackAccuracyRandom));
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
         rolled = GameEvents.WithOutgoingDamage(player, stats, target, rolled);
-        (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
+        (damage, _, resisted, takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random,
             cannotSuppress: TargetStateModifiers.CannotSuppressSpell(target, now, player.Id, stats, gem.Stats));
-        if (critical)
-            damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
-                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
+        appliedMultiplier = critical ? BifurcatedCriticalMultiplier(
+            CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice) : 100;
+        if (critical) damage = DamageModel.CriticalDamage(damage, appliedMultiplier);
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
-        Action? acceptedLeech = null;
-        if (leech is { } sources && damage > 0)
+        var cull = canCull ? Cull.Of(stats, gem.Stats, critical, spell: !attack)
+            : new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+            { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
+        if (blockedPct > 0)
         {
-            int amount = damage;
-            bool crit = critical;
-            var components = MonsterTakenComponents(target, resisted, spell: !attack, now, takenRules);
-            acceptedLeech = () => LeechOnHitTargetLocked(player, target, components, amount, sources, id, crit);
+            ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, chaos, now,
+                cannotKill: cull.CannotKill, skillStats: gem.Stats);
+            return null;
         }
+        if ((critical ? criticalImpale : impale) is { } rules)
+            damage = WithImpaleHitLocked(player, target, damage, rolled, critical, appliedMultiplier, rules).Damage;
+        var amount = damage;
+        var components = resisted;
+        var taken = takenRules;
+        var crit = critical;
+        void LeechFromHit() => LeechOnHitTargetLocked(player, target,
+            MonsterTakenComponents(target, components, !attack, now, taken), amount, leech!, id, crit);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
-            cull: new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
-            { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
-            critical: critical, breakdown: resisted, onAccepted: acceptedLeech);
+            cull: cull, critical: critical, breakdown: resisted, onAccepted: leech is null || damage <= 0 ? null : LeechFromHit);
         if (hit is { Life: > 0 })
             CoverInAshOnHitLocked(target, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
                 + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, stats, now)), now, random);
@@ -437,7 +440,7 @@ public static partial class Game
         if (spellDamage && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             basePacket = basePacket.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
-        if (effectId == FireBurstOnHitEffect)
+        if (spellDamage)
             basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
         // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
@@ -478,18 +481,25 @@ public static partial class Game
                     poison = PoisonSettingsFrom(profile, "spell", Get, applyTriggeredSpellPoison: true, player: player);
                     if (Get(Stat.GlobalPoisonOnHit) != 0) poison = poison with { TriggeredSpellPoisonsOnHit = true };
                 }
-                var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
 
+                var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
                     if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
+                    int blockedPct = 0;
+                    if (spellDamage && MonsterBlocks(monster, rng, spell: true, now, gem.Stats, attacker: playerStats, playerId: player.Id))
+                    {
+                        QueueMonsterTempestShieldLocked(player, monster, now);
+                        blockedPct = MonsterBlockedDamagePct(monster);
+                        if (blockedPct == 0) continue;
+                    }
                     if (!spellDamage)
                     {
                         var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
-                    rolled = GameEvents.WithOutgoingDamage(player, playerStats, monster, rolled);
+                        rolled = GameEvents.WithOutgoingDamage(player, playerStats, monster, rolled);
                         var (amount, _, resistedHit, rules) = ResolveMonsterHit(monster, rolled, false, false, now, mods,
                             PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
                             trapOrMine: false, spell: false);
@@ -514,8 +524,13 @@ public static partial class Game
                     }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                        out bool critical, out var resisted, leech) is not { } accepted)
+                        out bool critical, out var resisted, out int multiplier, out var takenRules, leech,
+                        canCull: true, blockedPct: blockedPct) is not { } accepted)
                         continue;
+                    if (damage > 0 && !accepted.StageStarts)
+                        AilmentsOnHitLocked(player, id, monster, resisted, spell: true, critical, multiplier, playerStats,
+                            gem.Stats, now, rng, sourceEffect: gem.Effect, sourceSkill: skillId, hitOrigin: centre,
+                            blind: BlindHitInput.Capture(playerStats, gem.Stats));
                     if (accepted.StageStarts)
                     {
                         CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
@@ -537,6 +552,8 @@ public static partial class Game
                                 chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                     }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+                    ApplyMonsterReflectToPlayerLocked(player, id, monster, resisted, damage, critical, now,
+                        playerStats, gem.Stats, takenRules, spell: true);
                 }
             }
         }
@@ -591,6 +608,11 @@ public static partial class Game
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
+                var ailmentRows = AilmentPanelStats.Compute(
+                    new("main_hand", Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
+                var poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, weapon.LocalSources,
+                    projectileAttack: true, player: player);
+                var leech = HitLeechSources(playerStats, attack: true, gem.Stats, weapon.LocalSources);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
@@ -628,8 +650,11 @@ public static partial class Game
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
+                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
+                            out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
                             continue;
+                        if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
+                            PoisonOnHitLocked(player, bestMonster, resisted, false, critical, playerStats, gem.Stats, poison, now, rng);
                         if (accepted.StageStarts)
                         {
                             CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
@@ -827,7 +852,7 @@ public static partial class Game
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
         int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
-        if (DamageStats.Prohibited(type, Get)) return false;
+        if (DamageStats.ProhibitedOverTime(type, Get)) return false;
         // Both are Spells in the client's ActiveSkills.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.DamageOverTimeMultiplierPlusWithSpells);

@@ -38,7 +38,8 @@ public static partial class Game
             return null;
         }
         if (id == WitheringStepEffect)
-            return CanUseWitheringStepReadOnly(player) ? null : "cannot use Withering Step while Elusive";
+            return skillId is ushort witheringStep && IsTotemSkill(player, witheringStep) || CanUseWitheringStepReadOnly(player)
+                ? null : "cannot use Withering Step while Elusive";
         if (id == BerserkEffect)
             return CanStartBerserkReadOnly(player, skillId, effect) ? null : "not enough Rage or Berserk already active";
         if (id == PlagueBearerEffect)
@@ -129,6 +130,7 @@ public static partial class Game
     sealed class SelfBuffSet
     {
         public SelfBuff? PhaseRun, PhaseRunDamage, BloodRage;
+        public double PhaseRunSecondarySeconds;
         public EnergyBladeState? EnergyBlade;
     }
     static readonly RuleTable<Player, SelfBuffSet> SelfBuffs = new();
@@ -253,8 +255,10 @@ public static partial class Game
         int consumed = removable > 0 && preserve > 0 && RandomRolls.Chance(preserve, 100, AreaRng(player)) ? 0 : removable;
         if (consumed > 0) charges.State.Lose(ChargeType.Frenzy, consumed, charges.Limits(ChargeType.Frenzy));
         int perCharge = Own(Stat.SkillEffectDurationPlusPctPerRemovableFrenzyCharge);
-        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat,
-            key => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0));
+        int WithFrenzy(uint key) => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, WithFrenzy);
+        set.PhaseRunSecondarySeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+            PlayerStat, WithFrenzy, SkillDurationModifiers.Kinds.Secondary);
         var buff = set.PhaseRun ??= new();
         double now = AreaTime(player);
         buff.Skill = skillId;
@@ -263,11 +267,19 @@ public static partial class Game
         buff.Stats.Clear();
         buff.Stats[Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct);
         buff.Stats[Stat.StealthPlusPct] = Own(Stat.StealthPlusPct);
-        if (Own(Stat.PhaseThroughObjects) != 0) player.PhasingUntil = Math.Max(player.PhasingUntil, buff.Until);
+        buff.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = Own(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
+        player.PhaseRunPhasingUntil = Own(Stat.PhaseThroughObjects) != 0 ? buff.Until : 0;
         if (consumed > 0) ProjectilesFor(player).PresentCharges();
         Console.WriteLine($"[gateway] {player.Connection.Remote} Phase Run: {seconds:0.###} s ({consumed} Frenzy Charges consumed), "
             + $"+{buff.Stats[Stat.BaseMovementVelocityPlusPct]}% movement speed, phasing");
-        await ShowSelfBuff(player, buff, PhaseRunBuffRow, "Phase Run");
+        double endsAt = buff.Until;
+        await ShowSelfBuff(player, buff, PhaseRunBuffRow, "Phase Run", ended: () =>
+        {
+            if (player.Closed || player.LeavingArea || player.RageRetired
+                || AreaTime(player) >= endsAt + set.PhaseRunSecondarySeconds) return;
+            var damage = BeginPhaseRunDamage(player, set, buff, endsAt, swing: 0);
+            SendAfter(player, 0, () => ShowSelfBuff(player, damage, PhaseRunDamageBuffRow, "Phase Run damage"));
+        });
     }
 
     // Any other skill the player uses while Phase Run lasts (CastGemSkill after its cost, the default attack's swing)
@@ -279,28 +291,30 @@ public static partial class Game
         if (!SelfBuffs.TryGetValue(player, out var set) || set.PhaseRun is not { } run || run.Skill == skillId) return;
         double now = AreaTime(player);
         if (now >= run.Until) return;
-        var own = SupportedSkill(player, run.Skill).Stats;
-        var playerStats = CharacterPlayerStats(player);
-        double damageSeconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSecondarySkillEffectDuration),
-            key => GolemStat(playerStats, key), key => GolemStat(own, key));
         var used = SupportedSkill(player, skillId);
         bool meleeAttack = attackSeconds.HasValue
             || used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
                 && (SkillsFor(player).IsMelee(used.Effect) || WeaponProfileFor(player, activeSet: true).Melee);
         double swing = !meleeAttack ? 0 : attackSeconds ?? SupportedAttackSeconds(player, skillId);
-        var damage = set.PhaseRunDamage ??= new();
-        if (Math.Abs(player.PhasingUntil - run.Until) < 1e-9) player.PhasingUntil = now;
+        var damage = BeginPhaseRunDamage(player, set, run, now, swing);
         run.Until = now;
-        damage.Skill = run.Skill;
-        damage.Seconds = damageSeconds;
-        damage.Until = now + damageSeconds;
-        damage.TriggerAction = swing > 0 ? player.ActionCount : 0;
-        damage.TriggerUntil = swing > 0 ? now + Math.Max(damageSeconds, swing) : 0;
-        damage.Stats.Clear();
-        damage.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = GolemStat(own, Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
         if (!player.Connection.Connected) return;
         _ = EndSelfBuff(player, run, run.Token, "0x01c2 Phase Run replaced by a skill use");
         _ = ShowSelfBuff(player, damage, PhaseRunDamageBuffRow, "Phase Run damage");
+    }
+
+    static SelfBuff BeginPhaseRunDamage(Player player, SelfBuffSet set, SelfBuff run, double now, double swing)
+    {
+        var damage = set.PhaseRunDamage ??= new();
+        player.PhaseRunPhasingUntil = 0;
+        damage.Skill = run.Skill;
+        damage.Seconds = set.PhaseRunSecondarySeconds;
+        damage.Restart(now, PlayerStatValues(player));
+        damage.TriggerAction = swing > 0 ? player.ActionCount : 0;
+        damage.TriggerUntil = swing > 0 ? now + Math.Max(damage.Seconds, swing) : 0;
+        damage.Stats.Clear();
+        damage.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = run.Stats.GetValueOrDefault(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
+        return damage;
     }
 
     // Blood Rage (BuffDefinitions blood_rage): for base_skill_effect_duration, attack_speed_+%_granted_from_skill as

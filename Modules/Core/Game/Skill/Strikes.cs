@@ -21,7 +21,8 @@ public static partial class Game
     static (List<uint> Spirit, ((int X, int Y) Player, (int X, int Y) Centre)? Echo, byte[]? MemoryBuff)
         StrikeExtrasLocked(Player player, ushort skillId,
         int effect, IReadOnlyDictionary<uint, int> ownStats, (int X, int Y) playerAt, (int X, int Y) centre, ushort sequence,
-        uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0, bool recordLocation = true)
+        uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0, bool recordLocation = true,
+        bool hitHydrosphere = false)
     {
         var skills = SkillsFor(player);
         if (effect < 0 || !skills.IsStrike(effect)) return ([], null, null);
@@ -38,11 +39,19 @@ public static partial class Game
                 mainTarget = LightningStrikeTarget(player, playerAt, centre, 0, now,
                     MeleeSkillReach(player, WeaponFor(player), effect, ownStats) - WeaponFor(player).Range);
         }
-        List<uint> spirit = count == 0 ? [] : StrikeTargets.Pick(
-            player.Area.Monsters.Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
-                .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
-            playerAt, StrikeTargets.Range(Get(Stat.ExtraTargetTargetingDistancePlusPct)), count, sequence, player.Id,
-            mainTarget == 0 ? new HashSet<uint>() : [mainTarget]);
+        List<uint> spirit = [];
+        if (count > 0)
+        {
+            var candidates = player.Area.Monsters
+                .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
+                .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value)));
+            if (hitHydrosphere && player.ProjectileRuntime?.ReadyHydrosphere() is { } sphere
+                && MeleeArcSight(player, playerAt, sphere.At))
+                candidates = candidates.Append(new(sphere.Id, sphere.At, sphere.Size));
+            spirit = StrikeTargets.Pick(candidates, playerAt,
+                StrikeTargets.Range(Get(Stat.ExtraTargetTargetingDistancePlusPct)), count, sequence, player.Id,
+                mainTarget == 0 ? new HashSet<uint>() : [mainTarget]);
+        }
         if (!recordLocation || !StrikesPreviousLocation(stats, ownStats.GetValueOrDefault(Stat.MeleeStrikeSkillStrikePreviousLocation)))
             return (spirit, null, null);
         var echo = player.StrikeLocations.UseWithOrigin(skillId, playerAt, centre);

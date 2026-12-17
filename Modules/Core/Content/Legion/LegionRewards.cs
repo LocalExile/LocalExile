@@ -159,7 +159,6 @@ static class LegionRewards
         ("/CurrencyElderFragment2", new LootConstant("legion.fragment.weight.elderfragment2", 5), 80, false),            // Fragment of Eradication
         ("/CurrencyElderFragment3", new LootConstant("legion.fragment.weight.elderfragment3", 5), 80, false),            // Fragment of Constriction
         ("/CurrencyElderFragment4", new LootConstant("legion.fragment.weight.elderfragment4", 5), 80, false),            // Fragment of Purification
-        ("/CurrencyMavenKeyFragment", new LootConstant("legion.fragment.weight.mavenkeyfragment", 6), 83, true),           // Crescent Splinter
         ("/CurrencyShaperFragment1", new LootConstant("legion.fragment.weight.shaperfragment1", 4), 84, false),           // Fragment of the Phoenix
         ("/CurrencyShaperFragment2", new LootConstant("legion.fragment.weight.shaperfragment2", 4), 84, false),           // Fragment of the Minotaur
         ("/CurrencyShaperFragment3", new LootConstant("legion.fragment.weight.shaperfragment3", 4), 84, false),           // Fragment of the Chimera

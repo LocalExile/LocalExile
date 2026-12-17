@@ -257,6 +257,7 @@ public static partial class Game
         var flame = source.IsAlliedCompanion && !attack.Spell && !attack.Secondary
             ? AddHallowingFlameDamageLocked(player, target, ref rolled, now, isMinion: true) : null;
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
+        rolled = LimitMonsterHitTypes(rolled, attack, effects, skillStats, hitEffects is null ? null : offHand);
         DamagePacket mitigated;
         int damage;
         HitTakenRules taken;
@@ -317,6 +318,15 @@ public static partial class Game
         if (source.IsAlliedCompanion && attack.Effect == 12226
             && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
             cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
+        // Equipment and supports are already in hit effects. Native skill stats are separate.
+        int Raw(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0));
+        bool fullLifeBeforeHit = MonsterLifeIsFull(target, target.Life);
+        bool cursedBeforeHit = target.HasCurses && target.Curses.HasActive(now);
+        var conditions = MinionAilmentConditions(player, target, now, !attack.Spell && !attack.Secondary,
+            attack.Spell && !attack.Secondary, critical, fullLifeBeforeHit, chaosDamage, Raw, weaponLocal);
+        // The hit's own bleed must not enable the poison's bleeding-target modifiers.
+        if (poison.TargetConditions is not null)
+            poison = poison.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
@@ -334,11 +344,6 @@ public static partial class Game
                     if (gain > 0) RecoverCompanionOnStun(player, sourceId, source, gain, now);
                 } };
             }
-            if (hit.Life > 0 && damage > 0)
-                ExposureOnHitLocked(target, skillStats is null
-                    ? key => effects[key]
-                    : key => ActorScale.Saturate((long)effects[key] + skillStats.GetValueOrDefault(key)),
-                    mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
@@ -357,11 +362,13 @@ public static partial class Game
                 && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
                 GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);
         }
-        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
-            && skillStats?.GetValueOrDefault(Stat.ChanceToIntimidateOnHitPct) is > 0 and var chanceToIntimidate
-            && RandomRolls.Chance(chanceToIntimidate, 100, random))
-            ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
-                effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+        if (damage > 0 && hit.Life > 0)
+        {
+            int Contact(uint key) => conditions.Adjust(key,
+                ActorScale.Saturate((long)Raw(key) + (weaponLocal?.GetValueOrDefault(key) ?? 0)));
+            ExposureOnHitLocked(target, Contact, mitigated, now, random, null, recordPlayerEvent: false);
+            AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random, sourceId);
+        }
         if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
             && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
         {
@@ -373,11 +380,6 @@ public static partial class Game
         }
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
-        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
-            && effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
-            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            InflictMonsterBlind(player, targetId, target, now, blindChance, effects[Stat.BlindEffectPlusPct],
-                BlindSeconds(key => effects[key]), random);
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
@@ -392,7 +394,7 @@ public static partial class Game
         {
             onKill?.Invoke();
             if (player.Companion?.EntityId == sourceId && effects[Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy] != 0)
-                SpreadShockOnKillLocked(player, target, now);
+                SpreadShockOnKillLocked(player, target, now, ownAilment: false);
         }
         bool destroyCorpse = hit.Life == 0 && player.Companion?.EntityId == sourceId
             && effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
@@ -404,8 +406,11 @@ public static partial class Game
                 ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
+            if (conditions.ElementalChance != 0)
+                ignite = ignite with { Chance = ActorScale.Saturate((long)ignite.Chance + conditions.ElementalChance) };
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
-                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
+                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, default, out _,
+                    playerIgnite: false, ailmentOwned: false) is not null
                 && player.Companion?.EntityId == sourceId)
             {
                 if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);
@@ -413,33 +418,27 @@ public static partial class Game
                     effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
             }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
-                BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
-                    playerOwned: false, physicalHit: true, attackHit: true);
-            if (poison.Seconds > 0
-                && (poison.AllDamageWithWeapon || effects[Stat.AllDamageCanPoison] != 0
-                    || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
-                && !CannotBePoisoned(target.Effects)
-                && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
-                    + (critical ? poison.WeaponCriticalChance : 0)
-                    + (rolled[DamageType.Chaos].Min > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
-                && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, random))
             {
-                var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
-                double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
-                if (ApplyHitPoisonsLocked(target.Poisons, now, dps,
-                    poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]),
-                    additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
-                    player.Area.ActivePoisonMonsters.Add(targetId);
+                var hitBleed = conditions.BleedChance == 0 ? bleed : bleed with
+                {
+                    Chance = ActorScale.Saturate((long)bleed.Chance + conditions.BleedChance),
+                    CriticalChance = ActorScale.Saturate((long)bleed.CriticalChance + conditions.BleedChance),
+                };
+                BleedOnHitLocked(player, targetId, target, hitBleed, critical, now, reflect: false,
+                    playerOwned: false, physicalHit: true, attackHit: true);
             }
-            int frozenShockChance = attack.Spell && !attack.Secondary
-                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-                ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
+            if (poison.Seconds > 0
+                && TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,
+                    effects.Stats, skillStats, poison, now, random, default, out _, out _, playerOwned: false,
+                    cursedBeforeHit: cursedBeforeHit, elementalSkillChance: 0, ownHit: false, scriptedAlly: true))
+                player.Area.ActivePoisonMonsters.Add(targetId);
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
-            var elementalAilments = target.Ailments.Inflict(ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale), critical, AilmentThresholdOf(target), now,
-                name => name == Stat.ChanceToShockPct
-                    ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
-                    : MonsterHitAilmentStat(effects, name),
-                name => target.Effects[name], random);
+            var ailmentDamage = ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale);
+            int AilmentStat(uint key) => conditions.Adjust(key, PanelStats.Of(key, Raw));
+            var elementalAilments = target.Ailments.Inflict(ailmentDamage, critical, AilmentThresholdOf(target), now,
+                AilmentStat, name => target.Effects[name], random);
+            AlternateAilmentsOnHitLocked(target, ailmentDamage, critical, now, AilmentStat, random,
+                attack: !attack.Spell && !attack.Secondary, source: sourceId);
             if (elementalAilments.Count > 0 && CompanionEvents.TryGetValue(source, out var events))
                 foreach (var ailment in elementalAilments)
                 {
@@ -457,6 +456,27 @@ public static partial class Game
                     effects[Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy]);
         }
         return true;
+    }
+
+    static void AllyHitDebuffsLocked(Player player, uint id, SpawnedMonster target, MonsterAttack attack, bool critical,
+        bool wasFull, double now, Func<uint, int> get, Random random, uint sourceId)
+    {
+        // Secondary hits can trigger global modifiers, but are neither attacks nor spells.
+        int Contact(uint key) => attack.Secondary && key is Stat.AttacksIntimidateOnHitPct or Stat.LocalChanceToIntimidateOnHitPct
+            or Stat.AttacksInflictUnnerveOnCrit or Stat.LocalMaimOnHit or Stat.CauseMaimOnCriticalStrikeAttack
+            or Stat.LocalMaimOnHitPct or Stat.MaimOnCritPctWithAttacks or Stat.MaimOnHitPctVsPoisonedEnemies
+            or Stat.AttacksChanceToBlindOnHitPct or Stat.LocalChanceToBlindOnHitPct or Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies
+            ? 0 : get(key);
+        bool spell = attack.Spell && !attack.Secondary;
+        HitDebuffsOnHitLocked(target, Contact, spell, critical, now, random, wasFull);
+        WitherOnHitLocked(target, key => wasFull && key == Stat.CanOnlyInflictWitherAgainstFullLifeEnemies ? 0 : get(key),
+            now, random, sourceId);
+        var blind = BlindHitInput.Capture(Contact);
+        int chilled = get(Stat.BlindChilledEnemiesOnHitPct);
+        if (chilled != 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            blind = blind with { GlobalChance = blind.GlobalChance + chilled };
+        blind = blind with { AttackChance = blind.AttackChance + Contact(Stat.LocalChanceToBlindOnHitPct) };
+        InflictMonsterBlind(player, id, target, now, blind, spell, critical, random, ownerStats: null);
     }
 
     /// <summary>Applies a scripted ally's hex or mark onto a hostile monster using the standard curse pipeline.</summary>

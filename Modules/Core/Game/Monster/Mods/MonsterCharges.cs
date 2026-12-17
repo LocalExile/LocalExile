@@ -351,17 +351,24 @@ public static partial class Game
         }
     }
 
+    // Zana's Ingenuity always rolls one of these (sql: zana_ingenuity_random_mods); older copies have none.
+    static readonly string[] ZanaIngenuityRolledMods =
+        ["MaximumLifeUnique__27", "IncreasedEnergyShieldPercentUnique__6", "MaximumManaUnique__10"];
+
     static bool PlayerChargesProtectedFromMonsters(Player player)
     {
         if (CharacterPlayerStats(player).GetValueOrDefault(Stat.YourChargesCannotBeStolen) > 0) return true;
-        // Previously generated copies do not carry the missing explicit row. Their native unique name still identifies them.
+        // Copies generated before the ring rolled its lines may lack the charge row. Their native unique name still
+        // identifies them. A rolled copy is protected only when it rolled that row.
         const uint zanaName = 2258649698;
         var items = ItemsOf(player);
+        var catalog = ItemsFor(player);
         return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2)
             || (OldRing(PlayerInventories.Ring3) && Ring3Enabled(player, items.EquipmentSnapshot()));
 
         bool OldRing(byte row) => items.Items(row).Any(entry => entry.Item.Rarity == ItemRarity.Unique
-            && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
+            && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id)
+            && !entry.Item.Mods.Any(mod => ZanaIngenuityRolledMods.Any(id => catalog.Mods.ById(id)?.Hash == mod.Hash)));
     }
 
     static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random, bool spell)

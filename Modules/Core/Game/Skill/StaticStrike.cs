@@ -15,6 +15,7 @@ static partial class Game
         public int IntervalMs;
         public ushort SkillId;
         public ushort Sequence;
+        public (int Base, int Multiplier)? Ambush;
         public ushort BuffTag;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem;
         public SupportedGem Source = null!;
@@ -105,7 +106,7 @@ static partial class Game
         if (!melee.IsCompleted) throw new InvalidOperationException("Scheduled Static Strike contact must not yield.");
         melee.GetAwaiter().GetResult();
         if (hit) StartStaticStrike(player, skillId, gem, sequence, source,
-            ruthless, cryExerted, rallyingDamage);
+            ruthless, cryExerted, rallyingDamage, criticalRoll);
     }
 
     static void ClearStaticStrike(Player player, StaticStrikeState state)
@@ -117,7 +118,7 @@ static partial class Game
 
     static void StartStaticStrike(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, ushort sequence, SupportedGem source,
-        RuthlessUse ruthless, bool cryExerted, int? rallyingDamage)
+        RuthlessUse ruthless, bool cryExerted, int? rallyingDamage, SkillCriticalRoll contactCritical)
     {
         int baseDuration = source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         if (baseDuration <= 0) return;
@@ -136,6 +137,7 @@ static partial class Game
         state.IntervalMs = interval;
         state.SkillId = skillId;
         state.Sequence = sequence;
+        state.Ambush = contactCritical.AmbushExerted ? (contactCritical.AmbushBaseCrit, contactCritical.AmbushCritMultiplier) : null;
         state.BuffTag = sequence;
         state.Gem = gem;
         state.Source = source;
@@ -199,57 +201,115 @@ static partial class Game
         }
         var session = ProjectilesFor(player);
         session.Advance();
+        SkillCriticalRoll? critical = null;
+        if (state.Ambush is { } ambush)
+        {
+            critical = CaptureSkillCriticalRoll(player, state.SkillId);
+            critical.SetAmbush(ambush.Base, ambush.Multiplier);
+        }
+        StaticStrikeBeams(player, session, state.Gem, SupportedSkill(player, state.SkillId),
+            player.Walk.Position(ProjectileWorldTime(player)), state.Sequence, critical, null, state);
+        return Task.CompletedTask;
+    }
+
+    static void StartProxyStaticStrike(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        RetainedAreaAttack attack, (int X, int Y) at, Func<bool> current)
+    {
+        var source = attack.Gem;
+        int duration = source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        double seconds = SkillDurationModifiers.Seconds(duration, CharacterPlayerStats(player).GetValueOrDefault,
+            source.Stats.GetValueOrDefault);
+        long interval = ProjectileRuntime.Time(StaticStrikeIntervalMs(source) / 1000d);
+        long expires = session.Runtime.Now + ProjectileRuntime.Time(seconds);
+        Schedule(session.Runtime.Now + interval);
+
+        void Schedule(long when)
+        {
+            if (when >= expires) return;
+            session.ScheduleContact(when, () => session.Active && player.PlayerLife > 0 && current(), () =>
+            {
+                StaticStrikeBeams(player, session, gem, source, at, 0xffff, null, attack);
+                Schedule(when + interval);
+            });
+        }
+    }
+
+    static void StaticStrikeBeams(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) from, ushort sequence, SkillCriticalRoll? critical, RetainedAreaAttack? attack,
+        StaticStrikeState? state = null)
+    {
         double now = ProjectileWorldTime(player);
-        var source = SupportedSkill(player, state.SkillId);
-        var from = player.Walk.Position(now);
         // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE.
         int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
         int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
-        int chains = FinalChainCount(source.Stats.GetValueOrDefault(Stat.NumberOfChains),
-            source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
-        var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now);
-        if (targets.Count == 0) return Task.CompletedTask;
+        int baseChains = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.NumberOfChains)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.NumberOfChains));
+        int chains = FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
+        var sphere = attack is null ? session.ReadyHydrosphere() : null;
+        var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now,
+            sphere is { } ready ? (ready.Id, ready.At) : null);
+        uint sphereId = 0;
+        if (sphere is { } selected && targets.Any(t => t.Id == selected.Id))
+        {
+            var hand = AttackHandFor(player, gem.Id, sequence);
+            if (session.HydrosphereSkillHit(selected.Id, gem.Id, source, spell: false,
+                    criticalRoll: critical, area: null, weapon: HandWeapon(player, hand),
+                    weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, more: more))
+                sphereId = selected.Id;
+            else
+                targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+        }
         foreach (var target in targets)
         {
+            if (target.Id == sphereId) continue;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
-            var task = AreaSkillHitForUse(state.Ruthless, player, state.SkillId, state.Gem,
-                from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
-                damageMore: more, radiusOverride: reach, singleStrikeTarget: target.Id,
-                scheduledSession: session, cryExerted: state.CryExerted, rallyingDamage: state.RallyingDamage, allowMeleeSplash: false);
+            var task = AreaSkillHitForUse(state?.Ruthless ?? RuthlessUse.None, player, gem.Id, gem,
+                from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
+                damageMore: more, radiusOverride: reach, targetId: target.Id, singleStrikeTarget: target.Id,
+                scheduledSession: session, cryExerted: state?.CryExerted ?? false,
+                rallyingDamage: state?.RallyingDamage, allowMeleeSplash: false, retainedAttack: attack);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
         }
-        return Task.CompletedTask;
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
-        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now)
+        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now) =>
+        StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+
+    static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
+        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now,
+        (uint Id, (int X, int Y) Position)? sphere)
     {
         var primary = player.Area.MonstersNear(from, radius)
             .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
-            .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
-            .Where(p => Dist(from, p.Position) <= radius)
-            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id)
-            .ToList();
+            .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)));
+        if (sphere is { } ready && MeleeArcSight(player, from, ready.Position))
+            primary = primary.Append(ready);
+        primary = primary.Where(p => Dist(from, p.Position) <= radius)
+            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id);
         var result = new List<(uint Id, (int X, int Y) Position)>();
         var used = new HashSet<uint>();
-        foreach (var first in primary.Take(count))
+        foreach (var first in primary.OrderBy(p => Dist(p.Position, from)).ThenBy(p => p.Id).Take(count))
         {
-            if (!used.Add(first.Id)) continue;
+            var visited = used;
+            if (!visited.Add(first.Id)) continue;
             result.Add(first);
             var origin = first.Position;
             for (int chain = 0; chain < chains; chain++)
             {
                 var next = player.Area.MonstersNear(origin, chainRadius)
-                    .Where(p => !used.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
+                    .Where(p => !visited.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
                     .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
                     .Where(p => Dist(origin, p.Position) <= chainRadius)
                     .OrderBy(p => Dist(origin, p.Position)).ThenBy(p => p.Id)
                     .FirstOrDefault();
-                if (next.Id == 0 || !used.Add(next.Id)) break;
+                if (next.Id == 0 || !visited.Add(next.Id)) break;
                 result.Add(next);
                 origin = next.Position;
             }

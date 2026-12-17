@@ -12,6 +12,7 @@ public sealed class Spot(uint id, int x, int y)
 {
     public uint Id = id;
     public int X = x, Y = y, Row;
+    public string? Builder;
     /// <summary>The next of <see cref="BlightEncounter.RaiseSteps"/> to send; 0 when the tower stands.</summary>
     public int Raising;
     public bool Upgrade;
@@ -53,6 +54,9 @@ internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double
     public HashSet<uint> Targets { get; } = [];
 }
 
+public readonly record struct TowerMeteor((int X, int Y) At, double Due, double Radius, int Damage,
+    bool BypassesImmunity, bool AlwaysStuns, int BurningDps, int BurningMs, string TowerName);
+
 public enum Phase { Ready, Building, Running, Won, Lost }
 
 /// <summary>One pump defence of an instance. Its state is the instance's: whoever is in the instance sees and drives the same one.</summary>
@@ -93,8 +97,9 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
+    public readonly List<TowerMeteor> Meteors = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
-    public readonly HashSet<uint> EnhancedMonsters = [];
+    public readonly Dictionary<uint, int> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
     public ushort NextTowerBuffInstance = 0x2000;
     /// <summary>Monster loot banked during the defence, burst at the pump when it ends, won or lost.</summary>
@@ -162,6 +167,7 @@ public sealed class SavedSpot
 {
     public uint Id;
     public int X, Y, Row, Raising;
+    public string? Builder;
     public ushort[] SkillIds = [];
     public ushort EmptyActionSkillId;
     public ushort[] TriggeredSkillIds = [];
@@ -624,7 +630,7 @@ public sealed class BlightEncounter
             {
                 var spot = new Spot(p.Id, p.X, p.Y)
                 {
-                    Row = p.Row, Raising = p.Raising, Upgrade = p.Upgrade, NextFire = p.NextFire,
+                    Row = p.Row, Raising = p.Raising, Builder = p.Builder, Upgrade = p.Upgrade, NextFire = p.NextFire,
                     CounterOverride = p.CounterOverride,
                     SkillIds = p.SkillIds ?? [], EmptyActionSkillId = p.EmptyActionSkillId, TriggeredSkillIds = p.TriggeredSkillIds ?? [],
                 };
@@ -683,7 +689,7 @@ public sealed class BlightEncounter
                         KilledCount = d.KilledCount, ExtraBossChests = d.ExtraBossChests, PumpStates = [.. d.PumpStates],
                         Spots = [.. d.Spots.Values.Select(s => new SavedSpot
                         {
-                            Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising,
+                            Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising, Builder = s.Builder,
                             SkillIds = [.. s.SkillIds], EmptyActionSkillId = s.EmptyActionSkillId, TriggeredSkillIds = [.. s.TriggeredSkillIds],
                             Upgrade = s.Upgrade, NextFire = s.NextFire, Minions = [.. s.Minions],
                             CounterOverride = s.CounterOverride,
@@ -1582,14 +1588,14 @@ public sealed class BlightEncounter
         // 2. Blight defence monster drop scaling & lootsplosion banking.
         if (Of(player) is not { } run) return;
         Defence? owner = null;
-        bool enhanced = false;
+        int enhanced = 0;
         lock (run.Gate)
             foreach (var d in run.Defences)
                 lock (d)
                     if (global::Game.MonsterOwnedBy(player, roll.Monster, id => d.Monsters.ContainsKey(id)))
                     {
                         owner = d;
-                        enhanced = d.EnhancedMonsters.Contains(roll.Monster.ObjectId);
+                        enhanced = d.EnhancedMonsters.GetValueOrDefault(roll.Monster.ObjectId);
                         break;
                     }
         if (owner is null) return;
@@ -1597,11 +1603,10 @@ public sealed class BlightEncounter
         var areaStats = AreaStats(player);
         int monsterIiq = areaStats.GetValueOrDefault(Stat.MapBlightMonsterItemQuantityPlusPct);
         if (monsterIiq > 0) roll.Quantity *= 1.0 + monsterIiq / 100.0;
-        if (enhanced)
+        if (enhanced > 0)
         {
-            // Scarab of Invigoration: enhanced monsters grant substantially more item quantity & rarity.
-            roll.Quantity *= LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5);
-            roll.Rarity *= LootConstants.Get("blight.enhanced_monster.rarity_multiplier", 1.5);
+            roll.Quantity *= 1 + enhanced * (LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5) - 1);
+            roll.Rarity *= 1 + enhanced * (LootConstants.Get("blight.enhanced_monster.rarity_multiplier", 1.5) - 1);
         }
         // Blight bosses drop X anointed items (map_blight_bosses_drop_X_anointed_items).
         if (roll.Monster.Rarity == MonsterRarity.Unique)
@@ -1709,6 +1714,7 @@ public sealed class BlightEncounter
             d.Spots.Remove(oldId);
             spot.Upgrade = spot.Row > 0;
             spot.Row = (int)row;
+            spot.Builder = CharacterName(player);
             spot.Seismic = null;
             spot.CounterOverride = counterOverride;
             spot.Raising = spot.Upgrade ? RaiseSteps : 1;

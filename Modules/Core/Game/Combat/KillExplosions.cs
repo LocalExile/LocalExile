@@ -119,6 +119,7 @@ public static partial class Game
     }
 
     sealed record AttackKillExplosion(int PhysicalChance, int WandChaosChance);
+    static readonly RuleTable<SpawnedMonster, object> ChestExplosions = new();
     static readonly RuleTable<SpawnedMonster, AttackKillExplosion> AttackKillExplosions = new();
     sealed record WarcryTaunt(uint Caster, double Until);
     static readonly RuleTable<SpawnedMonster, WarcryTaunt> WarcryTauntedUntil = new();
@@ -242,7 +243,8 @@ public static partial class Game
     {
         if (settings.Seconds <= 0 || !settings.CanIgnite(hitPacket)) return;
         IgniteOnHitLocked(player, targetId, target, settings, critical, now, default(AttackAilmentGains), out _,
-            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats);
+            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats,
+            ailmentOwned: playerOwned);
     }
 
     // Call it before the hit is applied.
@@ -298,7 +300,8 @@ public static partial class Game
         int Get(uint key) => ActorScale.Add(key, ownerStats.GetValueOrDefault(key),
             source?.Skill.GetValueOrDefault(key) ?? 0);
         var rolls = CorpseExplosionRolls(ownerStats);
-        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false);
+        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false,
+            elementalSkill: IsElementalSkill(player, source.Effect));
         var conversionUse = conversion ?? DamageStats.Conversion(ownerStats, Stats, attack: null);
         var blind = BlindHitInput.CaptureSecondary(ownerStats, source?.Skill);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
@@ -415,7 +418,8 @@ public static partial class Game
             if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: hitOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, rng, playerKill: hitOwned,
+                skillStats: hitOwned ? source?.Skill : null);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }
@@ -597,7 +601,12 @@ public static partial class Game
                 chaosChance += attack.WandChaosChance;
                 AttackKillExplosions.Remove(corpse);
             }
-            if (physicalChance > 0 && rng.Next(100) < physicalChance) percent += 10;
+            if (physicalChance > 0 && rng.Next(100) is var explosionRoll && explosionRoll < physicalChance)
+            {
+                percent += 10;
+                if (explosionRoll < Get(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePct))
+                    ChestExplosions.AddOrUpdate(corpse, new());
+            }
             // Quarter-life chaos sources share the same roll and damage; Al Dhih and Sporeguard add 8% / 10% chaos.
             int warcryTauntChance = WasWarcryTaunted(corpse, player.Id, now)
                 ? Get(Stat.EnemiesTauntedByWarcryExplodeOnDeathPctChanceDealing8PctLifeAsChaosDamage) : 0;

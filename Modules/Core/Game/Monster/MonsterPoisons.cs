@@ -86,7 +86,7 @@ public static partial class Game
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
             spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
             applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player,
-            melee: inputs?.Melee == true, weaponClass: weapon?.ItemClass));
+            melee: inputs?.Melee == true, weaponClass: weapon?.ItemClass), inputs);
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
@@ -146,7 +146,7 @@ public static partial class Game
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
-        bool? wasNotChilledBefore = null)
+        bool? wasNotChilledBefore = null, List<double>? appliedPoisonDamage = null, bool scriptedAlly = false)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -180,11 +180,15 @@ public static partial class Game
 
         int stackLimit = Get(Stat.CannotPoisonEnemiesWithXPoisons);
         if (stackLimit > 0 && target.Poisons.Stacks(now) >= stackLimit) return false;
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
-            + (spell
-                ? Get(Stat.SpellsChanceToPoisonOnHitPct)
-                : settings.Secondary ? 0
-                : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
+        // Scripted allies already captured their global and attack or spell chance at release.
+        long chance = scriptedAlly ? settings.Chance
+            : (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance
+                + (spell ? Get(Stat.SpellsChanceToPoisonOnHitPct)
+                    : settings.Secondary ? 0 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct));
+        chance += settings.PlacedChance;
+        if (!spell && !settings.Secondary) chance += (long)settings.WeaponChance + settings.ProjectileChance;
+        if (scriptedAlly && (Get(Stat.GlobalPoisonOnHit) != 0 || !spell && !settings.Secondary && Get(Stat.BaseAttacksPoison) != 0))
+            chance = Math.Max(100, chance);
         if (!spell && !settings.Secondary && settings.MeleeAttack)
         {
             chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
@@ -214,7 +218,7 @@ public static partial class Game
         seconds = duration * MonsterPoisons.SelfDuration(name => target.Effects[name]);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
-        int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
+        int doubleChance = !scriptedAlly && Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
             ? Math.Min(finalChance, 100) : 0;
         if (!spell && !settings.Secondary && settings.WeaponDoubleDamageChance > 0)
             doubleChance = (int)Math.Clamp((long)doubleChance + settings.WeaponDoubleDamageChance, 0, 100);
@@ -231,7 +235,7 @@ public static partial class Game
         };
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
-            preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
+            appliedPoisonDamage: appliedPoisonDamage, preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
@@ -250,7 +254,7 @@ public static partial class Game
                 ApplyIcefangChillLocked(player, target, now, ChillStat, playerStats, recoverOnNewChill: ownHit);
             }
         }
-        ReservationPoisonLocked(player, now);
+        if (!scriptedAlly) ReservationPoisonLocked(player, now);
         return true;
     }
 
@@ -278,7 +282,8 @@ public static partial class Game
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps, out int appliedCount,
         int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
-        KillLootSupport loot = default, Player? owner = null, bool preventsLifeRegeneration = false)
+        KillLootSupport loot = default, Player? owner = null, bool preventsLifeRegeneration = false,
+        List<double>? appliedPoisonDamage = null)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
@@ -303,6 +308,7 @@ public static partial class Game
             if (poisonSkill.QuadrupleChance > 0 && random is not null
                 && RandomRolls.Chance(poisonSkill.QuadrupleChance, 100, random)) dps *= 4;
             if (!target.Add(now, dps, seconds, loot, owner, preventsLifeRegeneration, poisonSkill.AppliedByPlayer)) return false;
+            appliedPoisonDamage?.Add(dps);
             totalDps += dps;
             count++;
             return true;

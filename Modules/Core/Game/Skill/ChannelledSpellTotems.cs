@@ -91,7 +91,7 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         foreach (uint stat in ChaosAreaDotSupportMore)
             more *= Math.Max(0, 1 + Own(stat) / 100d);
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0
             : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;

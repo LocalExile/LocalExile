@@ -18,12 +18,14 @@ public sealed partial class ChargeSession
         int chance = Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         if (chance <= 0) return false;
         var limit = limits[(int)ChargeType.Endurance];
-        if (limit.Maximum <= 0 || !ChargeGains.Rolls(chance, rng)) return false;
+        // A named duration replaces the character's duration for the Endurance Charge this Brine Charge replaces.
+        int durationMs = gain.DurationMs ?? limit.DurationMs;
+        if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(chance, rng)) return false;
         int count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(ChargeType.Endurance, limit)) : gain.Count;
         if (State.Brine.Expire(now)) log.Add("brine charges expired");
         int before = State.Brine.Held;
-        State.Brine.Gain(count, now + limit.DurationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
-        log.Add($"{gain.Source}: brine charges {before} -> {State.Brine.Held}/{limit.Maximum}, {limit.DurationMs / 1000.0:0.###} s");
+        State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
+        log.Add($"{gain.Source}: brine charges {before} -> {State.Brine.Held}/{limit.Maximum}, {durationMs / 1000.0:0.###} s");
         return true;
     }
 

@@ -278,6 +278,7 @@ public static partial class Game
         }
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
+        int flaskSelfDamage = MinionUtilityFlaskChaosDamage(golem, to, m.DamageImmune ? 0 : chaosFactor);
         int affliction = AfflictionDamageLocked(player, golem, from, to, ignoresDots, supportReduction * linkDamageTaken);
         if (ignoresDots) fire = bleed = poison = 0;
 
@@ -292,7 +293,7 @@ public static partial class Game
         foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
             if (at is double value && (lastDamageAt is not double last || value > last))
                 lastDamageAt = value;
-        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0 || affliction > 0) lastDamageAt = to;
+        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0 || affliction > 0) lastDamageAt = to;
         if (lastDamageAt is double endpoint) golem.ShieldPool.Interrupt(endpoint);
 
         long lifeDamage = 0;
@@ -301,8 +302,8 @@ public static partial class Game
         if (blessing > 0) lifeDamage += golem.ShieldPool.Damage(blessing, bypass: false, to);
         if (bleed > 0) lifeDamage += golem.ShieldPool.Damage(bleed, bypass: false, lastDamageAt!.Value);
         if (shiftedPoison > 0) lifeDamage += golem.ShieldPool.Damage(shiftedPoison, bypass: false, lastDamageAt!.Value);
-        if (oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0)
-            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + poison + whispers + spiritSelfDamage),
+        if (oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0 || flaskSelfDamage > 0)
+            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + poison + whispers + spiritSelfDamage + flaskSelfDamage),
                 GolemChaosBypassesEnergyShield(golem), lastDamageAt!.Value);
 
         // Affliction crosses its living explosion threshold even if one tick could drain all remaining Life.
@@ -319,7 +320,7 @@ public static partial class Game
             {
                 // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
                 if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0 || shiftedPoison > 0)
-                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0 && affliction == 0 && oath == 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0 && flaskSelfDamage == 0 && affliction == 0 && oath == 0)
                     MistyReflectionKilled(player, golem, lastDamageAt ?? to);
                 GolemDieLocked(player, golem, to);
             }
@@ -555,7 +556,9 @@ public static partial class Game
         double bleedSeconds = bleedSpeed <= 0 ? 0 : bleedBase
             * Math.Max(0, 1 + bleedDuration / 100) * durationMultiplier / bleedSpeed
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
-        if (bleedChance > 0 && bleedDamage > 0 && Get(Stat.CannotCauseBleeding) == 0)
+        if (bleedChance > 0 && bleedDamage > 0 && Get(Stat.CannotCauseBleeding) == 0
+            && Get(Stat.DealNoBleedDamageOverTime) == 0
+            && !DamageStats.ProhibitedOverTime(DamageType.Physical, Get, attack))
         {
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
                 bleedDamage, bleedDamage, bleedSeconds) { DoubleDamageChance = Get(Stat.BleedingDamagePlus100PctFinalChance) };

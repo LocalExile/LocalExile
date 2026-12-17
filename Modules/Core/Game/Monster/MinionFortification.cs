@@ -13,7 +13,7 @@ public static partial class Game
     public static FortificationState.Value EnemyFortificationAt(SpawnedMonster monster, double now)
     {
         int added = MonsterAddedMaxFortification(monster);
-        return EnemyFortification.TryGetValue(monster, out var state)
+        return double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
             ? state.Read(now, added, 0, 0)
             : new(0, 0, FortificationState.Maximum(added), null);
     }
@@ -32,7 +32,7 @@ public static partial class Game
     }
 
     public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
-        EnemyFortification.TryGetValue(monster, out var state)
+        double.IsFinite(now) && EnemyFortification.TryGetValue(monster, out var state)
             ? state.Read(now, MonsterAddedMaxFortification(monster), 0, 0).HitDamageFactor : 1;
 
     public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now) =>

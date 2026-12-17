@@ -122,6 +122,12 @@ public static partial class Game
         EndBerserkLocked(player, state, AreaTime(player));
     }
 
+    static double AcceleratingRageDrainTime(double elapsed, double acceleration)
+    {
+        double whole = Math.Floor(elapsed);
+        return elapsed + acceleration * (whole * (whole - 1) / 2 + whole * (elapsed - whole));
+    }
+
     internal static void TickBerserkLocked(Player player, double now)
     {
         if (!Berserks.TryGetValue(player, out var state) || !state.Active) return;
@@ -140,8 +146,9 @@ public static partial class Game
             double t0 = Math.Max(0, state.LastTickAt - state.StartedAt);
             double t1 = t0 + dt;
             double mod = Math.Max(0, 1 + state.LossModPct / 100d);
-            // Exact integral of baseLoss * mod * (1 + accelPct/100 * t) over [t0, t1].
-            double drained = state.BaseLossPerSec * mod * (dt + (state.AccelPctPerSec / 100d) * 0.5 * (t1 * t1 - t0 * t0));
+            double acceleration = state.AccelPctPerSec / 100d;
+            double drained = state.BaseLossPerSec * mod
+                * (AcceleratingRageDrainTime(t1, acceleration) - AcceleratingRageDrainTime(t0, acceleration));
             state.LastTickAt = now;
             state.DrainCarry += drained;
             int whole = (int)Math.Floor(state.DrainCarry + 1e-9);

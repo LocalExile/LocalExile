@@ -127,6 +127,7 @@ public static partial class Game
                 paused.LifeRecoup?.Take(now);
                 paused.ShieldRecoup?.Take(now);
             }
+            MinionUtilityFlaskChaosDamage(g, now, factor: 0);
             g.LastStep = Math.Max(g.LastStep, now);
             return;
         }
@@ -850,7 +851,7 @@ public static partial class Game
         if (timing.ChillStats is { } stats)
             PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats, proxy: true);
         else AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
-            "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao");
+            "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao", ally: true);
     }
 
     static double GolemWalkSpeed(GolemState.Golem minion, double now, double rate)
@@ -1963,11 +1964,11 @@ public static partial class Game
         SpectreShockExplosionLocked(player, g, a, target, to, now);
         if (!target.Dead)
         {
-            if (damage > 0 && (Golem(Stat.FireExposureOnHitMagnitude) < 0 || Golem(Stat.ColdExposureOnHitMagnitude) < 0
-                || Golem(Stat.LightningExposureOnHitMagnitude) < 0))
-                ExposureOnHitLocked(target, Golem, mitigated, now, random);
-            if (damage > 0 && mitigated.MinTotal > 0 && Golem(Stat.ChanceToInflictSappedPct) > 0)
-                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
+            if (damage > 0)
+                ExposureOnHitLocked(target, Golem, mitigated, now, random, null, recordPlayerEvent: false);
+            if (damage > 0 && mitigated.MinTotal > 0)
+                AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now,
+                    Golem, random, attack: attackHit, source: g.Id);
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
                 targetWasFullLife, minionAttack: attackHit);
             if (g.Definition.Kind == "AnimatedGuardian")
@@ -2478,8 +2479,9 @@ public static partial class Game
     {
         var effects = fighter.Monster.Effects;
         int Effect(uint key) => effects[key];
-        if (DamageStats.Prohibited(DamageType.Fire, Effect)) return;
         int Own(uint key) => GolemStat(ability.Stats, key);
+        if (DamageStats.ProhibitedOverTime(DamageType.Fire, Effect)
+            || DamageStats.ProhibitedOverTime(DamageType.Fire, Own)) return;
         int perMinute = Own(Stat.BaseFireDamageToDealPerMinute);
         if (perMinute <= 0) return;
         double now = end.At / (double)ProjectileRuntime.QuantaPerSecond;

@@ -173,7 +173,7 @@ public static partial class Game
         var shot = new ProjectileOffense(DamagePacket.Empty, true, 0, 0, 0, "Fleshrend")
         {
             SourceSkill = skill, Effect = effect, ClientPredicted = true, ActionSequence = sequence,
-            Fleshrend = new(player, DamageStats.Prohibited(DamageType.Physical, Get) ? 0 : damage.DamagePerSecond,
+            Fleshrend = new(player, DamageStats.ProhibitedOverTime(DamageType.Physical, Get) ? 0 : damage.DamagePerSecond,
                 duration, Own(Stat.BloodrendDebuffDamageOverTimeTakenPlusPctPerStack)),
         };
         session.WorldRecords(player.Id, () => [InstanceProtocol.InstantAction(player.Id, skill, aim.X, aim.Y,

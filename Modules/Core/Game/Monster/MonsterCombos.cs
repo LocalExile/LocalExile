@@ -20,7 +20,7 @@ using static Program;
 /// </summary>
 public static class MonsterCombos
 {
-    const int VaganLeapParent = 2616;
+    internal const int VaganLeapParent = 2616;
     const int VaganLeapRing = 9150, VaganLeapLanding = 9145;
     internal const int AtmohuaArmour = 7977, AtmohuaFirestorm = 1496;
     /// <summary>Base Actor skill id reserved for S3 triggered combo children (<c>0x4400+</c>), strictly above kit slots
@@ -1560,6 +1560,20 @@ public static class MonsterCombos
                         // The release point moves with the sword, while the arc is rotated from Vagan's facing.
                         stepAim = (eventOrigin.X + (int)Math.Round(Math.Cos(facingAngle) * 100),
                             eventOrigin.Y + (int)Math.Round(Math.Sin(facingAngle) * 100));
+                        customOrigin = eventOrigin;
+                    }
+                    else if (step.ChildEffect is MonsterCandidateCues.TentacleProjLeftAhead or MonsterCandidateCues.TentacleProjRightAhead)
+                    {
+                        // GeometryProjectiles[21/22] rotate the forward Tentacle Miscreation / Kali shots by ±20 degrees.
+                        double offset = step.ChildEffect == MonsterCandidateCues.TentacleProjLeftAhead
+                            ? 20 * Math.PI / 180 : -20 * Math.PI / 180;
+                        double angle = facingAngle + offset;
+                        stepAim = (eventOrigin.X + (int)Math.Round(Math.Cos(angle) * 60),
+                            eventOrigin.Y + (int)Math.Round(Math.Sin(angle) * 60));
+                        customOrigin = eventOrigin;
+                    }
+                    else if (step.ChildEffect is MonsterCandidateCues.TentacleProjLeft or MonsterCandidateCues.TentacleProjRight)
+                    {
                         customOrigin = eventOrigin;
                     }
                     LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);

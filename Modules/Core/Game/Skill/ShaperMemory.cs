@@ -239,7 +239,7 @@ public static partial class Game
                             attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
                         if (ailments.Ignite.Max > 0)
                             IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
-                                default(AttackAilmentGains), playerIgnite: false, ownIgnite: false);
+                                default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
                     }
                     if (accepted.Life > 0 && physical > 0)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
@@ -268,11 +268,11 @@ public static partial class Game
             var centre = ((from.X + aim.X) / 2d, (from.Y + aim.Y) / 2d);
             double reach = Dist(from, aim) / 2 + radius;
             var packet = DamagePacket.Empty;
-            foreach (var (type, term) in new[]
+            foreach (var (type, term, increased) in new[]
             {
-                (DamageType.Fire, Stat.BaseFireDamageToDealPerMinute),
-                (DamageType.Cold, Stat.BaseColdDamageToDealPerMinute),
-                (DamageType.Lightning, Stat.BaseLightningDamageToDealPerMinute),
+                (DamageType.Fire, Stat.BaseFireDamageToDealPerMinute, Stat.FireDamagePlusPct),
+                (DamageType.Cold, Stat.BaseColdDamageToDealPerMinute, Stat.ColdDamagePlusPct),
+                (DamageType.Lightning, Stat.BaseLightningDamageToDealPerMinute, Stat.LightningDamagePlusPct),
             })
             {
                 if (DamageStats.Prohibited(type, Get)) continue;
@@ -284,7 +284,8 @@ public static partial class Game
                     more *= Math.Max(0, 1 + BrandStat(own, stat) / 100d);
                 }
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
-                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)) / 100d)
+                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+                    + Get(increased)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
                     * Game.SupportedDotMore(type, Get);
                 packet = packet.Add(type, new(amount, amount));
@@ -312,7 +313,7 @@ public static partial class Game
         {
             int repeatCount = 1 + Math.Max(0, GolemStat(own, Stat.SkillRepeatCount));
             var plan = SkillHitPlan.ForSkill(catalog, effect, level, 0);
-            var conversion = new DamageConversion();
+            var conversion = DamageStats.Conversion(stats, Stats, attack: false);
             double effectiveness = AddedEffectiveness(player, effect, level);
             var raw = SpellHit.Resolve(plan, stats, own, conversion, effectiveness, default);
             const string projectile = "Metadata/Projectiles/ShaperProjectileLegacyRose";

@@ -41,9 +41,7 @@ public static partial class Game
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
-        if (DamageStats.Prohibited(DamageType.Chaos, Get)
-            || Get(Stat.DealNoChaosDamageOverTime) != 0 || Get(Stat.DealNoDamageOverTime) != 0
-            || Get(Stat.BaseDealNoDamageOverTime) != 0
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || spell && Get(Stat.SpellSkillsDealNoDamage) != 0
             || contact.Actor == DecayActor.Player && (Get(Stat.DealNoDamageYourself) != 0 || Get(Stat.KeystoneAncestralBond) != 0))
             return;
@@ -80,8 +78,9 @@ public static partial class Game
         uint id, SpawnedMonster target, double now, bool beastCompanion = false)
     {
         var effects = fighter.Monster.Effects;
-        int basis = effects[DecayOnHit] + GolemStat(ability.Stats, DecayOnHit);
-        if (basis <= 0 || DamageStats.Prohibited(DamageType.Chaos, key => effects[key])) return;
+        int Get(uint key) => ActorScale.Saturate((long)effects[key] + GolemStat(ability.Stats, key));
+        int basis = Get(DecayOnHit);
+        if (basis <= 0 || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return;
         // The beast contact carries temporary combat inputs and does not own the minion lifecycle.
         var (_, supportedDps, _) = beastCompanion
             ? MinionHazardDamage(player, fighter, now, basis, area: false, ownerStats: CharacterPlayerStats(player))

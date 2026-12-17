@@ -74,6 +74,7 @@ public static partial class MapTorment
         public int Version { get; set; }
         public byte[] Magic { get; set; } = [];
         public byte[] Stats { get; set; } = [];
+        public HashSet<ushort> RemovedSkills { get; set; } = [];
         public byte[][] Actor { get; set; } = [];
         public List<int> Spirits { get; set; } = [];
         public Dictionary<uint, int> DropStats { get; set; } = [];
@@ -543,7 +544,6 @@ public static partial class MapTorment
         var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        RefreshTormentKit(player, m);
         Show(player, area, id, m, mark =>
         {
             // The buff is the shown touch's: a possession shows its possessor's, a touch the Deserter's once it touched.
@@ -554,7 +554,7 @@ public static partial class MapTorment
             if (grip) mark.Spirits.Add(spirit.Row);
             foreach (uint stat in DropStatIds)
                 if (stats.GetValueOrDefault(stat) is int value and not 0) mark.DropStats[stat] = mark.DropStats.GetValueOrDefault(stat) + value;
-        });
+        }, refresh: true);
         QueueDerivedStats(player, area, id, m, before, now);
         Console.WriteLine($"[torment] {(grip ? "possessed" : "touched")} 0x{id:x} {m.Variety?.Id} ({m.Rarity}) by {spirit.Variety}");
     }
@@ -606,8 +606,11 @@ public static partial class MapTorment
 
     /// <summary>A touched or possessed monster's record for the clients (its mods, the stats they
     /// change, the record later clients are created from) and its mark, changed by <paramref name="change"/>.</summary>
-    static void Show(Player player, Area area, uint id, SpawnedMonster m, Action<Mark> change)
+    static void Show(Player player, Area area, uint id, SpawnedMonster m, Action<Mark> change, bool refresh = false)
     {
+        player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin);
+        var previous = origin?.Object.Skills;
+        var skills = TormentSkills(player, m, previous, refresh);
         var effects = m.Effects;
         var client = new List<(uint Key, int Value)>
         {
@@ -618,10 +621,8 @@ public static partial class MapTorment
         if (m.Attack is { } a) client.AddRange(a.Stats());
         // The record a client that comes later is created from (SyncInstanceMonsters).
         string? name = null;
-        IReadOnlyList<GrantedSkill>? skills = null;
-        if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+        if (origin is not null)
         {
-            skills = TormentSkills(player, m, origin.Object.Skills);
             var keys = client.Select(c => c.Key).ToHashSet();
             player.Instance.World.MonsterOrigins[id] = origin with
             {
@@ -643,7 +644,13 @@ public static partial class MapTorment
             mark.Version = ++area.Version;
             mark.Magic = InstanceEntities.ComponentUpdate(id, 2, magic.ToArray());
             mark.Stats = InstanceEntities.StatsUpdate(id, client);
-            if (skills is { Count: > 0 }) mark.Actor = InstanceEntities.PlayerSkillsChangeBatches(id, skills, []);
+            if (skills is { Count: > 0 })
+            {
+                // A viewer can skip intermediate marks, including the one that retired a child.
+                mark.RemovedSkills.UnionWith((previous ?? []).Select(s => s.Id));
+                mark.RemovedSkills.ExceptWith(skills.Select(s => s.Id));
+                mark.Actor = InstanceEntities.PlayerSkillsChangeBatches(id, skills, [.. mark.RemovedSkills]);
+            }
             KeepMarks(player, area);
         }
     }

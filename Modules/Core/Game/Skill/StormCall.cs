@@ -23,6 +23,7 @@ public static partial class Game
     [
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportControlledDestructionSpellDamagePlusPctFinal,
         Stat.SupportEfficacySpellDamagePlusPctFinal, Stat.SupportEfficacyDamageOverTimePlusPctFinal,
+        Stat.SupportBrutalityPhysicalDamagePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.CrueltyDamageOverTimePlusPctFinal,
         Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
         Stat.SupportRemoteMine2DamagePlusPctFinal,
@@ -228,7 +229,14 @@ public static partial class Game
         using var intensity = use.Intensity is { } cast ? new IntensityScope(cast) : null;
         using var distiller = use.Distiller is { } distillerCast ? new MasterDistillerScope(distillerCast) : null;
         var source = SupportedSkill(player, marker.Skill);
-        int radius = SkillRadius(player, source.Stats, spell: true, gem.Effect);
+        var stats = source.Stats;
+        int RepeatAreaStat(uint stat) => ActorScale.Saturate((long)stats.GetValueOrDefault(stat)
+            + (stat == Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? PlayerStat(player, stat) : 0));
+        int repeatArea = RepeatSpellAreaIncrease(RepeatAreaStat, marker.Repeat,
+            marker.Repeat == SpellRepeats(player, marker.Skill, gem.Effect));
+        int radius = SkillRadius(player, repeatArea == 0 ? stats : new Dictionary<uint, int>(stats)
+            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)stats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) },
+            spell: true, gem.Effect);
         var (_, impact, _) = StormCallArt(player, gem.Gem);
         if (impact is not null)
         {
@@ -256,7 +264,8 @@ public static partial class Game
             using (ProjectileMutation(player))
                 if (Current() && use.Sacrifice.Current && SameTriggerSource(source, SupportedSkill(player, marker.Skill)))
                     ProjectilesFor(player).PlaceStormCallBlood(marker.At, radius, source.Stats,
-                        CharacterPlayerStats(player), use.DamageMore * use.DotMore);
+                        CharacterPlayerStats(player), use.DamageMore * use.DotMore
+                            * GreaterEchoHitMore(marker.Repeat, source.Stats.GetValueOrDefault));
         }
     }
 
@@ -393,7 +402,8 @@ public static partial class Game
         }
 
         internal void SchedulePlacedStormCall(
-            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement, Func<bool> current)
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement,
+            (int X, int Y) aim, Func<bool> current)
         {
             if (!Active || !current()) return;
             var stats = placement.Device.Own;
@@ -404,9 +414,9 @@ public static partial class Game
             long due = Runtime.Now + ProjectileRuntime.Time(duration);
             var (loop, impact, _) = StormCallArt(Player, gem.Gem);
             var use = new PlacedStormCallUse(placement, current, loop, impact);
-            var aim = placement.Device.At;
+            var origin = placement.Device.At;
             var markers = Player.StormCall;
-            foreach (var at in new[] { aim }.Concat(SpellCascadeAreas(Player, gem.Effect, stats, aim, aim)))
+            foreach (var at in new[] { aim }.Concat(SpellCascadeAreas(Player, gem.Effect, stats, origin, aim)))
             {
                 var marker = new StormCallMarkers.Marker(Player.TakeObjectId(), gem.Id, at,
                     due / (double)ProjectileRuntime.QuantaPerSecond, 0, Player.ProjectileEpoch, 0, use);

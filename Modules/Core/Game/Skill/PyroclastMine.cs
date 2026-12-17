@@ -155,6 +155,8 @@ public static partial class Game
     }
 
     static bool EnemyMineAuraActive(EnemyMineAura aura, double now) =>
+        !NonCurseAurasOnlyReachLinks(aura.Owner)
+        &&
         (aura.Mine.Landed || now >= aura.Mine.LandAt) && aura.Mine.Armed <= now && aura.Mine.Until > now
         && aura.Owner is { PlayerLife: > 0, Closed: false, LeavingArea: false }
         && ReferenceEquals(aura.Owner.Area, aura.Area) && aura.Owner.Placed.All.GetValueOrDefault(aura.Mine.Id) == aura.Mine;

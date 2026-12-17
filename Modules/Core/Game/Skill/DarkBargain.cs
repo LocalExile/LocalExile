@@ -134,7 +134,12 @@ public static partial class Game
             if (self) player.PlayerLife = remaining;
         }
         double more = self ? DarkBargainSelfMore(skillStats) : 1;
-        int radius = SkillRadius(player, skillStats, true, gem.Effect);
+        int RepeatAreaStat(uint stat) => skillStats.GetValueOrDefault(stat)
+            + (stat == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct ? PlayerStat(player, stat) : 0);
+        int repeatArea = RepeatSpellAreaIncrease(RepeatAreaStat, repeat, repeat == SpellRepeats(player, skillId, gem.Effect));
+        var areaStats = new Dictionary<uint, int>(skillStats)
+            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)skillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+        int radius = SkillRadius(player, areaStats, true, gem.Effect);
         string ao = self ? DarkBargainPlayerAo : DarkBargainSkeletonAo;
         Console.WriteLine($"[gateway] {player.Connection.Remote} dark bargain: {(self ? "own life" : $"{blasts.Count} skeleton(s)")}, "
             + $"sacrificed [{string.Join(", ", blasts.Select(b => b.Sacrificed))}] ({percent}%), chains {chains}, radius {radius}, more x{more:0.##}");
@@ -159,7 +164,8 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} dark bargain blast {i + 1}/{blasts.Count} at ({at.X}, {at.Y})"
                 + $"{(skeleton != 0 ? $" skeleton 0x{skeleton:x}" : "")}: paid {paid}, added chaos {addedChaos}");
             await AreaSkillHitForUse(null, player, skillId, gem, at, at, immediate: true,
-                criticalRoll: criticalRoll, sacrifice: sacrifice, baseChaos: paid, damageMore: more * reoccurrenceMore,
+                repeat: repeat, criticalRoll: criticalRoll, sacrifice: sacrifice,
+                baseChaos: paid, damageMore: more * reoccurrenceMore,
                 hitAndAilmentMore: beidat?.More ?? 1, triggeredCurrent: triggeredCurrent);
         }
         if (art.Count > 0)
@@ -173,7 +179,7 @@ public static partial class Game
 
     // Spell-totem proxy: the totem owns its life and stats; the skeletons remain the owner's.
     static void ScheduleDarkBargainTotem(Player player, ProjectileSession session, TotemState.Totem totem,
-        (int X, int Y) aim, ushort sequence, Func<bool> current)
+        (int X, int Y) aim, ushort sequence, Func<bool> current, Func<bool>? pending = null)
     {
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, totem.SkillId);
@@ -181,8 +187,9 @@ public static partial class Game
         int radius = SkillRadius(player, stats, spell: true, totem.Effect);
         bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && current()
             && SpellTotemCurrent(player, totem);
+        bool Pending() => Current() && (pending?.Invoke() ?? true);
         long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast));
-        session.ScheduleContact(due, Current, () =>
+        session.ScheduleContact(due, Pending, () =>
         {
             if (!Current()) return;
             List<((int X, int Y) At, int Sacrificed, uint Skeleton)> blasts;

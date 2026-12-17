@@ -272,7 +272,7 @@ internal static class DeepwaterMonsters
         int radius = DeepwaterConstants.BaseLanternRadius;
         lock (run.Gate)
         {
-            due = run.Planned.Where(p => Near((p.X, p.Y), (lantern.X, lantern.Y), radius + 1)).ToList();
+            due = run.Planned.Where(p => DeepwaterRun.InFullLanternRadius((p.X, p.Y), lantern)).ToList();
             if (due.Count == 0) return Task.CompletedTask;
             run.Planned.RemoveAll(due.Contains);
             run.ReleasedPacks += due.Count;

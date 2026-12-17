@@ -35,7 +35,7 @@ public static partial class Game
         if (last > now && last != first) Add(last);
     }
 
-    static double RighteousFireTimedSupportFactor(RighteousFireState rf, double end, double seconds)
+    static double RighteousFireTimedSupportFactor(RighteousFireState rf, double end, double seconds, bool consume = true)
     {
         if (rf.SupportDamageChanges is not { Count: > 0 } changes || seconds <= 0) return 1;
         double start = end - seconds, extra = 0;
@@ -47,7 +47,7 @@ public static partial class Game
             extra += more * Math.Max(0, Math.Min(end, next) - Math.Max(start, at));
             if (next <= end || more == 0) consumed = i + 1;
         }
-        changes.RemoveRange(0, consumed);
+        if (consume) changes.RemoveRange(0, consumed);
         return 1 + extra / seconds;
     }
 }

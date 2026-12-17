@@ -67,6 +67,7 @@ public static partial class Game
         public ProjectileVector Position { get; } = position;
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
+        public Func<long, ProjectileVector>? AttachedPosition { get; init; }
         public DamagePacket Hit { get; private set; } = DamagePacket.Empty;
         readonly List<(ExplosiveFuseSpec Spec, double HitMore, double AilmentMore)> hitSources = [];
         public double IgniteMin, IgniteMax, IgniteCritMin, IgniteCritMax;
@@ -124,16 +125,32 @@ public static partial class Game
                 new(left.Min + right.Min, left.Max + right.Max, left.CriticalMin + right.CriticalMin, left.CriticalMax + right.CriticalMax);
         }
 
-        public DamagePacket ExplosionHit(DamageRange addedPhysical = default)
+        // Kept for callers compiled before the target's burning state resolved Immolate.
+        public DamagePacket ExplosionHit(DamageRange addedPhysical) => ExplosionHit(addedPhysical, burning: false);
+
+        public DamagePacket ExplosionHit(DamageRange addedPhysical = default, bool burning = false)
         {
             var hit = Hit;
-            if (!addedPhysical.IsZero)
+            if (!addedPhysical.IsZero || burning)
             {
                 hit = DamagePacket.Empty;
                 foreach (var (fuse, more, _) in hitSources)
                 {
-                    var fuseHit = fuse.HitInputs is { } inputs
-                        ? SupportedHitFrom(inputs, suppress: false, addedPhysical) : fuse.Damage.Hit;
+                    var fuseHit = fuse.Damage.Hit;
+                    if (fuse.HitInputs is { } inputs)
+                    {
+                        var fire = default(DamageRange);
+                        if (burning)
+                        {
+                            int min = inputs.Get(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
+                            int max = inputs.Get(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
+                            fire = new(min, Math.Max(min, max));
+                        }
+                        if (!fire.IsZero)
+                            inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Fire, fire.Scale(inputs.AddedDamageEffectiveness)) };
+                        if (!fire.IsZero || !addedPhysical.IsZero)
+                            fuseHit = SupportedHitFrom(inputs, suppress: false, addedPhysical);
+                    }
                     hit = hit.Add(fuseHit.Scale(more));
                 }
             }
@@ -213,6 +230,7 @@ public static partial class Game
         {
             if (value.Projectile.Use.Payload is not ProjectileOffense { ExplosiveFuse: { } fuse } shot) return;
             SpawnedMonster? target = null;
+            Func<long, ProjectileVector>? attachedPosition = null;
             uint id = 0;
             if (value.HitTarget is { } key && Player.Area.Monsters.TryGetValue(key.Id, out var enemy)
                 && Key(key.Id, enemy) == key)
@@ -220,10 +238,13 @@ public static partial class Game
                 target = enemy;
                 id = key.Id;
             }
+            else if (waterSphere is { Actor: { } sphereActor } sphere && value.HitTarget == sphereActor.Key && HydroCurrent(sphere, value.At))
+                attachedPosition = at => HydroCurrent(sphere, at) ? sphere.Position(at) : value.Position;
             else if (value.Reason != ProjectileEndReason.Terrain) return;
             if (target is { Invulnerable: true }) return;
 
-            ExplosiveFuses CreateGroup() => new(this, value.Projectile.Use, fuse, value.Position, target, id);
+            ExplosiveFuses CreateGroup() => new(this, value.Projectile.Use, fuse, value.Position, target, id)
+                { AttachedPosition = attachedPosition };
             ExplosiveFuses group;
             bool first;
             bool immediate;
@@ -331,7 +352,7 @@ public static partial class Game
             if (!Active || !ClaimExplosiveFuses(group)) return;
             lock (activeExplosiveFuses) activeExplosiveFuses.Remove(group);
             var target = group.Target;
-            var centre = group.Position;
+            var centre = group.AttachedPosition?.Invoke(at) ?? group.Position;
             if (target is not null)
             {
                 if (Player.Area.Monsters.TryGetValue(group.TargetId, out var current) && ReferenceEquals(current, target))

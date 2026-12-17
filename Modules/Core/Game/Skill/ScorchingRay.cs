@@ -39,18 +39,21 @@ public static partial class Game
         {
             if (now <= Cursor) return;
             double factor = MonsterDotTaken(target, DamageType.Fire, Cursor);
+            Dictionary<Player, double> perCaster = [];
             while (Cursor < now && Marks.Count > 0)
             {
+                perCaster.Clear();
                 double end = now, best = 0;
                 foreach (var (source, mark) in Marks)
                 {
                     if (mark.Until <= Cursor) continue;
                     end = Math.Min(end, mark.Until);
+                    perCaster[source.Caster] = Math.Max(perCaster.GetValueOrDefault(source.Caster), mark.Dps);
                     if (mark.Dps <= best) continue;
                     best = mark.Dps;
                     DamageOwner = source.Caster;
                 }
-                Carry += best * factor * (end - Cursor);
+                Carry += perCaster.Values.Sum() * factor * (end - Cursor);
                 Cursor = end;
             }
             Cursor = now;
@@ -106,6 +109,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
+            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault);
             var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
             if (!area.Beams.TryGetValue(player, out var beam) || !ReferenceEquals(beam.Channel, channel))
             {
@@ -122,7 +126,7 @@ public static partial class Game
             beam.Maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
             beam.ExtraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
             beam.Exposure = exposure < 0 ? InflictedExposure(Get, DamageType.Fire, exposure) : 0;
-            AdvanceRayBeam(area, beam, now);
+            AdvanceRayBeam(area, beam, now, paidPulse: true);
         }
     }
 
@@ -142,7 +146,7 @@ public static partial class Game
         }
     }
 
-    static void AdvanceRayBeam(ScorchingRayArea area, RayBeam beam, double now)
+    static void AdvanceRayBeam(ScorchingRayArea area, RayBeam beam, double now, bool paidPulse = false)
     {
         // Reaching the maximum stage can inflict Exposure even if the ray cannot deal fire damage.
         if (beam.Length <= 0 || beam.Duration <= 0 || (beam.Dps <= 0 && beam.Exposure >= 0)) return;
@@ -173,7 +177,7 @@ public static partial class Game
             if (!burn.Marks.TryGetValue(source, out var mark))
                 burn.Marks[source] = mark = new();
             if (mark.Until <= now) mark.Stages = 0;
-            if (!ReferenceEquals(mark.Beam, beam) || mark.Pulse != beam.Pulse || mark.Stages == 0)
+            if (mark.Stages == 0 || paidPulse && (!ReferenceEquals(mark.Beam, beam) || mark.Pulse != beam.Pulse))
             {
                 mark.Beam = beam;
                 mark.Pulse = beam.Pulse;

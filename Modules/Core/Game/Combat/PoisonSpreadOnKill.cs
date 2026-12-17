@@ -110,35 +110,40 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill) return;
         var sources = StatSourceValues(player);
         bool bino = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
-        bool masterToxicist = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
+        bool masterToxicist = !ChestExplosions.TryGetValue(kill.Monster, out _)
+            && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
             && AnyFlaskEffect(player);
         if (!bino && !masterToxicist) return;
         bool regenerates = bino && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
-        var dead = kill.Monster;
-        int spread = 0;
-        double dps, seconds;
         if (player.PlayerLife == 0) return;
-        double now = ProjectileWorldTime(player);
-        if (dead.Poisons.Strongest(now) is not var (perSecond, _)) return;
-        dps = perSecond;
-        seconds = SpreadPoisonSeconds(name => sources.GetValueOrDefault(name));
+        SpreadPoisonFromKill(player, kill.Monster, kill.At, ProjectileWorldTime(player),
+            bino, regenerates, name => sources.GetValueOrDefault(name), playerInflicted: true, masterToxicist, sources);
+    }
+
+    static void SpreadPoisonFromKill(Player player, SpawnedMonster dead, (int X, int Y) at, double now,
+        bool bino, bool regenerates, Func<uint, int> stats, bool playerInflicted, bool masterToxicist = false,
+        IReadOnlyDictionary<uint, int>? sources = null, KillLootSupport loot = default)
+    {
+        if (dead.Poisons.Strongest(now) is not var (dps, _)) return;
+        double seconds = SpreadPoisonSeconds(stats);
+        int spread = 0;
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
         foreach (var (mid, m) in player.Area.Monsters)
         {
             if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
-            if (Dist(m.Walk.Position(now), kill.At) > reach) continue;
+            if (Dist(m.Walk.Position(now), at) > reach) continue;
             if (CannotBePoisoned(m.Effects)) continue;
             int avoid = AvoidPoisonPct(m.Effects);
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
             double lasts = seconds * MonsterPoisons.SelfDuration(name => m.Effects[name]);
-            if (m.Poisons.Add(now, dps, lasts, default, player, preventsLifeRegeneration:
-                sources.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0))
+            if (m.Poisons.Add(now, dps, lasts, loot, player, preventsLifeRegeneration:
+                stats(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0, sourceIsPlayer: playerInflicted))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
-                InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
+                if (playerInflicted) InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
                     countAsInflicted: true, playerStats: sources);
-                if (sources.GetValueOrDefault(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
+                if (stats(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
                 {
                     var chillStats = chillPlayerStats ??= PlayerStatValues(player);
                     ApplyIcefangChillLocked(player, m, now, chillStats.GetValueOrDefault, chillStats, recoverOnNewChill: true);
@@ -147,14 +152,14 @@ public static partial class Game
                 spread++;
             }
         }
-        if (spread > 0) ReservationPoisonLocked(player, now);
+        if (playerInflicted && spread > 0) ReservationPoisonLocked(player, now);
         if (regenerates)
         {
             foreach (var ally in player.Area.Monsters.Values)
                 if (ally is { Hostile: false, Dead: false, Life: > 0 }
-                    && Dist(ally.Walk.Position(now), kill.At) <= PoisonSpreadRadius)
+                    && Dist(ally.Walk.Position(now), at) <= PoisonSpreadRadius)
                     AllySpreadPoisonRegenerations.GetValue(ally, _ => new()).Grant(now, seconds, trackRecovery: true);
-            if (player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), kill.At) <= PoisonSpreadRadius)
+            if (player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), at) <= PoisonSpreadRadius)
                 SpreadPoisonRegenerationOf(player).Grant(AreaTime(player), seconds);
         }
         PresentStats(player);
@@ -162,7 +167,7 @@ public static partial class Game
         if (!regenerates) return;
         // Another player's grant is theirs, on their clock; their Stats phase presents it.
         foreach (var peer in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
-            if (peer is { } other && peer.PlayerLife > 0 && Dist(peer.Walk.Position(AreaTime(peer)), kill.At) <= PoisonSpreadRadius
+            if (peer is { } other && peer.PlayerLife > 0 && Dist(peer.Walk.Position(AreaTime(peer)), at) <= PoisonSpreadRadius
                 && !other.Closed && !other.LeavingArea && SpreadPoisonRegenerationOf(other).Grant(AreaTime(other), seconds)
                 && Logged(true, () => PresentStats(other)))
                 Console.WriteLine($"[gateway] Bino's: regeneration granted to player 0x{peer.Id:x} for {seconds:0.0} s");

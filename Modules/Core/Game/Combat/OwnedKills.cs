@@ -40,7 +40,8 @@ public static partial class Game
     public static bool KilledByPlayerOrOwned(KillContext kill) =>
         kill.PlayerKill || OwnedKills.TryGetValue(kill.Monster, out _);
 
-    public const int GravebindRadius = 60;
+    public const int GravebindRadius = 40;
+    const int PassiveGravebindRadius = 60;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
@@ -110,14 +111,44 @@ public static partial class Game
     }
 
     /// <summary>Whether the player wears an active item or has an allocated passive (e.g. Boon of the First Ones) granting Gravebind's nearby-kill attribution.</summary>
-    public static bool HasGravebind(Player player) =>
-        ReadEquippedLocalKillFlags(player).HasGravebind
-        || StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
+    public static bool HasGravebind(Player player) => GravebindReach(player) > 0;
 
-    /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within 60 cells to a living owner.</summary>
-    public static bool GravebindCreditsKill(Player owner, (int X, int Y) deathAt, double now) =>
-        owner.PlayerLife > 0 && !owner.Closed && !owner.LeavingArea
-        && HasGravebind(owner) && Dist(owner.Walk.Position(now), deathAt) <= GravebindRadius;
+    // Gravebind's item attribution reaches 4 m (40 cells); Boon of the First Ones' BuffTemplates 675 aura reaches 60.
+    static int GravebindReach(Player player)
+    {
+        bool passive = StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
+        if (passive) return PassiveGravebindRadius;
+        return ReadEquippedLocalKillFlags(player).HasGravebind ? GravebindRadius : 0;
+    }
+
+    /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within its reach (40 cells, or 60 for Boon of the First Ones) to a living owner.</summary>
+    public static bool GravebindCreditsKill(Player owner, (int X, int Y) deathAt, double now)
+    {
+        if (owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea) return false;
+        int reach = GravebindReach(owner);
+        return reach > 0 && Dist(owner.Walk.Position(now), deathAt) <= reach;
+    }
+
+    static Player? GravebindPartyRecipient(Player source, uint id, (int X, int Y) at, double now)
+    {
+        if (source.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)
+            || GravebindCreditsKill(source, at, now)) return null;
+        Player? recipient = null;
+        double closest = double.PositiveInfinity;
+        foreach (var other in instance.Presence.PlayersExcept(source.Id))
+        {
+            if (other is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true, PlayerLife: > 0 }
+                || !ReferenceEquals(source.Area, other.Area) || HardcoreProgressBlocked(other)) continue;
+            double distance = Dist(other.Walk.Position(now), at);
+            if (distance > PassiveGravebindRadius) continue;
+            int reach = GravebindReach(other);
+            if (reach == 0 || distance > reach || distance > closest
+                || distance == closest && recipient is not null && recipient.Id < other.Id) continue;
+            recipient = other;
+            closest = distance;
+        }
+        return recipient;
+    }
 
     static bool ClaimGravebindPartyKill(SpawnedMonster monster)
     {

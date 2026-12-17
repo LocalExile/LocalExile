@@ -96,7 +96,9 @@ public static partial class Game
         state.InterruptionGeneration = player.ActionInterruptionGeneration;
         state.Lacerate = overlay.Lacerate;
         state.ShieldUse = overlay.ShieldUse;
-        state.RadiusOverride = overlay.RadiusOverride;
+        state.RadiusOverride = overlay.RetainedAttack is { MirageProxy: true } smiteProxy
+            && overlay.SingleStrikeTarget is not null && IsSmite(gem.Effect)
+            ? smiteProxy.Weapon.Range + 4 : overlay.RadiusOverride;
         state.RadiusMore = overlay.RadiusMore;
         state.DamageMore = overlay.DamageMore;
         state.HitAndAilmentMore = overlay.HitAndAilmentMore;
@@ -369,7 +371,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
                 (state.Spirit, state.Echo, memoryBuff) = StrikeExtrasLocked(player, skillId, gem.Effect, state.SkillStats,
                     state.From, state.Centre, context.Sequence, state.TargetId, ProjectileWorldTime(player),
-                    exertedTargets: state.AncestralTargets);
+                    exertedTargets: state.AncestralTargets, hitHydrosphere: state.OwnerContact);
         if (memoryBuff is not null)
         {
             string description = $"0x01c1 player buff skill_location_memory for skill 0x{skillId:x4}";
@@ -451,10 +453,11 @@ public static partial class Game
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
             if (state.EffectId == VaalReapEffect)
-                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now, firstUse: context.Repeat == 0);
+                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius,
+                    state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1), now, firstUse: context.Repeat == 0);
             if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
                 && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
-                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
+                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From, state.PaidVaal.PactDamageMore);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
             if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
                 && player.ActionInterruptionGeneration == state.InterruptionGeneration)
@@ -569,7 +572,8 @@ public static partial class Game
             if (context.StrikeIndex == 0 && overlay.RetainedAttack is null)
             {
                 if (IsColdSnap(state.EffectId))
-                    ProjectilesFor(player).PlaceColdSnapGround(gem, state.Centre, state.AdmittedGem, state.DamageMore);
+                    ProjectilesFor(player).PlaceColdSnapGround(gem, state.Centre, state.AdmittedGem,
+                        state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1));
                 else if (!context.Immediate && IsVortexGround(state.EffectId))
                     ProjectilesFor(player).PlaceVortexGround(state.Centre, gem.Effect, state.AdmittedGem.Stats,
                         state.DamageMore * GhorrDotMore(player, skillId));
@@ -598,7 +602,7 @@ public static partial class Game
                 if (state.EffectId == VaalVolcanicFissureEffect
                     && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
-                    state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
+                    state.DamageMore * state.HitAndAilmentMore, state.DamageMore * state.HitAndAilmentMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, state.OffCritical, state.OwnSlam, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);
@@ -925,9 +929,22 @@ public static partial class Game
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)
-                if (state.Struck.Add(id) && player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
-                    && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
-                    state.Targets.Add((id, s));
+            {
+                if (!state.Struck.Add(id)) continue;
+                if (player.Area.Monsters.TryGetValue(id, out var s))
+                {
+                    if (!s.Dead && s.Life > 0
+                        && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false }))
+                        state.Targets.Add((id, s));
+                }
+                else if (state.OwnerContact && overlay.AdditionalStrikeTargets is null
+                    && player.ProjectileRuntime is { Active: true } spiritRuntime)
+                    spiritRuntime.HydrosphereSkillHit(id, skillId, state.AdmittedGem, spell: false,
+                        state.CriticalRoll, area: false, weapon: state.Weapon, weaponCritical: state.SwingCritical,
+                        criticalOverride: state.ShatteringCritical,
+                        freezeDamageMore: state.GlacialFreezeMore,
+                        more: state.PhaseDamageMore * state.HitAndAilmentMore * overlay.HitMore);
+            }
             if (state.Echo?.Centre is { } at)
                 state.Targets.AddRange(player.Area.MonstersNear(at, state.Radius)
                     .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0

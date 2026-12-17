@@ -267,12 +267,17 @@ public static partial class AtlasAnomalies
         return AtlasProgress.IsRegionElevated(region, slots);
     }
 
+    // Kept for compiled mods: the five-parameter entry point before mapQuantity existed.
+    public static Task<IReadOnlyList<AnomalyDef>> TryDiscoverOnMapCompletion(Player player, int region, int mapTier,
+        Random? rng, bool guaranteed) =>
+        TryDiscoverOnMapCompletion(player, region, mapTier, rng, guaranteed, mapQuantity: 0);
+
     /// <summary>Rolls every not-yet-open Anomaly of <paramref name="region"/> (<c>AtlasNode.Region</c> = the completed
     /// node's quadrant) independently; each one that rolls is unlocked (LQF <c>1836–1839, 1842–1853</c> and
     /// <c>LQF 1884</c>). <paramref name="guaranteed"/> skips the tier/Voidstone gate and the rolls: it unlocks one Anomaly
     /// (any quadrant when <paramref name="region"/> is negative) for tests.</summary>
     public static async Task<IReadOnlyList<AnomalyDef>> TryDiscoverOnMapCompletion(Player player, int region, int mapTier,
-        Random? rng = null, bool guaranteed = false)
+        Random? rng = null, bool guaranteed = false, int mapQuantity = 0)
     {
         if (_anomalies.Count == 0) return [];
         var random = rng ?? Random.Shared;
@@ -283,7 +288,11 @@ public static partial class AtlasAnomalies
         if (guaranteed)
             eligible = eligible.Count == 0 ? [] : [eligible[random.Next(eligible.Count)]];
         else
-            eligible = eligible.Where(_ => random.Next(100) < ManifestChancePercent).ToList();
+        {
+            // shortcut: scale linearly until the native discovery curve is published.
+            double chancePercent = ManifestChancePercent * Math.Max(0, 1 + mapQuantity / 100.0);
+            eligible = eligible.Where(_ => random.NextDouble() * 100 < chancePercent).ToList();
+        }
         foreach (var anomaly in eligible) await UnlockAnomaly(player, anomaly);
         return eligible;
     }

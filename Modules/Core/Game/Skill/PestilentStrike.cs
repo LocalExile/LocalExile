@@ -61,8 +61,16 @@ public static partial class Game
         if (!PestilentMarks.TryGetValue(monster, out var mark) || !PestilentMarks.Remove(monster)) return;
         var area = player.Area;
         area.Buffs.Clear(id, PestilentStrikeMarkRow, mark.Source);
-        if (monster.Poisons.RemainingAtDeath(now) is not { Remaining: > 0 } death || death.At >= mark.Until)
-            return;
+        var poisonAtDeath = monster.Poisons.RemainingAtDeath(now);
+        if ((poisonAtDeath?.At ?? now) >= mark.Until) return;
+        var session = ProjectilesFor(player);
+        if (!monster.CorpseConsumed && area.Monsters.GetValueOrDefault(id) == monster)
+        {
+            monster.CorpseConsumed = true;
+            area.Monsters.Remove(id);
+            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], "Pestilent Strike consumes corpse", remove: true);
+        }
+        if (poisonAtDeath is not { Remaining: > 0 } death) return;
         double dps = death.Remaining * mark.PoisonPercentPerMinute / 6000d;
         var at = monster.Walk.Position(death.At);
         var cast = new MonsterContagion.Cast(dps, mark.Seconds, mark.Radius, Caster: mark.Caster) { Loot = mark.Loot };
@@ -76,13 +84,6 @@ public static partial class Game
                 dots[targetId] = dot = new(target, new());
             dot.Damage.Apply(death.At, cast with { Seconds = mark.Seconds / target.RecipientDebuffRate }, trackContagion: false);
             PresentPestilentDamage(player, targetId, target, dot.Damage, now);
-        }
-        var session = ProjectilesFor(player);
-        if (!monster.CorpseConsumed && area.Monsters.GetValueOrDefault(id) == monster)
-        {
-            monster.CorpseConsumed = true;
-            area.Monsters.Remove(id);
-            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], "Pestilent Strike consumes corpse", remove: true);
         }
         session.EnqueueLater(() => ShowContagionSpread(player, at, mark.Radius, PestilentStrikeNova, "Pestilent Strike"));
     }

@@ -149,6 +149,10 @@ public sealed partial class BestiaryEncounter
 
     // ---- the roll ------------------------------------------------------------------------------------------------
 
+    // Kept for compiled mods: the six-parameter entry point before nativeEncounter existed.
+    public static bool Rolled(string areaId, IReadOnlyDictionary<uint, int> stats, bool isMap, Random rng, bool hardMode, int? forced) =>
+        Rolled(areaId, stats, isMap, rng, hardMode, forced, nativeEncounter: false);
+
     /// <summary>
     /// Whether the area has Einhar's mission, matching Niko's master-mission roll (<see cref="MapSulphite"/>). CoreLeagues
     /// row 11 (Bestiary) is not rolled by <see cref="LeagueChances.Count"/> (+0xa0 set), but the area's
@@ -159,7 +163,7 @@ public sealed partial class BestiaryEncounter
     /// added to <c>MapLeagueContentAdditionalChancePct</c> and <c>MapMasterMissionEinharPctChance</c>, and scaled by
     /// <c>MapMasterMissionEinharChancePlusPct</c>. <c>Game_LEAGUE_CHANCES=Bestiary=N</c> sets the test chance on eligible areas.
     /// </summary>
-    public static bool Rolled(string areaId, IReadOnlyDictionary<uint, int> stats, bool isMap, Random rng, bool hardMode = false, int? forced = null)
+    public static bool Rolled(string areaId, IReadOnlyDictionary<uint, int> stats, bool isMap, Random rng, bool hardMode = false, int? forced = null, bool nativeEncounter = false)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (BestiaryTables.LeagueRow < 0
@@ -171,6 +175,7 @@ public sealed partial class BestiaryEncounter
             || S(Stat.MapNukeEverything) != 0
             || S(Stat.MapAreaUnderlevelled) != 0)
             return false;
+        if (nativeEncounter && BestiaryTables.ForcesEncounter(stats)) return true;
         int normalChance = LeagueChances.Current.ChanceOf(areaId, BestiaryTables.LeagueRow, alternate: false).Chance;
         if (normalChance <= 0) return false;
         long chance;
@@ -208,13 +213,17 @@ public sealed partial class BestiaryEncounter
     public async Task Place(AreaPopulated area)
     {
         var player = area.Player;
-        if (stopped || !AllowsRandomLeagueEncounters(player)) return;
+        if (stopped) return;
         var layout = player.Layout;
+        var stats = AreaLeagueStats(player);
+        bool nativeEncounter = layout.Id == "MapWorldsTropicalIslandUnique"
+            && MapRunOf(player)?.ContentData?.ContainsKey("atlas.anomalyLqf") == true
+            && BestiaryTables.ForcesEncounter(stats);
+        if (!nativeEncounter && !AllowsRandomLeagueEncounters(player)) return;
         if (player.Instance is not { } instance || layout.Walkable is null) return;
         if (LiveOf(player) is not null) return;
         var rng = new Random(area.Seed ^ 0x42657374);
-        var stats = AreaLeagueStats(player);
-        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        bool isMap = nativeEncounter || MapDevices.IsMapArea(layout.Hash);
         bool hardMode = LeagueFor(player).HardMode;
         int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
         // Retail Act 2 Einhar intro is in The Riverways (1_2_7; QuestStates 1074/1076/1079); also cover The Old Fields
@@ -224,7 +233,7 @@ public sealed partial class BestiaryEncounter
         bool campaignRoll = !isMap && !IsNonCombatHub(player) && BestiaryTables.LeagueRow >= 0
             && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
             && (campChance >= 100 || rng.Next(100) < campChance);
-        if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced)) return;
+        if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced, nativeEncounter)) return;
         if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, stats) is not { } plan) return;
         var taken = area.Taken.ToList();
         (int X, int Y)? Spot()
@@ -704,6 +713,22 @@ public sealed partial class BestiaryEncounter
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
+
+    internal static void Drops(DropRoll roll)
+    {
+        if (roll.Monster.VarietyId != "Metadata/Monsters/LeagueBestiary/GemFrogBestiary"
+            || roll.Monster.Rarity != MonsterRarity.Rare
+            || ItemsFor(roll.Player).Find("Metadata/Items/Amulets/Talismans/TalismanGemFrog") is not { Supported: true } type
+            || roll.Monster.Level < type.DropLevel) return;
+        var rng = AreaRng(roll.Player);
+        // shortcut: the source is known; tune the rate when a retail capture sample is published.
+        if (rng.NextDouble() >= 0.05) return;
+        var item = ItemCatalog.Create(type) with
+        {
+            ItemLevel = (byte)Math.Clamp(roll.Monster.Level + ItemDrops.ItemLevelBonus(MonsterRarity.Rare), 1, 100),
+        };
+        roll.Made.Add(RollsFor(roll.Player).Roll(item, ItemRarity.Rare, rng) with { Identified = false });
+    }
 
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a mission beast taken is captured, with
     /// the loot, experience and flask charges the kill already gave. The messages go after the kill's commit.</summary>

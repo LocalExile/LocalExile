@@ -102,6 +102,7 @@ public static class StatConditions
         "life_regeneration_rate_per_minute_%_while_moving",
         "life_regeneration_rate_per_minute_%_while_stationary",
         "mana_regeneration_rate_+%_while_moving",
+        "mana_regeneration_rate_+%_while_stationary",
         // Heraldry exposure auras are consumed directly by EnemyDebuffs.Rules.
         "nearby_enemies_have_fire_exposure_while_you_are_affected_by_herald_of_ash",
         "nearby_enemies_have_cold_exposure_while_you_are_affected_by_herald_of_ice",
@@ -1196,6 +1197,7 @@ public static class StatConditions
             or "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
+            or "mana_regeneration_rate_+%_while_stationary"
             or "has_onslaught_if_totem_summoned_recently"
             or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);

@@ -46,12 +46,13 @@ public static partial class Game
         bool usesArmour = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, shifted[DamageType.Physical]);
         var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats,
             nonPhysicalRelevant: nonPhysicalArmour);
-        int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
-            : reflectedElemental ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
-                + Get(Stat.ElementalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-                + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct)) : 0;
+        bool reflected = reflectedPhysical || reflectedElemental;
+        long reflectedCommon = reflected ? (long)Get(Stat.ReflectDamageTakenPlusPct)
+            + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct) : 0;
+        long reflectedPhys = reflected ? (long)Get(Stat.PhysicalReflectDamageTakenPlusPct)
+            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct) : 0;
+        long reflectedElem = reflected ? (long)Get(Stat.ElementalReflectDamageTakenPlusPct)
+            + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct) : 0;
         double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
@@ -61,6 +62,8 @@ public static partial class Game
                 : DamageModel.Mitigate((int)range.Min,
                     type == DamageType.Chaos && Get(Stat.ZeroChaosResistance) != 0 ? 0 : Resistance(player, type),
                     MaxResistance(player, type));
+            int reflectedTaken = ActorScale.Saturate(reflectedCommon + (type == DamageType.Physical
+                ? reflectedPhys : DamageTypes.IsElemental(type) ? reflectedElem : 0));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.ArmourFor(type), stats,
                     attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
@@ -73,7 +76,7 @@ public static partial class Game
         double preventedPhysical = shifted[DamageType.Physical].Min - taken[DamageType.Physical].Min;
         PreventedDamageOf(player).Add(now, preventedPhysical);
         RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
-        ConsumeGhostShroudOnHitLocked(player, now, stats);
+        if (!reflected) ConsumeGhostShroudOnHitLocked(player, now, stats);
         long lifeBefore = player.PlayerLife;
         int toLife = DamagePlayerHitTyped(player, (int)taken[DamageType.Physical].Min,
             ActorScale.Saturate((long)(taken.MaxTotal - taken[DamageType.Physical].Min - taken[DamageType.Chaos].Min)),
@@ -96,7 +99,7 @@ public static partial class Game
     [ThreadStatic] static int ImmediateSelfHitDepth;
 
     static void ApplyImmediateSelfHitLocked(Player player, DamagePacket hit, double now, string deathReason,
-        bool reflectedPhysical = false)
+        bool reflectedPhysical = false, bool reflectedElemental = false)
     {
         if (player.PlayerLife == 0 || hit.MaxTotal <= 0 || ImmediateSelfHitDepth >= MaxImmediateSelfHitDepth) return;
         using var mutation = ProjectileMutation(player, advance: false);
@@ -105,7 +108,7 @@ public static partial class Game
         try
         {
             uint lifeBefore = player.PlayerLife;
-            ApplySelfHitLocked(player, hit, now, reflectedPhysical: reflectedPhysical);
+            ApplySelfHitLocked(player, hit, now, reflectedPhysical, reflectedElemental);
             if (!CurrentGameWork) return;
             var session = ProjectilesFor(player);
             if (lifeBefore > 0 && player.PlayerLife == 0)
@@ -236,7 +239,7 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage, double LifeLeech, int PhysicalBeforeResources) report, DamagePacket? lifeAndShieldRecoup = null,
+        out (DamagePacket? Taken, int Damage, double LifeLeech, int PhysicalBeforeResources) report, bool lifeAndShieldRecoup = false,
         bool recoupSuppressed = false, bool blocked = false, bool recoupCritical = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0, 0);
@@ -280,22 +283,29 @@ public static partial class Game
         // the physical share.
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         var kept = TotemsTakeHitLocked(player, nonChaos, chaos, at, playerStats);
-        if (lifeAndShieldRecoup is { } recoup)
-        {
-            if (kept.NonChaos != nonChaos || kept.Chaos != chaos)
-            {
-                double nonChaosShare = nonChaos > 0 ? kept.NonChaos / (double)nonChaos : 1;
-                double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
-                recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
-            }
-            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
-        }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;
+        // Spectre diversion precedes Aegis and guard absorption.
+        int beforeSpectres = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
+        int spectreShare = SpectresTakeOwnerHitLocked(player, beforeSpectres, at, playerStats);
+        if (spectreShare > 0)
+        {
+            long remaining = beforeSpectres - spectreShare;
+            int keptNonChaos = (int)(((long)physical + other) * remaining / beforeSpectres);
+            physical = (int)(physical * remaining / beforeSpectres);
+            other = keptNonChaos - physical;
+            chaos = (int)remaining - keptNonChaos;
+        }
+        if (lifeAndShieldRecoup)
+        {
+            var recoup = RemainingNonChaosDamageTypes(types, physical, other);
+            if (chaos > 0) recoup = recoup.Add(DamageType.Chaos, new(chaos, chaos));
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
+        }
         if (enemyHit && physical > 0) RecoverShieldOnPhysicalHitLocked(player, Get, at);
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
-        int recoupable = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
+        int recoupable = beforeSpectres - spectreShare;
         // Physical, item Elemental, & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage
         // order puts an Aegis before Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
         physical = PhysicalAegisDamage(player, physical, at);

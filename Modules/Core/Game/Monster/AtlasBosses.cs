@@ -961,6 +961,9 @@ static class AtlasBosses
     {
         var current = DropDataProvider.Default.Current;
         bool dread = drop.Monster.VarietyId is DreadBoss or DreadBossGauntlet or DreadBossUber or DreadBossUberGauntlet;
+        bool fearedUniques = dread && drop.Player.Layout.Id == "MavenHub"
+            && MapBossFights.Current.InvitationOf(MapRunOf(drop.Player)?.ItemRow ?? 0)?.Id == "Void5"
+            ? RollFearedBossUnique(AreaRng(drop.Player)) : true;
         var table = drop.Monster.VarietyId switch
         {
             FearBoss or FearBossGauntlet => IncarnationDrops(current, FearBoss, ref _fearDrops),
@@ -972,20 +975,23 @@ static class AtlasBosses
         if (table is null) return;
         var uniques = UniquesFor(drop.Player);
         var random = AreaRng(drop.Player);
-        double total = table.Guaranteed.Sum(u => u.Weight);
-        if (total > 0)
+        if (fearedUniques)
         {
-            double pick = random.NextDouble() * total;
-            string chosen = table.Guaranteed[^1].Item;
-            foreach (var (item, weight) in table.Guaranteed)
+            double total = table.Guaranteed.Sum(u => u.Weight);
+            if (total > 0)
             {
-                if (pick < weight) { chosen = item; break; }
-                pick -= weight;
+                double pick = random.NextDouble() * total;
+                string chosen = table.Guaranteed[^1].Item;
+                foreach (var (item, weight) in table.Guaranteed)
+                {
+                    if (pick < weight) { chosen = item; break; }
+                    pick -= weight;
+                }
+                AddIncarnationUnique(drop, uniques, chosen, random);
             }
-            AddIncarnationUnique(drop, uniques, chosen, random);
+            foreach (var (item, chance) in table.Extra)
+                if (random.NextDouble() < chance) AddIncarnationUnique(drop, uniques, item, random);
         }
-        foreach (var (item, chance) in table.Extra)
-            if (random.NextDouble() < chance) AddIncarnationUnique(drop, uniques, item, random);
         if (!dread) return;
         // poewiki lists "Memory Strand items" among Dread's drops (no odds): the kill's own equipment, not unique or
         // corrupted, carries 1-3 strands (every piece: chosen), as Voidstone rewards' equipment does.

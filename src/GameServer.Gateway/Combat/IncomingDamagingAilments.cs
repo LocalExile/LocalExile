@@ -112,7 +112,7 @@ public sealed class IncomingDamagingAilments
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         bool hasOverrides = Quantities.HasOverrides;
         double rawSeconds = seconds;
-        double selfDur = SelfDuration(victim, bleed: true);
+        double selfDur = reflected ? 1 : SelfDuration(victim, bleed: true);
         seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
         if (hasOverrides)
             seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,
@@ -145,7 +145,7 @@ public sealed class IncomingDamagingAilments
             && PoisonStacks(now) >= poisonCap) return false;
         bool hasOverrides = Quantities.HasOverrides;
         double rawSeconds = seconds;
-        double selfDur = SelfDuration(victim, bleed: false);
+        double selfDur = reflected ? 1 : SelfDuration(victim, bleed: false);
         seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
         if (hasOverrides)
             seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,

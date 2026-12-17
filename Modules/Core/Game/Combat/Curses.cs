@@ -240,6 +240,8 @@ public static partial class Game
             ?? (skillSource is { Active: true } ? CaptureGemSourceLifetimeLocked(player, skillSource) : null);
         int sourceEffect = transferred?.SkillEffect ?? (skillSource is { Active: true } ? skillSource.Effect : 0);
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
+        int markedDamageTaken = definition.Mark ? GolemStat(playerStats, Stat.MarkedEnemyDamageTakenPlusPct) : 0;
+        int markedAccuracy = definition.Mark ? GolemStat(playerStats, Stat.MarkedEnemyAccuracyRatingPlusPct) : 0;
         int hinder = Get(Stat.EnemiesYouCurseHave15PctHinder) != 0 ? 15 : 0;
         int hinderRegeneration = Math.Clamp(-Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct), 0, 100);
         int hinderChaosTaken = Math.Max(0, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
@@ -298,6 +300,7 @@ public static partial class Game
         bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.FindApplication(caster, effect, ignoresLimit) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
+            && existing.MarkedDamageTaken == markedDamageTaken && existing.MarkedAccuracyPct == markedAccuracy
             && existing.HinderPct == hinder
             && existing.HinderRegenerationReduction == hinderRegeneration && existing.HinderChaosTaken == hinderChaosTaken
             && existing.Unnerves == unnerves
@@ -334,6 +337,8 @@ public static partial class Game
             ExpandedCapacity = expandedCapacity,
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
+            MarkedDamageTaken = markedDamageTaken,
+            MarkedAccuracyPct = markedAccuracy,
             LifeRegenerationPct = Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct),
             HinderPct = hinder,
             HinderRegenerationReduction = hinderRegeneration,
@@ -1280,8 +1285,10 @@ public static partial class Game
             if (rate != oldRate)
             {
                 SettleBleeding(m, now);
+                double oldIgniteRate = m.Ignites.ExpiryRate, oldAilmentRate = m.Ailments.ExpiryRate;
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
+                RetimeAilmentMarksLocked(m, now, oldIgniteRate, oldAilmentRate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
                 RetimePetrification(player.Area, id, m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
@@ -1290,6 +1297,7 @@ public static partial class Game
                 m.Bane?.SetExpiryRate(now, rate);
                 RetimeFrigidBondDamage(m, now, rate);
                 if (LeechReflectionDots.TryGetValue(m, out var reflection)) reflection.SetExpiryRate(now, rate);
+                m.EssenceDrain.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);

@@ -68,7 +68,7 @@ public static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DarkRitualDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPctWithSpells);
         double more = ChaosAreaSpellDotMore(player, PlayerStat, Own, now, areaDamage: false);
-        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)
+        double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
             * GhorrDotMore(player, skill)

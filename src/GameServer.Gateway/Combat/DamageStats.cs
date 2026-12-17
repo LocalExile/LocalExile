@@ -68,11 +68,16 @@ public static class DamageStats
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("quill_rain_damage_more", code, QuillRainInputs, [morePct]);
     }
 
+    public static readonly uint ReflectedChillDamageEffect = Stat.Of("virtual_reflected_chill_damage_effect");
+
+    public static double ReflectedChillDamageFactor(Func<uint, int> get) =>
+        Math.Max(0, 1 - get(ReflectedChillDamageEffect) / 200d);
+
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         SkillDotMore(type, get, spell: false, includeCharges: true);
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get, bool spell, bool includeCharges) =>
-        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * WeaponTreeDamageMore(get)
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get) * ReflectedChillDamageFactor(get) * WeaponTreeDamageMore(get)
         * Math.Max(0, 1 + get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) * (double)get(Stat.NumberOfDifferentMasteries) / 100)
         * (includeCharges ? ChargeEffects.DamageMore(get, spell: spell) : 1d)
         * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
@@ -292,26 +297,64 @@ public static class DamageStats
     /// which gates hits, each ailment on its own type, and DoT).</summary>
     public static bool Prohibited(DamageType finalType, Func<uint, int> get, bool attack = false)
     {
-        if (get(Stat.BaseDealNoDamage) != 0) return true;
+        if (get(Stat.BaseDealNoDamage) != 0 || get(Stat.DealNoDamage) != 0) return true;
         if (attack && finalType == DamageType.Physical && get(Stat.AttacksDealNoPhysicalDamage) != 0) return true;
         foreach (var (stat, types) in TypeProhibitions)
             if (Array.IndexOf(types, finalType) >= 0 && get(stat) != 0) return true;
-        return false;
+        // Skill and modifier dictionaries can carry either the base or the resolved restriction.
+        return finalType switch
+        {
+            DamageType.Fire => get(Stat.DealNoFireDamage) != 0,
+            DamageType.Cold => get(Stat.DealNoColdDamage) != 0,
+            DamageType.Lightning => get(Stat.DealNoLightningDamage) != 0,
+            DamageType.Physical => get(Stat.DealNoPhysicalDamage) != 0,
+            DamageType.Chaos => get(Stat.DealNoChaosDamage) != 0,
+            _ => false,
+        };
     }
 
-    // Enemy skill and modifier dictionaries can carry either the base or resolved restriction.
+    // A secondary hit can be created by a spell without dealing spell damage.
+    // These restrictions only affect hits. Ailments check their own final damage type.
+    public static bool HitProhibited(DamageType type, Func<uint, int> get, bool spell, bool secondary)
+    {
+        if (Prohibited(type, get, attack: !spell && !secondary)) return true;
+        if (secondary)
+            return get(Stat.BaseDealNoSecondaryDamage) != 0 || get(Stat.DealNoSecondaryDamage) != 0
+                || get(type switch
+                {
+                    DamageType.Physical => Stat.DealNoSecondaryPhysicalDamage,
+                    DamageType.Fire => Stat.DealNoSecondaryFireDamage,
+                    DamageType.Cold => Stat.DealNoSecondaryColdDamage,
+                    DamageType.Lightning => Stat.DealNoSecondaryLightningDamage,
+                    DamageType.Chaos => Stat.DealNoSecondaryChaosDamage,
+                    _ => 0u,
+                }) != 0;
+        if (spell)
+            return get(Stat.BaseDealNoSpellDamage) != 0 || get(Stat.DealNoSpellDamage) != 0
+                || get(Stat.SpellSkillsDealNoDamage) != 0 || get(type switch
+                {
+                    DamageType.Physical => Stat.DealNoSpellPhysicalDamage,
+                    DamageType.Fire => Stat.DealNoSpellFireDamage,
+                    DamageType.Cold => Stat.DealNoSpellColdDamage,
+                    DamageType.Lightning => Stat.DealNoSpellLightningDamage,
+                    DamageType.Chaos => Stat.DealNoSpellChaosDamage,
+                    _ => 0u,
+                }) != 0;
+        return get(Stat.BaseDealNoAttackDamage) != 0 || get(Stat.DealNoAttackDamage) != 0;
+    }
+
     // Check the type dealt by the effect, even when its hit was of a different type.
     public static bool ProhibitedOverTime(DamageType type, Func<uint, int> get, bool attack = false)
     {
-        if (Prohibited(type, get, attack) || get(Stat.DealNoDamage) != 0
+        if (Prohibited(type, get, attack)
             || get(Stat.DealNoDamageOverTime) != 0 || get(Stat.BaseDealNoDamageOverTime) != 0) return true;
         return type switch
         {
-            DamageType.Fire => get(Stat.DealNoFireDamage) != 0 || get(Stat.DealNoFireDamageOverTime) != 0,
-            DamageType.Cold => get(Stat.DealNoColdDamage) != 0 || get(Stat.DealNoColdDamageOverTime) != 0,
-            DamageType.Lightning => get(Stat.DealNoLightningDamage) != 0 || get(Stat.DealNoLightningDamageOverTime) != 0,
-            DamageType.Physical => get(Stat.DealNoPhysicalDamage) != 0 || get(Stat.DealNoPhysicalDamageOverTime) != 0,
-            DamageType.Chaos => get(Stat.DealNoChaosDamage) != 0 || get(Stat.DealNoChaosDamageOverTime) != 0,
+            DamageType.Fire => get(Stat.DealNoFireDamageOverTime) != 0,
+            DamageType.Cold => get(Stat.DealNoColdDamageOverTime) != 0,
+            DamageType.Lightning => get(Stat.DealNoLightningDamageOverTime) != 0,
+            DamageType.Physical => get(Stat.DealNoPhysicalDamageOverTime) != 0,
+            DamageType.Chaos => get(Stat.DealNoChaosDamageOverTime) != 0,
             _ => false,
         };
     }

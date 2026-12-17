@@ -20,7 +20,11 @@ public static partial class Game
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, TotemState.Totem? totem = null,
             bool proxy = false, bool companion = false)
         {
-            if (dps <= 0 || own.GetValueOrDefault(Stat.FlameSurgeCannotCreateBurningGround) != 0) return;
+            if (dps <= 0 || own.GetValueOrDefault(Stat.FlameSurgeCannotCreateBurningGround) != 0
+                || DamageStats.ProhibitedOverTime(DamageType.Fire, own.GetValueOrDefault)
+                || DamageStats.ProhibitedOverTime(DamageType.Fire, caster.GetValueOrDefault)
+                || own.GetValueOrDefault(Stat.SpellSkillsDealNoDamage) != 0
+                || caster.GetValueOrDefault(Stat.SpellSkillsDealNoDamage) != 0) return;
             long contact = ProjectileRuntime.Time(now);
             ref long ready = ref (companion ? ref companionFlameSurgeGroundReady
                 : ref (combusting ? ref combustingGroundReady : ref flameSurgeGroundReady));

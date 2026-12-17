@@ -506,7 +506,7 @@ public static partial class Game
         return () => ctx.Session.ScheduleSpatialSpell(ctx.Skill,
             ctx.BrandOrigin ?? ctx.Player.Walk.Position(AreaTime(ctx.Player)), ctx.Aim, 0,
             ctx.Current, sacrifice, critical, brandedTarget: ctx.BrandedTarget, targetId: ctx.PreferredTarget,
-            allowDead: ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
+            allowDead: ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit, triggeredOrigin: ctx.BrandOrigin);
     }
 
     static Action? PrepareDarkBargainRoute(TriggerPayloadContext ctx)

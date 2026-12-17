@@ -39,7 +39,8 @@ public static partial class Game
                 session.PlaceDesecratedGround(centre, gem, more, caster, totem);
         }
         int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
-        int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
+        int maximum = Math.Max(count, ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses)));
         byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
         int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
@@ -82,7 +83,7 @@ public static partial class Game
             int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
             int Caster(uint stat) => caster.GetValueOrDefault(stat);
             int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
-            if (DamageStats.Prohibited(DamageType.Chaos, Get)) return;
+            if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return;
             var placed = PlacedKind(gem);
             double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
@@ -149,8 +150,16 @@ public static partial class Game
                 double now = AreaTime(player);
                 NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
                 corpses.Enqueue(id);
-                while (corpses.Count > maximum && player.Area.Monsters.GetValueOrDefault(corpses.Peek()) is not { CorpseConsumed: false })
-                    corpses.Dequeue();
+                if (corpses.Count > maximum)
+                {
+                    int queued = corpses.Count;
+                    for (int i = 0; i < queued; i++)
+                    {
+                        uint candidate = corpses.Dequeue();
+                        if (player.Area.Monsters.GetValueOrDefault(candidate) is { CorpseConsumed: false })
+                            corpses.Enqueue(candidate);
+                    }
+                }
                 while (corpses.Count > maximum)
                 {
                     uint expired = corpses.Dequeue();

@@ -710,6 +710,20 @@ public static class MercenaryTables
         return effects;
     }
 
+    public static IReadOnlyList<(int Effect, int AdditionalProjectiles)> EncounterEffectsFromRolled(IReadOnlyList<RolledSkill> rolled)
+    {
+        List<(int Effect, int AdditionalProjectiles)> effects = [];
+        foreach (var entry in rolled)
+        {
+            if (!SkillRowsData.TryGetValue(entry.SkillRow, out var skill)) continue;
+            int effect = skill.EncounterGrantedEffect >= 0 ? skill.EncounterGrantedEffect : skill.GrantedEffect;
+            if (effect < 0 || effects.Any(e => e.Effect == effect)) continue;
+            int extra = SupportStatsOf([entry]).GetValueOrDefault(Stat.NumberOfAdditionalProjectiles);
+            effects.Add((effect, extra));
+        }
+        return effects;
+    }
+
     /// <summary>Sums support stat bonuses from all rolled skills' <c>MercenarySupports</c> rows.</summary>
     public static Dictionary<uint, int> SupportStatsOf(IReadOnlyList<RolledSkill> rolled, int? forSkillRow = null)
     {

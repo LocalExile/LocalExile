@@ -200,6 +200,12 @@ public static partial class Game
             : MinionChargeCount(golem, values, type, maximum);
     }
 
+    // The signature before spawnLevel was added, kept so mods compiled against it (spectremanager) still bind.
+    public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
+        IReadOnlyDictionary<uint, int> playerStats, double at,
+        GolemOwnerResistances? ownerResistances) =>
+        GolemModifiers(player, golem, playerStats, at, ownerResistances, spawnLevel: 0);
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
@@ -833,6 +839,12 @@ public static partial class Game
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, DamageType element) =>
         GolemAbilities(player, variety, level, golem, playerStats, at: null, prismatic: element);
 
+    // The signature before randomAddedElement was added, kept so mods compiled against it (spectremanager) still bind.
+    public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
+        GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at,
+        GolemOwnerResistances? ownerResistances, DamageType prismatic) =>
+        GolemAbilities(player, variety, level, golem, playerStats, at, ownerResistances, prismatic, randomAddedElement: null);
+
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
@@ -1161,8 +1173,8 @@ public static partial class Game
                 foreach (var path in contactConversion.Trace(source))
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
-                    if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell && !secondary)
-                        || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
+                    if (DamageStats.HitProhibited(path.Type, DamageStat, spell, secondary)
+                        || GemSupportDamage.HitProhibited(path.Type, supportStats, spell, secondary)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (secondary ? 0 : spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))

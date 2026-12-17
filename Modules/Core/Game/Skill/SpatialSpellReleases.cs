@@ -56,7 +56,8 @@ public static partial class Game
         internal void ScheduleSpatialSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) from, (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice,
             SkillCriticalRoll? critical, ushort sequence = 0, int repeat = 0, double damageMore = 1,
-            SpawnedMonster? brandedTarget = null, uint targetId = 0, bool allowDead = false, bool extraUnnerveOnHit = false)
+            SpawnedMonster? brandedTarget = null, uint targetId = 0, bool allowDead = false, bool extraUnnerveOnHit = false,
+            (int X, int Y)? triggeredOrigin = null)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -112,7 +113,9 @@ public static partial class Game
                             hitAndAilmentMore: scale * beidatMore, extraUnnerveOnHit: extraUnnerveOnHit)), repeat);
                 else if (effect == ConduitOfTheHeavens)
                 {
-                    int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));
+                    var repeatArea = WithRepeatSpellArea(Player, gem.Id, gem.Effect, source.Stats, repeat);
+                    int radius = SkillRadius(Player, Own(Stat.ActiveSkillBaseAreaOfEffectRadius), repeatArea,
+                        spell: true, gem.Effect, caster);
                     var selected = HeavensTargets(Player, aim, radius, Own(Stat.LightningConduitMaxNumTargets), ProjectileWorldTime(Player));
                     if (selected.Count > 0) Hit(aim, radius, targetFilter: (id, _) => selected.Contains(id));
                 }
@@ -212,7 +215,7 @@ public static partial class Game
                         CurrentSource, (centre, radius) => Hit(centre, radius, centred: true));
                 else if (IsVoltaxicBurst(effect))
                     ScheduleVoltaxicBurst(gem, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
-                        sequence, repeat, damageMore, brandedTarget, beidatMore);
+                        sequence, repeat, damageMore, brandedTarget, beidatMore, triggeredOrigin);
             });
 
             bool CurrentSource() => Active && !Player.Paused && (allowDead || Player.PlayerLife > 0) && sacrifice.Current

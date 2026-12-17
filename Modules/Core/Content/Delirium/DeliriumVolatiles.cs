@@ -71,7 +71,7 @@ public static class DeliriumVolatiles
     public const int MaxTotalVanishes = 64;
     public const int MaxActiveVolatiles = 10;
 
-    static readonly Dictionary<uint, int> InvulnerableStats = new() { [Stat.BaseCannotBeDamaged] = 1 };
+    internal static readonly Dictionary<uint, int> InvulnerableStats = new() { [Stat.BaseCannotBeDamaged] = 1 };
 
     public sealed class PodEntry(uint id, int x, int y, string path, int coreCount, bool isPack, ushort? novaSkillId)
     {
@@ -135,7 +135,7 @@ public static class DeliriumVolatiles
         return next;
     }
 
-    static (uint Key, int Value)[] InvulnerableClientStats()
+    internal static (uint Key, int Value)[] InvulnerableClientStats()
     {
         var list = new List<(uint, int)>(2) { (Stat.HideMiniLifeBar, 1) };
         if (StatCatalog.IsClientId(Stat.BaseCannotBeDamaged)) list.Add((Stat.BaseCannotBeDamaged, 1));

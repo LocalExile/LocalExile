@@ -121,7 +121,7 @@ public static partial class Game
         DamageType type, double baseDps, double radius, double seconds, int variation = 0)
     {
         int Get(uint stat) => minion.Monster.Effects[stat];
-        if (seconds <= 0 || radius <= 0 || baseDps <= 0 || DamageStats.Prohibited(type, Get)) return;
+        if (seconds <= 0 || radius <= 0 || baseDps <= 0 || DamageStats.ProhibitedOverTime(type, Get)) return;
         var (_, unitDps, increase) = MinionHazardDamage(player, minion, now, baseDps, area: true);
         bool burning = type == DamageType.Fire;
         double increased = (double)increase + Get(Stat.DamageOverTimePlusPct) +

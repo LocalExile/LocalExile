@@ -255,7 +255,12 @@ public static partial class Game
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
                 if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                     QueueFlaskTrigger(Player, FlaskEnchantments.Trigger.RareHit);
-                if (playerHit && scavenging) CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
+                if (playerHit && scavenging)
+                {
+                    ChargesOnHit(Player, monster, critical, spell: false, criticalUse: criticalRoll, effect: supported.Effect,
+                        level: supported.Level, melee: false, skillStats: own);
+                    CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
+                }
                 if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
                 if (accepted.StageStarts)
                 {
@@ -278,11 +283,14 @@ public static partial class Game
                     finally { Player.Reservations.Secondary = previousSecondary; }
                 }
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
+                else if (accepted.Life == 0) DevourOnKill(Player, monster, own);
                 StunHit? stun = scavenging ? OwnerStun(Player, supported.Effect, monster, damage, resisted, melee: false,
                     spell: false, critical, caster, own, lifeBefore, localStunReduction: 0) with
                     { Owner = playerHit ? Player : null } : null;
                 CommitAcceptedHitLocked(Player, id, monster, accepted, damage, now,
                     minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit, skill: own, stun: stun);
+                if (playerHit && accepted.Life == 0 && ConsumeDevouredCorpseLocked(Player, id, monster, now))
+                    Enqueue(() => SendWorldRemoval(Player, id, $"0x02bd corpse 0x{id:x} devoured by corpse explosion"));
             }
         }
     }

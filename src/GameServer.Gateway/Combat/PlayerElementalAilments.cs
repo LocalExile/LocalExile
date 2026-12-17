@@ -69,6 +69,9 @@ public sealed class PlayerElementalAilments
     sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null)
     {
         public uint? Holder { get; init; }
+        public bool ChillColdTaken { get; init; }
+        public bool ChillLessDealt { get; init; }
+        public int ShockSpread { get; init; }
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -323,6 +326,14 @@ public sealed class PlayerElementalAilments
         Changed?.Invoke();
     }
 
+    public IReadOnlyList<MonsterElementalAilments.Effect> SpreadingShocks(double now, uint owner)
+    {
+        lock (effects)
+            return [.. effects.Where(e => e.Kind == Kind.Shock && e.ShockSpread > 0 && e.From <= now && now < e.Until)
+                .Select(e => new MonsterElementalAilments.Effect(MonsterElementalAilments.Kind.Shock, e.From, e.Until, e.Magnitude)
+                    { Spread = e.ShockSpread, Source = owner })];
+    }
+
     // Unaffected suppresses its action hold, but the retained freeze still produces "been Frozen" history.
     public double FreezeStatusUntil(double now)
     {
@@ -364,6 +375,28 @@ public sealed class PlayerElementalAilments
     }
 
     public double ActionFactor(double now) => TotalActionFactor(now, 0);
+
+    public (int ColdTaken, int LessDealt) ChillDamageModifiers(double now, Func<uint, int> get)
+    {
+        if (get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0 || Immune(Kind.Chill, get))
+            return default;
+
+        lock (effects)
+        {
+            int strongest = 0, coldTaken = 0;
+            bool lessDealt = false;
+            foreach (var effect in effects)
+            {
+                if (effect.Kind != Kind.Chill || effect.From > now || now >= effect.Until) continue;
+                int magnitude = (int)effect.Magnitude;
+                strongest = Math.Max(strongest, magnitude);
+                if (effect.ChillColdTaken) coldTaken = Math.Max(coldTaken, magnitude);
+                lessDealt |= effect.ChillLessDealt;
+            }
+            int sign = get(Stat.ChillEffectIsReversed) != 0 ? -1 : 1;
+            return (sign * coldTaken, lessDealt ? sign * strongest : 0);
+        }
+    }
     // Unaffected by Shock (PoB SelfShockEffect 100% less): the shock stays on the player and in is_shocked, with no effect.
     // increasedPct: the hit's other increased damage taken (from a Blinded enemy), additive with the shock's.
     public double DamageTakenFactor(double now, int increasedPct = 0) => DamageTakenFactor(now, increasedPct, false);
@@ -635,33 +668,38 @@ public sealed class PlayerElementalAilments
         }
     }
 
-    void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+    bool AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null,
-        Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0)
+        Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0,
+        bool reflected = false, bool chillColdTaken = false, bool chillLessDealt = false, int shockSpread = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
-                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
-        if (canInflict is not null && !canInflict(kind)) return;
-        if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
-        // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
-        if (get(Stat.KeystoneSolipsism) != 0)
+                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return false;
+        if (canInflict is not null && !canInflict(kind)) return false;
+        if (AdmissionGate is { } gate && !gate(kind)) return false;
+        if (!reflected)
         {
-            int intel = get(Stat.Intelligence);
-            int solipsism = Math.Max(0, intel) / 15 * 2;
-            if (Quantities.HasOverrides)
-                solipsism = (int)Math.Clamp(Quantities.OfDouble("player_ailment_solipsism_reduction", solipsism, s_playerAilmentSolipsismReductionInputs,
-                    [intel]), int.MinValue, int.MaxValue);
-            reducedPct += solipsism;
+            int reducedPct = get(KindStats[(int)kind].SelfDuration);
+            // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
+            if (get(Stat.KeystoneSolipsism) != 0)
+            {
+                int intel = get(Stat.Intelligence);
+                int solipsism = Math.Max(0, intel) / 15 * 2;
+                if (Quantities.HasOverrides)
+                    solipsism = (int)Math.Clamp(Quantities.OfDouble("player_ailment_solipsism_reduction", solipsism, s_playerAilmentSolipsismReductionInputs,
+                        [intel]), int.MinValue, int.MaxValue);
+                reducedPct += solipsism;
+            }
+            seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         }
-        seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
-            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return false;
         // A minimum can extend a successful freeze only after the 300 ms check.
         if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
-        if (redirect?.Invoke(magnitude, sourceSeconds) == true) return;
-        effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
+        if (redirect?.Invoke(magnitude, sourceSeconds) == true) return false;
+        effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source)
+            { ChillColdTaken = chillColdTaken, ChillLessDealt = chillLessDealt, ShockSpread = shockSpread });
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
         uint prevention = kind switch
@@ -680,6 +718,7 @@ public sealed class PlayerElementalAilments
             latestShock = (magnitude, seconds, source);
         }
         Changed?.Invoke();
+        return true;
     }
 
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
@@ -704,8 +743,6 @@ public sealed class PlayerElementalAilments
                 [useIgniteModifiers ? 1 : 0, reduction, abberath]);
     }
 
-    // A chill, freeze or shock reflected back onto the player (a Mirrored monster) with the effect and duration it
-    // landed with: then the player's own effect and duration modifiers, caps, immunity and avoidance, as for a hit.
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random) =>
         Inflict(kind, magnitude, seconds, now, get, random, canInflict: null);
 
@@ -715,15 +752,33 @@ public sealed class PlayerElementalAilments
 
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         Func<Kind, bool>? canInflict, uint? source)
+        => Inflict(kind, magnitude, seconds, now, get, random, reflected: false, canInflict: canInflict, source: source);
+
+    public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+        bool reflected, Func<Kind, bool>? canInflict = null, uint? source = null,
+        bool chillColdTaken = false, bool chillLessDealt = false,
+        MonsterElementalAilments.ShockChill? chillOnShock = null, int shockSpread = 0)
     {
         lock (effects)
         {
             Reconcile(get);
+            double Scale(Kind ailment, double value, int cap) =>
+                Math.Min(cap, Math.Floor(value * Math.Max(0, 1 + EffectOnSelfPct(ailment, get) / 100.0)));
             if (kind is Kind.Chill or Kind.Shock)
-                magnitude = Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
-                    Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
-            if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
-                AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict);
+            {
+                int cap = kind == Kind.Chill ? 30 : ShockCap(get);
+                magnitude = Scale(kind, magnitude, reflected ? Math.Max(cap, (int)magnitude) : cap);
+                if (magnitude < 5) return;
+            }
+            bool applied = AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict,
+                reflected: reflected, chillColdTaken: chillColdTaken, chillLessDealt: chillLessDealt, shockSpread: shockSpread);
+            if (applied && kind == Kind.Shock && chillOnShock is { } chill)
+            {
+                double equivalent = Scale(Kind.Chill, magnitude, chill.Limit);
+                if (equivalent >= 5)
+                    AddLocked(Kind.Chill, equivalent, seconds, now, get, random, canInflict: canInflict,
+                        reflected: reflected, chillColdTaken: chill.ColdTaken, chillLessDealt: chill.LessDealt);
+            }
         }
     }
 

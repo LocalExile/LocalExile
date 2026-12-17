@@ -137,7 +137,7 @@ static partial class QuestobjectsRules
             for (int i = 0; i < layout.Nests.Count && i < 0x10; i++)
             {
                 var nest = layout.Nests[i];
-                bool opened = player.Instance.ChestOpened(nest.At.X, nest.At.Y);
+                bool opened = player.Instance.ChestOpened(nest.At.X, nest.At.Y, CharacterName(player));
                 uint id = (opened ? OpenedNestFirstId : GlyphObjectFirstId) + (uint)i;
                 lock (player.GlyphNests) player.GlyphNests[id] = nest;
                 player.SetObjectBlocker(id, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);

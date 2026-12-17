@@ -175,13 +175,14 @@ public static partial class Game
         {
             if (!CurrentRampageWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
             var gemNow = SupportedSkill(player, source.Id);
-            int attackSpeedPct = gemNow.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct, 25);
+            var playerStats = CharacterPlayerStats(player);
+            long attackSpeedPct = (long)gemNow.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct, 25)
+                + playerStats.GetValueOrDefault(Stat.MinionAttackSpeedPlusPct);
             int damagePct = gemNow.Stats.GetValueOrDefault(Stat.AttackDamagePlusPct, 110);
             int rareRampageChance = gemNow.Stats.GetValueOrDefault(Stat.MinionGrantsRampageKillToParentOnHittingRareOrUniqueEnemyPct, 25);
             double interval = Math.Max(0.25, 0.75 / Math.Max(0.2, 1 + attackSpeedPct / 100.0));
             state.NextAttackAt = now + interval;
 
-            var playerStats = CharacterPlayerStats(player);
             int Get(uint key) => playerStats.GetValueOrDefault(key);
             var conversion = new DamageConversion()
                 .AddGlobal(DamageType.Physical, DamageType.Fire, Get(Stat.MinionBasePhysicalDamagePctToConvertToFire))

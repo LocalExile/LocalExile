@@ -22,6 +22,7 @@ public static partial class Game
         int durationMs = stats.GetValueOrDefault(Stat.DesecrateOnBlockDurationMs);
         int damagePerMinute = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute);
         if (radius <= 0 || durationMs <= 0 || damagePerMinute <= 0
+            || DamageStats.ProhibitedOverTime(DamageType.Chaos, stats.GetValueOrDefault)
             || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         var at = player.Walk.Position(now);
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), radius, durationMs / 1000d, DamageType.Chaos,
