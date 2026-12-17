@@ -4209,6 +4209,11 @@ public static partial class Game
             if (MonsterKits.PrepareDischargeContactLocked(player, id, m, a) is not { } charged) return false;
             a = charged;
         }
+        if (!area && a.Effect is (MercenaryGroundSlamEffect or MercenaryVaalGroundSlamEffect))
+        {
+            await RunMonsterGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+            return false;
+        }
         if (actionType is IceCrashUse.Action or VaalGroundSlamAction or VaalGlacialHammerAction)
         {
             await MonsterSlamOrHammerContact(player, id, m, a, action, actionType, areaAim, seq);
@@ -4234,7 +4239,7 @@ public static partial class Game
             }
             if (a.Effect is DwellerGroundSlamEffect or BossKits.BrutusGroundSlamEffect)
             {
-                await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+                await RunMonsterGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
                 return false;
             }
             if (a.Effect is int pulse && MonsterPulse.Applies(pulse))
@@ -4564,19 +4569,37 @@ public static partial class Game
     }
 
     internal const int DwellerGroundSlamEffect = 12112;
+    internal const int MercenaryGroundSlamEffect = 9569, MercenaryVaalGroundSlamEffect = 9580;
 
-    static async Task DwellerGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+    static Task RunMonsterGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         ushort sequence, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        double releasedAt = AreaTime(player);
+        var primary = ResolveMonsterGroundSlam(player, id, monster, attack, action, sequence, origin, aim, releasedAt);
+        if (!attack.AreaHitsAllPlayers) return primary;
+
+        var area = player.Area;
+        return Task.WhenAll(AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)
+                && ReferenceEquals(peer.Area, area) && monster.CanFight(peer) && peer.Connection.PlayerSent)
+            .Select(peer => peer.PlayerUpdatesState is PlayerUpdatesState updates
+                ? AsPlayer(peer, updates, () => ResolveMonsterGroundSlam(peer, id, monster, attack, action, sequence, origin, aim, releasedAt))
+                : Task.CompletedTask)
+            .Append(primary));
+    }
+
+    static async Task ResolveMonsterGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+        ushort sequence, (int X, int Y) origin, (int X, int Y) aim, double releasedAt)
     {
         var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect ?? DwellerGroundSlamEffect, monster.Level);
         int Get(uint key) => NativeMonsterStat(stats, key);
         int radius = (int)Math.Round(attack.AreaRadius * monster.Effects.AreaScaleFactor);
-        double length = GroundSlamWave.Length(radius, Get(Stat.ActiveSkillBaseRadiusPlus));
+        bool vaal = attack.Effect == MercenaryVaalGroundSlamEffect;
+        double length = vaal ? radius : GroundSlamWave.Length(radius, Get(Stat.ActiveSkillBaseRadiusPlus));
         if (length <= 0) return;
         double halfAngle = GroundSlamWave.HalfAngle(Get);
         var dir = GroundSlamWave.Direction(origin, aim);
         int closeBonus = Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
-        double releasedAt = AreaTime(player), reached = -1;
+        double reached = -1;
         bool hitPlayer = false;
         HashSet<uint> hitAllies = [];
         while (reached < length && MonsterActionCurrent(player, id, monster, action))
@@ -4585,12 +4608,14 @@ public static partial class Game
             await SendMonsterAction(player, id, monster, action, () =>
             {
                 double now = AreaTime(player);
-                double front = Math.Clamp((now - releasedAt) * GroundSlamWave.CellsPerSecond, 0, length);
+                double speed = vaal ? length / GroundSlamWave.VaalTravelSeconds : GroundSlamWave.CellsPerSecond;
+                double front = Math.Clamp((now - releasedAt) * speed, 0, length);
                 bool Contact((int X, int Y) at, out MonsterAttack hit)
                 {
                     double distance = Dist(origin, at);
                     hit = attack;
-                    if (distance <= reached || !GroundSlamWave.Covers(dir, origin, at, halfAngle, front)) return false;
+                    if (distance <= reached || distance > front
+                        || !vaal && !GroundSlamWave.Covers(dir, origin, at, halfAngle, front)) return false;
                     hit = attack with { Damage = attack.Damage.Scale(GroundSlamWave.CloseHitMultiplier(distance, length, closeBonus)) };
                     return true;
                 }

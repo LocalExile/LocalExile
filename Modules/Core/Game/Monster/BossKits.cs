@@ -1628,6 +1628,16 @@ public static class BossKits
             int radius = SkillArea.Radius(22, Get, spell: false);
             return attack with { AreaRadius = radius, StationaryAttack = true };
         }
+        if (effect is MercenaryGroundSlamEffect or MercenaryVaalGroundSlamEffect)
+        {
+            bool vaal = effect == MercenaryVaalGroundSlamEffect;
+            int radius = SkillArea.Radius(vaal ? GroundSlamWave.VaalBaseRadius : GroundSlamWave.GenericAreaRadius, Get, spell: false);
+            return attack with
+            {
+                Range = vaal ? radius : GroundSlamWave.Length(radius, Get(Stat.ActiveSkillBaseRadiusPlus)),
+                StationaryAttack = true, AreaAtSelf = vaal, AreaHitsAllPlayers = true, AreaRadius = radius, Projectile = null,
+            };
+        }
         if (effect == DwellerGroundSlamEffect)
         {
             int radius = SkillArea.Radius(SkillArea.BaseRadius("GroundSlam", Get), Get, spell: false);
