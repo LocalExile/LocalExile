@@ -3025,7 +3025,12 @@ public static partial class Game
                 double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, begunSeq))
                     ?? (string.IsNullOrEmpty(a.AnimationKey) ? StanceContact(player, m, a, begunSeq) : null) ?? 0.5;
                 if (await WaitMonsterActionTime(player, id, m, action, begun + MonsterLaunchDelay(a, contact, begunSeconds)))
-                    ReleaseExilePerforate(player, id, m, a, action, aim, begunSeq);
+                    ReleaseHostilePerforate(player, id, m, a, action, aim, begunSeq);
+                return false;
+            }
+            if (a.Effect == MercenaryDoubleStrike)
+            {
+                await RunMercenaryDoubleStrike(player, id, m, a, action, begunSeq, begun, begunSeconds);
                 return false;
             }
             nativeClock = BeginMonsterMeleeClockLocked(player, m, action, begunSeq, begun, begun);
@@ -3747,6 +3752,11 @@ public static partial class Game
         if (m.Variety?.Row == 4557 && a.Effect == 4256)
         {
             await Tendrils(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            return false;
+        }
+        if (a.Effect == MercenaryDoubleStrike)
+        {
+            await RunMercenaryDoubleStrike(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
         if (a.Effect == MercenaryLacerate)
@@ -4662,7 +4672,7 @@ public static partial class Game
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
-                ownedSkills: skills,
+                ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
                 scripted: ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
                 extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
@@ -5181,6 +5191,25 @@ public static partial class Game
     // A melee contact at the clip's keyframe: committed at the actual send gate under the monster's action, so a
     // flinch accepted while it was queued suppresses both the packet and the life mutation. A ranged monster's shot commits
     // the same pipeline when its flight reaches the player instead (Program.ProjectileHostile.cs).
+    static async Task RunMercenaryDoubleStrike(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double seconds)
+    {
+        var clip = StanceClipOf(player, monster, attack, sequence);
+        if (clip is null && monster.Variety is { } variety)
+            clip = SkillsFor(player).MonsterContact(variety.Id, "DoubleStrike", sequence);
+        double previous = 0;
+        for (int hit = 0; hit < attack.Hits; hit++)
+        {
+            // shortcut: equally space strike contacts when the weapon rig has no matching event.
+            double fraction = clip?.ContactFractionAt(hit)
+                ?? (hit == 0 ? clip?.ContactFraction : null)
+                ?? previous + (1 - previous) / (attack.Hits - hit + 1);
+            previous = fraction;
+            if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * fraction)) return;
+            await MonsterContact(player, id, monster, action, sequence, attack);
+        }
+    }
+
     public static Task MonsterContact(Player player,
         uint id, SpawnedMonster m, int action, ushort sequence = MonsterActionSequence, MonsterAttack? use = null) =>
         MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
@@ -5192,7 +5221,8 @@ public static partial class Game
         MonsterHitOutcome? outcome = null;
         (int X, int Y) contact = default;
         int release = 0;
-        if (!await SendMonsterAction(player, id, m, action, () =>
+        (int X, int Y)? doubleAt = null;
+        bool sent = await SendMonsterAction(player, id, m, action, () =>
         {
             // Entry protection: the player standing protected on the arrival cell takes no hit.
             if (InGracePeriod(player)) return null;
@@ -5211,6 +5241,8 @@ public static partial class Game
             if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
+            if (a.Effect == MercenaryDoubleStrike && a.Summon is not null && !MonsterDamageSuppressed(m, now))
+                doubleAt = m.Walk.Position(now);
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
             var here = contact;
             var from = m.Walk.Position(now);
@@ -5225,9 +5257,11 @@ public static partial class Game
                 ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
                 : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
             return outcome?.HitPacket;
-        }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
-        if (outcome is null) return;
-        await PresentMonsterHit(player, id, outcome);
+        }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null);
+        if (sent && outcome is not null) await PresentMonsterHit(player, id, outcome);
+        if (doubleAt is { } at && a.Summon is { } doubles)
+            await MonsterSummon(player, id, m, doubles, at);
+        if (!sent || outcome is null) return;
         MapEssences.MiseryOnAttack(player, m, player);
         if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }
