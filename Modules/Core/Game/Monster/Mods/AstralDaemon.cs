@@ -14,12 +14,10 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, HashSet<uint>> AstralDaemonBosses = new();
 
-    /// <summary>What an area's Astral-touched bosses left when it had no player: the bosses whose spells paused, and the mine
-    /// markers nobody was left to remove. A player entering resumes the one and removes the other.</summary>
+    /// <summary>The Astral-touched bosses whose spells paused when the area had no player. A player entering resumes them.</summary>
     sealed class AstralPause
     {
         public readonly HashSet<uint> Bosses = [];
-        public readonly List<uint> Markers = [];
     }
     static readonly RuleTable<GameArea, AstralPause> AstralDaemonParked = new();
 
@@ -34,23 +32,20 @@ public static partial class Game
         _ = AstralDaemonLoop(player, id, set);
     }
 
-    /// <summary>On entering an area, resumes the spells of its living Astral-touched bosses that paused while it was empty,
-    /// and removes the mine markers a cast left standing.</summary>
-    internal static async Task ResumeAstralDaemons(Player player)
+    /// <summary>On entering an area, resumes the spells of its living Astral-touched bosses that paused while it was empty.</summary>
+    internal static Task ResumeAstralDaemons(Player player)
     {
-        if (!AstralDaemonParked.TryGetValue(player.Area, out var parked)) return;
-        uint[] bosses, markers;
+        if (!AstralDaemonParked.TryGetValue(player.Area, out var parked)) return Task.CompletedTask;
+        uint[] bosses;
         lock (parked)
         {
             bosses = [.. parked.Bosses];
-            markers = [.. parked.Markers];
             parked.Bosses.Clear();
-            parked.Markers.Clear();
         }
-        foreach (uint marker in markers) await SendWorldRemoval(player, marker, null);
         foreach (uint id in bosses)
             if (player.Area.Monsters.TryGetValue(id, out var boss) && !boss.Dead && boss.Life > 0 || player.Area.DormantMonsters.ContainsKey(id))
                 StartAstralDaemon(player, id);
+        return Task.CompletedTask;
     }
 
     static async Task AstralDaemonLoop(Player player, uint id, HashSet<uint> set)
@@ -132,46 +127,24 @@ public static partial class Game
     static async Task AstralMines(Player runner, Func<Player?> current, SpawnedMonster boss, (int X, int Y) at, (int X, int Y) target,
         DamagePacket packet)
     {
-        var area = runner.Area;
         double length = Math.Max(1, AstralDistance(at, target));
         double dx = (target.X - at.X) / length, dy = (target.Y - at.Y) / length;
         var mines = new List<(int X, int Y)>();
         for (int i = 0; i < AstralDaemonMines; i++)
             mines.Add(runner.Layout.Near((target.X + (int)Math.Round(dx * i * 8), target.Y + (int)Math.Round(dy * i * 8))));
-        var markers = new List<uint>();
-        foreach (var spot in mines)
-        {
-            uint marker = runner.TakeObjectId();
-            await SendWorldCreate(runner, marker, InstanceEntities.CreateObject(marker,
-                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(spot.X, spot.Y, MineMarker).Blob()), null);
-            await SendWorldRecord(runner, marker, InstanceProtocol.EnterWakeZone(marker), null);
-            markers.Add(marker);
-        }
+        for (int i = 0; i < mines.Count; i++)
+            await AstralArt(runner, mines[i], MineMarker, AstralMineTelegraph + i * AstralMineStep, play: false);
         await AreaDelay(runner, AstralMineTelegraph);
         for (int i = 0; i < mines.Count; i++)
         {
-            // Nobody is left to send the removal through: the next player to enter removes the markers still standing.
-            if (current() is not { } member)
-            {
-                var parked = AstralDaemonParked.GetOrCreateValue(area);
-                lock (parked) parked.Markers.AddRange(markers.Skip(i));
-                return;
-            }
+            if (current() is not { } member) return;
             if (!boss.Dead && boss.Life > 0) await AstralHit(member, boss, mines[i], AstralMineRadius, packet, AstralDaemonChains);
-            await SendWorldRemoval(member, markers[i], null);
             if (i + 1 < mines.Count) await AreaDelay(member, AstralMineStep);
         }
     }
 
-    static async Task AstralArt(Player runner, (int X, int Y) at, string art, double seconds, bool play)
-    {
-        uint id = runner.TakeObjectId();
-        await SendWorldCreate(runner, id, InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, art).Blob()), null);
-        await SendWorldRecord(runner, id, InstanceProtocol.EnterWakeZone(id), null);
-        if (play) await SendWorldRecord(runner, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1), null);
-        SendAfter(runner, seconds, async () => await SendWorldRemoval(runner, id, null));
-    }
+    static Task<uint> AstralArt(Player player, (int X, int Y) at, string art, double seconds, bool play) =>
+        PlayEffect(player, art, at, seconds, 1f, playClip: play);
 
     /// <summary>A hit on every player within the radius through their own defences (as a strongbox daemon's), then the Astral
     /// Chains: Grasping Vines stacks, which slow movement and break by moving.</summary>
