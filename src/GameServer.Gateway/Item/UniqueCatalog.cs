@@ -442,9 +442,7 @@ public sealed partial class UniqueCatalog
         {
             // Four random charm modifiers, ignoring attribute alignment (poewiki, "That Which Was Taken"). Charm mods
             // are Mods.dat Domain 35; one modifier per family, as on a charm. The item stays modifiable/divinable.
-            var candidates = items.Mods.All
-                .Where(m => m.Domain == 35 && m.Level <= definition.ItemLevel && m.Stats.Count > 0)
-                .ToList();
+            var candidates = ThatWhichWasTakenPool(definition).ToList();
             var families = new HashSet<int>();
             for (int i = 0; i < 4 && candidates.Count > 0; i++)
             {
@@ -489,9 +487,7 @@ public sealed partial class UniqueCatalog
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
         if (definition.Name == "Rational Doctrine")
         {
-            var pool = items.Mods.All.Where(m => m.Id.StartsWith("SynthesisImplicit", StringComparison.Ordinal)
-                && m.Id.Contains("Jewel", StringComparison.Ordinal) && !m.Id.Contains("AbyssJewel", StringComparison.Ordinal)
-                && m.Level <= item.ItemLevel && m.Stats.Count > 0).ToList();
+            var pool = RationalDoctrinePool(definition).ToList();
             mods.RemoveAll(m => m.Section == ModSection.Implicit);
             for (int i = 0; i < 3; i++)
             {
@@ -641,7 +637,7 @@ public sealed partial class UniqueCatalog
     }
 
     /// <summary>The definition's roll of one stat. A range for the mod in world.db's mod_stat_overrides comes first.</summary>
-    static (int Min, int Max)? RollOf(Definition definition, ModCatalog.Mod mod, ModSection section, int stat) =>
+    internal static (int Min, int Max)? RollOf(Definition definition, ModCatalog.Mod mod, ModSection section, int stat) =>
         !mod.RangeOverridden(stat) && definition.Ranges?.FirstOrDefault(range => range.Mod == mod.Id && range.Stat == stat
             && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max) : null;
 

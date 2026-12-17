@@ -147,6 +147,47 @@ public static class ItemCrafter
                     if (!seen.Add(selectable + "\u0000" + type.Id)) continue;
                     var roll = uniques.RollsOf(template);
                     var foulbornBySlot = MutatedUniqueCatalog.FoulbornSlots(template, resolved.Name, items.Mods).ToDictionary(s => s.Index);
+                    var rollPools = uniques.RollPools(resolved);
+                    var rollLines = new JsonArray();
+                    foreach (var pool in rollPools)
+                    {
+                        var options = new JsonArray();
+                        foreach (var option in pool.Options)
+                        {
+                            var optionMod = option.Mod;
+                            mods.TryAdd(optionMod.Id, optionMod);
+                            var optionRanges = new JsonArray();
+                            var optionValues = new JsonArray();
+                            for (int i = 0; i < (option.Values?.Length ?? optionMod.Stats.Count); i++)
+                            {
+                                int min, max;
+                                if (option.Values is { } fixedValues)
+                                    min = max = fixedValues[i];
+                                else
+                                {
+                                    (min, max) = UniqueCatalog.RollOf(resolved, optionMod, pool.Section, i)
+                                        ?? optionMod.RangeAt(i);
+                                    if (min > max) (min, max) = (max, min);
+                                }
+                                optionRanges.Add((JsonNode)new JsonArray(min, max));
+                                optionValues.Add(JsonValue.Create(max));
+                            }
+                            var optionLine = new JsonObject
+                            {
+                                ["id"] = optionMod.Id,
+                                ["values"] = optionValues,
+                                ["ranges"] = optionRanges,
+                            };
+                            if (option.Weight != 1) optionLine["weight"] = option.Weight;
+                            if (option.Label is not null) optionLine["label"] = option.Label;
+                            options.Add(optionLine);
+                        }
+                        var rollLine = new JsonObject();
+                        if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
+                        rollLine["options"] = options;
+                        rollLines.Add(rollLine);
+                    }
+                    var drawnRolls = DrawnRolls(template, rollPools, items);
                     var uniqueMods = new JsonArray();
                     for (int modIndex = 0; modIndex < template.Mods.Count; modIndex++)
                     {
@@ -192,6 +233,7 @@ public static class ItemCrafter
                             }
                             if (options.Count > 0) entry["foulborn"] = options;
                         }
+                        if (drawnRolls.TryGetValue(modIndex, out int rollIndex)) entry["roll"] = rollIndex;
                         uniqueMods.Add(entry);
                     }
                     var states = new JsonArray();
@@ -199,7 +241,7 @@ public static class ItemCrafter
                     if (template.Mirrored) states.Add(JsonValue.Create("mirrored"));
                     foreach (var influence in Influences)
                         if ((template.Influences & influence) != 0) states.Add(JsonValue.Create(influence.ToString().ToLowerInvariant()));
-                    uniqueLines.Add(new JsonObject
+                    var uniqueLine = new JsonObject
                     {
                         ["type"] = "unique",
                         ["name"] = selectable,
@@ -210,7 +252,9 @@ public static class ItemCrafter
                         ["fractured"] = template.FracturedCount,
                         ["volatile"] = CanVolatileCorrupt(items, template),
                         ["mods"] = uniqueMods,
-                    });
+                    };
+                    if (rollLines.Count > 0) uniqueLine["rolls"] = rollLines;
+                    uniqueLines.Add(uniqueLine);
                 }
             }
         }
@@ -504,6 +548,8 @@ public static class ItemCrafter
                     : item.FracturedCount,
                 Foulborn = item.Foulborn || spec.Foulborn == true,
             };
+            if (spec.Mods is not null && spec.Sockets is null && uniques.RollPools(definition).Count > 0)
+                item = UniqueCatalog.WithUniqueSockets(item, uniqueType, items, random);
         }
         else
         {
@@ -543,6 +589,66 @@ public static class ItemCrafter
         }
         error = null;
         return item;
+    }
+
+    /// <summary>Maps the template item's mod indexes to the index of the random pool that drew them. Fixed modifiers
+    /// are skipped by position (a fixed mod that also occurs in a pool is not drawn) and a trailing radius modifier is
+    /// not a draw; corrupted implicits are drawn before the fixed explicit mods.</summary>
+    static Dictionary<int, int> DrawnRolls(Item template, IReadOnlyList<UniqueCatalog.RollPool> pools, ItemCatalog items)
+    {
+        var result = new Dictionary<int, int>();
+        if (pools.Count == 0) return result;
+        var templateMods = template.Mods;
+        var used = new HashSet<int>();
+        bool Matches(UniqueCatalog.RollPool pool, ItemMod itemMod)
+        {
+            if (items.Mods.ByHash(itemMod.Hash) is not { } mod) return false;
+            foreach (var option in pool.Options)
+            {
+                if (option.Mod.Id != mod.Id) continue;
+                if (option.Values is { } values)
+                {
+                    if (itemMod.Values.Count < values.Length) continue;
+                    bool equal = true;
+                    for (int i = 0; i < values.Length; i++)
+                        if (itemMod.Values[i] != values[i]) { equal = false; break; }
+                    if (!equal) continue;
+                }
+                return true;
+            }
+            return false;
+        }
+        for (int poolIndex = 0; poolIndex < pools.Count; poolIndex++)
+        {
+            var pool = pools[poolIndex];
+            if (pool.Source != UniqueCatalog.RollSource.CorruptedImplicit) continue;
+            int remaining = pool.Count;
+            for (int i = 0; i < templateMods.Count && remaining > 0; i++)
+            {
+                if (templateMods[i].Section != ModSection.Implicit || used.Contains(i) || !Matches(pool, templateMods[i])) continue;
+                result[i] = poolIndex;
+                used.Add(i);
+                remaining--;
+            }
+        }
+        bool radius = templateMods.Count > 0 && !used.Contains(templateMods.Count - 1)
+            && items.Mods.ByHash(templateMods[^1].Hash)?.Id == "JewelEffectBaseRadiusUnique__1";
+        int tail = radius ? 1 : 0;
+        int total = pools.Where(p => p.Source != UniqueCatalog.RollSource.CorruptedImplicit).Sum(p => p.Count);
+        int at = templateMods.Count - tail - total;
+        if (at < 0) return result;
+        for (int poolIndex = 0; poolIndex < pools.Count; poolIndex++)
+        {
+            var pool = pools[poolIndex];
+            if (pool.Source == UniqueCatalog.RollSource.CorruptedImplicit) continue;
+            for (int drawn = 0; drawn < pool.Count && at < templateMods.Count - tail; drawn++, at++)
+            {
+                if (used.Contains(at) || !Matches(pool, templateMods[at])) continue;
+                result[at] = poolIndex;
+                used.Add(at);
+            }
+        }
+        return result;
     }
 
     static bool TryBuildMods(ItemCatalog items, IReadOnlyList<SpecMod>? specs, Random random, out List<ItemMod> mods, out string? error)

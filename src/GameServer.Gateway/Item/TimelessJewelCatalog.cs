@@ -59,6 +59,11 @@ public static class TimelessJewelCatalog
         IsTimeless(item, items) || item.Mods.Any(m =>
             items.Mods.ByHash(m.Hash)?.Id.StartsWith("UniqueJewelAlternateTreeAbyss", StringComparison.Ordinal) == true);
 
+    /// <summary>The per-10-Devotion mods Militant Faith rolls two of.</summary>
+    internal static ModCatalog.Mod[] DevotionModifiers(ModCatalog mods) =>
+        [.. mods.All.Where(m => m.GenerationType == 3 && m.Id.Contains("PerDevotion", StringComparison.Ordinal)
+            && m.Id != "ReducedManaCostPerDevotion")];
+
     /// <summary>Create a timeless jewel. <paramref name="displayedSeed"/> is what the tooltip or a calculator shows:
     /// Elegant Hubris multiplies its stored 100..8000 seed by 20, the other jewels do not. <paramref name="random"/>
     /// lets a caller (a test) make the seed and the Militant Faith devotion mods deterministic.</summary>
@@ -109,10 +114,7 @@ public static class TimelessJewelCatalog
         {
             // Militant Faith also carries two distinct per-10-Devotion mods. The client keeps the pre-3.29.0
             // "1% reduced Mana Cost of Skills" row for legacy items; current items roll the Mana Cost Efficiency row.
-            var pool = items.Mods.All
-                .Where(m => m.GenerationType == 3 && m.Id.Contains("PerDevotion", StringComparison.Ordinal)
-                    && m.Id != "ReducedManaCostPerDevotion")
-                .ToArray();
+            var pool = DevotionModifiers(items.Mods);
             if (pool.Length < 2) return null;
             int first = rng.Next(pool.Length);
             int second = rng.Next(pool.Length - 1);
