@@ -992,6 +992,19 @@ public static class MalachaiEncounter
                     }
                     if (p1PietyCorruptedId == 0)
                     {
+                        foreach (var pair in area.Monsters)
+                        {
+                            if (pair.Value.Variety?.Id == PietyCorrupted && Alive(pair.Value))
+                            {
+                                p1PietyCorruptedId = pair.Key;
+                                p1Adds.Add(p1PietyCorruptedId);
+                                p1PietySpawnFailedSince = double.NaN;
+                                break;
+                            }
+                        }
+                    }
+                    if (p1PietyCorruptedId == 0)
+                    {
                         var spot = pietyPlacement ?? RingSpot(runner, pos, 0.5, 16);
                         p1PietyCorruptedId = await SpawnAdd(runner, PietyCorrupted, boss.Level, spot, bossId, p1Adds,
                             rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !p1Cleaned);
@@ -1065,6 +1078,9 @@ public static class MalachaiEncounter
                 }
             }
 
+            target ??= FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
+            if (target is null) return;
+
             if (!p1Initialized)
             {
                 p1Initialized = true;
@@ -1073,9 +1089,6 @@ public static class MalachaiEncounter
                 nextTeleportSlamAt = now + 13;
                 nextAddAt = now + 11;
             }
-
-            target ??= FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null) return;
 
             if (now >= nextRuneAt)
             {
@@ -1215,7 +1228,7 @@ public static class MalachaiEncounter
                 if (hid == 0)
                 {
                     if (double.IsNaN(p2HeartSpawnFailedSince)) p2HeartSpawnFailedSince = now;
-                    else if (now - p2HeartSpawnFailedSince >= PhaseSpawnWatchdogSeconds)
+                    if (now - p2HeartSpawnFailedSince >= PhaseSpawnWatchdogSeconds)
                     {
                         p2HeartSpawnFailedSince = double.NaN;
                         activeHeartIndex = -1;
@@ -1223,14 +1236,12 @@ public static class MalachaiEncounter
                         phases.Finish();
                         p2HeartsCompleted = phases.Completed;
                         Console.WriteLine($"[gateway] Malachai P2: BeastHeart spawn failed; phase {p2HeartsCompleted}/3 skipped; Malachai vulnerable");
-                    }
-                    else
-                    {
-                        await EnsureRemainingHearts(runner, bossId, boss, pos);
-                        await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
-                        if (heartIds[activeHeartIndex] != 0) p2HeartSpawnFailedSince = double.NaN;
                         return;
                     }
+                    await EnsureRemainingHearts(runner, bossId, boss, pos);
+                    await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
+                    if (heartIds[activeHeartIndex] != 0) p2HeartSpawnFailedSince = double.NaN;
+                    return;
                 }
                 else
                 {
@@ -1297,6 +1308,20 @@ public static class MalachaiEncounter
             {
                 if (heartIds[i] != 0 && runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing))
                     continue;
+                uint adopted = 0;
+                foreach (var pair in runner.Area.Monsters)
+                {
+                    if (pair.Value.Variety?.Id == BeastHearts[i] && Alive(pair.Value) && Array.IndexOf(heartIds, pair.Key) < 0)
+                    {
+                        adopted = pair.Key;
+                        break;
+                    }
+                }
+                if (adopted != 0)
+                {
+                    heartIds[i] = adopted;
+                    continue;
+                }
                 var spot = heartPlacements[i] ?? RingSpot(runner, center, i * (Math.Tau / 3.0), 32);
                 uint hid = await SpawnAdd(runner, BeastHearts[i], boss.Level, spot, bossId,
                     entranceGrace: true, rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !p2Cleaned);

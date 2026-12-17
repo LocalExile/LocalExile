@@ -364,9 +364,13 @@ public static class EarlyActBossPolish
 
             if (!weaverHidden && boss.WorldHidden)
             {
-                // A reload forgets the ceiling state; keep it armed and let the return timer bring her back.
+                // A reload forgets the ceiling state; re-adopt surviving spiders and let the return timer bring her back.
                 weaverHidden = true;
                 weaverReturnAt = now + (phases.Active ? 14 : 0);
+                foreach (var (mid, sm) in runner.Area.Monsters)
+                    if (sm.SummonerId == bossId && Alive(sm)
+                        && sm.Variety?.Id is WeaverSpiderExplode or WeaverSpiderSmall)
+                        weaverWave.Add(mid);
             }
             else if (!weaverHidden && phases.Active)
             {
