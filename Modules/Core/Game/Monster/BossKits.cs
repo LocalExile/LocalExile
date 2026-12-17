@@ -327,6 +327,8 @@ public static class BossKits
     {
         var kit = BuildKit(conn, variety, level, UniqueOrder(SkillsFor(conn), variety, effects, keepUnshaped), null,
             unique: true, keepFirst: false, modifiers: modifiers, keepUnshaped: keepUnshaped);
+        if (effects.Contains(MonsterSkills.MercenaryBoilingBlood))
+            kit = [.. kit.Select(k => k with { Attack = k.Attack with { LeavesBoilingBlood = true } })];
         if (kit.Count <= 1 || (kit[0].Attack.Use is null && kit[0].TriggerThreshold == 0 && kit[0].CooldownSeconds <= 0))
             return kit;
         // Put a direct attack at slot 0 (preferring zero cooldown): SpawnMonster and walk-up fallbacks treat kit[0] as

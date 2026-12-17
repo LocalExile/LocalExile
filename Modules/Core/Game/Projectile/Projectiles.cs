@@ -2405,6 +2405,15 @@ public static partial class Game
         static bool Quiet(object? payload) => payload is ObjectProjectileOffense { Quiet: true };
     }
 
+    // A newly created session starts at zero, even when the encounter is already in progress.
+    static ProjectileSession EncounterProjectiles(Player player)
+    {
+        if (player.ProjectileRuntime is { Active: true } current) return current;
+        var session = ProjectilesFor(player);
+        session.AdvanceTo(ProjectileRuntime.Time(AreaTime(player)));
+        return session;
+    }
+
     public static ProjectileSession ProjectilesFor(Player player)
     {
         if (!CurrentGameWork) throw new OperationCanceledException("The Game generation retired");
