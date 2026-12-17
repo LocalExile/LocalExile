@@ -54,6 +54,7 @@ public static class SkillArea
             : effect == "TectonicSlamAltX" ? 15
             : effect == Game.WitheringStepEffect ? Game.WitheringStepBaseRadius
             : effect == Game.PlagueBearerEffect ? Game.PlagueBearerBaseRadius
+            : effect is "MoltenShell" or "VaalMoltenShell" ? 15
             : Game.IsWinterOrb(effect) ? 16
             : GatewayProjectileSkillProfiles.IsMoltenStrike(effect) ? 9 : 12;
 

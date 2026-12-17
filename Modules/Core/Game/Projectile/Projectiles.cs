@@ -1783,18 +1783,22 @@ public static partial class Game
                 if (shot.ConflagrationBurn is { } conflagration)
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
+            int MaimStat(uint key) => ActorScale.Saturate((long)player.GetValueOrDefault(key) + (shot.SkillStats?.GetValueOrDefault(key) ?? 0));
             bool strongMaim = !immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimMovementSlowPct > 30;
             if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
-                contact.Projectile.ReactionRandomSource, player.GetValueOrDefault))
+                contact.Projectile.ReactionRandomSource, MaimStat))
             {
-                var maims = StrongMaims.GetOrCreateValue(target);
-                maims.ForgetEnded(at);
-                maims.Add(at, at + MaimSeconds / target.RecipientDebuffRate, shot.MaimMovementSlowPct);
+                int scaledSlow = (int)Math.Truncate(shot.MaimMovementSlowPct * Math.Max(0, 100L + MaimStat(Stat.MaimEffectPlusPct)) / 100d);
+                if (scaledSlow > 30)
+                {
+                    var maims = StrongMaims.GetOrCreateValue(target);
+                    maims.ForgetEnded(at);
+                    maims.Add(at, at + MaimSeconds / target.RecipientDebuffRate, scaledSlow);
+                }
             }
             int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
-                TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
-                    player.GetValueOrDefault);
+                TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource, MaimStat);
             if (!immune && hit.Value.Life == 0 && shot.Ignite.CanIgnite(rolled))
                 KillIgnitedLocked(Player, target, shot.Ignite, critical, at, playerIgnite: shot.ActualCaster is null,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);

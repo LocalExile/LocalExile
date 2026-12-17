@@ -219,18 +219,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} General's Cry: no usable corpses within {radius} cells");
                 return 0;
             }
-            if (PlayerStat(Stat.WarcriesHaveInfinitePower) != 0)
-                power = InfiniteWarcryPower;
-            else
-            {
-                int enemyPower = player.Area.Monsters.Values
-                    .Where(m => m.Hostile && !m.Dead && m.Life > 0 && Dist(m.Walk.Position(now), at) <= radius)
-                    .Sum(m => WarcryPower(m.Rarity));
-                int corpsePower = nearbyCorpses.Sum(e => e.Monster.CreatedAsCorpse ? 1 : WarcryPower(e.Monster.Rarity));
-                uint minPowerKey = Stat.Of("warcry_minimum_power");
-                int minPower = Math.Max(PlayerStat(minPowerKey), Own(minPowerKey));
-                power = Math.Max(enemyPower + corpsePower, minPower);
-            }
+            power = WarcryPowerAt(player, at, radius, now, "GeneralsCry", playerStats, nearbyAllies: 0, own: cryGem.Stats);
             // At least 1 Mirage Warrior when a corpse is available; +perFive per 5 Power, capped by maxWarriors and corpses.
             int wanted = Math.Clamp(Math.Max(1, power / 5 * perFive), 1, maxWarriors);
             spawnPoints = nearbyCorpses.Take(wanted).Select(e => e.At).ToList();

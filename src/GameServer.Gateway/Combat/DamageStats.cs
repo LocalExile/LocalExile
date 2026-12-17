@@ -93,9 +93,12 @@ public static class DamageStats
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("essence_dot_more", code, EssenceDotInputs, [dotMore, eleMore, lowLife]);
     }
 
-    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>)
+    /// and triggered-skill damage (<c>triggered_skill_damage_+%</c>).</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct)
+        + (get(Stat.SkillIsTriggered) != 0 || get(Stat.CastSpellWhileLinkedSkillChannelling) != 0
+            ? get(Stat.TriggeredSkillDamagePlusPct) : 0);
 
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>

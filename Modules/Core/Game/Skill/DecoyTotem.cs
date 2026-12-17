@@ -509,6 +509,8 @@ public static partial class Game
             ? TotemDefensiveAuras(player, totem.At, now, snapshot) : default;
         if (!attack.Spell && !attack.Secondary && defences.Evasion > 0
             && !attack.GuaranteedAccuracy
+            && GolemStat(SupportedSkill(player, totem.SkillId).Stats, Stat.TotemsCannotEvade) == 0
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.TotemsCannotEvade) == 0
             && attacker.Effects[Stat.GlobalAlwaysHit] == 0
             && attacker.Effects[Stat.ResoluteTechnique] == 0
             && attacker.Effects[Stat.MapMonstersAlwaysHit] == 0)

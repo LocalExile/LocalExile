@@ -171,8 +171,10 @@ public static partial class Game
                 while (state.Virulence > 0 && now >= state.NextVirulence)
                 {
                     state.Virulence--;
-                    double slower = Math.Max(.01, 1 + GolemStat(CharacterPlayerStats(player), Stat.Of("virulence_decay_rate_+%")) / 100.0);
-                    state.NextVirulence += Math.Max(.05, 1.0 / Math.Max(1, state.Virulence)) / slower;
+                    int dropOffSpeed = GolemStat(CharacterPlayerStats(player), Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct)
+                        + GolemStat(SupportedSkill(player, agony.SkillId).Stats, Stat.HeraldOfAgonyBuffDropOffSpeedPlusPct);
+                    double speed = Math.Max(.01, 1 + dropOffSpeed / 100.0);
+                    state.NextVirulence += Math.Max(.05, 1.0 / Math.Max(1, state.Virulence)) / speed;
                 }
             }
             ReservationStackBuffLocked(player, ref state.VirulenceBuff, ref state.ShownVirulence, state.Virulence, 1178);

@@ -4417,10 +4417,13 @@ public static partial class Game
             // A gem already above the highest level the character meets keeps its experience and gains nothing.
             int level = type.Level(gem.GemExperience);
             if (level < 0) return null; // -1 is a corrupted gem over its cap (GemType.Level)
-            int allowed = Math.Min(skills.MaxLevelAt(type.Variant(gem.GemVariant).Effect, playerLevel), type.MaxLevel);
+            int effect = type.Variant(gem.GemVariant).Effect;
+            int allowed = Math.Min(skills.MaxLevelAt(effect, playerLevel), type.MaxLevel);
             int cap = type.ExperienceFor(Math.Min(level + 1, allowed + 1)) - 1;
             if (gem.GemExperience < 0 || gem.GemExperience >= cap) return null;
             long increased = gem.Corrupted ? corruptedBonus : 0;
+            if (gem.Quality > 0)
+                increased += skills.QualityStatValue(effect, gem.Quality, Stat.LocalGemExperienceGainPlusPct);
             if (socket.Colour == SocketColour.Blue)
             {
                 if (!ReferenceEquals(host, lastBlueHost))
@@ -4453,9 +4456,11 @@ public static partial class Game
                     int nextThreshold = type.ExperienceFor(level + 1) - 1;
                     if (gem.GemExperience >= 0 && gem.GemExperience < nextThreshold)
                     {
-                        if (type.MaxLevel <= 4 && gem.Quality > 0 || IsInactive(player, itemId))
+                        int effect = type.Variant(gem.GemVariant).Effect;
+                        if (type.MaxLevel <= 4 && gem.Quality > 0 || IsInactive(player, itemId)
+                            || gem.Quality > 0 && skills.QualityStatValue(effect, gem.Quality, Stat.LocalGemExperienceGainPlusPct) != 0)
                             gemDiverges = true;
-                        else if (Math.Min(skills.MaxLevelAt(type.Variant(gem.GemVariant).Effect, playerLevel), type.MaxLevel) < level)
+                        else if (Math.Min(skills.MaxLevelAt(effect, playerLevel), type.MaxLevel) < level)
                             gemDiverges = true;
                     }
                 }

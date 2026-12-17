@@ -1030,8 +1030,26 @@ public static partial class Game
     static bool EarlierMine(PlacedSkills.Placed candidate, PlacedSkills.Placed current) =>
         candidate.Armed < current.Armed || (candidate.Armed == current.Armed && candidate.Id < current.Id);
 
-    static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
+    sealed class DetonateMinesBonus { public int SpeedPct, RadiusPct; }
+    static readonly RuleTable<Player, DetonateMinesBonus> DetonateMinesBonuses = new();
+
+    static (int SpeedPct, int RadiusPct) DetonateMinesStats(Player player, ushort skillId)
     {
+        if (skillId == 0)
+            skillId = GemSkillEffects(player).FirstOrDefault(g => IsMineDetonation(SkillsFor(player).EffectId(g.Effect))).Id;
+        if (skillId == 0) return (0, 0);
+        var gem = SupportedSkill(player, skillId);
+        if (!gem.RequirementsMet) return (0, 0);
+        return (GolemStat(gem.Stats, Stat.MineDetonationSpeedPlusPct),
+            GolemStat(gem.Stats, Stat.MineDetonationRadiusPlusPct));
+    }
+
+    static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim, ushort skillId = 0)
+    {
+        var (speedPct, radiusPct) = DetonateMinesStats(player, skillId);
+        var bonus = DetonateMinesBonuses.GetOrCreateValue(player);
+        bonus.SpeedPct = speedPct;
+        bonus.RadiusPct = radiusPct;
         var playerAt = player.Walk.Position(now);
         PlacedSkills.Placed? first = null;
         long nearest = long.MaxValue;
@@ -1072,8 +1090,10 @@ public static partial class Game
     {
         if (player.Placed.All.Count <= 1) return null;
         var stats = CharacterPlayerStats(player);
+        var bonus = DetonateMinesBonuses.TryGetValue(player, out var detonateBonus) ? detonateBonus : null;
         long radiusPct = (long)stats.GetValueOrDefault(Stat.MineDetonationRadiusPlusPct)
-            + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct);
+            + GolemStat(source.Own, Stat.MineDetonationRadiusPlusPct)
+            + (bonus?.RadiusPct ?? 0);
         double radius = BaseMineDetonationChainRadius * Math.Max(.1, 1 + radiusPct / 100d);
         double radiusSquared = radius * radius;
         var sourceAt = PlacedPosition(source, now);
@@ -1101,7 +1121,8 @@ public static partial class Game
             int time = GolemStat(next.Own, Stat.BaseMineDetonationTimeMs);
             if (time <= 0) time = GolemStat(next.Own, Stat.SupportRemoteMine2BaseMineDetonationTimeMs);
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
-                + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
+                + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct)
+                + (bonus?.SpeedPct ?? 0);
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
             if (Quantities.HasOverrides)
                 delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,

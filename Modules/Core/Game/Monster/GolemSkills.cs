@@ -1224,6 +1224,8 @@ public static partial class Game
                     double physicalMore = (path.History & DamageTypeHistory.Physical) != 0
                         ? Math.Max(0, 1 + Own(Stat.ActiveSkillMinionPhysicalDamagePlusPctFinal) / 100.0) * zombiePhysicalMore : 1;
                     double auraMore = spell ? Math.Max(0, 1 + mods[Stat.SpellDamageAuraSpellDamagePlusPctFinal] / 100.0) : 1;
+                    if (!secondary && types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
+                        auraMore *= Math.Max(0, 1 + mods[Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills] / 100.0);
                     if ((path.History & DamageTypeHistory.Cold) != 0)
                         auraMore *= Math.Max(0, 1 + mods[Stat.HatredAuraColdDamagePlusPctFinal] / 100.0);
                     if (spell && (path.History & DamageTypeHistory.Lightning) != 0)

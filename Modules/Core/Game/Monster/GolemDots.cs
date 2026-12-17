@@ -73,7 +73,8 @@ public static partial class Game
         (100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d;
 
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
-        MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
+        MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now)
+        * Math.Max(0, 1 + GolemStat(minion.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d);
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {

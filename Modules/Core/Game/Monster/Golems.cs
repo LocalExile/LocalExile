@@ -404,9 +404,15 @@ public static partial class Game
         GolemAdd(own, Stat.MinionChanceToTauntOnHitPct, GolemStat(local, Stat.LocalDisplaySocketedGolemChanceToTauntPct));
         GolemAdd(own, Stat.MinionLifeRegenerationRatePerMinutePct,
             GolemStat(local, Stat.LocalDisplaySocketedGolemLifeRegenerationRatePerMinutePct));
-        // This display row is global in Stats.dat but refers to gems in this exact item.
+        GolemAdd(own, Stat.GolemBuffEffectPlusPct, GolemStat(local, Stat.LocalDisplaySocketedGolemBuffEffectPlusPct));
+        GolemAdd(own, Stat.MaximumLifePctToAddAsMaximumEnergyShield,
+            GolemStat(local, Stat.LocalDisplaySocketedGolemSkillsMinionsLifePctToAddAsEnergyShield));
+        // These display rows are global in Stats.dat (IsLocal = 0) but refer to gems in this exact item.
+        var hostMods = PlainItemSum(host, ItemsFor(player).Mods);
+        GolemAdd(own, Stat.AttackAndCastSpeedPlusPct,
+            hostMods.GetValueOrDefault(Stat.LocalDisplaySocketedGolemAttackAndCastSpeedPlusPct));
         GolemAdd(own, Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned,
-            PlainItemSum(host, ItemsFor(player).Mods).GetValueOrDefault(Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned));
+            hostMods.GetValueOrDefault(Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned));
     }
 
     internal static Task<bool> CastGolem(Player player,

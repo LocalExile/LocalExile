@@ -318,7 +318,7 @@ public static partial class Game
     static Action? PrepareMineDetonationRoute(TriggerPayloadContext ctx)
     {
         if (!CanDetonateMineForTrigger(ctx.Player, ctx.Aim, AreaTime(ctx.Player))) return null;
-        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, AreaTime(ctx.Player), ctx.Aim); };
+        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, AreaTime(ctx.Player), ctx.Aim, ctx.SkillId); };
     }
 
     static Action? PrepareBrandRecallRoute(TriggerPayloadContext ctx)
@@ -337,10 +337,11 @@ public static partial class Game
 
     static Action? PrepareBannerRoute(TriggerPayloadContext ctx)
     {
+        if (Banners.TryGetValue(ctx.Player, out var existing) && existing.Active is not null) return null;
         if (!CanUseBanner(ctx.Player, ctx.SkillId)) return null;
         return () => ctx.Session.Enqueue(async () =>
         {
-            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current);
+            if (ctx.Current()) await ToggleBanner(ctx.Player, ctx.SkillId, ctx.Current, alreadyPaid: true);
         });
     }
 

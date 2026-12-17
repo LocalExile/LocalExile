@@ -35,7 +35,7 @@ public static partial class Game
             {
                 if (!TryBeginCooldownUseCore(player, effect, plan, instant: true, () =>
                     {
-                        DetonateMinesLocked(player, AreaTime(player), aim);
+                        DetonateMinesLocked(player, AreaTime(player), aim, skillId ?? 0);
                         detonated = true;
                     }, out ticket, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
                     admit: Admit, reserveAttack: false, triggered: false, advanceProjectiles: false))
@@ -46,7 +46,7 @@ public static partial class Game
                 using (ProjectileMutation(player, advance: false))
                 {
                     if (!Admit() || player.PlayerLife == 0 || player.Paused) return;
-                    DetonateMinesLocked(player, AreaTime(player), aim);
+                    DetonateMinesLocked(player, AreaTime(player), aim, skillId ?? 0);
                     detonated = true;
                 }
             }

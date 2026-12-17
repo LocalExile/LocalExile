@@ -801,6 +801,14 @@ public static partial class Game
         m.MaimedUntil = Math.Max(m.MaimedUntil, until);
         if (get is not null)
         {
+            int maimEffect = get(Stat.MaimEffectPlusPct);
+            int scaledSlow = (int)Math.Truncate(30 * Math.Max(0, 100L + maimEffect) / 100d);
+            if (scaledSlow > 30)
+            {
+                var maims = StrongMaims.GetOrCreateValue(m);
+                maims.ForgetEnded(now);
+                maims.Add(now, until, scaledSlow);
+            }
             bool gaze = get(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
                 && get(Stat.NumberOfRangedAbyssJewels) >= needed;
             int crit = get(Stat.MaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelf)

@@ -258,6 +258,7 @@ public static partial class Game
         if (minion.Monster is { } floorTarget)
             floorTarget.ReceivedActionFloor = actionFloorSource is not null;
         AddMinionSigilLightning(player, at, auraTime, values);
+        if (!immuneToAllyBuffs) AddAllyBannerAuraStats(player, at, auraTime, values);
         return values;
     }
 
@@ -292,6 +293,7 @@ public static partial class Game
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
         AddMinionNecromancerCorpseAuras(player, body, values, auraTime);
+        AddAllyBannerAuraStats(player, at, auraTime, values, icons);
         if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
         {
             var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
