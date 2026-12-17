@@ -15,7 +15,7 @@ static class DeliriumDeathPack
     const double UseAfter = .033;
 
     /// <param name="summon">Brings the demons of a summoning skill to a place (the same one that the fog's pods use).</param>
-    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, (int X, int Y) at, bool gang,
+    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at, bool gang,
         Func<Player, DeliriumMirrorEncounter.MirrorState, (int X, int Y), DeliriumVolatiles.PodSummonSpec, Task> summon)
     {
         string id = "Metadata/Monsters/Daemon/AfflictionSummonDemonPackOnDeathDaemon" + (gang ? "Magic" : "_");
@@ -23,7 +23,7 @@ static class DeliriumDeathPack
         var rows = Monsters.Find(id)?.GrantedEffects ?? [];
         var summons = DeliriumVolatiles.PodSummonSpecs(skills, id, level);
         if (summons.Count == 0) return Task.CompletedTask;
-        return DeliriumDeathDaemon.Leave(player, state, level, at, id, [.. rows.Select(row => skills.EffectId(row) ?? "")], UseAfter, async daemon =>
+        return DeliriumDeathDaemon.Leave(player, state, level, owner, at, id, [.. rows.Select(row => skills.EffectId(row) ?? "")], UseAfter, async daemon =>
         {
             if (daemon.Viewer(player) is not { } viewer) return;
             var chosen = summons[AreaRng(viewer).Next(summons.Count)];

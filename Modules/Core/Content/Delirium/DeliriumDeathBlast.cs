@@ -17,8 +17,8 @@ static class DeliriumDeathBlast
     const int Stages = 10;
     const double UseAfter = 6 * .033, FirstStageAfter = .033, StageSeconds = 4.5 * .033, BurstAfter = 49 * .033, EndAfter = 12 * .033;
 
-    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, (int X, int Y) at) =>
-        DeliriumDeathDaemon.Leave(player, state, level, at, "Metadata/Monsters/Daemon/AfflictionFlameblastOnDeathDaemon",
+    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at) =>
+        DeliriumDeathDaemon.Leave(player, state, level, owner, at, "Metadata/Monsters/Daemon/AfflictionFlameblastOnDeathDaemon",
             [SkillEffect], UseAfter, daemon => Charge(player, daemon));
 
     static async Task Charge(Player player, DeliriumDeathDaemon daemon)

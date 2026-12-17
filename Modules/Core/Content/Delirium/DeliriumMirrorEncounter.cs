@@ -1000,7 +1000,7 @@ public sealed class DeliriumMirrorEncounter
                 {
                     state.NextFogDifficultyAt = nowTime + FogDifficultyInterval;
                     if (!isDelirious) UpdateFogDifficulty(player, state, nowTime);
-                    DeliriumTouches.Update(player, state, nowTime, IsFogBorn);
+                    if (DeliriumTouches.Update(player, state, nowTime, IsFogBorn)) SaveLocked(player, state);
                 }
             }
         }

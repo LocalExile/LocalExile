@@ -20,8 +20,8 @@ static class DeliriumDeathBones
     const ushort EruptionSkill = DeliriumDeathDaemon.FirstSkill, CastSkill = DeliriumDeathDaemon.FirstSkill + 2;
     const double UseAfter = .033, FirstAfter = 29 * .033, EndAfter = 11 * .033;
 
-    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, (int X, int Y) at) =>
-        DeliriumDeathDaemon.Leave(player, state, level, at, "Metadata/Monsters/Daemon/AfflictionCascadeDaemon",
+    public static Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at) =>
+        DeliriumDeathDaemon.Leave(player, state, level, owner, at, "Metadata/Monsters/Daemon/AfflictionCascadeDaemon",
             [Eruption, Line, Cast], UseAfter, daemon => Erupt(player, daemon));
 
     static async Task Erupt(Player player, DeliriumDeathDaemon daemon)

@@ -82,19 +82,21 @@ static class DeliriumTouches
     }
 
     /// <summary>The monsters the fog has newly reached are rolled, and those with a modifier shine while they stand in
-    /// it. Under the area's frame and the state's lock.</summary>
-    public static void Update(Player player, DeliriumMirrorEncounter.MirrorState state, double now, Func<SpawnedMonster, bool> fogBorn)
+    /// it. Under the area's frame and the state's lock. True when it rolled the encounter's choices for the first time.</summary>
+    public static bool Update(Player player, DeliriumMirrorEncounter.MirrorState state, double now, Func<SpawnedMonster, bool> fogBorn)
     {
-        if (kinds.Length == 0) return;
+        if (kinds.Length == 0 || light == 0) return false;
         var area = player.Area;
         var random = AreaRng(player);
+        bool fresh = state.Touch is null || state.Blasts is null || state.Grips is null || state.Bones is null;
         int chosen = (state.Touch ??= random.Next(kinds.Length)) % kinds.Length;
         bool blasts = (state.Blasts ??= random.Next(5) < 2) && blast is not null;
         bool grips = (state.Grips ??= random.Next(5) < 4) && grip is not null;
         bool cascades = (state.Bones ??= random.Next(5) < 1) && bones is not null;
         foreach (var (id, monster) in area.Monsters)
         {
-            if (monster is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Normal or MonsterRarity.Magic }) continue;
+            if (monster is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Normal or MonsterRarity.Magic }
+                || monster.ExcludedFromRemaining || monster.Scripted) continue;
             var carried = Of(monster)?.Kind;
             if (carried is null)
             {
@@ -112,6 +114,7 @@ static class DeliriumTouches
             if (InFog(state, monster, now)) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
             else if (area.Buffs.Has(id, light, id, tag: LightTag)) area.Buffs.Clear(id, light, id, tag: LightTag);
         }
+        return fresh;
     }
 
     // The modifier joins the monster's list on its name plate, for the clients that see it and for later ones.
@@ -141,11 +144,18 @@ static class DeliriumTouches
     public static void OnKill(KillContext kill, DeliriumMirrorEncounter.MirrorState state,
         Func<Player, DeliriumMirrorEncounter.MirrorState, (int X, int Y), DeliriumVolatiles.PodSummonSpec, Task> summon)
     {
-        if (kill.Monster.CreatedAsCorpse || !state.IsCellInFog(kill.At.X, kill.At.Y) || Of(kill.Monster)?.Kind is not { } kind) return;
-        if (kind == blast) kill.Later(() => DeliriumDeathBlast.Leave(kill.Player, state, kill.Monster.Level, kill.At));
-        else if (kind == grip) kill.Later(() => DeliriumDeathGrip.Leave(kill.Player, kill.Monster.ObjectId, kill.Monster.Level, kill.At));
-        else if (kind == bones) kill.Later(() => DeliriumDeathBones.Leave(kill.Player, state, kill.Monster.Level, kill.At));
-        else if (kind == pack || kind == gang) kill.Later(() => DeliriumDeathPack.Leave(kill.Player, state, kill.Monster.Level, kill.At, kind == gang, summon));
+        var kind = Of(kill.Monster)?.Kind;
+        if (kind is not null && light != 0)
+        {
+            var area = kill.Player.Area;
+            if (area.Buffs.Has(kill.Monster.ObjectId, light, kill.Monster.ObjectId, tag: LightTag))
+                area.Buffs.Clear(kill.Monster.ObjectId, light, kill.Monster.ObjectId, tag: LightTag);
+        }
+        if (kill.Monster.CreatedAsCorpse || !state.IsCellInFog(kill.At.X, kill.At.Y) || kind is not { } carried) return;
+        if (carried == blast) kill.Later(() => DeliriumDeathBlast.Leave(kill.Player, state, kill.Monster.Level, kill.Monster.ObjectId, kill.At));
+        else if (carried == grip) kill.Later(() => DeliriumDeathGrip.Leave(kill.Player, kill.Monster.ObjectId, kill.Monster.Level, kill.At));
+        else if (carried == bones) kill.Later(() => DeliriumDeathBones.Leave(kill.Player, state, kill.Monster.Level, kill.Monster.ObjectId, kill.At));
+        else if (carried == pack || carried == gang) kill.Later(() => DeliriumDeathPack.Leave(kill.Player, state, kill.Monster.Level, kill.Monster.ObjectId, kill.At, carried == gang, summon));
     }
 
     /// <summary>The encounter is over: the monsters stop shining. Under the area's frame.</summary>

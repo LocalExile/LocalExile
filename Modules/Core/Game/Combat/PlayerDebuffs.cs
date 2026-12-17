@@ -103,10 +103,11 @@ public static partial class Game
         {
             double now = AreaTime(player);
             foreach (var debuff in set.Active)
-                if (debuff.Row == row && debuff.Holder is null && debuff.Until > now) count = debuff.Count + 1;
+                if (debuff.Row == row && debuff.Holder is null && debuff.Until > now) count = Math.Max(count, debuff.Count + 1);
         }
         count = Math.Min(count, Math.Max(1, BuffRows.Of(row)?.Limit ?? 1));
-        return ApplyPlayerDebuff(player, row, caster, each.ToDictionary(pair => pair.Key, pair => pair.Value * count), seconds, null,
+        return ApplyPlayerDebuff(player, row, caster,
+            each.ToDictionary(pair => pair.Key, pair => ActorScale.Saturate((long)pair.Value * count)), seconds, null,
             displayStacks: (ushort)count);
     }
 

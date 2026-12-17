@@ -35,7 +35,7 @@ sealed class DeliriumDeathDaemon
         ? StagedAttack.Viewer(player, Instance, area) : null;
 
     /// <summary>Puts the daemon there and starts its work after a time. The daemon goes when the work ends.</summary>
-    public static async Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, (int X, int Y) at,
+    public static async Task Leave(Player player, DeliriumMirrorEncounter.MirrorState state, byte level, uint owner, (int X, int Y) at,
         string varietyId, string[] effects, double after, Func<DeliriumDeathDaemon, Task> work)
     {
         var skills = SkillsFor(player);
@@ -58,6 +58,9 @@ sealed class DeliriumDeathDaemon
             owned: (born, monster) =>
             {
                 monster.NoRewards = true;
+                monster.ExcludedFromRemaining = true;
+                // Not kept with the instance: a death daemon lasts only for its encounter's effect.
+                monster.SummonerId = owner;
                 monster.Attack = null;
                 monster.Aggro = false;
                 monster.DamageImmune = true;
