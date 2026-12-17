@@ -476,7 +476,8 @@ public static class DepravedTrinity
                         await CampaignBossHelpers.RetireMonsters(c, adds);
                         adds.Clear();
                     }
-                    if (now >= hiddenUntil && !adds.Any(a => c.Area.Monsters.TryGetValue(a, out var m) && !Dead(m)))
+                    if (now >= hiddenUntil && !adds.Any(a => c.Area.Monsters.TryGetValue(a, out var m) && !Dead(m))
+                        && Present.Any(Awake))
                     {
                         submerged = false;
                         CampaignBossHelpers.MarkPhaseCompleted(c.Instance, PhaseKey, boss.LifePhases!.Completed);
@@ -525,11 +526,6 @@ public static class DepravedTrinity
             if (submerged)
             {
                 if (!hideApplied && now >= hideAt) { hideApplied = true; await Visibility(false); }
-                if (now >= submergeDeadline && adds.Count > 0)
-                {
-                    await CampaignBossHelpers.RetireMonsters(c, adds);
-                    adds.Clear();
-                }
                 if (now < hiddenUntil || adds.Any(a => c.Area.Monsters.TryGetValue(a, out var m) && !Dead(m))) return;
                 adds.Clear(); submerged = false;
                 CampaignBossHelpers.MarkPhaseCompleted(c.Instance, PhaseKey, boss.LifePhases!.Completed);
@@ -677,17 +673,22 @@ public static class DepravedTrinity
         public void Stop()
         {
             Stopped = true;
-            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
-            hits.Clear(); pools.Clear(); releases.Clear(); released.Clear();
-            if (adds.Count > 0)
+            bool preserveAdds = submerged;
+            void Retire(GameArea current)
             {
-                CampaignBossHelpers.RetireMonsters(area, world, adds);
-                adds.Clear();
+                CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
+                hits.Clear(); pools.Clear(); releases.Clear(); released.Clear();
+                if (!preserveAdds && adds.Count > 0)
+                {
+                    CampaignBossHelpers.RetireMonsters(current, world, adds);
+                    adds.Clear();
+                }
+                foreach (var fx in effects)
+                    current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
+                effects.Clear();
             }
-            if (Present.FirstOrDefault() is { } any)
-                foreach (var fx in effects.ToArray())
-                    _ = SendWorldRemoval(any, fx.Id, null, still: () => !any.Closed && !any.LeavingArea);
-            effects.Clear();
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
         async Task BloodReturn(Player p, double now)
         {

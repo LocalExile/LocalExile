@@ -431,10 +431,10 @@ public static class Arakaali
             }
 
             // Primary Phase 1 / Phase 2 combat rotation.
-            int step = castStep++;
-            int chosen = 0;
             if (now >= nextSpecial)
             {
+                int step = castStep++;
+                int chosen;
                 if (!second)
                 {
                     chosen = dist <= 18 && step % 3 == 0 ? CleaveEffect
@@ -486,8 +486,8 @@ public static class Arakaali
                             hits.Add(new(now + 0.75 + m * 0.15, actionGen, chosen, drop, pos, 11, false));
                         }
                     }
-                    return;
                 }
+                return;
             }
 
             // Basic melee/chase between specials so cooldown gaps never leave Arakaali idle.
@@ -606,18 +606,23 @@ public static class Arakaali
         public void Stop()
         {
             stopped = true;
-            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
             foreach (var p in webAffected.ToArray())
                 _ = ReleasePlayerDebuff(p, webHolder);
             webAffected.Clear();
-            hits.Clear(); webs.Clear();
-            var retiring = eggs.Select(e => e.Id).Concat(spiders).ToArray();
-            eggs.Clear(); spiders.Clear();
-            if (retiring.Length > 0)
-                CampaignBossHelpers.RetireMonsters(area, instance.World, retiring);
-            foreach (var fx in effects)
-                area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-            effects.Clear();
+            void Retire(GameArea current)
+            {
+                CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
+                hits.Clear(); webs.Clear();
+                var retiring = eggs.Select(e => e.Id).Concat(spiders).ToArray();
+                eggs.Clear(); spiders.Clear();
+                if (retiring.Length > 0)
+                    CampaignBossHelpers.RetireMonsters(current, instance.World, retiring);
+                foreach (var fx in effects)
+                    current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
+                effects.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
     }
 }

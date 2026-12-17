@@ -476,7 +476,7 @@ public static class SolarisLunaris
             {
                 await SendWorldRecord(p, activeId,
                     InstanceProtocol.ActionStartedNow(activeId, at.X, at.Y, at.X, at.Y, TransformSkill,
-                        activeBody.NextSequence(), 0x0800, activeId), "[Sisters] corporeal form submerges");
+                        NextMonsterMoveSequence(p, activeBody), 0x0800, activeId), "[Sisters] corporeal form submerges");
             }
             changing = true; deadline = now + TransformSeconds; soloNext = soloHandoff;
         }
@@ -484,20 +484,25 @@ public static class SolarisLunaris
         {
             stopped = true;
             celestial?.Stop();
-            pendingHits.Clear();
-            foreach (var fx in effects)
-                area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-            effects.Clear();
-            if (sun is not null && sunId != 0)
+            void Retire(GameArea current)
             {
-                sun.EntranceGrace = false; sun.BusyUntil = 0;
-                CampaignBossHelpers.ClearInvulnerableOnUnload(area, sunId, sun);
+                pendingHits.Clear();
+                foreach (var fx in effects)
+                    current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
+                effects.Clear();
+                if (sun is not null && sunId != 0)
+                {
+                    sun.EntranceGrace = false; sun.BusyUntil = 0;
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(current, sunId, sun);
+                }
+                if (moon is not null && moonId != 0)
+                {
+                    moon.EntranceGrace = false; moon.BusyUntil = 0;
+                    CampaignBossHelpers.ClearInvulnerableOnUnload(current, moonId, moon);
+                }
             }
-            if (moon is not null && moonId != 0)
-            {
-                moon.EntranceGrace = false; moon.BusyUntil = 0;
-                CampaignBossHelpers.ClearInvulnerableOnUnload(area, moonId, moon);
-            }
+            if (area.Driven && !area.Owned) area.Defer(Retire);
+            else Retire(area);
         }
     }
 }

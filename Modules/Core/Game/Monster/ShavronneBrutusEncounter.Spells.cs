@@ -132,8 +132,9 @@ internal sealed partial class ShavronneBrutusEncounter
             if (distance <= 85 && await StartVolley(runner, shav, target, Bolt, now))
                 return;
 
-            // Basic melee/chase fallback whenever no spell was cast and Shavronne is not held in a pending action.
-            nextShavChaseAt = await StepChaseOrMelee(runner, shavId, shav, target, now, nextShavChaseAt, hits, meleeScale: 1.0);
+            // Basic melee/chase fallback when Shavronne is fighting directly (never while guarding Brutus in her circle).
+            if (!guarding)
+                nextShavChaseAt = await StepChaseOrMelee(runner, shavId, shav, target, now, nextShavChaseAt, hits, meleeScale: 1.0);
         }
 
         async Task<bool> StartVolley(Player runner, SpawnedMonster shav, Player target, int effect, double now)
