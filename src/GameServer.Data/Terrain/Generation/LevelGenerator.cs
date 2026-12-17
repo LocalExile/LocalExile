@@ -408,6 +408,18 @@ public static class LevelGenerator
             Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
                 feature: row.Name, featureWorldArea: row.WorldArea);
         }
+        // 0x14204e21e (after stat 0x13ae's sub-area): map_elder_boss_variation (stat 0x1a13, an Elder Guardian map)
+        // adds one of the guardian's arenas: the ElderBossArenas rows whose +0x10 is the variation, in row order
+        // (0x14205b740 sorts by row), Next(count) picks one, then 0x14204d8e0 with the row's WorldAreas key.
+        if (area.Stat(0x1a13) is var elder and not 0 && area.Table?.Invoke("ElderBossArenas") is { } arenas)
+        {
+            var rows = Enumerable.Range(0, arenas.Count).Where(r => arenas.I32(r, 0x10) == elder).ToList();
+            if (rows.Count > 0)
+            {
+                int wa = arenas.Ref(rows[(int)rng.Next((uint)rows.Count)], 0);
+                Add($"Elder Guardian arena (world area #{wa})", area.SubAreaRow?.Invoke(wa));
+            }
+        }
         return result;
     }
 
