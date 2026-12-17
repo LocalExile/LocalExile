@@ -7,6 +7,7 @@ using GameServer.Core;
 /// <item>Badge of the Brotherhood's "Your Maximum Frenzy Charges is equal to your Maximum Power Charges"
 /// (<c>maximum_frenzy_charges_is_equal_to_maximum_power_charges</c>); with Masterful Form the Endurance maximum follows
 /// the Frenzy one it gives;</item>
+/// <item>Ambu's Charge on a party member nearby: the Endurance maximum is theirs (<c>ambus_charge_max_endurance_charge_override</c>);</item>
 /// <item>Eternal Damnation's "Maximum Endurance, Frenzy and Power Charges is 0"
 /// (<c>maximum_endurance_frenzy_power_charges_is_0</c>), last, over everything.</item>
 /// </list>
@@ -15,6 +16,7 @@ public static class ChargeMaxima
 {
     const uint FrenzyEqualsPower = Stat.MaximumFrenzyChargesIsEqualToMaximumPowerCharges;
     const uint AllZero = Stat.MaximumEnduranceFrenzyPowerChargesIs0;
+    const uint EnduranceOfParty = Stat.AmbusChargeMaxEnduranceChargeOverride;
 
     static readonly uint[] Names = [.. Charges.Types.Select(t => Stat.Of($"virtual_maximum_{Charges.Name(t)}_charges"))];
 
@@ -25,13 +27,15 @@ public static class ChargeMaxima
             enduranceBonus: get(Stat.MaximumEnduranceChargesPlusWhileAffectedByDetermination),
             frenzyBonus: get(Stat.MaximumFrenzyChargesPlusWhileAffectedByGrace),
             powerBonus: get(Stat.MaximumPowerChargesPlusWhileAffectedByDiscipline));
-        if (get(FrenzyEqualsPower) == 0 && get(AllZero) == 0) return rows;
+        int ofParty = get(EnduranceOfParty);
+        if (get(FrenzyEqualsPower) == 0 && get(AllZero) == 0 && ofParty <= 0) return rows;
         int endurance = Value(ChargeType.Endurance), frenzy = Value(ChargeType.Frenzy), power = Value(ChargeType.Power);
         if (get(FrenzyEqualsPower) != 0)
         {
             frenzy = power;
             if (get(ChargePanelStats.EnduranceEqualsFrenzy) != 0) endurance = frenzy;
         }
+        if (ofParty > 0) endurance = ofParty;
         if (get(AllZero) != 0) endurance = frenzy = power = 0;
         return [(Names[0], endurance), (Names[1], frenzy), (Names[2], power)];
 

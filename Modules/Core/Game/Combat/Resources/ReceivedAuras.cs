@@ -63,6 +63,12 @@ public static partial class Game
             yield return new(new(ushort.MaxValue, -1, AuraCatalog.CommanderProximity, "Commander of Darkness",
                 0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
 
+        // Ambu's Charge: "Your nearby party members maximum Endurance Charges is equal to yours".
+        if (StatSourceValues(player).GetValueOrDefault(Stat.NearbyPartyMembersMaxEnduranceChargesIsEqualToYours) != 0)
+            yield return new(new(ushort.MaxValue - 3, -1, AuraCatalog.AmbusChargeParty, "Ambu's Charge", 0, 0, 0, 0,
+                SkillStats: [(Stat.AmbusChargeMaxEnduranceChargeOverride, ChargeMaxima.Of(ChargeType.Endurance, key => PlayerStat(player, key)))]),
+                UniqueHelmetAuraRadius, 0);
+
         if (ActiveUniqueHelmet(player) is not { } helmet) yield break;
         var mods = ItemsFor(player).Mods;
         var damageFromSockets = new Dictionary<uint, int>();
@@ -111,6 +117,13 @@ public static partial class Game
             }));
     }
 
+    // The maximum Endurance Charges that Ambu's Charge shares, 0 for any other aura.
+    static int AmbusChargeMaximum(AuraCatalog.Aura aura) => aura.EffectId == AuraCatalog.AmbusChargeParty && aura.SkillStats is [var (_, maximum), ..] ? maximum : 0;
+
+    // For the party, and not for a member who shares their own maximum.
+    static bool AmbusChargeReaches(Player player, Player wearer) => HumanPartyMembers(player)?.Contains(wearer) == true
+        && StatSourceValues(player).GetValueOrDefault(Stat.NearbyPartyMembersMaxEnduranceChargesIsEqualToYours) == 0;
+
     // Whether a player's shared aura reaches the entity.
     static bool SharedAuraReaches(Player player, uint owner, ushort skill, uint id) => InZone(player, owner, SharedAuraZones, skill, id);
 
@@ -129,7 +142,8 @@ public static partial class Game
     {
         var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
             ? [] : player.Instance.PlayersExcept(player.Id)
-            .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
+            .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id)
+                    && (a.Aura.EffectId != AuraCatalog.AmbusChargeParty || AmbusChargeReaches(player, p)))
                 .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
                     AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
         var packets = new List<byte[]>();
@@ -155,6 +169,12 @@ public static partial class Game
             foreach (string gained in player.ReceivedAuras.Values.Select(a => a.EffectId).Distinct()
                          .Where(id => id is "AvianMightShared" or "AvianFlightShared" && !previousAvian.Contains(id)))
                 QueueTwisterGainLocked(player);
+            int ofParty = player.ReceivedAuras.Values.Select(AmbusChargeMaximum).DefaultIfEmpty().Max();
+            if (player.PartyMaximumEnduranceCharges != ofParty)
+            {
+                player.PartyMaximumEnduranceCharges = ofParty;   // WithCharges
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
             player.AuraStatsDirty = true;
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             MarkPlayerStats(player, PlayerStatStep.Auras);
