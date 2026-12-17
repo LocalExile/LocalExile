@@ -385,7 +385,7 @@ public static partial class Game
 
     public static Item RollMapInfluence(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng)
     {
-        if (type.Id is not ("Metadata/Items/Maps/MapKeyTier16" or "Metadata/Items/Maps/MapKeyNightmareBoss")
+        if (type.Id != "Metadata/Items/Maps/MapKeyTier16"
             || item.Rarity == ItemRarity.Unique || catalog.Mods.ById(OrbOfIntention.MemoryInfluencedImplicit) is not { } influence)
             return item;
         foreach (var mod in item.Mods)
@@ -513,7 +513,7 @@ public static partial class Game
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
         bool corruptEightMods = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
-        return DropsFor(player).Map(mods, RollMapInfluence, level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
+        return DropsFor(player).Map(mods, MapInfluence.CanDropMemoryMaps(player) ? RollMapInfluence : null, level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
             tierUpgradePermillage: upgrade, increasedRarity: mapRarity,
             corruptEightMods: corruptEightMods, nightmareChancePermyriad: 0,
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,

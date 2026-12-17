@@ -89,9 +89,9 @@ public static partial class MemoryTears
     public const int LqfMemorySiphoned2 = 1566;
     public const int LqfMemorySiphoned3 = 1567;
 
-    public const int LqfNeglectDefeated = 704;
-    public const int LqfFearDefeated = 1488;
-    public const int LqfDreadDefeated = 703;
+    public const int LqfNeglectDefeated = MapInfluence.LqfNeglectDefeated;
+    public const int LqfFearDefeated = MapInfluence.LqfFearDefeated;
+    public const int LqfDreadDefeated = MapInfluence.LqfDreadDefeated;
     public const int LqfOriginatorVoidstoneUnlocked = 709;
     public const int LqfAtlasDestructionHasBegun = 1564;
     public const int LqfDestroyingAtlas1 = 1547;

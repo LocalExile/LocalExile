@@ -10,6 +10,17 @@ public static class MapInfluence
     public const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
     public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
     public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
+    public const int LqfNeglectDefeated = 704;
+    public const int LqfFearDefeated = 1488;
+    public const int LqfDreadDefeated = 703;
+
+    internal static bool CanDropMemoryMaps(Player player)
+    {
+        if (Game.MapRunOf(player) is not { Atlas: true, Area.UsesAtlas: true }) return false;
+        var flags = player.Character.LeagueQuestFlags;
+        return flags.Contains(LqfNeglectDefeated) && flags.Contains(LqfFearDefeated) && flags.Contains(LqfDreadDefeated);
+    }
+
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
     const int BasePacks = 10;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;
