@@ -499,6 +499,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
 {
     public uint ObjectId { get; set; }
     public bool IsWildRogueExile { get; set; }
+    /// <summary>Set while <see cref="Game"/> holds an active monster Aegis state for this monster, avoiding a
+    /// per-hit table lookup for the ordinary monsters that have none.</summary>
+    public bool HasMonsterAegis { get; set; }
     public IReadOnlySet<string>? CombatParticipants { get; set; }
 
     public bool CanFight(Player player) =>

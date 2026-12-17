@@ -36,16 +36,16 @@ public static partial class Game
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         double previous = startedAt;
         double ends = Math.Min(totem.ExpiresAt, startedAt + Own(Stat.BaseTotemDuration) / 1000d);
-        bool Current() => ReferenceEquals(player.Area, area) && MonsterActionCurrent(player, id, totem, action);
+        bool Current() => MonsterActionRunning(area, id, totem, action);
         System.Diagnostics.Debug.Assert(maximum > 1 && duration > 0 && baseDamage > 0);
         interval = Math.Max(.02, interval);
         for (double pulse = startedAt + interval; pulse < ends; pulse += interval)
         {
-            if (!await WaitMonsterActionTime(player, id, totem, action, pulse)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, totem, action, pulse))) break;
             double now = AreaTime(player);
             if (now >= ends) break;
             origin = totem.Walk.Position(now);
-            var target = player.Walk.Position(now);
+            var target = aim;
             double desired = Math.Atan2(target.Y - origin.Y, target.X - origin.X);
             double turn = Math.IEEERemainder(desired - angle, Math.Tau);
             double step = turnSpeed * Math.Max(0, now - previous);
@@ -62,11 +62,12 @@ public static partial class Game
                     await AsPlayer(peer, updates, () => Apply(peer, cos, sin));
         }
 
-        await SendMonsterAction(player, id, totem, action, () =>
-        {
-            totem.BusyUntil = AreaTime(player) + player.LockstepActionTail;
-            return InstanceProtocol.ChannelFinished(id, sequence);
-        });
+        if (Current())
+            await SendMonsterAction(player, id, totem, action, () =>
+            {
+                totem.BusyUntil = AreaTime(player) + player.LockstepActionTail;
+                return InstanceProtocol.ChannelFinished(id, sequence);
+            });
 
         async Task Apply(Player target, double cos, double sin)
         {

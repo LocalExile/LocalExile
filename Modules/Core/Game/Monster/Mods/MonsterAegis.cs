@@ -51,6 +51,7 @@ public static partial class Game
     static void ClearMonsterAegisLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         MonsterAegises.Remove(monster);
+        monster.HasMonsterAegis = false;
         ClearMonsterAegisRows(area, id);
     }
 
@@ -65,6 +66,7 @@ public static partial class Game
         if (fire is null && physical is null) return;
 
         MonsterAegises.AddOrUpdate(monster, new(fire, physical));
+        monster.HasMonsterAegis = true;
         if (fire is not null) ShowMonsterAegis(area, id, fire, DamageType.Fire, 0);
         if (physical is not null) ShowMonsterAegis(area, id, physical, DamageType.Physical, 0);
 
@@ -81,18 +83,21 @@ public static partial class Game
     internal static void RemoveMonsterAegisOnUnload()
     {
         foreach (var (monster, _) in MonsterAegises)
+        {
+            monster.HasMonsterAegis = false;
             if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
             {
                 void Remove(GameArea world) => ClearMonsterAegisRows(world, id);
                 if (area.Driven && !area.Owned) area.Defer(Remove);
                 else Remove(area);
             }
+        }
         MonsterAegises.Clear();
     }
 
     internal static void StepMonsterAegisLocked(GameArea area, uint id, SpawnedMonster monster, double now)
     {
-        if (!MonsterAegises.TryGetValue(monster, out var aegis)) return;
+        if (!monster.HasMonsterAegis || !MonsterAegises.TryGetValue(monster, out var aegis)) return;
         if (aegis.Fire is { } fire && fire.Advance(now)) ShowMonsterAegis(area, id, fire, DamageType.Fire, now);
         if (aegis.Physical is { } physical && physical.Advance(now)) ShowMonsterAegis(area, id, physical, DamageType.Physical, now);
     }
@@ -100,7 +105,8 @@ public static partial class Game
     static int AbsorbMonsterAegisLocked(GameArea area, SpawnedMonster monster, int damage, int impale,
         int chaos, DamagePacket? breakdown, DamageType? singleType, double now)
     {
-        if (damage <= 0 || monster.Invulnerable || !MonsterAegises.TryGetValue(monster, out var aegis)) return damage;
+        if (damage <= 0 || monster.Invulnerable || !monster.HasMonsterAegis
+            || !MonsterAegises.TryGetValue(monster, out var aegis)) return damage;
 
         uint id = monster.ObjectId;
         StepMonsterAegisLocked(area, id, monster, now);
