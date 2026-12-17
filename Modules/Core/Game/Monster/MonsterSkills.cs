@@ -974,6 +974,26 @@ public static partial class MonsterSkills
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
                 }
+                else if (a.Effect == MercenaryCallOfSteel)
+                    await CallMercenarySteel(player, id, m, action, use);
+                else if (a.Effect == MercenaryTrarthusBladefall)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryTrarthusLocked(player, id, m, a, use, seq);
+                        return null;
+                    }, null);
+                else if (a.Effect == MercenaryFrostShield)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryFrostShieldLocked(player, id, m, target, use.Stats);
+                        return null;
+                    }, null);
+                else if (a.Effect == MercenarySpiderAspect)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMonsterSpiderAspectLocked(player, id, m, a.SkillId, use.Stats);
+                        return null;
+                    }, null);
                 else if (a.Effect == 4885)
                     await AbyssalCry(player, id, m, use);
                 else if (IsCastProximityShield(a.Effect))
