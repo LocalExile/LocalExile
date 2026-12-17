@@ -3428,6 +3428,13 @@ public static partial class Game
             BestiaryFireSpray.Launch(player, id, m, a, fireSpray, action, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (a.Effect == MercenaryEyeOfWinterEffect && a.Projectile is { } eye)
+        {
+            double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
+            if (await WaitMonsterActionTime(player, id, m, action, contact))
+                ReleaseMercenaryEyeOfWinter(player, id, m, a, eye, beamAim, seq);
+            return false;
+        }
         if (a.Effect == SandSpitterColdBarrage && a.Projectile is { } coldMortar && m.Variety is { } spitter
             && SkillsFor(player).MonsterContact(spitter.Id, "BarrageFireMain", seq) is { LengthMs: > 0, Contacts: { Count: > 1 } } spray)
         {
