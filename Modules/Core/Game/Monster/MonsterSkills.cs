@@ -973,6 +973,8 @@ public static partial class MonsterSkills
                     }, null);
                 else if (use.RallyCharge is ChargeType rallyType)
                     RallyAllies(player, id, m, rallyType, Math.Max(1, use.RallyCount), use.Radius > 0 ? use.Radius : 45);
+                else if (a.Effect == MercenaryVaalArcticArmour)
+                    StartMonsterArcticArmour(player, id, m, a, use);
                 else if (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) is > 0 and var percent)
                     await SendMonsterAction(player, id, m, action, () =>
                     {

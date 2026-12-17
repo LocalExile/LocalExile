@@ -987,6 +987,14 @@ public static partial class Game
                         }
                     };
                 }
+                int impaleDamage = damage - directDamage;
+                double armourFactor = MonsterArcticArmourHit(player.Area, m, damage, contactAt);
+                if (armourFactor != 1)
+                {
+                    damage = (int)(damage * armourFactor);
+                    chaosDamage = (int)(chaosDamage * armourFactor);
+                    impaleDamage = (int)(impaleDamage * armourFactor);
+                }
                 bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
@@ -1075,7 +1083,7 @@ public static partial class Game
                         if (!wasAggro) AlertPackLocked(player, m, pos, contactAt);
                     }
                 }
-                ReportMonsterHitLocked(player, targetId, m, damage, damage - directDamage, initialChaosDamage,
+                ReportMonsterHitLocked(player, targetId, m, damage, impaleDamage, initialChaosDamage,
                     lifeBefore, shieldBefore, critical, directPlayerHit: true, reflected: false, contactAt,
                     breakdown: defaultTaken);
                 int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
@@ -4701,6 +4709,14 @@ public static partial class Game
             damage = impaleResult.Damage;
             totalImpaleBonus = ActorScale.Saturate((long)totalImpaleBonus + Math.Max(0, damage - beforeImpaleDamage));
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
+        double armourFactor = hitContact && damageOverTimeType is null
+            ? MonsterArcticArmourHit(player.Area, m, damage, hitNow) : 1;
+        if (armourFactor != 1)
+        {
+            damage = (int)(damage * armourFactor);
+            chaosDamage = (int)(chaosDamage * armourFactor);
+            totalImpaleBonus = (int)(totalImpaleBonus * armourFactor);
         }
         if (playerSource && damage > 0 && damageOverTimeType is null)
         {

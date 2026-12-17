@@ -1,6 +1,7 @@
 
 public static partial class Game
 {
+    internal const int MercenaryVaalArcticArmour = 12340;
     const string VaalArcticArmourEffect = "VaalArcticArmour";
     const ushort VaalArcticArmourIceRow = 2175;
     const ushort VaalArcticArmourRecoveryRow = 2178;
@@ -18,6 +19,60 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, VaalArcticArmourState> VaalArcticArmours = new();
+
+    sealed class MonsterArcticArmour(double until, int hits, int damageChange)
+    {
+        public readonly double Until = until;
+        public readonly int DamageChange = damageChange;
+        public int Hits = hits;
+    }
+
+    static readonly RuleTable<SpawnedMonster, MonsterArcticArmour> MonsterArcticArmours = new();
+
+    static bool MonsterArcticArmourActive(SpawnedMonster monster, double now) =>
+        MonsterArcticArmours.TryGetValue(monster, out var state) && now < state.Until;
+
+    internal static void StartMonsterArcticArmour(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, MonsterSkillUse use)
+    {
+        int hits = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourNumberOfHitsAbsorbed);
+        int change = use.Stats.GetValueOrDefault(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits);
+        System.Diagnostics.Debug.Assert(hits > 0 && change < 0);
+        if (hits <= 0 || use.Seconds <= 0) return;
+        using var mutation = ProjectileMutation(player);
+        if (!MonsterPresent(player, id, monster)) return;
+        var area = player.Area;
+        double now = AreaTime(player);
+        MonsterArcticArmours.Remove(monster);
+        var state = MonsterArcticArmours.GetValue(monster, _ => new(now + use.Seconds, hits, change));
+        monster.Walk.Cancel(now);
+        area.Buffs.Set(id, new(VaalArcticArmourIceRow, id, attack.SkillId,
+            Values: [unchecked((uint)change)], U68: Buff.Seconds(use.Seconds)));
+        area.Timers.Add(new AreaTimer
+        {
+            EndFrame = area.Frame + AreaDelayFrames(use.Seconds),
+            Source = CombatLifetime,
+            OnEnd = _ =>
+            {
+                if (MonsterArcticArmours.TryGetValue(monster, out var active) && ReferenceEquals(active, state))
+                    EndMonsterArcticArmour(area, id, monster);
+            },
+        }, area.Frame);
+    }
+
+    static void EndMonsterArcticArmour(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!MonsterArcticArmours.Remove(monster)) return;
+        if (ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster))
+            area.Buffs.Clear(id, VaalArcticArmourIceRow, id);
+    }
+
+    static double MonsterArcticArmourHit(GameArea area, SpawnedMonster monster, int damage, double now)
+    {
+        if (damage <= 0 || monster.Invulnerable || !MonsterArcticArmours.TryGetValue(monster, out var state)
+            || now >= state.Until) return 1;
+        if (--state.Hits == 0) EndMonsterArcticArmour(area, monster.ObjectId, monster);
+        return Math.Max(0, 100L + state.DamageChange) / 100d;
+    }
 
     static bool VaalArcticArmourCurrent(Player player, VaalArcticArmourState state, double at) =>
         state.Epoch == player.ProjectileEpoch && !player.Closed && !player.LeavingArea

@@ -2348,7 +2348,7 @@ public static partial class Game
         // A freeze can land after the last planning pass but before a queued release in the same frame.
         if (m.SwingGeneration == action && m.Attack is { InPlace: true } && !m.Ailments.Idle
             && MonsterActionFactor(m, now) == 0) return false;
-        return now >= m.FlinchUntil && MonsterSummonMayAct(player, m, now);
+        return now >= m.FlinchUntil && !MonsterArcticArmourActive(m, now) && MonsterSummonMayAct(player, m, now);
     }
 
     /// <summary>When a monster's projectile skill releases its shot, as a delay from the start of its action
