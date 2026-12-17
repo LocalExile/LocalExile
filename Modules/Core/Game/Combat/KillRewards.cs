@@ -325,7 +325,8 @@ public static partial class Game
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
             && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
-                || BossKits.IsCampaignBoss(variety) || FinalActBossVarieties.Contains(variety.Id));
+                || BossKits.IsCampaignBoss(variety) || BossKits.IsAtlasGuardianOrConqueror(variety)
+                || FinalActBossVarieties.Contains(variety.Id));
         List<ItemDrops.Drop> drops = [];
 
         // The King in the Mists always drops one of four uniques, plus its support gems and card.
