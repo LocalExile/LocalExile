@@ -154,7 +154,7 @@ public static partial class Game
         // the storm (Frida, Fire Fury 2026-12-03), so the storm was invisible while the server's 30 falls hit.
         if (attack.Storm is { DurationMs: > 0 } storm && stats.All(s => s.Item1 != Stat.SkillEffectDuration))
             stats = [.. stats, (Stat.SkillEffectDuration, storm.DurationMs)];
-        if (effect is MonsterCandidateCues.SewerNova or LightningTrigger
+        if (effect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SentinelFireNova or MonsterCandidateCues.SentinelColdNova or LightningTrigger
             && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } native)
         {
             if (stats.All(s => s.Item1 != Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal))

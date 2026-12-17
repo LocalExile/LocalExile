@@ -942,7 +942,7 @@ public static class BossKits
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
                 {
-                    double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
+                    double comboCd = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? cooldown
                         : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
                         c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));

@@ -392,7 +392,7 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = effect == MonsterCandidateCues.SewerCascade ? "SpellAreaOfEffect"
+            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
@@ -785,6 +785,12 @@ public static class MonsterCombos
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = SewerCascadeDistance(catalog, level);
         }
+        if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches 120 cells in the client, like most spells
+        }
 
         // Carry representative damage on the parent record (first damaging step) only for UI/inspection; actual damage
         // lands per-step from each step.ChildAttack during RunComboAsync.
@@ -914,9 +920,10 @@ public static class MonsterCombos
             if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
                 return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
         }
-        if (childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst or LightningTrigger)
+        bool sentinelNova = childEffect is MonsterCandidateCues.SentinelFireNova or MonsterCandidateCues.SentinelColdNova;
+        if (sentinelNova || childEffect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst or LightningTrigger)
         {
-            int radius = childEffect switch { MonsterCandidateCues.SewerNova => 30, LightningTrigger => 20, _ => 10 };
+            int radius = sentinelNova ? 30 : childEffect switch { MonsterCandidateCues.SewerNova => 30, LightningTrigger => 20, _ => 10 };
             if (NativeMonsterSkillStats(catalog, childEffect, level) is not { } modifiers) return null;
             return raw with
             {
@@ -1089,6 +1096,11 @@ public static class MonsterCombos
         {
             await RunSewerCascade(player, id, m, action, seq, startedAt + seconds * nova.Fraction,
                 initialOrigin, initialAim, nova.ChildAttack, burst.ChildAttack);
+            return;
+        }
+        if (parent.Effect is int cascade && MonsterCandidateCues.IsSentinelCascade(cascade))
+        {
+            await RunSentinelCascade(player, id, m, cascade, action, seq, startedAt, seconds, initialOrigin, initialAim, steps);
             return;
         }
         var controls = parent.ComboControls ?? [];

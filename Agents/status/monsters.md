@@ -23,6 +23,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([11](../docs/protocol/11-skills.md)).
 - A monster's landed Static Strike discharges around it when its time is over (`MonsterStaticStrike.cs`).
 - Every monster's Ice Spear changes to its second form on the way, which pierces and has its own damage (`IceSpear.cs`).
+- Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip (`MonsterCascades.cs`).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
   the dead stay dead; a new instance gets fresh packs.
   Code: `InstanceStore.cs`, `PopulateArea`, Gateway.
