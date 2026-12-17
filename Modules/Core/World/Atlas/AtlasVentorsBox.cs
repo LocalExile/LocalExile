@@ -65,13 +65,16 @@ public static partial class AtlasAnomalies
     static bool CurrentBox(Player player, BoxProgress box) =>
         MapDevice.ForInstance(player)?.ContentData?.GetValueOrDefault(BoxKey) == box.Discovery;
 
+    static int DisplayedCost(Player player, BoxProgress box) =>
+        player.Instance?.HasState(BoxPriceBroken) == true ? -1 : checked((int)box.Cost);
+
     // UniqueChests supplies the name, model and four modifiers. The cost and remaining reopens
     // describe this particular contraption, so replace those two rolls with its saved progress.
     static QuestObject VentorAppearance(Player player, QuestObject obj, BoxProgress box)
     {
         if (StrongboxCatalog.FindUnique("VentorsStrongbox") is not { } unique) return obj;
         int remaining = Math.Max(0, BoxMaxOpens - 1 - box.Opens);
-        int cost = player.Instance?.HasState(BoxPriceBroken) == true ? -1 : checked((int)box.Cost);
+        int cost = DisplayedCost(player, box);
         var mods = new List<ItemMod>();
         foreach (int row in unique.ModRows)
         {
@@ -107,7 +110,7 @@ public static partial class AtlasAnomalies
         [
             InstanceEntities.StatsUpdate(id, obj.Stats),
             InstanceEntities.ComponentUpdate(id, (byte)index, magic.ToArray()),
-        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {box.Cost}",
+        ], $"Ventor's Strongbox: {box.Opens} opens, next cost {DisplayedCost(player, box)}",
             still: () => state.Cleared == (box.Opens >= BoxMaxOpens));
     }
 
@@ -213,8 +216,10 @@ public static partial class AtlasAnomalies
         string? orb = ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id;
         if (orb is not (CurrencyEffects.VaalOrb or CurrencyEffects.DivineOrb))
             return await use.Refuse(player, "This currency does nothing to the strongbox.");
-        // Validate box liveness, spend the orb, and mark the box together with CommitBoxOpen under Saves.Atomically
-        // so concurrent opens/lockpicks or duplicate party clicks cannot waste an orb or drop uncorrupted rewards.
+        // As with Lockpick, only the owner may give up the remaining paid opens in this instance.
+        if (orb == CurrencyEffects.DivineOrb && player != owner)
+            return await use.Refuse(player, "Only the owner of this Anomaly can change the Gold price.");
+        // Validate the box and spend the orb under the same lock as CommitBoxOpen.
         Func<Task>? notify = null;
         string? refusal = null;
         Saves.Atomically(() =>
