@@ -1310,7 +1310,7 @@ public sealed class DeliriumMirrorEncounter
         int bonusPct = stats.GetValueOrDefault(Stat.MapAfflictionRewardProgressOnKillPlusPct);
         lock (state)
         {
-            if (state.Stage != MirrorStage.Active) return;
+            if (!state.IsCellInFog(kill.At.X, kill.At.Y)) return;
             DeliriumTouches.OnKill(kill, state, SpawnPodPack);
             if (_deliriousMercenaryVarieties.Contains(kill.VarietyId) && state.IsCellInFog(kill.At.X, kill.At.Y))
             {
