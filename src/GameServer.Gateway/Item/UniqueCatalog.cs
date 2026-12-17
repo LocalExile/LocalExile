@@ -607,7 +607,8 @@ public sealed partial class UniqueCatalog
     /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
     public Definition? DefinitionOf(Item item) =>
         item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
-            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash))
+            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash)
+                || d.Name == "Eyes of the Greatwolf" && items.ByHash(item.TypeHash)?.Id == "Metadata/Items/Amulets/Talismans/Talisman4")
             && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
 
     // A unique map is catalogued on the tier-1 key but drops on the key of any tier.
