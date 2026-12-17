@@ -426,8 +426,11 @@ public static partial class Game
             if (totem.IncomingPoisons is { Poisoned: true } poisons)
             {
                 var variety = Monsters.Find(totem.VarietyId);
-                int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Chaos) ?? 0;
-                double factor = .2 * (1 - DamageModel.Capped(resistance, DamageModel.DefaultMaxResistance) / 100d);
+                int baseChaos = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Chaos) ?? 0;
+                int resistance = DamageModel.Capped(baseChaos + PlayerStat(player, Stat.TotemChaosResistancePct),
+                    DamageModel.DefaultMaxResistance);
+                double factor = PlayerStat(player, Stat.TotemChaosImmunity) == 0
+                    ? .2 * (1 - resistance / 100d) : 0;
                 uint damage = (uint)poisons.Advance(now, factor, totem.Life);
                 totem.Life -= Math.Min(totem.Life, damage);
                 if (totem.Life == 0)
