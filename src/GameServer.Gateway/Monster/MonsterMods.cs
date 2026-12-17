@@ -502,6 +502,14 @@ public sealed class MonsterModEffects
     }
 
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
+    public bool PreventsPenetration(DamageType type) => type switch
+    {
+        DamageType.Fire => this[Stat.FireResistanceCannotBePenetrated] != 0,
+        DamageType.Cold => this[Stat.ColdResistanceCannotBePenetrated] != 0,
+        DamageType.Lightning => this[Stat.LightningResistanceCannotBePenetrated] != 0,
+        _ => false,
+    };
+
     public int Resistance(DamageType type) => type switch
     {
         DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
@@ -799,6 +807,7 @@ public sealed class MonsterModCatalog
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
         Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.FireResistanceCannotBePenetrated, Stat.ColdResistanceCannotBePenetrated, Stat.LightningResistanceCannotBePenetrated,
         Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
         Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
         Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,

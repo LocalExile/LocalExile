@@ -365,6 +365,8 @@ public static partial class Game
     static DamageModel.ResistanceValue MonsterResistance(SpawnedMonster m, DamageType type,
         Penetration.PerType pen, double now, bool overTime)
     {
+        int penetration = m.Effects.PreventsPenetration(type) ? 0 : pen.Of(type)
+            + (type == DamageType.Cold && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0);
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
         var e = m.Effects;
         int maximum = MonsterMaximumResistance(m, type);

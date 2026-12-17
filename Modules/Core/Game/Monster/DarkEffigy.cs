@@ -149,7 +149,7 @@ public static partial class Game
         rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         var unimmune = PlayerDamageTaken.ShiftMonsterHit(body.Effects, rolled).Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
         var taken = DamageModel.Mitigate(unimmune, type =>
-            MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
+            MonsterHitResistance(body, type, default, now) with { Penetration = body.Effects.PreventsPenetration(type) ? 0 : Math.Max(0, MonsterPenetration(source.Effects, type)) });
         taken = taken.Scale(MonsterDamageTaken(body, spell, now, hit: true));
         int damage = (int)Math.Clamp(taken.MinTotal, 0, int.MaxValue);
         if (damage == 0) return true;
