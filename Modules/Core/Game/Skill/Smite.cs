@@ -82,13 +82,14 @@ public static partial class Game
         }
         bool hit = false;
         var once = vaal ? null : new HashSet<uint>();
+        double areaMore = Math.Max(0, 1 + GolemStat(skill.Stats, Stat.ActiveSkillAreaDamagePlusPctFinal) / 100d);
         void Hit((int X, int Y) at, uint? single = null, (int X, int Y)? origin = null)
         {
             var task = AreaSkillHitForUse(ruthless, player, id, gem, origin ?? from, at,
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect)
                     : strikeReach + Math.Max(4, player.Area.Monsters.GetValueOrDefault(single.Value)?.StopRange ?? 0),
-                damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
+                damageMore: MeleeRepeatDamageMore(player, id, repeat) * (single is null ? areaMore : 1), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
                 allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse,
                 retainedAttack: proxy, hitAndAilmentMore: useDamageMore);
@@ -110,7 +111,7 @@ public static partial class Game
                 if (!centres.Contains(at)) centres.Add(at);
             }
         }
-        var beforeSpirits = !primaryHit && ancestralTargets > 0 ? once?.ToHashSet() : null;
+        var beforeSpirits = !primaryHit && spirits.Count > 0 ? once?.ToHashSet() : null;
         if (spirits.Count > 0)
         {
             foreach (uint extra in spirits)
@@ -121,7 +122,7 @@ public static partial class Game
                     if (!centres.Contains(at)) centres.Add(at);
                 }
         }
-        if (!primaryHit && ancestralTargets > 0 && once is not null)
+        if (!primaryHit && spirits.Count > 0 && once is not null)
             once.ExceptWith(spirits.Where(id => !beforeSpirits!.Contains(id)));
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         var (strike, spear) = SmiteArt(SkillArtVariation(player, gem.Gem));
