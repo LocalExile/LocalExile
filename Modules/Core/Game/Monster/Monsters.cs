@@ -1422,6 +1422,7 @@ public static partial class Game
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,
+                FacingRadians = monster.Rotation, ActorStance = monster.ActorStance, FixedElevationZ = monster.FixedHeight?.F,
                 HitAnimations = Monsters.TakeHit(variety.Id), Mods = mods, SpeedRoll = speedRoll,
                 Threshold = QuestsOf(player).ThresholdOf(player.Layout.Id, variety.Id),
                 CannotBeStunned = !friendly && (KingInMists.IsBoss(variety) || scripted || atlas),

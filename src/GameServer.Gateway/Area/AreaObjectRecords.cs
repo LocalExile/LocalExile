@@ -208,6 +208,18 @@ public sealed class AreaObjectRecords(GameArea area)
         }
     }
 
+    internal byte[]? EffectCreate(uint id)
+    {
+        lock (objects)
+        {
+            if (!objects.TryGetValue(id, out var records)) return null;
+            var bytes = records[0].Bytes;
+            return bytes.Length >= 16 && BinaryPrimitives.ReadUInt16BigEndian(bytes) == InstanceEntities.CreateObjectId
+                && BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(12)) == InstanceEntities.ObjectTypeHash(EffectObject.TypePath)
+                ? bytes : null;
+        }
+    }
+
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
     /// <summary>Replaces the retained create packet for <paramref name="entity"/> and strips component updates now folded

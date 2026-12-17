@@ -27,8 +27,8 @@ public static class MonsterFlight
 
     /// <summary>Safe finite world-Z bounds so <see cref="BlobWriter.FixedHeight"/> never overflows <see cref="int"/> or
     /// collides with <see cref="InstanceProtocol.FollowTerrain"/> (<c>0x7fffffff</c>).</summary>
-    public const float MinWorldZ = -100_000f;
-    public const float MaxWorldZ = 100_000f;
+    public const float MinWorldZ = MonsterObject.MinWorldZ;
+    public const float MaxWorldZ = MonsterObject.MaxWorldZ;
 
     /// <summary>Converts an optional world-Z elevation (PoE convention: negative is above ground) into a
     /// <c>Positioned</c> fixed-height pair, or <c>null</c> to follow terrain.</summary>

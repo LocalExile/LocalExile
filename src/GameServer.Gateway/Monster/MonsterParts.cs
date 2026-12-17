@@ -115,7 +115,27 @@ public sealed class MonsterPartRuntime
 
     /// <summary>Optional world object id of a bone-attached <c>EffectObject</c> representing this intact part;
     /// automatically removed when the part breaks.</summary>
-    public uint? AttachedVisualObjectId { get; set; }
+    public uint? AttachedVisualObjectId { get; private set; }
+    WeakReference<byte[]>? visualCreate;
+
+    /// <summary>Bind the current effect create, so a recycled id cannot remove its replacement.</summary>
+    public bool BindAttachedVisual(GameArea area, uint id)
+    {
+        if (area.Objects.EffectCreate(id) is not { } create) return false;
+        visualCreate = new(create);
+        AttachedVisualObjectId = id;
+        return true;
+    }
+
+    public uint? TakeAttachedVisual(GameArea area)
+    {
+        var id = AttachedVisualObjectId;
+        AttachedVisualObjectId = null;
+        var binding = visualCreate;
+        visualCreate = null;
+        return id is uint key && binding is not null && binding.TryGetTarget(out var create)
+            && ReferenceEquals(create, area.Objects.EffectCreate(key)) ? id : null;
+    }
 
     /// <summary>World object id of the severed-part prop spawned when this part broke, if any.</summary>
     public uint? SeveredPropObjectId { get; set; }

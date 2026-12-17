@@ -20,10 +20,19 @@ public static class MonsterStateMachine
     /// the state name does not exist, or the state already holds <paramref name="value"/>.
     /// </summary>
     public static bool TrySet(Player player, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet) =>
-        TrySet(player.Instance, player, id, monster, name, value, out packet);
+        TrySetCore(player.Instance, player, id, monster, name, value, out packet);
 
     /// <summary>Commit to the captured instance even when no viewer remains to receive the update.</summary>
     public static bool TrySet(InstanceState? instance, Player? viewer, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
+    {
+        packet = null;
+        if (viewer is not null && viewer.Instance != instance) return false;
+        var area = instance?.World.Area ?? viewer?.Area;
+        if (area is null || monster.ObjectId != id || area.Monsters.GetValueOrDefault(id) != monster) return false;
+        return TrySetCore(instance, viewer, id, monster, name, value, out packet);
+    }
+
+    static bool TrySetCore(InstanceState? instance, Player? viewer, uint id, SpawnedMonster monster, string name, int value, out byte[]? packet)
     {
         packet = null;
         if (monster.Variety is not { } variety || monster.States is not { } current) return false;

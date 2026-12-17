@@ -1243,7 +1243,19 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public float Scale { get; init; } = 1;
     /// <summary>Optional fixed-height pair (<see cref="BlobWriter.FixedHeight"/>) for airborne/elevated monsters;
     /// <c>null</c> follows terrain.</summary>
-    public (int I, float F)? FixedHeight { get; init; }
+    public (int I, float F)? FixedHeight
+    {
+        get;
+        init
+        {
+            if (value is { } h && (!float.IsFinite(h.F) || h.F is < MinWorldZ or > MaxWorldZ || BlobWriter.FixedHeight(h.F) != h))
+                throw new ArgumentOutOfRangeException(nameof(FixedHeight));
+            field = value;
+        }
+    }
+
+    public const float MinWorldZ = -100_000f;
+    public const float MaxWorldZ = 100_000f;
 
     /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
     public bool TerrainBlocked { get; init; }

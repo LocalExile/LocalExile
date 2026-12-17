@@ -360,11 +360,10 @@ public static partial class Game
     static async Task ApplyPartBreakVisualsAsync(Player preferred, GameArea area, InstanceState? instance,
         uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos, Func<bool> current)
     {
-        if (hit.Part.AttachedVisualObjectId is uint attachedId && attachedId != 0)
+        if (hit.Part.TakeAttachedVisual(area) is uint attachedId)
         {
             await RemoveAreaObjectAsync(preferred, area, instance, attachedId,
                 $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})", current);
-            if (current() && hit.Part.AttachedVisualObjectId == attachedId) hit.Part.AttachedVisualObjectId = null;
         }
         if (current() && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag)
         {
