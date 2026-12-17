@@ -627,19 +627,39 @@ public sealed class MapDevice
     /// <summary>As above, with the portal variation the run's portals are drawn with (0: the owner's cosmetic).</summary>
     public static OpenMap Activate(string character, MapArea area, MapMods? mods, int itemRow, Origin? returnTo,
         Origin? entrance, byte bossOption, PantheonCatalog.Soul? pantheonSoul, int portalCount, ushort portalVariation,
+        IReadOnlyDictionary<string, string>? contentData = null) =>
+        ActivateTracked(character, area, mods, itemRow, returnTo, entrance, bossOption, pantheonSoul, portalCount,
+            portalVariation, contentData).Map;
+
+    /// <summary>What an activation did: the newly open map and every previous run it closed (the character's own
+    /// previous run and other characters' runs sharing the same non-personal device entrance), so callers can
+    /// publish <see cref="GameEvents.NotifyMapClosed"/> for all of them.</summary>
+    public sealed record Activation(OpenMap Map, OpenMap[] Closed);
+
+    /// <summary><see cref="Activate(string, MapArea, MapMods?, int, Origin?, Origin?, byte, PantheonCatalog.Soul?, int, ushort, IReadOnlyDictionary{string, string}?)"/>
+    /// with every replaced/closed run returned for close notifications.</summary>
+    public static Activation ActivateTracked(string character, MapArea area, MapMods? mods, int itemRow, Origin? returnTo,
+        Origin? entrance, byte bossOption, PantheonCatalog.Soul? pantheonSoul, int portalCount, ushort portalVariation,
         IReadOnlyDictionary<string, string>? contentData = null)
     {
         lock (Open)
         {
+            var closed = new List<OpenMap>();
+            void AddClosed(OpenMap map)
+            {
+                if (!closed.Any(existing => existing.Run == map.Run)) closed.Add(map);
+            }
             if ((entrance ?? returnTo) is { Instance: not 0, Personal: false } origin)
                 foreach (var other in Open.Where(p => (p.Value.Entrance ?? p.Value.ReturnTo) is { Personal: false } at
                     && at.Area == origin.Area && at.Instance == origin.Instance).ToArray())
-                    Close(other.Key, other.Value.Run);
+                    if (TakeOpenMap(other.Key, other.Value.Run) is { } removed) AddClosed(removed);
+            if (Open.TryGetValue(character, out var own)) AddClosed(own);
             int capacity = Math.Clamp(portalCount, 1, PortalCount);
-            return Open[character] = new OpenMap(area, 0, [.. Enumerable.Range(0, capacity)],
+            var open = Open[character] = new OpenMap(area, 0, [.. Enumerable.Range(0, capacity)],
                 mods ?? MapMods.None, itemRow)
                 { Owner = character, ReturnTo = returnTo, Entrance = entrance, BossOption = bossOption, PantheonSoul = pantheonSoul,
                     PortalVariation = portalVariation, ContentData = contentData, MaxPortals = capacity };
+            return new Activation(open, [.. closed]);
         }
     }
 
@@ -844,10 +864,15 @@ public sealed class MapDevice
     /// <summary>The map's instance is gone (expired): the map closes.</summary>
     public static void Close(string character) => Open.TryRemove(character, out _);
 
-    public static void Close(string character, Guid run)
+    public static void Close(string character, Guid run) => TakeOpenMap(character, run);
+
+    /// <summary>Closes the character's open map when it is the given run and returns the map that was removed, or null
+    /// when a newer run replaced it. Callers can then publish <see cref="GameEvents.NotifyMapClosed"/> for the closed run.</summary>
+    public static OpenMap? TakeOpenMap(string character, Guid run)
     {
         while (Open.TryGetValue(character, out var map) && map.Run == run)
-            if (Open.TryRemove(new(character, map))) return;
+            if (Open.TryRemove(new(character, map))) return map;
+        return null;
     }
 
     /// <summary>Where portal <paramref name="index"/> of <paramref name="count"/> stands: on a ring around the device,

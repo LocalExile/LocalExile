@@ -319,24 +319,34 @@ public sealed class BlightEncounter
         return AreaLeagueStats(player);
     }
 
+    /// <summary>Whether lane <paramref name="lane"/> has a spawn portal currently open: the defence is Running and
+    /// the lane has begun spawning (first monster emerged) but has not finished its quota. The HUD shows
+    /// <c>LanePortalActive</c> for every lane during Running, so this narrows the Delirium pause radius to lanes that
+    /// are actually delivering monsters; a timed-out lane sets LaneSpawned to its target and stops pausing.</summary>
+    static bool LanePortalOpenLocked(Defence d, int lane) =>
+        d.Phase == Phase.Running
+        && d.LaneSpawned.GetValueOrDefault(lane) is var spawned
+        && spawned > 0 && spawned < LaneTargetCount(d, lane);
+
     public bool IsActivePause(Player player)
     {
         if (player.Instance is not { } instance || !Runs.TryGetValue(instance, out var run)) return false;
         var at = player.Walk.Position(AreaTime(player));
-        // ESTIMATED: estimate the enlarged portal radius until the retail boundary is measured.
+        // ESTIMATED: estimate the enlarged portal radius (100 cells) until the retail boundary is measured.
         const int pauseRadius = 100;
         lock (run.Gate)
             foreach (var defence in run.Defences)
-            {
-                if (defence.Phase != Phase.Running || defence.Plan is not { } plan) continue;
-                for (int i = 0; i < plan.Lanes.Count; i++)
+                lock (defence)
                 {
-                    if (defence.LaneSpawned.GetValueOrDefault(i) <= 0) continue;
-                    var end = plan.Lanes[i].End;
-                    long dx = at.X - (long)end.X, dy = at.Y - (long)end.Y;
-                    if (dx * dx + dy * dy <= pauseRadius * pauseRadius) return true;
+                    if (defence.Phase != Phase.Running || defence.Plan is not { } plan) continue;
+                    for (int i = 0; i < plan.Lanes.Count; i++)
+                    {
+                        if (!LanePortalOpenLocked(defence, i)) continue;
+                        var end = plan.Lanes[i].End;
+                        long dx = at.X - (long)end.X, dy = at.Y - (long)end.Y;
+                        if (dx * dx + dy * dy <= pauseRadius * pauseRadius) return true;
+                    }
                 }
-            }
         return false;
     }
 

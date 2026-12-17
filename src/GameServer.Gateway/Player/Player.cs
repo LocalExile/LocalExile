@@ -903,7 +903,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
-    public (int Generation, ushort Sequence)? KosisBeam;
     public int? SwingGeneration;
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>

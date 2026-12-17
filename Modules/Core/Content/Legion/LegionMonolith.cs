@@ -226,17 +226,25 @@ static partial class LegionMonolith
     {
         if (player.Instance is not { } instance || !Encounters.TryGetValue(instance, out var encounters)) return false;
         double now = AreaTime(player);
-        var members = LegionOutput.Members(player).Where(p => p.HasClient && p.Connection.PlayerSent).ToArray();
-        if (members.Length == 0) return false;
         foreach (var encounter in encounters)
             lock (encounter)
             {
                 if (encounter.Phase is not (Phase.Charging or Phase.Running or Phase.Frozen or Phase.Battle)) continue;
                 // ESTIMATED: use the spawned army's reveal radius plus interaction reach until the official pause radius is measured.
                 double radius = PulseRadiusCells * encounter.PulseScale + Reach;
-                if (members.All(p => p.PlayerLife > 0
-                    && WithinEncounter(p.Walk.Position(now), encounter.X, encounter.Y, radius)))
-                    return true;
+                bool anyLiving = false, allWithin = true;
+                foreach (var member in instance.PlayersSnapshot)
+                {
+                    if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent
+                        || !member.HasClient || member.PlayerLife <= 0) continue;
+                    anyLiving = true;
+                    if (!WithinEncounter(member.Walk.Position(now), encounter.X, encounter.Y, radius))
+                    {
+                        allWithin = false;
+                        break;
+                    }
+                }
+                if (anyLiving && allWithin) return true;
             }
         return false;
     }

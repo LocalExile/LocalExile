@@ -112,7 +112,8 @@ public sealed partial class DeliriumModule
             {
                 if (fullDepth.Stats[i].Id != Stat.MapMonstersAccuracyRatingPlusPctHidden) continue;
                 var (min, max) = fullDepth.RangeAt(i);
-                effects[Stats.Name(Stat.AccuracyRatingPlusPct)] = random.Next(min, max + 1);
+                string accuracy = Stats.Name(Stat.AccuracyRatingPlusPct);
+                effects[accuracy] = effects.GetValueOrDefault(accuracy) + random.Next(min, max + 1);
                 break;
             }
         }
@@ -277,7 +278,12 @@ public sealed partial class DeliriumModule
                 : rarityRoll < 20 ? MonsterRarity.Magic : MonsterRarity.Normal;
             int points = run.ProgressGoal > 0 ? Math.Min(ProgressWeight(rarity), run.ProgressGoal - run.SpawnPoints) : 0;
             double delirious = SimulacrumRules.Delirious(run.Wave) / 100.0;
-            // This scales life rather than reducing incoming damage twice; live HP and all hits use the same value.
+            // APPROXIMATED full-depth scaling: MapSimulacrumUberPerWave (Mods 23465) carries hidden monster damage
+            // 60-70%, unique/rare life 300-360%, magic/normal life 300-500%, reward level +9 and experience +300%.
+            // The wave model scales life at the range maxima and rarity damage at 70% of deliriousness instead of
+            // rolling those ranges, and keeps the arena/reward levels from SimulacrumRules.Level/RewardLevel; these
+            // are local policy until client measurements pin the exact per-wave formula. This scales life rather than
+            // reducing incoming damage twice; live HP and all hits use the same value.
             int lifeMore = (int)Math.Round((rarity is MonsterRarity.Unique or MonsterRarity.Rare ? 360 : 500) * delirious);
             var rolledMods = MonsterModsFor(player, variety, level, rarity, null, true);
             var stats = run.Modifiers.ToDictionary(p => Stat.Of(p.Key), p => p.Value);
