@@ -24,8 +24,8 @@ public sealed class GamePack : IDisposable
     /// <summary>The single files packed beside them.</summary>
     static readonly HashSet<string> Files = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Data/BetrayalForts.datc64", "Data/BetrayalJobs.datc64", "Data/CoreLeagues.datc64", "Data/DeepwaterBiomes.datc64", "Data/DeepwaterRooms.datc64",
-        "Data/DelveBiomes.datc64", "Data/DelveFeatures.datc64", "Data/DelveLevelScaling.datc64", "Data/DelveRooms.datc64", "Data/ExtraTerrainFeatures.datc64",
+        "Data/AtlasExileBossArenas.datc64", "Data/BetrayalForts.datc64", "Data/BetrayalJobs.datc64", "Data/CoreLeagues.datc64", "Data/DeepwaterBiomes.datc64", "Data/DeepwaterRooms.datc64",
+        "Data/DelveBiomes.datc64", "Data/DelveFeatures.datc64", "Data/DelveLevelScaling.datc64", "Data/DelveRooms.datc64", "Data/ElderBossArenas.datc64", "Data/ExtraTerrainFeatures.datc64",
         "Data/Hideouts.datc64", "Data/LabyrinthAreas.datc64",
         "Data/LabyrinthNodeOverrides.datc64", "Data/MercenaryClasses.datc64",
         "Data/Labyrinths.datc64", "Data/LabyrinthSecrets.datc64", "Data/LabyrinthSection.datc64", "Data/LabyrinthSectionLayout.datc64",
