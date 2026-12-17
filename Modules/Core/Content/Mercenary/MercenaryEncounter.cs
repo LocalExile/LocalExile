@@ -987,12 +987,12 @@ public sealed partial class MercenaryModule
         Wild[] escorts;
         lock (run)
         {
-            if (run.Stage != Stage.Duel) return;
+            if (run.Stage is not (Stage.Duel or Stage.Hired)) return;
             escorts = [.. run.Wilds.Where(w => w.Escort && !w.Joined && !w.Paid)];
         }
         foreach (var wild in escorts)
         {
-            lock (run) if (run.Stage != Stage.Duel || wild.Paid) return;
+            lock (run) if (run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid) return;
             if (MercenaryTables.ClassOf(wild.Class) is not { } kind || MercenaryTables.BuildOf(wild.Build) is not { } build
                 || Monsters.Find(kind.Path) is not { Supported: true } variety) continue;
             uint oldBody = wild.Body;
@@ -1015,7 +1015,8 @@ public sealed partial class MercenaryModule
                 var atLive = idle.Walk.Position(AreaTime(player));
                 lock (run)
                 {
-                    if (run.Stage != Stage.Duel || wild.Paid) return;
+                    if (run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid) return;
+                    if (run.Stage == Stage.Hired) idle.CombatParticipants = null;
                     wild.X = atLive.X;
                     wild.Y = atLive.Y;
                     wild.Joined = true;
@@ -1044,13 +1045,15 @@ public sealed partial class MercenaryModule
             bool aborted;
             lock (run)
             {
-                aborted = run.Stage != Stage.Duel || wild.Paid;
+                aborted = run.Stage is not (Stage.Duel or Stage.Hired) || wild.Paid;
                 if (!aborted)
                 {
                     wild.Body = id;
                     wild.X = at.X;
                     wild.Y = at.Y;
                     wild.Joined = true;
+                    if (run.Stage == Stage.Hired && EncounterActor(player, id) is { } escort)
+                        escort.CombatParticipants = null;
                 }
             }
             if (aborted)
@@ -1229,13 +1232,20 @@ public sealed partial class MercenaryModule
         return true;
     }
 
+    static SpawnedMonster? EncounterActor(Player player, uint id)
+    {
+        var area = player.Instance.World.Area;
+        return player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)
+            ?? area.Monsters.GetValueOrDefault(id) ?? area.DormantMonsters.GetValueOrDefault(id);
+    }
+
     void OnKill(KillContext kill)
     {
         if (Peek(kill.Player) is not { Stage: Stage.Duel } run || MercenaryTables.ClassOf(run.Class) is not { } kind
             || kill.VarietyId != kind.Path) return;
         uint bodyId;
         lock (run) bodyId = run.Body;
-        if (bodyId != 0 && kill.Player.Area.Monsters.TryGetValue(bodyId, out var body) && !ReferenceEquals(body, kill.Monster)) return;
+        if (!ReferenceEquals(EncounterActor(kill.Player, bodyId), kill.Monster)) return;
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
         var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? kill.Player;
         MercenaryDuelOutcome? outcome;
@@ -1243,6 +1253,10 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage != Stage.Duel || run.Body != bodyId) return;
             run.Stage = Stage.Hired;
+            foreach (var wild in run.Wilds)
+                if (wild is { Escort: true, Joined: true, Paid: false }
+                    && EncounterActor(kill.Player, wild.Body) is { Dead: false } escort)
+                    escort.CombatParticipants = null;
             outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
         }
         ClearEncounterShrines(kill.Player, kill.Monster);
