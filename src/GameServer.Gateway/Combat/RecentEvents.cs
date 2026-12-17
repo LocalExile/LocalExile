@@ -239,6 +239,11 @@ public sealed class RecentEvents
                 double candidate = entry.At + WindowSeconds;
                 if (Recent(entry.At, now, WindowSeconds) && (expiry is null || candidate < expiry)) expiry = candidate;
             }
+            foreach (double at in skillCrit.Values)
+            {
+                double candidate = at + EightSecondWindow;
+                if (Recent(at, now, EightSecondWindow) && (expiry is null || candidate < expiry)) expiry = candidate;
+            }
         }
         return expiry;
     }
@@ -328,11 +333,24 @@ public sealed class RecentEvents
     // totem's or a trap's critical strike opens the window for the player's skill of the same effect. Minions never call
     // this. The activating critical strike does not benefit: its damage is built before the crit is recorded here.
     readonly Dictionary<string, double> skillCrit = new(StringComparer.Ordinal);
+    int skillCritVersion;
+    long skillCritFingerprint;
+    int skillCritFingerprintVersion;
+    double skillCritFingerprintValidUntil = double.NegativeInfinity;
 
     public void RecordSkillCrit(string effect, double now, bool critical)
     {
         if (!critical || effect.Length == 0) return;
-        lock (gate) skillCrit[effect] = now;
+        bool opened;
+        lock (gate)
+        {
+            opened = !(skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow));
+            skillCrit[effect] = now;
+            if (opened) skillCritVersion++;
+        }
+        // Opening a new eight-second window changes what the derived caches read; refreshing an open window only
+        // extends its expiry, which NextExpiry/NextSkillCritExpiry covers.
+        if (opened) Changed?.Invoke();
     }
 
     public bool SkillCritRecently(string effect, double now)
@@ -341,16 +359,41 @@ public sealed class RecentEvents
         lock (gate) return skillCrit.TryGetValue(effect, out double at) && Recent(at, now, EightSecondWindow);
     }
 
+    /// <summary>When the earliest open Elemental Overload window ends, for expiry scheduling.</summary>
+    public double? NextSkillCritExpiry(double now)
+    {
+        lock (gate)
+        {
+            double? expiry = null;
+            foreach (double at in skillCrit.Values)
+            {
+                double candidate = at + EightSecondWindow;
+                if (Recent(at, now, EightSecondWindow) && (expiry is null || candidate < expiry)) expiry = candidate;
+            }
+            return expiry;
+        }
+    }
+
     /// <summary>A fingerprint of the effects whose Elemental Overload window is open at <paramref name="now"/>: a
     /// change of the open window set (not a mere refresh of the same window) changes it, for skill-record caches.</summary>
     public long ActiveSkillCritFingerprint(double now)
     {
         lock (gate)
         {
+            if (skillCritVersion == skillCritFingerprintVersion && now < skillCritFingerprintValidUntil)
+                return skillCritFingerprint;
             long hash = 0;
+            double validUntil = double.PositiveInfinity;
             foreach (var (effect, at) in skillCrit)
                 if (Recent(at, now, EightSecondWindow))
+                {
                     hash ^= (long)(StringComparer.Ordinal.GetHashCode(effect) & 0xffffffffL) << 1 | 1L;
+                    double ends = at + EightSecondWindow;
+                    if (ends < validUntil) validUntil = ends;
+                }
+            skillCritFingerprint = hash;
+            skillCritFingerprintVersion = skillCritVersion;
+            skillCritFingerprintValidUntil = validUntil;
             return hash;
         }
     }

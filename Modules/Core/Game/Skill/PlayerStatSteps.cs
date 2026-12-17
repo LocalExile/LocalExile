@@ -95,11 +95,11 @@ public static partial class Game
             List<ushort> nodes;
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
-            outputs.Sources = sources;
             long sourceClock = SourceRevisionClock.Value;
-            outputs.SourcesRevision = PlayerSourceInputRevision(player);
-            outputs.SourcesRevisionClock = sourceClock;
-            outputs.SourcesTattooRevision = player.Character.TattooRevision;
+            Volatile.Write(ref outputs.SourcesRevision, PlayerSourceInputRevision(player));
+            Volatile.Write(ref outputs.SourcesRevisionClock, sourceClock);
+            Volatile.Write(ref outputs.SourcesTattooRevision, player.Character.TattooRevision);
+            Volatile.Write(ref outputs.Sources, sources);
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)

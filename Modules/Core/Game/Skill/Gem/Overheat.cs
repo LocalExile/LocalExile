@@ -24,21 +24,8 @@ public static partial class Game
     }
 
     /// <summary>This skill's last use's Overheat more ailment damage (1 when it consumed fewer than three stacks).</summary>
-    public static double OverheatAilmentMore(Player player, ushort skillId)
-    {
-        SkillDynamic.Record(SkillDynamicKey.Overheat, OverheatDynamicToken(player));
-        return player.SupportGems.OverheatMore.GetValueOrDefault(skillId, 1);
-    }
-
-    // A token over every stored per-skill value, so a change to this skill or another Overheat skill recomputes the
-    // Overheat-supported records (which are few) without tracking a dictionary reference.
-    internal static long OverheatDynamicToken(Player player)
-    {
-        long token = 0;
-        foreach (var (skill, more) in player.SupportGems.OverheatMore)
-            token ^= ((long)skill << 32) ^ (BitConverter.DoubleToInt64Bits(more) * 1099511628211L);
-        return token;
-    }
+    public static double OverheatAilmentMore(Player player, ushort skillId) =>
+        player.SupportGems.OverheatMore.GetValueOrDefault(skillId, 1);
 
     // Kept for compiled mods: the three-parameter entry points before retained release inputs.
     public static MonsterIgnites.Settings WithOverheat(Player player, ushort skillId, MonsterIgnites.Settings settings) =>

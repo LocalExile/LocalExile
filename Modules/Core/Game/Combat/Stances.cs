@@ -127,6 +127,7 @@ public static partial class Game
         foreach (var aura in proposed.Where(a => StanceCatalog.IsStance(a.EffectId))) player.Auras[aura.SkillId] = aura;
         var committed = player.Auras[skillId];
         player.Stance = plan.Aura.Stance ?? StanceCatalog.Selected(proposed);
+        SkillDynamic.MarkChanged(player);
         player.PlayerMana = plan.ManaAfter;
         player.PlayerLife = plan.LifeAfter;
         if (plan.Changed)
@@ -218,7 +219,7 @@ public static partial class Game
             || Supports.Of(skillEffect)?.Types.Contains(7) != true) return;
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
-        SkillDynamic.Record(SkillDynamicKey.BloodAndSand, BloodAndSandToken(player));
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.BloodAndSand, BloodAndSandToken(player));
         if (owner is null) return;
         var source = SupportedSkill(player, owner.SkillId);
         if (skillEffect == source.Effect) return;

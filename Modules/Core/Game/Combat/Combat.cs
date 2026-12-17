@@ -15,6 +15,13 @@ using RandomRolls = GameServer.Core.World.RandomRolls;
 
 public static partial class Game
 {
+    static void ClearPaidChannel(Player player)
+    {
+        if (player.PaidChannel is null) return;
+        player.PaidChannel = null;
+        SkillDynamic.MarkChanged(player);
+    }
+
     // Record the first paid use of a channel before asynchronous output. Under conn.Monsters.
     public static int BeginPaidChannel(Player player, ushort skill, int effect, int action, ushort sequence)
     {
@@ -32,6 +39,7 @@ public static partial class Game
         if (player.Connection.LockstepClient) player.LockstepSkill.Channelling(sequence);
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
+        SkillDynamic.MarkChanged(player);
         ArmPaidChannelThresholds(player, generation, player.LastChannelUpdateAt);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return generation;
@@ -60,7 +68,7 @@ public static partial class Game
             EndCycloneStages(player, started, at);
             SetChannelSkill(player, 0, at);
             StartPaidChannelRecovery(player, player.PaidChannel, at);
-            player.PaidChannel = null;
+            ClearPaidChannel(player);
             player.ChannelGeneration++;
             MarkPlayerStats(player, PlayerStatStep.Sources);
             SnipeWakeChannel(player);
@@ -3477,7 +3485,7 @@ public static partial class Game
             {
                 if (!OwnsChannel()) return;
                 dashLanding = EndChannel(player, now);
-                player.PaidChannel = null;
+                ClearPaidChannel(player);
                 MarkPlayerStats(player, PlayerStatStep.Sources);
                 if (!player.Connection.LockstepClient) return;
                 player.LockstepSkill.Clear();
@@ -3587,7 +3595,7 @@ public static partial class Game
                 gem = activeGem;
                 player.Connection.Performance.RecordMilliseconds(LatencyPhase.ChannelLate, (now - player.NextChannelHitAt) * 1000);
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
-                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
+                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; ClearPaidChannel(player); return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
                 if (vaalFlurry)
                 {
@@ -3631,19 +3639,21 @@ public static partial class Game
                             SetChannelSkill(player, 0, now);
                             player.ChannelGeneration++;
                             StartPaidChannelRecovery(player, player.PaidChannel, now);
-                            player.PaidChannel = null;
+                            ClearPaidChannel(player);
                         }
                     }
                 }
                 else
                 {
-                    if (CombatLifetime is not { IsActive: true } rules) player.PaidChannel = null;
+                    var priorPaid = player.PaidChannel;
+                    if (CombatLifetime is not { IsActive: true } rules) ClearPaidChannel(player);
                     else
                     {
                         player.PaidChannel = player.PaidChannel is { } prior && prior.Generation == generation
                             && prior.Action == action && prior.Skill == skillId && ReferenceEquals(prior.Rules, rules)
                             && double.IsFinite(prior.StartedAt) ? prior with { }
                             : new(skillId, gem.Effect, action, generation, rules) { StartedAt = now };
+                        if (!Equals(priorPaid, player.PaidChannel)) SkillDynamic.MarkChanged(player);
                     }
                     if (cost > 0 && SkillsFor(player).IsAttack(gem.Effect) && WeaponProfileFor(player, activeSet: true).Bow)
                     {
@@ -3743,7 +3753,7 @@ public static partial class Game
                 if (paymentAtStart is { } starting && starting.Generation == generation && starting.Action == action)
                     StartPaidChannelRecovery(player, starting, AreaTime(player));
                 if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
-                    player.PaidChannel = null;
+                    ClearPaidChannel(player);
                 if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
                     ChannelHitSupports.Remove(player);
                 if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
@@ -3948,7 +3958,7 @@ public static partial class Game
             }
             SetChannelSkill(player, 0, at);
             StartPaidChannelRecovery(player, player.PaidChannel, at);
-            player.PaidChannel = null;
+            ClearPaidChannel(player);
             EndCycloneStages(player, player.ChannelGeneration, at);
             player.ChannelGeneration++;
             MarkPlayerStats(player, PlayerStatStep.Sources);

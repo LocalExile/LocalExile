@@ -37,8 +37,11 @@ public sealed class StatGraph
         public readonly HashSet<uint> Reads = [];
         public readonly HashSet<int> Inputs = [];
         public bool ReadsAll, Queued;
-        public volatile bool Pending, Running, HasHighInputs;
-        public volatile int InputMask;
+        public volatile bool HasHighInputs;
+        public int InputMask;
+        // Pending/queued and running bits, updated atomically so a reader never sees a gap between them.
+        public int State;
+        public const int PendingBit = 1, RunningBit = 2;
     }
 
     readonly List<Layer> layers = [];
@@ -52,7 +55,8 @@ public sealed class StatGraph
     readonly HashSet<uint> changed = [];
     readonly PriorityQueue<Rule, int> queue = new();
     volatile Dictionary<uint, int> values = [];
-    bool dirtyLayers;
+    volatile bool dirtyLayers;
+    int pendingLayerMarks;
     // Marks from any thread, taken by the next step: a mark never waits for a step (which holds the graph while its rules
     // take other locks), so a thread holding one of those can mark and read.
     readonly System.Collections.Concurrent.ConcurrentQueue<int> markedLayers = new(), markedRules = new(), markedInputs = new();
@@ -108,28 +112,37 @@ public sealed class StatGraph
     }
 
     /// <summary>The layer's source changed: it is built again in the next step.</summary>
-    public void MarkLayer(int layer) => markedLayers.Enqueue(layer);
+    public void MarkLayer(int layer)
+    {
+        Interlocked.Increment(ref pendingLayerMarks);
+        markedLayers.Enqueue(layer);
+    }
 
     /// <summary>State the rule reads that is not a stat changed: it runs in the next step, or in this one when a rule
     /// before it changed that state while running.</summary>
     public void MarkRule(int rule)
     {
-        rules[rule].Pending = true;
-        if (reading is { } view && view.Precedes(this, rule)) Queue(rules[rule]);
+        var target = rules[rule];
+        Interlocked.Or(ref target.State, Rule.PendingBit);
+        if (reading is { } view && view.Precedes(this, rule)) Queue(target);
         else markedRules.Enqueue(rule);
     }
 
     /// <summary>A mark is waiting for the next step (a change made after this one ran).</summary>
-    public bool MarksPending => !markedLayers.IsEmpty || !markedRules.IsEmpty || !markedInputs.IsEmpty;
+    public bool MarksPending =>
+        Volatile.Read(ref pendingLayerMarks) > 0 || dirtyLayers || !markedRules.IsEmpty || !markedInputs.IsEmpty;
 
-    /// <summary>Whether <paramref name="rule"/> has a mark waiting for the next step, including an input it read.</summary>
+    /// <summary>Whether <paramref name="rule"/> has a mark waiting for the next step or is running/rebuilding, including
+    /// an input it read.</summary>
     public bool RulePending(int rule)
     {
-        if (!markedLayers.IsEmpty || rules[rule].Pending || rules[rule].Running) return true;
-        int mask = rules[rule].InputMask;
+        if (Volatile.Read(ref pendingLayerMarks) > 0 || dirtyLayers) return true;
+        var target = rules[rule];
+        if ((Volatile.Read(ref target.State) & (Rule.PendingBit | Rule.RunningBit)) != 0) return true;
+        int mask = Volatile.Read(ref target.InputMask);
         for (int input = 0; input < pendingInputs.Length && mask != 0; input++)
             if ((mask & (1 << input)) != 0 && Volatile.Read(ref pendingInputs[input]) > 0) return true;
-        return rules[rule].HasHighInputs && Volatile.Read(ref pendingHighInputs) > 0;
+        return target.HasHighInputs && Volatile.Read(ref pendingHighInputs) > 0;
     }
 
     /// <summary>An input changed: the rules that read it run in the next step.</summary>
@@ -154,18 +167,25 @@ public sealed class StatGraph
     {
         lock (this)
         {
-            while (markedLayers.TryDequeue(out int marked)) { layers[marked].Dirty = true; dirtyLayers = true; }
+            while (markedLayers.TryDequeue(out int marked))
+            {
+                // Keep the layer-rebuild flag set before the mark count drops, so RulePending never sees both clear.
+                dirtyLayers = true;
+                layers[marked].Dirty = true;
+                Interlocked.Decrement(ref pendingLayerMarks);
+            }
             while (markedRules.TryDequeue(out int marked)) Queue(rules[marked]);
             while (markedInputs.TryDequeue(out int input))
             {
+                // Queue the rules before the count drops so a reader sees either the count or the rule pending.
+                if (inputReaders.TryGetValue(input, out var set)) foreach (var r in set) Queue(r);
                 if ((uint)input < (uint)pendingInputs.Length) Interlocked.Decrement(ref pendingInputs[input]);
                 else Interlocked.Decrement(ref pendingHighInputs);
-                if (inputReaders.TryGetValue(input, out var set)) foreach (var r in set) Queue(r);
             }
             if (!dirtyLayers && queue.Count == 0) { Changed = []; return false; }
             if (dirtyLayers)
             {
-                dirtyLayers = false;
+                // Keep dirtyLayers true through the rebuild: RulePending asks whether layers are being rebuilt too.
                 foreach (var layer in layers)
                     if (layer.Dirty)
                     {
@@ -175,12 +195,17 @@ public sealed class StatGraph
                         layer.Build(into);
                         ApplyLayer(layer, into.Adds);
                     }
+                dirtyLayers = false;
             }
             while (queue.TryDequeue(out var rule, out _))
             {
                 rule.Queued = false;
-                rule.Pending = false;
-                rule.Running = true;
+                while (true)
+                {
+                    int state = Volatile.Read(ref rule.State);
+                    int next = (state & ~Rule.PendingBit) | Rule.RunningBit;
+                    if (Interlocked.CompareExchange(ref rule.State, next, state) == state) break;
+                }
                 RuleRuns++;
                 foreach (uint id in rule.Reads) readers[id].Remove(rule);
                 rule.Reads.Clear();
@@ -204,9 +229,9 @@ public sealed class StatGraph
                         if ((uint)input < (uint)pendingInputs.Length) inputMask |= 1 << input;
                         else high = true;
                     }
-                    rule.InputMask = inputMask;
+                    Volatile.Write(ref rule.InputMask, inputMask);
                     rule.HasHighInputs = high;
-                    rule.Running = false;
+                    Interlocked.And(ref rule.State, ~Rule.RunningBit);
                 }
                 ApplyRule(rule, view.Written);
             }
@@ -273,7 +298,7 @@ public sealed class StatGraph
     {
         if (rule.Queued) return;
         rule.Queued = true;
-        rule.Pending = true;
+        Interlocked.Or(ref rule.State, Rule.PendingBit);
         queue.Enqueue(rule, rule.Index);
     }
 

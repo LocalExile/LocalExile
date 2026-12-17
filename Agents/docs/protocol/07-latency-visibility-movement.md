@@ -690,7 +690,9 @@ tick, and one long update hides any frames sent, so a 0 never proves Predictive.
 AFK: it answers at once with C→S 0x16 command 36 and the text "This player is AFK.", and nothing else changes until a
 server replies. The client reads its socket once per update, so one round trip says little on a slow client (about 100 ms
 on loopback with the window in the background), and the lowest of the last 6 completed probes is the network's
-(`LockstepLatency.Window = 6`, with at least 4 settled samples).
+(`LockstepLatency.Window = 6`, with at least 4 settled samples). A probe is claimed before its frame write but only
+arms answer matching once that frame writes it, so a late answer to a timed-out probe cannot be measured against the
+next probe.
 
 **Server frames.** In lockstep the client's world does not run on its own clock: it runs **server frames**. S→C
 **0x2b8** (u8) sets the frame length in ms (`0x141648b50` stores the zero-extended byte as u32 at world `+0x11c`);

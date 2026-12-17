@@ -1959,6 +1959,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.
     public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
+    // Bumped when an external skill input outside the stat graph changes (a dynamic key's owner), so cached skill
+    // records/SupportedGem are not served stale before the next Stats phase refresh.
+    public long SkillDynamicRevision;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
     public EnergyShield EnergyShield => energyShield ??= new()

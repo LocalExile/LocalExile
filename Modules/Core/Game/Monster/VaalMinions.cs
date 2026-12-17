@@ -79,12 +79,16 @@ public static partial class Game
     internal static long VaalMinionRosterToken(Player player)
     {
         double now = AreaTime(player);
-        long token = 0;
+        long token = TokenSeed;
+        int count = 0;
         foreach (var minion in player.Summons.Fighters.Values)
             if (LivingSummonAt(player, minion, now))
-                token ^= ((long)minion.Id << 32)
-                    ^ (long)StringComparer.Ordinal.GetHashCode(minion.Definition.Kind);
-        return token;
+            {
+                token = TokenMix(token, minion.Id);
+                token = TokenMix(token, (uint)StringComparer.Ordinal.GetHashCode(minion.Definition.Kind));
+                count++;
+            }
+        return TokenMix(token, count);
     }
 
     static bool VaalMinionAvailable(Player player, ushort source)

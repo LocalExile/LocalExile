@@ -11,12 +11,16 @@ public static partial class Game
     /// </summary>
     sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, PlayerInventories items, long itemChanges,
         long skillHooksRevision, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems,
-        Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final)
+        Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final,
+        SkillDynamicSnapshot dynamic, long dynamicRevision, double dynamicValidUntil)
     {
         public readonly IReadOnlyDictionary<uint, int> Values = values;
         public readonly PlayerInventories Items = items;
         public readonly long ItemChanges = itemChanges;
         public readonly long SkillHooksRevision = skillHooksRevision;
+        public readonly SkillDynamicSnapshot Dynamic = dynamic;
+        public readonly long DynamicRevision = dynamicRevision;
+        public readonly double DynamicValidUntil = dynamicValidUntil;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
         public SocketedHitHex[]? HitHexes;
@@ -55,9 +59,11 @@ public static partial class Game
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next,
             IReadOnlyList<(uint, int)>? final = null, Dictionary<uint, int>? finalMap = null,
             HashSet<uint>? finalChanged = null, Dictionary<ushort, SupportedGem>? supported = null,
-            bool preserveCaches = false)
+            bool preserveCaches = false, SkillDynamicSnapshot? dynamic = null, long? dynamicRevision = null,
+            double? dynamicValidUntil = null)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, supported ?? Supported, final)
+            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, supported ?? Supported, final,
+                dynamic ?? Dynamic, dynamicRevision ?? DynamicRevision, dynamicValidUntil ?? DynamicValidUntil)
             {
                 Sources = Sources,
                 PassiveMoltenBurst = PassiveMoltenBurst,
@@ -241,13 +247,52 @@ public static partial class Game
 
     static readonly Store<Player, ActiveSkillSet> ActiveSkillSets = new();
 
+    // The next time a tracked dynamic key can change by itself (an expiry, a true→false threshold, Elusive decay):
+    // a skill use at or after it must not trust the cached SupportedGem until PlayerSkills refreshes the set.
+    static double DynamicValidUntil(Player player, SkillDynamicSnapshot dynamic, double now)
+    {
+        double valid = double.PositiveInfinity;
+        void Since(double? at) { if (at is double t && t > now && t < valid) valid = t; }
+        bool Tracks(SkillDynamicKey key) => (dynamic.Mask & (1UL << (int)key)) != 0;
+        if (Tracks(SkillDynamicKey.CombatRush) && player.CombatRushUntil > now) Since(player.CombatRushUntil);
+        if (Tracks(SkillDynamicKey.PaidChannel) && player.PaidChannel is { } channel
+            && ReferenceEquals(channel.Rules, CombatLifetime) && channel.Rules.IsActive)
+        {
+            double deadline = channel.StartedAt + 1;
+            if (deadline > now) Since(deadline);
+        }
+        if (Tracks(SkillDynamicKey.ElementalOverloadWindows)) Since(player.RecentEvents.NextSkillCritExpiry(now));
+        if (Tracks(SkillDynamicKey.RecentShatteredEnemy) || Tracks(SkillDynamicKey.RecentConsumedCorpse)
+            || Tracks(SkillDynamicKey.RecentDetonatedMine) || Tracks(SkillDynamicKey.RecentChangedStance))
+            Since(player.RecentEvents.NextExpiry(now));
+        if (Tracks(SkillDynamicKey.RecentVaalUses))
+            Since(player.RecentEvents.NextExpiry(now));
+        if (Tracks(SkillDynamicKey.CrueltyPct)) Since(CrueltyNextChangeAt(player, now));
+        if (Tracks(SkillDynamicKey.InspirationCharges) && player.SupportGems.InspirationCharges > 0)
+            Since(player.SupportGems.InspirationUntil);
+        if (Tracks(SkillDynamicKey.ElusiveActive) || Tracks(SkillDynamicKey.NightbladeElusive))
+            Since(ElusiveNextChangeAt(player, now));
+        if (Tracks(SkillDynamicKey.Phasing) && player.PhasingUntil > now) Since(player.PhasingUntil);
+        if (Tracks(SkillDynamicKey.PlayerBlind) && player.ResourceEffectsState is ResourceEffectsState blind)
+            Since(blind.PlayerBlind.NextEnd);
+        if (Tracks(SkillDynamicKey.StationaryWalk))
+        {
+            double rest = player.Walk.ArrivesAt;
+            double nextTick = rest + Math.Floor(Math.Max(0, now - rest)) + 1;
+            if (nextTick > now && Math.Floor(now - rest) < 50) Since(nextTick);
+        }
+        return valid;
+    }
+
     // The skill build's results, kept for the uses until the next build.
-    static void KeepActiveSkills(Player player, SkillBuildScope build, IReadOnlyList<(uint, int)> final)
+    static void KeepActiveSkills(Player player, SkillBuildScope build, IReadOnlyList<(uint, int)> final,
+        SkillDynamicSnapshot dynamic, long dynamicRevision)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
+        double validUntil = DynamicValidUntil(player, dynamic, AreaTime(player));
         ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, GameHooks.SkillHooksRevision,
-            build.Gems, new(build.Supported), [.. final]));
+            build.Gems, new(build.Supported), [.. final], dynamic, dynamicRevision, validUntil));
     }
 
     // A build found the skills unchanged (PlayerSkillsInputs): their gems stay, with the stats of this step.
@@ -261,6 +306,10 @@ public static partial class Game
             ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values));
     }
 
+    // A cached skill set whose timed dynamic validity passed is revalidated in the next Stats phase.
+    static bool ActiveSkillsExpired(Player player, double now) =>
+        ActiveSkillSets.TryGetValue(player, out var set) && now >= set.DynamicValidUntil;
+
     // The player's skills as the last build left them, while still current.
     static ActiveSkillSet? CurrentActiveSkills(Player player)
     {
@@ -268,6 +317,11 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph
             || !ReferenceEquals(graph.Values, set.Values)
             || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
+        if (!PlayerSkillsStates.TryGetValue(player, out var skillsState)
+            || !ReferenceEquals(skillsState.Inputs.Dynamic, set.Dynamic)
+            || set.DynamicRevision != Volatile.Read(ref player.SkillDynamicRevision)
+            || set.Dynamic.Conflicts != 0
+            || AreaTime(player) >= set.DynamicValidUntil) return null;
         var items = ItemsOf(player);
         return ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges ? set : null;
     }

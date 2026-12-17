@@ -32,7 +32,6 @@ public static partial class Game
         PlayerBlind,
         Intensity,
         Momentum,
-        Overheat,
         BrandCount,
         BrandRecentCast,
         MadnessActive,
@@ -53,15 +52,18 @@ public static partial class Game
 
     internal sealed class SkillDynamicSnapshot
     {
-        public static readonly SkillDynamicSnapshot Empty = new(0, []);
+        public static readonly SkillDynamicSnapshot Empty = new(0, [], 0);
         public readonly ulong Mask;
+        // Keys a single build read at different values from different gems: force those gems to recompute rather than
+        // trusting one last-write-wins value.
+        public readonly ulong Conflicts;
         readonly long[] values;
 
-        SkillDynamicSnapshot(ulong mask, long[] values) { Mask = mask; this.values = values; }
+        SkillDynamicSnapshot(ulong mask, long[] values, ulong conflicts) { Mask = mask; this.values = values; Conflicts = conflicts & mask; }
 
         public ulong ChangedMask(Player player)
         {
-            ulong mask = Mask, changed = 0;
+            ulong mask = Mask, changed = Conflicts;
             while (mask != 0)
             {
                 int bit = System.Numerics.BitOperations.TrailingZeroCount(mask);
@@ -73,14 +75,15 @@ public static partial class Game
 
         public bool Matches(Player player) => ChangedMask(player) == 0;
 
-        internal static SkillDynamicSnapshot FromDraft(ulong mask, long[]? draft) =>
-            mask == 0 ? Empty : new(mask, (long[])draft!.Clone());
+        internal static SkillDynamicSnapshot FromDraft(ulong mask, long[]? draft, ulong conflicts = 0) =>
+            mask == 0 ? Empty : new(mask, (long[])draft!.Clone(), conflicts);
 
         internal static SkillDynamicSnapshot Merge(SkillDynamicSnapshot old, Player player, ulong newMask,
-            ulong draftMask, long[]? draft)
+            ulong draftMask, long[]? draft, ulong conflicts = 0)
         {
+            conflicts &= newMask;
             if (newMask == 0 && old.Mask == 0) return old;
-            if (newMask == old.Mask)
+            if (newMask == old.Mask && conflicts == old.Conflicts)
             {
                 bool same = true;
                 ulong check = newMask;
@@ -103,7 +106,19 @@ public static partial class Game
                     : (old.Mask & (1UL << bit)) != 0 ? old.values[bit]
                     : SkillDynamic.Read(player, (SkillDynamicKey)bit);
             }
-            return new(newMask, values);
+            return new(newMask, values, conflicts);
+        }
+    }
+
+    internal const long TokenSeed = 1469598103934665603L;
+    internal static long TokenMix(long hash, long value)
+    {
+        unchecked
+        {
+            hash ^= value;
+            hash *= 1099511628211L;
+            hash ^= hash >> 32;
+            return hash;
         }
     }
 
@@ -122,6 +137,10 @@ public static partial class Game
             Scope?.RecordDynamic((int)key, value);
             return value;
         }
+
+        /// <summary>The player's tracked dynamic inputs may have changed outside a build: invalidate cached skill uses
+        /// until the next refresh validates them.</summary>
+        public static void MarkChanged(Player player) => Interlocked.Increment(ref player.SkillDynamicRevision);
 
         public static int RecordInt(SkillDynamicKey key, int value)
         {
@@ -163,7 +182,7 @@ public static partial class Game
             SkillDynamicKey.Bladestorm => BladestormToken(player),
             SkillDynamicKey.InspirationCharges => player.SupportGems.InspirationCharges,
             SkillDynamicKey.ElusiveActive => ElusiveFactor(player) > 0 ? 1 : 0,
-            SkillDynamicKey.NightbladeElusive => BitConverter.DoubleToInt64Bits(ElusiveFactor(player)),
+            SkillDynamicKey.NightbladeElusive => NightbladeElusiveMultiplier(player),
             SkillDynamicKey.LivingSpectres => LivingSummons(player, "Spectre", AreaTime(player)),
             SkillDynamicKey.PaidChannel => PaidChannelBucket(player),
             SkillDynamicKey.RampageStacks => player.Rampage.Current.Stacks,
@@ -171,7 +190,6 @@ public static partial class Game
             SkillDynamicKey.PlayerBlind => PlayerBlindDynamicValue(player) ? 1 : 0,
             SkillDynamicKey.Intensity => IntensityDynamicToken(player, AreaTime(player)),
             SkillDynamicKey.Momentum => MomentumDynamicToken(player, AreaTime(player)),
-            SkillDynamicKey.Overheat => OverheatDynamicToken(player),
             SkillDynamicKey.BrandCount => BrandStates.TryGetValue(player, out var brand) ? brand.TotalBrands : 0,
             SkillDynamicKey.BrandRecentCast => BrandStates.TryGetValue(player, out var castBrand)
                 && AreaTime(player) - castBrand.LastBrandCastAt <= 4.0 ? 1 : 0,

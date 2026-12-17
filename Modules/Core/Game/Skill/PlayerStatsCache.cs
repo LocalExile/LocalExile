@@ -28,14 +28,14 @@ public static partial class Game
         if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
             || frame.Graph is not { } graph || graph.RulePending((int)PlayerStatStep.Sources)
             || frame.Outputs.Sources is not { } sources) return null;
-        if (frame.Outputs.SourcesTattooRevision != player.Character.TattooRevision) return null;
+        if (Volatile.Read(ref frame.Outputs.SourcesTattooRevision) != player.Character.TattooRevision) return null;
         long clock = SourceRevisionClock.Value;
         if (Volatile.Read(ref frame.Outputs.SourcesRevisionClock) != clock)
         {
             long revision = PlayerSourceInputRevision(player);
-            if (revision != frame.Outputs.SourcesRevision) return null;
+            if (revision != Volatile.Read(ref frame.Outputs.SourcesRevision)) return null;
             if (SourceRevisionClock.Value == clock) Volatile.Write(ref frame.Outputs.SourcesRevisionClock, clock);
-            else if (PlayerSourceInputRevision(player) != frame.Outputs.SourcesRevision) return null;
+            else if (PlayerSourceInputRevision(player) != Volatile.Read(ref frame.Outputs.SourcesRevision)) return null;
         }
         var items = ItemsOfUnread(player);
         return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
@@ -496,10 +496,21 @@ public static partial class Game
             frame.Updated = false;
             PlayerStatsUpdated(player, graph.Values);
         }
-        // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
+        // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them. Dynamic
+        // inputs that are not stats (charges, buff state, timed windows) are checked too, so a dynamic-only change or
+        // a time-based expiry refreshes records and the cached SupportedGem without waiting for an unrelated stat change.
         bool skillsFollow;
         lock (frame) skillsFollow = frame.SkillsDirty || frame.Publish == PlayerStatChange.Build;
-        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsFollow)
+        bool skillsRevisionDirty = false, skillsDynamicChanged = false;
+        if (!built && !skillHooksChanged && !quantitiesChanged && !fxChanged && !bowArrowsChanged && !skillsFollow
+            && PlayerSkillsStates.TryGetValue(player, out var skillState))
+        {
+            skillsRevisionDirty = Volatile.Read(ref player.SkillDynamicRevision) != skillState.DynamicRevision;
+            skillsDynamicChanged = skillState.Inputs.Dynamic.ChangedMask(player) != 0;
+        }
+        bool skillsExpired = !built && !skillsFollow && ActiveSkillsExpired(player, clock);
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsFollow
+            || skillsRevisionDirty || skillsDynamicChanged || skillsExpired)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
@@ -526,7 +537,8 @@ public static partial class Game
         bool renewedAura;
         lock (frame)
         {
-            if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged || skillsDynamicChanged)
+                frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
@@ -565,7 +577,11 @@ public static partial class Game
         // The connection's timed states report their changes; the steps that read them report when they change by
         // themselves (StatsChangeIn, StatsChangeAt).
         void On(PlayerStatStep[] steps, Action<Action> wire) => wire(() => { foreach (var s in steps) MarkPlayerStats(player, s); });
-        On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = a);
+        On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = () =>
+        {
+            a();
+            SkillDynamic.MarkChanged(player);
+        });
         player.RecentEvents.AmountChanged = key =>
         {
             if (key == StatConditions.UsedSkill && MapSkillActionSpeedPerUse(player) != 0)

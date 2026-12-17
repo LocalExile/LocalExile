@@ -94,6 +94,7 @@ public static partial class Game
             || !state.DeferUseRecovery(ticket.UseVersion, payment.StartedAt)) return;
         int key = CooldownKey(player, payment.Effect, payment.Skill);
         player.PaidChannel = payment with { DeferredCooldown = (key, ticket.UseVersion, state) };
+        SkillDynamic.MarkChanged(player);
         if (player.ProjectileRuntime is { Active: true } session)
             session.Enqueue(() => SendNativeCooldownRefresh(player));
     }

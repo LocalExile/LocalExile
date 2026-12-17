@@ -484,10 +484,15 @@ public static partial class Game
 
     internal static long TotemLivingToken(Player player, double now)
     {
-        long token = 0;
+        long token = TokenSeed;
+        int count = 0;
         foreach (var totem in player.Totems.Living(now))
-            token ^= ((long)totem.EffectRow << 32) ^ (long)totem.Id * 1099511628211L ^ 1L;
-        return token;
+        {
+            token = TokenMix(token, (uint)totem.Id);
+            token = TokenMix(token, (uint)totem.EffectRow);
+            count++;
+        }
+        return TokenMix(token, count);
     }
 
     internal static long BloodAndSandToken(Player player)
@@ -495,8 +500,8 @@ public static partial class Game
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
         return owner is null ? 0
-            : ((long)owner.SkillId << 8) ^ (uint)owner.Effect
-              ^ (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 2L);
+            : ((long)owner.SkillId << 33) | ((long)(uint)owner.Effect << 1)
+              | (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 0L);
     }
 
     /// <summary>Ascendancy and Bloodline stats that support every skill from one equipped item: the Chieftain's body
@@ -1338,25 +1343,6 @@ public static partial class Game
     public static int SupportedMainHandAttackSpeedPct(Player player, ushort skillId) =>
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
-    static int BallistaSpeedPenalty(Player player, IReadOnlyDictionary<uint, int> stats, double now)
-    {
-        int siege = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantSiegeBallistaAttackSpeedMinusPct);
-        int shrapnel = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantShrapnelBallistaAttackSpeedMinusPct);
-        if (siege == 0 && shrapnel == 0) return 0;
-        long total = 0;
-        foreach (var totem in player.Totems.Living(now))
-        {
-            if (totem.EffectRow < 0) continue;
-            total += SkillsFor(player).EffectId(totem.EffectRow) switch
-            {
-                "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale" => siege,
-                "ShrapnelBallista" or SteelShrapnelBallistaEffect or "ShrapnelBallistaAltY" => shrapnel,
-                _ => 0
-            };
-        }
-        return ActorScale.Saturate(total);
-    }
-
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
         bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
     {
@@ -1437,11 +1423,36 @@ public static partial class Game
         }
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
         {
-            SkillDynamic.Record(SkillDynamicKey.TotemLiving, TotemLivingToken(player, AreaTime(player)));
+            double totemNow = AreaTime(player);
+            int perActive = Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem);
+            int siege = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantSiegeBallistaAttackSpeedMinusPct);
+            int shrapnel = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantShrapnelBallistaAttackSpeedMinusPct);
+            bool trackTotems = SkillDynamic.Tracker is not null;
+            int livingTotems = 0;
+            long totemToken = TokenSeed;
+            long ballistaTotal = 0;
+            if (trackTotems || perActive != 0 || siege != 0 || shrapnel != 0)
+                foreach (var totem in player.Totems.Living(totemNow))
+                {
+                    livingTotems++;
+                    if (trackTotems)
+                    {
+                        totemToken = TokenMix(totemToken, (uint)totem.Id);
+                        totemToken = TokenMix(totemToken, (uint)totem.EffectRow);
+                    }
+                    if ((siege != 0 || shrapnel != 0) && totem.EffectRow >= 0)
+                        ballistaTotal += SkillsFor(player).EffectId(totem.EffectRow) switch
+                        {
+                            "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale" => siege,
+                            "ShrapnelBallista" or SteelShrapnelBallistaEffect or "ShrapnelBallistaAltY" => shrapnel,
+                            _ => 0
+                        };
+                }
+            if (trackTotems) SkillDynamic.Record(SkillDynamicKey.TotemLiving, TokenMix(totemToken, livingTotems));
             set(proxySpeed, Get(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
-                + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
+                + perActive * livingTotems
                 + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
-                - BallistaSpeedPenalty(player, stats, AreaTime(player)));
+                - ActorScale.Saturate(ballistaTotal));
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
@@ -1586,14 +1597,17 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(milliseconds,
             name => playerStats?.GetValueOrDefault(name) ?? 0, Get, SkillDurationModifiers.Kinds.Buff);
         if (duration <= 0) return;
-        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + duration);
+        double until = now + duration;
+        bool changed = until > player.CombatRushUntil || speed > player.CombatRushAttackSpeed;
+        player.CombatRushUntil = Math.Max(player.CombatRushUntil, until);
         player.CombatRushAttackSpeed = Math.Max(player.CombatRushAttackSpeed, speed);
+        if (changed) SkillDynamic.MarkChanged(player);
     }
 
     public static double CombatRushMore(Player player, ushort skillId, SupportedGem gem, double now)
     {
         if (!SkillsFor(player).IsTravel(gem.Effect) || gem.Supports.Any(s => s.Effect.Id == "SupportCloseCombat")) return 1;
-        SkillDynamic.Record(SkillDynamicKey.CombatRush, CombatRushToken(player, now));
+        if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.CombatRush, CombatRushToken(player, now));
         int speed = player.CombatRushUse is { } use && use.Action == player.ActionCount && use.Skill == skillId
             ? use.Speed : player.CombatRushUntil > now ? player.CombatRushAttackSpeed : 0;
         return Math.Max(.01, 1 + speed / 100.0);
@@ -1614,6 +1628,7 @@ public static partial class Game
             gem.Supports.Any(s => s.Effect.Id == "SupportCloseCombat") ? 0 : player.CombatRushAttackSpeed);
         player.CombatRushUntil = 0;
         player.CombatRushAttackSpeed = 0;
+        SkillDynamic.MarkChanged(player);
     }
 
     public static GameServer.Core.World.DamagePacket SupportedProjectileHit(Player player, ushort skillId, bool area,
@@ -2117,8 +2132,9 @@ public static partial class Game
         if (HasElementalOverload(stats) && SkillsFor(player).EffectId(gem.Effect) is { } overloadEffect)
         {
             double overloadNow = AreaTime(player);
-            SkillDynamic.Record(SkillDynamicKey.ElementalOverloadWindows,
-                player.RecentEvents.ActiveSkillCritFingerprint(overloadNow));
+            if (SkillDynamic.Tracker is not null)
+                SkillDynamic.Record(SkillDynamicKey.ElementalOverloadWindows,
+                    player.RecentEvents.ActiveSkillCritFingerprint(overloadNow));
             if (player.RecentEvents.SkillCritRecently(overloadEffect, overloadNow))
                 stats[Stat.KeystoneElementalOverloadDamagePlusPctFinal] = 40;
         }

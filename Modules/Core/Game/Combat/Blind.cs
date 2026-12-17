@@ -106,7 +106,7 @@ public static partial class Game
         if (more == 0) return 0;
         bool blind = PlayerBlindValue(player, stats).Less > 0;
         if (SkillDynamic.Tracker is not null)
-            SkillDynamic.Record(SkillDynamicKey.PlayerBlind, PlayerBlindDynamicValue(player) ? 1 : 0);
+            SkillDynamic.Record(SkillDynamicKey.PlayerBlind, blind ? 1 : 0);
         return blind ? more : 0;
     }
 
@@ -129,9 +129,14 @@ public static partial class Game
     static int EffectiveBlindPenalty(int less, IReadOnlyDictionary<uint, int>? stats) =>
         less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : less;
 
-    // Snapshot value for SkillDynamicKey.PlayerBlind: the raw blind state plus self-blind sources, with the player's
-    // current sources when available.
-    static bool PlayerBlindDynamicValue(Player player) => PlayerBlindValue(player).Less > 0;
+    // Snapshot value for SkillDynamicKey.PlayerBlind: the same Blind condition the skill record read, using the stat
+    // graph's current final stats so it matches the build's final-stats decision rather than the raw sources.
+    static bool PlayerBlindDynamicValue(Player player)
+    {
+        var stats = FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph
+            ? graph.Values : null;
+        return PlayerBlindValue(player, stats).Less > 0;
+    }
 
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
@@ -163,6 +168,7 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.ClassAttributes);
         MarkPlayerStats(player, PlayerStatStep.Blind);
         MarkPlayerStats(player, PlayerStatStep.Recovery);
+        SkillDynamic.MarkChanged(player);
     }
     static void WithBlind(Player player, StatMap stats)
     {

@@ -65,6 +65,7 @@ public static partial class Game
         else if (id == InstanceProtocol.LockstepMoveUpdateId)
         {
             var (dx, dy) = InstanceProtocol.ReadLockstepMoveUpdate(bytes);
+            bool holdActive = player.LockstepHold.Held || player.LockstepSkill.Held;
             player.LockstepHold.Update((here.X + dx, here.Y + dy), (dx, dy));
             player.LockstepSkill.Update((here.X + dx, here.Y + dy));
             if (HeldLockstepAimedChannel(player)) player.LockstepChannelAimPending = true;
@@ -73,17 +74,25 @@ public static partial class Game
                 player.LastChannelUpdateAt = AreaTime(player);
                 SnipeAimedAt(player, (here.X + dx, here.Y + dy));
             }
+            // Both hold updates are no-ops while the button is up: no state changed, so do not leave a pending
+            // telemetry wait for a response that will never come.
+            return holdActive;
         }
         else if (id == InstanceProtocol.LockstepMoveStopId)
         {
             ClearFreshLockstepMovePress(player);
+            bool channelRelease = player.LockstepSkill.Channel is not null;
             player.LockstepHold.Release();
             player.LockstepSkill.Release();
+            // Only an active channel answers a release (0x1ae); a held walk or non-channel skill release is unanswered.
+            return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
         {
             if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
+            bool channelRelease = player.LockstepSkill.Channel is not null;
             player.LockstepSkill.Release();
+            return channelRelease;
         }
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
         {
@@ -107,8 +116,8 @@ public static partial class Game
                 var m = player.Area.Monsters.GetValueOrDefault(target);
                 if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target))
                 {
-                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is { } cell)
-                        player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
+                    if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is not { } cell) return false;
+                    player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
                     return true;
                 }
                 var animatedAim = animated is not null

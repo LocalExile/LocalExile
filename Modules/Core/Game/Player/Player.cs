@@ -389,7 +389,7 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
-            player.PaidChannel = null;
+            ClearPaidChannel(player);
         }
         player.ChannelMovement = default;
         EndShieldChargeIfInterrupted(player);

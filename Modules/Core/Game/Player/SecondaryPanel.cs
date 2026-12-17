@@ -42,7 +42,7 @@ public static partial class Game
             var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
                 : player.Auras.Values.FirstOrDefault(a => a.IsHerald
                     && (a.Effect == supported.Effect || AuraCatalog.Family(a.EffectId) == AuraCatalog.Family(effectId)));
-            SkillDynamic.Record(SkillDynamicKey.AuraSummary, AuraSummaryToken(player));
+            if (SkillDynamic.Tracker is not null) SkillDynamic.Record(SkillDynamicKey.AuraSummary, AuraSummaryToken(player));
             heraldMore = HeraldLifeReservationDamageMore(player, heraldAura, playerStats);
         }
         var raw = SecondaryRawHit(player, supported, secondaryBase, rawGet);
