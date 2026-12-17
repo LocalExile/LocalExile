@@ -448,7 +448,7 @@ public static partial class Game
             rolled = rolled.Select(static (type, range) => type == DamageType.Chaos ? default : range);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
+        factor *= MonsterFrenzyDamageFactor(m) * Math.Max(0, 1 + e[Stat.ActiveSkillMinionDamagePlusPctFinal] / 100d) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
