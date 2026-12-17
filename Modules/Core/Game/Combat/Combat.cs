@@ -5481,7 +5481,7 @@ public static partial class Game
         tinctureKill = playerKill && byHit ? TakeTinctureKill(player, m) : null;
         destroyCorpse = playerKill && ((byHit && TakeUnhingedHitKillLocked(player, m)) || ExorcisesOnKill(player, m));
         QueueEssenceDeathSpawnLocked(player, id, m);
-        if (personalKill) QueueMadnessExplosionLocked(player, id, m);
+        if (playerKill) QueueMadnessExplosionLocked(player, id, m);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || m.Variety is null || !m.Hostile)
             StopCorpseBlocking(player, id, m);
         DetonateExplosiveFusesOnDeath(m);

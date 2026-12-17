@@ -322,10 +322,10 @@ public static partial class Game
         if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
+        if (playerKill) QueueMadnessExplosionLocked(player, victimId, monster);
         if (playerKill && gravebindRecipient is null)
         {
             WitchbaneOnKill(player, monster, now);
-            QueueMadnessExplosionLocked(player, victimId, monster);
             RecordPlayerMonsterKill(player, monster, now);
             SpiritChargeOnKill(player, now);
             state.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.PlayerKill, Kill: modMonster));

@@ -131,24 +131,31 @@ public static partial class Game
             if (!recipient.ProjectileActive(epoch) || !ReferenceEquals(recipient.Instance, source.Instance)
                 || HardcoreProgressBlocked(recipient) || recipient.PlayerLife == 0) return;
             now = ProjectileWorldTime(recipient);
+            RampageOnKillLocked(recipient, monster);
+            KillstreakOnKillLocked(recipient, monster);
             WitchbaneOnKill(recipient, monster, now);
+            GainMaddeningPresenceOnKill(recipient, monster, now);
             IndexExistingHitMarksLocked(recipient);
             if (HitMarkedMonsters.TryGetValue(monster, out _))
                 HitSummonsOnDeathLocked(recipient, id, monster, now);
             QueueItemKillImpaleReflectionLocked(recipient, monster, now);
-            QueueMadnessExplosionLocked(recipient, id, monster);
-            onslaught = OnslaughtOnKill(recipient, now, monster.TauntedAtDeath);
+            onslaught = OnslaughtOnKill(recipient, now, monster.TauntedAtDeath, monster);
             GainChaoticMightOnKill(recipient, now);
             wardBreak = GrantKillBuffsLocked(recipient, monster, meleeKill: false, now, AreaRng(recipient));
-            ChargesOnKill(recipient, monster);
+            var killEvent = ChargesOnKillEvent(recipient, monster, skillStats: null);
             deathEpoch = RecoverOnKill(recipient, monster, tincture: null);
-            if (deathEpoch is null && recipient.PlayerLife > 0) GainPhasingOnKill(recipient);
+            if (deathEpoch is null && recipient.PlayerLife > 0)
+            {
+                if (killEvent is not null) GainAfterKillRecovery(recipient, killEvent);
+                else GainPhasingOnKill(recipient);
+            }
             QueueEquipmentKillTriggersLocked(recipient, monster, position);
             corpseConsumed = !monster.CorpseConsumed && ConsumeCorpseOnKillLocked(recipient, id, monster, now);
             SporeguardOnKillLocked(recipient, position, now);
         }
         if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
             await ApplyMapDeathMarkOnKill(recipient, markMs);
+        if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
         await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)));
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
