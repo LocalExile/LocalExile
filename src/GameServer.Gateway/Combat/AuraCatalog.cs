@@ -569,8 +569,11 @@ public static class AuraCatalog
                         if (Stat.HasAviansFlight is var flight) family[flight] = 1;
                         break;
                     case "PurityOfElements":
-                        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
+                        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock" })
                             if (stats.Key($"base_immune_to_{ailment}") is uint immune) family[immune] = 1;
+                        family[Stat.ImmuneToScorch] = 1;
+                        family[Stat.ImmuneToSap] = 1;
+                        family[Stat.CannotGainBrittle] = 1;
                         break;
                     case "ArcticArmour":
                         Add(Stat.BaseImmuneToFreeze);
@@ -738,7 +741,7 @@ public static class AuraCatalog
     /// be multiplied by aura effect.</summary>
     public static bool IsNonScalingBuffStat(uint stat) => stat is
         Stat.BaseImmuneToIgnite or Stat.BaseImmuneToFreeze or Stat.BaseImmuneToChill or Stat.BaseImmuneToShock
-        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.UnaffectedByTemporalChains
+        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.CannotGainBrittle or Stat.UnaffectedByTemporalChains
         or Stat.InSandStance or Stat.InBloodStance;
 
     /// <summary>Scales an aura stat value by <paramref name="auraEffectPct"/>, matching <see cref="Value"/> rounding

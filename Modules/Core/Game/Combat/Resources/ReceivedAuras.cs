@@ -359,7 +359,7 @@ public static partial class Game
             }
         }
         WithTemporaryAuraStats(auras, 0, values);
-        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
+        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
         var bonus = AuraCatalog.Bonus(auras, 0, skills, Stats);
         bonus = WithTemporaryAuraBonus(auras, 0, bonus);
