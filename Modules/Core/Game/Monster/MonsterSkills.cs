@@ -862,6 +862,8 @@ public static partial class MonsterSkills
             }
             else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
+            if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
+                ScheduleHostileVenomGyreRelease(player, id, m, action, from, target, startedAt, seconds);
             uint? targetObject = recipient?.Id
                 ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp || blackguardStrike ? player.Id : (uint?)null);
             // FireShield reads the target's Life component at contact even when the caster shields itself.

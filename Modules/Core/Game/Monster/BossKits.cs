@@ -2425,6 +2425,9 @@ public static class BossKits
         int count = SkillProjectileCount(stats);
         // A nova (projectiles_nova: Lightning Trap's) fires its projectiles around the full turn.
         bool nova = Stat.ProjectilesNova is var novaKey && stats.GetValueOrDefault(novaKey) != 0;
+        if (effect == MercenaryVenomGyre && catalog.Projectile(VenomGyreProjectile) is { } venom)
+            return new(venom.Id, venom.Speed, false, catalog.ProjectileContactCells(venom.Id) ?? 2)
+                { Count = Math.Max(1, count), SpreadRadians = Math.PI / 6 };
         if (ClassProjectile(catalog, effect, Get) is { } cls)
             return new(cls.Id, cls.Speed, false, cls.CollisionRadius) { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : Math.PI / 6 };
         if (catalog.VariationProjectileInfo(effect) is { } variation)
