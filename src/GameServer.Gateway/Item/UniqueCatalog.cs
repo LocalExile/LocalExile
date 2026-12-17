@@ -388,8 +388,9 @@ public sealed partial class UniqueCatalog
             return seeded is null ? null : item with { Mods = seeded.Mods };
         }
         var mods = item.Mods.ToList();
-        // A unique has its own lists: not the enchantments a new item of its base rolls (a cluster jewel's theme and count).
-        mods.RemoveAll(m => m.Section == ModSection.Enchant);
+        // Unique cluster jewels supply their own theme and count. Fixed talisman base enchantments carry over.
+        if (type.Cluster is not null || definition.RollGroups?.Any(group => group.Section == ModSection.Enchant) == true)
+            mods.RemoveAll(m => m.Section == ModSection.Enchant);
         if (definition.Name.Equals("That Which Was Taken", StringComparison.Ordinal))
         {
             // Four random charm modifiers, ignoring attribute alignment (poewiki, "That Which Was Taken"). Charm mods
