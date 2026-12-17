@@ -4,7 +4,7 @@ using static GameServer.Modules.Betrayal.BetrayalTables;
 
 namespace GameServer.Modules.Betrayal;
 
-/// <summary>The character's Investigation. Relationships use target rows, independent of the client's slot ordering.</summary>
+/// <summary>The account's league Investigation. Relationships use target rows, independent of the client's slot ordering.</summary>
 internal sealed partial class BetrayalBoard
 {
     const string SaveKey = "Betrayal.board.v1";
@@ -145,9 +145,15 @@ internal sealed partial class BetrayalBoard
     static string InstanceOwner(Player player) => MapRunOf(player)?.Owner
         ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player);
 
+    static AccountStash? LeagueStash(string owner)
+    {
+        if (CharacterSaves.LookupCharacter(owner) is not { } character || CharacterSaves.AccountOf(owner) is not { } account) return null;
+        return AccountStash.For(AccountStash.Key(account, character.League), Items);
+    }
+
     static BetrayalBoard Load(string owner)
     {
-        string? saved = CharacterSaves.ModuleData(owner, SaveKey);
+        string? saved = LeagueStash(owner)?.ModuleData(SaveKey) ?? CharacterSaves.ModuleData(owner, SaveKey);
         return Read(saved, saved == null ? CharacterSaves.ModuleData(owner, LegacyKey) : null);
     }
 
@@ -203,9 +209,10 @@ internal sealed partial class BetrayalBoard
     static bool Change(string owner, Func<BetrayalBoard, bool> apply)
     {
         string? legacy = CharacterSaves.ModuleData(owner, LegacyKey);
-        return CharacterSaves.ChangeModuleData(owner, SaveKey, old =>
+        if (LeagueStash(owner) is not { } stash) return false;
+        return stash.ChangeModuleData(SaveKey, old =>
         {
-            var board = Read(old, legacy);
+            var board = Read(old ?? CharacterSaves.ModuleData(owner, SaveKey), legacy);
             if (board.Roster.Count != Slots || !apply(board)) return null;
             board.Revision++;
             return JsonSerializer.Serialize(board);
