@@ -162,12 +162,17 @@ static partial class KitavaActTen
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
         bool Awake(Player p) => MonsterShown(p, id) && !MonsterAsleep(p, id);
-        Player Actor(Player c)
+        Player? SelectBroadcaster(bool requireAwake)
         {
-            if (c.PlayerLife > 0 && !c.Paused && !c.Closed && !c.LeavingArea) return c;
-            foreach (var p in Present)
+            Player? fallback = null;
+            foreach (var p in players)
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                if (requireAwake && !Awake(p)) continue;
                 if (p.PlayerLife > 0 && !p.Paused) return p;
-            return c;
+                fallback ??= p;
+            }
+            return fallback;
         }
         public async Task Bind(Player c)
         {
@@ -191,8 +196,7 @@ static partial class KitavaActTen
         Task All(uint target, byte[] bytes, bool actor = false) => All(target, new[] { bytes }, actor);
         async Task All(uint target, byte[][] records, bool actor = false)
         {
-            var candidates = Present.Where(p => !actor || Awake(p)).ToArray();
-            if ((candidates.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? candidates.FirstOrDefault()) is { } p)
+            if (SelectBroadcaster(actor) is { } p)
             {
                 await SendWorldRecords(p, target, () => records.Select(r => r.ToArray()).ToArray(), null,
                     still: () => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
@@ -200,18 +204,18 @@ static partial class KitavaActTen
         }
         async Task AllRemoval(uint target)
         {
-            if ((Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? Present.FirstOrDefault()) is { } p)
+            if (SelectBroadcaster(false) is { } p)
                 await SendWorldRemoval(p, target);
         }
         async Task Basic(Player c, uint actor, ushort action, double now, double seconds, uint? target = null)
         {
             if (actor == 0) return;
-            var user = Actor(c);
+            var user = CampaignBossHelpers.ActionActor(c);
             ushort seq = 0;
             if (c.Area.Monsters.TryGetValue(actor, out var m))
             {
                 m.ActionGeneration++; m.SwingGeneration = null; m.BusyUntil = now + seconds;
-                seq = user.Connection.LockstepClient ? m.NextSequence() : user.NextActionSequence();
+                seq = NextMonsterMoveSequence(user, m);
             }
             var from = actor == id ? (anchor.X, anchor.Y) : actor == sinId ? sinAt : innocenceAt;
             await All(actor, [InstanceProtocol.ActionStarted(actor, from.Item1, from.Item2, anchor.X, anchor.Y, action, seq, user.MonsterOrderFlags, targetObjectId: target), InstanceProtocol.ActionEnded(actor)], true);
@@ -348,8 +352,8 @@ static partial class KitavaActTen
                 heart.EntranceGrace = false; stage = 4; nextWave = now; guardAt = now; guardStep = 0;
                 SyncInvulnerability(c);
                 while (c.Instance.HasState(Flag($"Guard-{Round}-{guardStep}"))) guardStep++;
-                var heartActor = Actor(c);
-                ushort heartSeq = heartActor.Connection.LockstepClient ? heart.NextSequence() : heartActor.NextActionSequence();
+                var heartActor = CampaignBossHelpers.ActionActor(c);
+                ushort heartSeq = NextMonsterMoveSequence(heartActor, heart);
                 await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 16641, heartSeq, heartActor.MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                 Console.WriteLine($"[Kitava A10] heart interval {Round + 1}");
             }
@@ -370,8 +374,8 @@ static partial class KitavaActTen
                     stage = 5; deadline = now + 6;
                     SyncInvulnerability(c);
                     // The heart sinks back (its Emerge2, kitavafinalheart.ot; Act 5 does the same) before it is removed.
-                    var sinkActor = Actor(c);
-                    ushort sinkSeq = sinkActor.Connection.LockstepClient ? heart.NextSequence() : sinkActor.NextActionSequence();
+                    var sinkActor = CampaignBossHelpers.ActionActor(c);
+                    ushort sinkSeq = NextMonsterMoveSequence(sinkActor, heart);
                     await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, sinkSeq, sinkActor.MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                     Console.WriteLine($"[Kitava A10] heart interval {Round + 1} ends; the heart sinks back");
                     await Basic(c, id, 5831, now, 6);

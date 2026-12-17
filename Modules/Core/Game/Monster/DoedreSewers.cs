@@ -257,13 +257,6 @@ public static class DoedreSewers
         }
         bool Awake(Player c) => MonsterShown(c, id) && !MonsterAsleep(c, id);
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in Present)
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return runner;
-        }
         byte State(Scene s) => s.Type.EndsWith("Valve") ? (byte)(finished ? 3 : draining ? 1 : 2)
             : s.Type.EndsWith("FaceDoor") ? (byte)(finished ? 3 : 1) : (byte)1;
 
@@ -433,7 +426,7 @@ public static class DoedreSewers
                 if (now >= nextChase)
                 {
                     nextChase = now + 0.75;
-                    await Act6To8Driver.MoveToward(ActionActor(c), id, boss, targetPos, now, stopRange: 30, requireArrival: true);
+                    await Act6To8Driver.MoveToward(c, id, boss, targetPos, now, stopRange: 30, requireArrival: true);
                 }
                 return;
             }
@@ -444,12 +437,12 @@ public static class DoedreSewers
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y) aim)
         {
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             var attack = Attack(actor, boss.Variety!, boss.Level, effect, Math.Max(0, phase));
             var pos = boss.Walk.Position(now);
             int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.Walk.Order(pos.X, pos.Y, now);
             uint? targetObject = effect is Drain or Emerge && cauldronId != 0 ? cauldronId : null;
-            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort seq = NextMonsterMoveSequence(actor, boss);
             await SendMonsterAction(actor, id, boss, generation, () =>
                 [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags, targetObjectId: targetObject), .. InstanceProtocol.ActionEnded(id)],
                 $"[Doedre] {Game.SkillsFor(actor).EffectId(effect)}");

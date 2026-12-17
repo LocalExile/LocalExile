@@ -188,21 +188,34 @@ internal sealed class TolmanEncounter : IEncounter
             else if (tolman is not null) site = tolman.Walk.Position(now);
             else
             {
-                var anchor = ActivePlayers(runner).FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused)
-                    ?? ActivePlayers(runner).FirstOrDefault();
+                Player? anchor = null;
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) continue;
+                    if (p.PlayerLife > 0 && !p.Paused) { anchor = p; break; }
+                    anchor ??= p;
+                }
                 if (anchor is null) return;
                 site = anchor.Walk.Position(now);
             }
 
-            var players = ActivePlayers(runner);
             byte areaLevel = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 57, 1, 100);
 
             if (stage == 0)
             {
                 // Start when any player near Clarissa/site has a8q6-DeliveredItem and not yet a8q6-KilledBoss
-                bool ready = players.Any(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
-                    && Game.ClientHasQuestFlag(p, DeliveredFlag) && !Game.ClientHasQuestFlag(p, KilledFlag)
-                    && Distance(p.Walk.Position(now), site) <= 95);
+                bool ready = false;
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) continue;
+                    if (p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
+                        && Game.ClientHasQuestFlag(p, DeliveredFlag) && !Game.ClientHasQuestFlag(p, KilledFlag)
+                        && Distance(p.Walk.Position(now), site) <= 95)
+                    {
+                        ready = true;
+                        break;
+                    }
+                }
                 if (!ready) return;
 
                 stage = 1;

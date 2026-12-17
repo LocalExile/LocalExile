@@ -280,15 +280,6 @@ public static class BrineKing
             Console.WriteLine($"[gateway] Brine King controller: arena {center}, radius {radius:0.0}, {spawners.Count} minion markers, completed phases {Phases.Completed}");
         }
 
-        Player ActionActor(Player p)
-        {
-            if (p.PlayerLife > 0 && !p.Paused && !p.Closed && !p.LeavingArea) return p;
-            foreach (var peer in players)
-                if (!peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0 && !peer.Paused) return peer;
-            foreach (var peer in CampaignBossHelpers.ActivePlayers(p))
-                if (peer.PlayerLife > 0 && !peer.Paused) return peer;
-            return p;
-        }
 
         public void DropViewer(Player player)
         {
@@ -681,7 +672,7 @@ public static class BrineKing
 
         async Task<int?> Cast(Player player, int effect, (int X, int Y) target, double now)
         {
-            var actor = ActionActor(player);
+            var actor = CampaignBossHelpers.ActionActor(player);
             var attack = Attack(actor, boss.Variety!, boss.Level, effect);
             // Reset any prior BrineKingCharge speed boost and stop any active walk so non-pathing skills do not slide.
             boss.Walk.SetSpeed(rushUntil > now ? speed * RushSpeed : speed, now);
@@ -698,7 +689,7 @@ public static class BrineKing
                 // and use the scheduled contact cells for both the warnings and the splashes.
                 if (effect == 6359)
                     return [.. InstanceProtocol.StopMovement(id), .. MonsterNativeCombatCues.StartRigClip(id, 20, 1, cur, target)];
-                ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+                ushort seq = NextMonsterMoveSequence(actor, boss);
                 byte[] start = InstanceProtocol.ActionStarted(id, cur.X, cur.Y, target.X, target.Y,
                     Skill(effect), seq, actor.MonsterOrderFlags, targetObjectId: targetObj);
                 byte[] end = InstanceProtocol.ActionEnded(id);
@@ -711,14 +702,14 @@ public static class BrineKing
 
         async Task Move(Player player, (int X, int Y) target)
         {
-            var actor = ActionActor(player);
+            var actor = CampaignBossHelpers.ActionActor(player);
             int generation = ++boss.ActionGeneration;
             await SendMonsterAction(actor, id, boss, generation, () =>
             {
                 var here = boss.Walk.Position(AreaTime(actor));
                 if (actor.Connection.LockstepClient && !LockstepTakesMove(here, target)) return null;
                 boss.Walk.Order(target.X, target.Y, AreaTime(actor));
-                ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+                ushort seq = NextMonsterMoveSequence(actor, boss);
                 return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, actor.MonsterOrderFlags);
             }, "[Brine King] move");
         }
@@ -748,7 +739,7 @@ public static class BrineKing
         async Task Basic(Player player, string action, double now, Player? viewer = null)
         {
             if (Game.SkillsFor(player).ActionSkillId(action) is not { } skill) return;
-            var actor = ActionActor(player);
+            var actor = CampaignBossHelpers.ActionActor(player);
             var at = boss.Walk.Position(now);
             var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, actor.NextActionSequence(), 0x0800, id);
             if (viewer is null) await All(id, record, monster: true);

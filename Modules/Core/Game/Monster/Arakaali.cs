@@ -200,13 +200,6 @@ public static class Arakaali
                 await CampaignBossHelpers.BindSceneMarkers(c, markers, "[Arakaali] arena teleport marker");
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in Present)
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return runner;
-        }
 
         async Task All(Func<Player, byte[]?> message)
         {
@@ -362,8 +355,8 @@ public static class Arakaali
                     hideDestination = (corner.X, corner.Y);
                     hideUsedNative = true;
                     CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
-                    var hideActor = ActionActor(c);
-                    ushort hideSeq = hideActor.Connection.LockstepClient ? boss.NextSequence() : hideActor.NextActionSequence();
+                    var hideActor = CampaignBossHelpers.ActionActor(c);
+                    ushort hideSeq = NextMonsterMoveSequence(hideActor, boss);
                     bool sent = await SendMonsterAction(hideActor, id, boss, boss.ActionGeneration, () =>
                         InstanceProtocol.ActionStarted(id, pos.X, pos.Y, corner.X, corner.Y,
                             Skill(HideEffect), hideSeq, hideActor.MonsterOrderFlags, targetObjectId: corner.MarkerId),
@@ -506,20 +499,20 @@ public static class Arakaali
             {
                 nextChaseAt = now + 0.7;
                 if (dist > 14)
-                    await Act6To8Driver.MoveToward(ActionActor(c), id, boss, aim, now, stopRange: 12, requireArrival: true);
+                    await Act6To8Driver.MoveToward(c, id, boss, aim, now, stopRange: 12, requireArrival: true);
             }
         }
 
         async Task<int?> Cast(Player c, int effect, (int X, int Y) aim, double now)
         {
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             var atk = Attack(actor, boss.Variety!, boss.Level, effect);
             var pos = boss.Walk.Position(now);
             boss.Walk.Order(pos.X, pos.Y, now);
             int generation = ++boss.ActionGeneration;
             boss.SwingGeneration = null;
             boss.BusyUntil = now + Math.Max(0.7, atk.Seconds) + 0.15 + actor.LockstepActionTail;
-            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort seq = NextMonsterMoveSequence(actor, boss);
             bool sent = await SendMonsterAction(actor, id, boss, generation, () =>
                 InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), seq, actor.MonsterOrderFlags),
                 $"[Arakaali] {Game.SkillsFor(actor).EffectId(effect)}");

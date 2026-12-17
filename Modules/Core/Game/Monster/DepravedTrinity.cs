@@ -401,13 +401,6 @@ public static class DepravedTrinity
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
         bool Awake(Player p) => MonsterShown(p, id) && !MonsterAsleep(p, id);
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in Present)
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return runner;
-        }
         async Task AllRecord(uint targetId, byte[] bytes, bool actor = false)
         {
             if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
@@ -557,9 +550,9 @@ public static class DepravedTrinity
             double distance = Distance(boss.Walk.Position(now), to);
             if (distance > 35 && now < nextSpecial && now < nextSludge && now < nextBlood)
             {
-                var mover = ActionActor(c);
+                var mover = CampaignBossHelpers.ActionActor(c);
                 int generation = ++boss.ActionGeneration;
-                ushort moveSeq = mover.Connection.LockstepClient ? boss.NextSequence() : mover.NextActionSequence();
+                ushort moveSeq = NextMonsterMoveSequence(mover, boss);
                 await SendMonsterAction(mover, id, boss, generation, () =>
                 {
                     double at = AreaTime(mover); var here = boss.Walk.Position(at);
@@ -579,11 +572,11 @@ public static class DepravedTrinity
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y) aim)
         {
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             var attack = Attack(actor, boss.Variety!, boss.Level, effect); var from = boss.Walk.Position(now);
             int generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.Walk.Order(from.X, from.Y, now);
             ready = boss.BusyUntil = now + attack.Seconds + .3 + actor.LockstepActionTail;
-            ushort castSeq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort castSeq = NextMonsterMoveSequence(actor, boss);
             await SendMonsterAction(actor, id, boss, generation,
                 () => [.. InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, Skill(effect), castSeq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
                 $"[Rotting Core] {Game.SkillsFor(actor).EffectId(effect)}");

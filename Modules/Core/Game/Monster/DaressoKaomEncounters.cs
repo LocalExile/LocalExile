@@ -229,7 +229,6 @@ public static class DaressoKaomEncounters
                 await SpawnKaomWave(runner, bossId, boss, pos);
             }
 
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
             for (int i = impacts.Count - 1; i >= 0; i--)
             {
                 var imp = impacts[i];
@@ -239,16 +238,22 @@ public static class DaressoKaomEncounters
                 await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
                 lava.Add(new(imp.Spot, now + 7.0, 9.5));
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
-                foreach (var p in players)
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                        || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
+                }
             }
 
             if (lava.Count > 0)
             {
                 var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
                 double burnDps = (min + max) * 0.45;
-                foreach (var p in players)
+                foreach (var p in runner.Instance.PlayersSnapshot)
                 {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                        || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     var exp = GroundExposures.GetValue(p, _ => new());
                     await ArenaHazards.Ground(p, exp, now, (at, _) =>
                         lava.Any(z => Distance(at, z.At) <= z.Radius)

@@ -189,15 +189,6 @@ public static partial class VaalOversoul
             }
         }
         bool Awake(Player c) { return MonsterShown(c, id) && !MonsterAsleep(c, id); }
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in players)
-                if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused) return p;
-            foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return runner;
-        }
         public async Task Bind(Player player)
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea);
@@ -232,7 +223,13 @@ public static partial class VaalOversoul
         public async Task Step(Player runner, double now, bool lostTwin)
         {
             if (stopped || !CurrentGameWork || dead && (vessel || exitOpened)) return;
-            if (runner.Paused && !players.Any(p => !p.Closed && !p.LeavingArea && !p.Paused && p.PlayerLife > 0)) return;
+            if (runner.Paused)
+            {
+                bool anyUnpaused = false;
+                foreach (var p in players)
+                    if (!p.Closed && !p.LeavingArea && !p.Paused && p.PlayerLife > 0) { anyUnpaused = true; break; }
+                if (!anyUnpaused) return;
+            }
             if (!rising && !burrowing && boss.BusyUntil > lastTick)
             {
                 double shift = Math.Max(0, now - lastTick) * (1 - MonsterActionFactor(boss, now));
@@ -282,21 +279,26 @@ public static partial class VaalOversoul
             {
                 // Vessel altars are woken by any living awake player in the arena, not only one inside 60 of the
                 // fixed altar point; the plain Oversoul can use its living action actor.
-                var opener = players
-                    .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p))
-                    .MinBy(p => Distance(centre, p.Walk.Position(now)));
+                Player? opener = null;
+                double openerDist = double.PositiveInfinity;
+                foreach (var p in players)
+                {
+                    if (p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Paused || InGracePeriod(p) || !Awake(p)) continue;
+                    double d = Distance(centre, p.Walk.Position(now));
+                    if (d < openerDist) { openerDist = d; opener = p; }
+                }
                 if (vessel)
                 {
                     if (opener is null) return;
                 }
                 else if (opener is null)
-                    opener = ActionActor(runner);
+                    opener = CampaignBossHelpers.ActionActor(runner);
                 if (opener is null || opener.PlayerLife == 0) return;
                 await Basic(opener, 0x0101, now, 27);
                 readyAt = now + 27;
                 Console.WriteLine($"[gateway] {Label}: 27 s awakening");
             }
-            var actionActor = ActionActor(runner);
+            var actionActor = CampaignBossHelpers.ActionActor(runner);
             await Events(actionActor, now);
             await LandHits(actionActor, now);
             await Ground(now);
@@ -321,7 +323,13 @@ public static partial class VaalOversoul
                 Console.WriteLine($"[gateway] {Label}: re-emerged at {destination}");
             }
             if (now < readyAt || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
-            if (vessel && !players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && p.AiEnabled)) return;
+            if (vessel)
+            {
+                bool anyAi = false;
+                foreach (var p in players)
+                    if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0 && p.AiEnabled) { anyAi = true; break; }
+                if (!anyAi) return;
+            }
             boss.EntranceGrace = false;
             var pos = boss.Walk.Position(now);
             var target = players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.AiEnabled && !InGracePeriod(p) && Awake(p))
@@ -337,7 +345,7 @@ public static partial class VaalOversoul
             if (Distance(pos, targetPos) > 60 && now >= nextChaseAt)
             {
                 nextChaseAt = now + 0.8;
-                if (await Act6To8Driver.MoveToward(ActionActor(runner), id, boss, targetPos, now, stopRange: 24, requireArrival: true))
+                if (await Act6To8Driver.MoveToward(runner, id, boss, targetPos, now, stopRange: 24, requireArrival: true))
                 {
                     readyAt = now + 0.55;
                     return;
@@ -366,22 +374,22 @@ public static partial class VaalOversoul
         }
         async Task Basic(Player c, ushort skill, double now, double seconds)
         {
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             int generation;
             generation = ++boss.ActionGeneration; boss.SwingGeneration = null; boss.BusyUntil = now + seconds + actor.LockstepActionTail;
-            ushort seq = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort seq = NextMonsterMoveSequence(actor, boss);
             await SendMonsterAction(actor, id, boss, generation, () =>
             { var p = boss.Walk.Position(AreaTime(actor)); return [.. InstanceProtocol.ActionStarted(id, p.X, p.Y, p.X, p.Y, skill, seq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)]; },
                 $"[{Label}] basic 0x{skill:x4}, stance {stance}");
         }
         async Task Cast(Player c, int effect, double now, (int X, int Y)? overrideAim = null)
         {
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             var attack = Move(actor, effect);
             var pos = boss.Walk.Position(now); var aim = overrideAim ?? c.Walk.Position(now);
             int generation;
             generation = ++boss.ActionGeneration; boss.BusyUntil = now + attack.Seconds + .2 + actor.LockstepActionTail; boss.SwingGeneration = null;
-            ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort sequence = NextMonsterMoveSequence(actor, boss);
             await SendMonsterAction(actor, id, boss, generation, () =>
                 [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, Skill(effect), sequence, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
                 $"[{Label}] {Game.SkillsFor(actor).EffectId(attack.Effect!.Value)}, stance {stance}, {attack.Seconds:0.000} s");

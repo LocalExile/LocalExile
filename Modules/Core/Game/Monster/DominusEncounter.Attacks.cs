@@ -144,7 +144,7 @@ public static partial class DominusEncounter
             {
                 if (now >= nextChaseAt)
                 {
-                    await MoveToward(ActionActor(runner), bossId, boss, aim, now, stopRange: 14);
+                    await MoveToward(runner, bossId, boss, aim, now, stopRange: 14);
                     nextChaseAt = now + 0.65;
                 }
                 return;
@@ -815,7 +815,7 @@ public static partial class DominusEncounter
                 {
                     // During Blood Rain stay near the stationary shield so players fight inside the bubble.
                     var walkGoal = bloodRainActive && Distance(aim, bloodRainCenter) > SafeBubbleRadius - 6 ? bloodRainCenter : aim;
-                    await MoveToward(ActionActor(runner), bossId, boss, walkGoal, now, stopRange: 10);
+                    await MoveToward(runner, bossId, boss, walkGoal, now, stopRange: 10);
                     nextChaseAt = now + 0.65;
                 }
                 return;
@@ -1192,13 +1192,6 @@ public static partial class DominusEncounter
                 ownedCurrent: () => !stopped && !p1Cleaned && Alive(boss));
         }
 
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in ActivePlayers(runner))
-                if (p.PlayerLife > 0) return p;
-            return runner;
-        }
 
         double SkillDuration(Player runner, SpawnedMonster boss, int skill, double now)
         {

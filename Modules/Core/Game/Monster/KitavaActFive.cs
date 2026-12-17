@@ -260,29 +260,33 @@ static class KitavaActFive
                 finally { Program.ViewOf.Value = previousView; }
             }
         }
-        Player Actor(Player c)
+        Player? SelectBroadcaster(bool requireAwake)
         {
-            if (c.PlayerLife > 0 && !c.Paused && !c.Closed && !c.LeavingArea) return c;
-            foreach (var p in Present)
+            Player? fallback = null;
+            foreach (var p in players)
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                if (requireAwake && !Awake(p)) continue;
                 if (p.PlayerLife > 0 && !p.Paused) return p;
-            return c;
+                fallback ??= p;
+            }
+            return fallback;
         }
         Task All(uint target, byte[] bytes, bool actor = false) => All(target, new[] { bytes }, actor);
         async Task All(uint target, byte[][] records, bool actor = false)
         {
-            var candidates = Present.Where(p => !actor || Awake(p)).ToArray();
-            if ((candidates.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? candidates.FirstOrDefault()) is { } p)
+            if (SelectBroadcaster(actor) is { } p)
             { await SendWorldRecords(p, target, () => records.Select(r => r.ToArray()).ToArray(), null,
                 still: () => !stopped && CurrentGameWork && !p.Closed && !p.LeavingArea); }
         }
         async Task AllRemoval(uint target)
         {
-            if ((Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused) ?? Present.FirstOrDefault()) is { } p)
+            if (SelectBroadcaster(false) is { } p)
             { await SendWorldRemoval(p, target); }
         }
         async Task Basic(Player c, ushort skill, double now, double seconds, uint? target = null)
         {
-            var actor = Actor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             body.ActionGeneration++; body.SwingGeneration = null; body.BusyUntil = now + seconds;
             ushort seq = body.NextSequence();
             var start = skill == Emerge
@@ -419,7 +423,7 @@ static class KitavaActFive
                 {
                     heart.EntranceGrace = true; hits.Clear(); await RetireAdds(c);
                     await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y,
-                        9115, heart.NextSequence(), Actor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
+                        9115, heart.NextSequence(), CampaignBossHelpers.ActionActor(c).MonsterOrderFlags), InstanceProtocol.ActionEnded(heartId)]);
                     stage = 6; deadline = now + 6; await Basic(c, 5831, now, 6); return;
                 }
                 if (now >= nextAdds) await SpawnWave(c, now);
@@ -718,7 +722,7 @@ static class KitavaActFive
             body.SwingGeneration = null;
             body.BusyUntil = ready = now + attack.Seconds + .3;
             if (ServerTrace.Combat) Console.WriteLine($"[Kitava A5] {effect} {clip?.Animation} at {aim}, duration {attack.Seconds:F3}");
-            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, Actor(c).MonsterOrderFlags),
+            await All(id, [InstanceProtocol.ActionStarted(id, anchor.X, anchor.Y, aim.X, aim.Y, attack.SkillId, seq, CampaignBossHelpers.ActionActor(c).MonsterOrderFlags),
                 InstanceProtocol.ActionEnded(id)], true);
             if (clip is not { LengthMs: > 0, ContactFraction: double fraction }) return;
             double contact = now + attack.Seconds * fraction;

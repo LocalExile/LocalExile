@@ -31,13 +31,6 @@ public static partial class InnocenceEncounter
             nextChaseAt = 0;
         }
 
-        Player ActionActor(Player runner)
-        {
-            if (runner.PlayerLife > 0 && !runner.Paused && !runner.Closed && !runner.LeavingArea) return runner;
-            foreach (var p in ActivePlayers(runner))
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return runner;
-        }
 
         void CancelAttacks()
         {
@@ -113,7 +106,7 @@ public static partial class InnocenceEncounter
                     if (now >= nextChaseAt)
                     {
                         nextChaseAt = now + 0.7;
-                        await MoveToward(ActionActor(runner), currentId, boss, aim, now,
+                        await MoveToward(runner, currentId, boss, aim, now,
                             stopRange: Math.Max(4, reach - 2), requireArrival: true);
                     }
                     return;

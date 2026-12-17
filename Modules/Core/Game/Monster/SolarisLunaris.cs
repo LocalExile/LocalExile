@@ -107,13 +107,6 @@ public static class SolarisLunaris
         (uint Id, SpawnedMonster? Monster) Body(int index) => index == 0 ? (sunId, sun) : (moonId, moon);
         static string PhaseKeyOf(int index) => index == 0 ? "Solaris" : "Lunaris";
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
-        Player ActionActor(Player c)
-        {
-            if (c.PlayerLife > 0 && !c.Paused && !c.Closed && !c.LeavingArea) return c;
-            foreach (var p in Present)
-                if (p.PlayerLife > 0 && !p.Paused) return p;
-            return c;
-        }
         static bool Alive(SpawnedMonster? m) => m is { Dead: false, Life: > 0 };
         public async Task Bind(Player c)
         {
@@ -284,7 +277,7 @@ public static class SolarisLunaris
         {
             if (now < nextCorporeal || now < body.BusyUntil || now < body.FlinchUntil || MonsterActionFactor(body, now) == 0)
                 return;
-            var actor = ActionActor(c);
+            var actor = CampaignBossHelpers.ActionActor(c);
             var pos = body.Walk.Position(now);
             var target = CampaignBossHelpers.NearestLivingTarget(c, pos, now, 240, id);
             if (target is null) return;
@@ -334,7 +327,7 @@ public static class SolarisLunaris
                 body.Walk.Order(dest.X, dest.Y, now);
                 await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = actor.Connection.LockstepClient ? body.NextSequence() : actor.NextActionSequence();
+                    ushort seq = NextMonsterMoveSequence(actor, body);
                     return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, $"[Sisters] {body.Variety?.Name} evade {effect}");
@@ -350,7 +343,7 @@ public static class SolarisLunaris
                 body.Walk.Teleport(pos.X, pos.Y, now);
                 await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = actor.Connection.LockstepClient ? body.NextSequence() : actor.NextActionSequence();
+                    ushort seq = NextMonsterMoveSequence(actor, body);
                     return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, "[Sisters] Solaris sky beam");
@@ -364,7 +357,7 @@ public static class SolarisLunaris
                 body.Walk.Order(dest.X, dest.Y, now);
                 await SendMonsterAction(actor, id, body, generation, () =>
                 {
-                    ushort seq = actor.Connection.LockstepClient ? body.NextSequence() : actor.NextActionSequence();
+                    ushort seq = NextMonsterMoveSequence(actor, body);
                     return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, actor.MonsterOrderFlags),
                             .. InstanceProtocol.ActionEnded(id)];
                 }, "[Sisters] Lunaris cyclone");
@@ -388,7 +381,10 @@ public static class SolarisLunaris
                         at => CampaignBossHelpers.Distance(at, h.Spot) <= h.Radius,
                         () => !stopped && Alive(h.Source));
                 if (h.Effect == LunarisCycloneEffect && !stopped && Alive(h.Source))
-                    await CastCycloneSpells(ActionActor(c), h.SourceId, h.Source, h.Gen, ActionActor(c).NextActionSequence());
+                {
+                    var cycloneActor = CampaignBossHelpers.ActionActor(c);
+                    await CastCycloneSpells(cycloneActor, h.SourceId, h.Source, h.Gen, cycloneActor.NextActionSequence());
+                }
             }
         }
         public async Task Step(Player c, double now)

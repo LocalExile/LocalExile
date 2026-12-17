@@ -275,20 +275,28 @@ internal sealed class AbberathEncounter : IEncounter
 
         async Task EnsurePhase2Spawned(Player runner, (int X, int Y) fromPos, byte level, double now)
         {
-            if (runner.Area.Monsters.Values.Any(m => m.Variety?.Id == Phase2))
-            {
-                nextP2SpawnAt = 0;
-                return;
-            }
             if (now < nextP2SpawnAt) return;
+            foreach (var m in runner.Area.Monsters.Values)
+            {
+                if (m.Variety?.Id == Phase2)
+                {
+                    nextP2SpawnAt = 0;
+                    return;
+                }
+            }
             nextP2SpawnAt = now + 2.0;
             if (level == 0) level = (byte)Math.Clamp(Game.Packs.For(Area)?.AreaLevel ?? 60, 1, 100);
             var anchor = fromPos;
             if (anchor == default)
             {
-                var player = ActivePlayers(runner).FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused)
-                    ?? ActivePlayers(runner).FirstOrDefault();
-                if (player is not null) anchor = player.Walk.Position(now);
+                Player? chosen = null;
+                foreach (var p in runner.Instance.PlayersSnapshot)
+                {
+                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) continue;
+                    if (p.PlayerLife > 0 && !p.Paused) { chosen = p; break; }
+                    chosen ??= p;
+                }
+                if (chosen is not null) anchor = chosen.Walk.Position(now);
             }
             if (anchor == default)
             {
