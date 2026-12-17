@@ -140,6 +140,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         enum FlameWallBurn { None, Primary, Secondary }
+        public enum ColdGroundKind { Generic, ColdSnap, VaalColdSnap, CreepingFrost, Vortex, Katabasis }
 
         sealed record DamageGround(ProjectileSession Source, ProjectileVector Centre, double Radius, long Start, long End,
             DamageType Type, double Dps, Visual? Visual, uint ChillSource, IReadOnlyDictionary<uint, int>? ChillStats,
@@ -203,7 +204,8 @@ public static partial class Game
 
         sealed class GroundDamageCarry
         {
-            public double Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public double Fire, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public Dictionary<ColdGroundKind, double>? Cold;
         }
 
         sealed class AreaDamageGrounds
@@ -335,6 +337,13 @@ public static partial class Game
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
             double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
             bool desecrated = false, int tarSlow = 0, int oilSlow = 0, SpawnedMonster? motionAnchor = null, string? groundArt = null)
+            => PlaceTypedDamageGround(centre, radius, seconds, type, dps, start, artVariation, chillStats, linger,
+                loot, proxy, totem, desecrated, tarSlow, oilSlow, motionAnchor, groundArt);
+
+        void PlaceTypedDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
+            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
+            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
+            bool desecrated = false, int tarSlow = 0, int oilSlow = 0, SpawnedMonster? motionAnchor = null, string? groundArt = null, ColdGroundKind coldKind = ColdGroundKind.Generic)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null && tarSlow <= 0 && oilSlow <= 0) return;
             Visual? visual = null;
@@ -364,7 +373,7 @@ public static partial class Game
                 }, wake: true);
             }
             var placed = AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor, coldKind: coldKind);
             placed.TarSlow = tarSlow;
             placed.OilSlow = oilSlow;
         }
@@ -408,7 +417,7 @@ public static partial class Game
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
             SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0, bool proxy = false, SpawnedMonster? motionAnchor = null,
-            TotemState.Totem? totem = null)
+            TotemState.Totem? totem = null, int coldSnapKillChance = 0, ColdGroundKind coldKind = ColdGroundKind.Generic)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -528,7 +537,8 @@ public static partial class Game
         sealed class GroundExposure(SpawnedMonster monster)
         {
             public readonly SpawnedMonster Monster = monster;
-            public DamageGround? Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public DamageGround? Fire, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public Dictionary<ColdGroundKind, DamageGround>? Cold;
             public DegenLootSource? Loot;
 
             public void Consider(DamageGround ground, long from, long to)
@@ -558,7 +568,12 @@ public static partial class Game
                         {
                             if (ground.Dps > (Siphoning?.Dps ?? 0)) Siphoning = ground;
                         }
-                        else if (ground.Dps > (Cold?.Dps ?? 0)) Cold = ground;
+                        else
+                        {
+                            var cold = Cold ??= [];
+                            if (ground.Dps > (cold.GetValueOrDefault(ground.ColdKind)?.Dps ?? 0))
+                                cold[ground.ColdKind] = ground;
+                        }
                         break;
                     case DamageType.Chaos:
                         if (ground.Desecrated)
@@ -710,7 +725,18 @@ public static partial class Game
                     return (int)Math.Clamp(whole, 0, int.MaxValue);
                 }
                 int fire = Accrue(exposure.Fire, ref carry.Fire);
-                int cold = Accrue(exposure.Cold, ref carry.Cold);
+                int cold = 0;
+                if (exposure.Cold is { } coldGrounds)
+                {
+                    var remainders = carry.Cold ??= [];
+                    foreach (var (kind, ground) in coldGrounds)
+                    {
+                        double fraction = remainders.GetValueOrDefault(kind);
+                        int amount = Accrue(ground, ref fraction);
+                        remainders[kind] = fraction;
+                        cold = ActorScale.Saturate((long)cold + amount);
+                    }
+                }
                 int chaos = Accrue(exposure.Chaos, ref carry.Chaos);
                 int physical = Accrue(exposure.Physical, ref carry.Physical);
                 int desecrated = Accrue(exposure.Desecrated, ref carry.Desecrated);

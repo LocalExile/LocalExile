@@ -176,8 +176,8 @@ public static partial class Game
                 trap: companionTrap || placed is { Mine: false });
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
-            PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own), proxy: placed is not null);
+            PlaceTypedDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: placed is not null, coldKind: ColdGroundKind.Vortex);
         }
 
         internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
@@ -194,6 +194,8 @@ public static partial class Game
             int radius = SkillArea.Radius(baseRadius, Get, spell: false);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own));
+            PlaceTypedDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
+                chillStats: area, loot: KillLootSupport.Read(own), coldKind: ColdGroundKind.Katabasis);
         }
 
         internal void PlaceVortexTotemGround(TotemState.Totem totem, int effect, IReadOnlyDictionary<uint, int> own,
@@ -208,7 +210,7 @@ public static partial class Game
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine: false, trap: false, totem: true), duration)).DamagePerSecond
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
-            PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
+            PlaceTypedDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own), proxy: true, totem: totem);
         }
 
@@ -257,7 +259,7 @@ public static partial class Game
                     repeat: repeat, damageMore: damageMore * more, radiusOverride: effectiveHitRadius, criticalRoll: critical,
                     sacrifice: sacrifice, triggeredCurrent: current, brandedTarget: brandedTarget,
                     extraUnnerveOnHit: extraUnnerveOnHit));
-                PlaceDamageGround(Vector(centre), effectiveDotRadius, duration, DamageType.Cold, dps * damageMore * more * dotMore,
+                PlaceTypedDamageGround(Vector(centre), effectiveDotRadius, duration, DamageType.Cold, dps * damageMore * more * dotMore,
                     Runtime.Now, chillStats: area, loot: KillLootSupport.Read(own));
             }
         }
@@ -344,7 +346,8 @@ public static partial class Game
                 visual.Created = true;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
-            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot, proxy: proxy);
+            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot,
+                proxy: proxy, coldKind: ColdGroundKind.CreepingFrost);
         }
 
         static void MoveColdGround(GameArea area, DamageGround ground, double at, double seconds)
