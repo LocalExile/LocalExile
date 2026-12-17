@@ -15,6 +15,7 @@ public static partial class Game
         var peers = instance?.PlayersSnapshot ?? [];
         bool admitted = false, shared = false;
         Exception? failure = null;
+        InvalidOperationException? rejected = null;
         for (int i = -1; i < peers.Length; i++)
         {
             var viewer = i < 0 ? preferred : peers[i];
@@ -31,7 +32,13 @@ public static partial class Game
             {
                 if (IsLiveAreaViewer(viewer, area, instance)) failure ??= ex;
             }
+            catch (InvalidOperationException ex)
+            {
+                // Finish independent admissions before the caller rolls back the published copies.
+                rejected ??= ex;
+            }
         }
+        if (rejected is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(rejected);
         if ((!admitted || requireAll) && failure is not null) throw failure;
         return admitted;
     }

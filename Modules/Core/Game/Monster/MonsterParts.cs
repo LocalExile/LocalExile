@@ -5,7 +5,7 @@ public static partial class Game
 {
     const int MaxSeveredPropsPerArea = 256;
 
-    readonly record struct SeveredProp(AreaTimer? Timer, List<WeakReference<Player>>? Direct);
+    readonly record struct SeveredProp(AreaTimer? Timer, List<WeakReference<Player>>? Direct, WeakReference<Player>? Owner);
 
     sealed class AreaSeveredProps
     {
@@ -57,7 +57,7 @@ public static partial class Game
         lock (table.Gate)
             if (!table.Props.Remove(id, out prop)) return;
         prop.Timer?.Cancel();
-        RetireSharedPartObject(area, id, prop.Direct);
+        RetirePartObject(area, id, prop.Direct, prop.Owner);
     }
 
     /// <summary>
@@ -72,22 +72,22 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(monster);
         var area = player.Area;
         var instance = player.Instance;
+        if (monster.Parts is not { } parts) return null;
+        long generation;
+        lock (parts) generation = parts.Generation;
         if (area.Driven && !area.Owned) return await player.Frames.Run(Apply);
         return await Apply();
 
         async Task<MonsterPartHitResult?> Apply()
         {
-            if (retiringPartProps || damage <= 0 || !IsLiveAreaViewer(player, area, instance)
-                || monster.Parts is not { } parts) return null;
+            if (retiringPartProps || damage <= 0 || !IsLiveAreaViewer(player, area, instance)) return null;
             MonsterPartHitResult hit;
-            long generation;
             double now = AreaTime(player);
             using (ProjectileMutation(player, advance: false))
             lock (parts)
             {
                 if (!MonsterFlight.IsCurrent(player, monsterId, monster) || monster.Parts != parts
-                    || !parts.TryApplyDamage(partId, damage, out hit)) return null;
-                generation = parts.Generation;
+                    || parts.Generation != generation || !parts.TryApplyDamage(partId, damage, out hit)) return null;
                 ApplyPartBreakStats(monster, hit);
             }
             await DispatchPartHits(player, area, instance, monsterId, monster, parts, generation, [hit], monster.Walk.Position(now), now);
@@ -133,6 +133,7 @@ public static partial class Game
         byte[] blob = obj.Blob();
         var table = SeveredPartProps.GetOrCreateValue(area);
         List<WeakReference<Player>>? direct = null;
+        WeakReference<Player>? owner = Program.ViewOf.Value is { } scope ? new(scope) : null;
         bool created;
         try
         {
@@ -154,18 +155,18 @@ public static partial class Game
         catch
         {
             // A write can fail after its replay record has already been published.
-            RetireSharedPartObject(area, id);
+            RetirePartObject(area, id, direct, owner);
             throw;
         }
         if (!created)
         {
             // The last viewer can disconnect after publication but before delivery.
-            if (area.Objects.Has(id)) RetireSharedPartObject(area, id);
+            if (area.Objects.Has(id)) RetirePartObject(area, id, direct, owner);
             return 0;
         }
 
         uint retire = 0;
-        SeveredProp cancelled = default;
+        SeveredProp cancelled = new(null, direct, owner);
         lock (table.Gate)
         {
             // Unload either sees this registration or we retire the late create ourselves.
@@ -178,11 +179,11 @@ public static partial class Game
                     table.Props.RemoveAt(0);
                 }
                 table.Props.Add(id, new(lifetimeSeconds is double seconds
-                    ? SchedulePartExpiry(area, id, seconds) : null, direct));
+                    ? SchedulePartExpiry(area, id, seconds) : null, direct, owner));
             }
         }
         cancelled.Timer?.Cancel();
-        if (retire != 0) await RemoveAreaObjectAsync(player, area, instance, retire, null);
+        if (retire != 0) await RemoveTrackedProp(player, area, instance, retire, cancelled);
         return retire == id ? 0 : id;
     }
 
@@ -204,7 +205,7 @@ public static partial class Game
             if (!table.Props.Remove(propObjectId, out prop)) return false;
         }
         prop.Timer?.Cancel();
-        await RemoveAreaObjectAsync(player, area, instance, propObjectId, null);
+        await RemoveTrackedProp(player, area, instance, propObjectId, prop);
         return true;
     }
 
@@ -222,7 +223,7 @@ public static partial class Game
             foreach (var (id, prop) in entries)
             {
                 prop.Timer?.Cancel();
-                RetireSharedPartObject(area, id, prop.Direct);
+                RetirePartObject(area, id, prop.Direct, prop.Owner);
             }
         }
     }
@@ -273,7 +274,18 @@ public static partial class Game
         }
     }
 
-    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log, Func<bool>? current = null)
+    // Eviction and removal can run under a different private view than the original create.
+    static async Task RemoveTrackedProp(Player player, GameArea area, InstanceState? instance, uint id, SeveredProp prop)
+    {
+        Player? owner = null;
+        if (prop.Owner is not null && !prop.Owner.TryGetTarget(out owner)) return;
+        var saved = Program.ViewOf.Value;
+        Program.ViewOf.Value = owner;
+        try { await RemoveAreaObjectAsync(player, area, instance, id, null, owner: prop.Owner); }
+        finally { Program.ViewOf.Value = saved; }
+    }
+
+    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log, Func<bool>? current = null, WeakReference<Player>? owner = null)
     {
         try
         {
@@ -282,10 +294,10 @@ public static partial class Game
                     still: () => IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false))) return;
         }
         catch (Exception ex) { TracePartFailure(ex); }
-        if (current?.Invoke() != false) RetireSharedPartObject(area, objectId);
+        if (current?.Invoke() != false) RetirePartObject(area, objectId, owner: owner);
     }
 
-    static void RetireSharedPartObject(GameArea area, uint id, List<WeakReference<Player>>? direct = null)
+    static void RetirePartObject(GameArea area, uint id, List<WeakReference<Player>>? direct = null, WeakReference<Player>? owner = null)
     {
         void Remove(GameArea world)
         {
@@ -293,7 +305,12 @@ public static partial class Game
             if (direct is not null)
                 foreach (var weak in direct)
                     if (weak.TryGetTarget(out var viewer)) _ = RemoveDirect(viewer);
-            try { world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)); }
+            try
+            {
+                if (owner is null) world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                else if (owner.TryGetTarget(out var recipient) && ReferenceEquals(recipient.Area, world) && !recipient.Closed)
+                    world.Delta.Add(id, InstanceProtocol.RemoveObject(id), kind: AreaDelta.Kind.Remove, only: recipient);
+            }
             catch (Exception ex) { TracePartFailure(ex); }
         }
         async Task RemoveDirect(Player viewer)
