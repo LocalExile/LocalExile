@@ -33,7 +33,7 @@ public readonly record struct TerrainContact(double Fraction, ProjectileVector N
     public ProjectileVector? StopPosition { get; init; }
 }
 public enum ProjectileHitResult { Miss, Blocked, Hit }
-public enum ProjectileHitScope { Emission, Projectile }
+public enum ProjectileHitScope { Emission, Projectile, InitialProjectile }
 public enum ProjectileRepeat { Once, Interval, Window }
 public sealed record ProjectileHitRule(ProjectileHitScope Scope = ProjectileHitScope.Emission,
     ProjectileRepeat Repeat = ProjectileRepeat.Once, long Period = 0);
@@ -436,6 +436,7 @@ public sealed class ProjectileEntity
         ProjectileVector position, ProjectileVector direction, long at)
     {
         Id = id; UseId = useId; EmissionId = emissionId; ParentId = parent; Use = use;
+        InitialProjectileId = id;
         SegmentOrigin = Position = position; Direction = direction.Unit; CreatedAt = at;
         Remaining = use.Profile.Range; Pierce = use.Profile.Pierce;
         Fork = use.Profile.Fork; Chain = use.Profile.Chain; Split = use.Profile.Split;
@@ -454,6 +455,7 @@ public sealed class ProjectileEntity
     public long Id { get; }
     public long UseId { get; }
     public long EmissionId { get; }
+    internal long InitialProjectileId { get; set; }
     public long ParentId { get; }
     public bool ContinuesFlight { get; internal init; }
     public ProjectileUse Use { get; }

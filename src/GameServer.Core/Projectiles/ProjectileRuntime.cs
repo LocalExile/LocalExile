@@ -248,6 +248,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
             p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
+            p.InitialProjectileId = previous.InitialProjectileId;
             p.TurnaroundTarget = previous.TurnaroundTarget;
             p.Pierce = fork && p.Profile.PierceAllAfterFork && !p.Profile.CannotPierce ? -1 : previous.Pierce;
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
@@ -349,12 +350,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
+                activeGroups.Add(p.InitialProjectileId);
                 activeGroups.Add(p.ChildEmission);
             }
             foreach (var (p, _) in pendingAreas.Values)
             {
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
+                activeGroups.Add(p.InitialProjectileId);
                 activeGroups.Add(p.ChildEmission);
             }
             foreach (var id in pendingEmissions) activeGroups.Add(id);
@@ -870,6 +873,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         return result;
     }
+
+    static long HitGroup(ProjectileEntity p, ProjectileHitScope scope) => scope switch
+    {
+        ProjectileHitScope.Projectile => p.Id,
+        ProjectileHitScope.InitialProjectile => p.InitialProjectileId,
+        _ => p.EmissionId,
+    };
 
     static ProjectileHitRule DirectHitRule(ProjectileEntity p) =>
         p.Phase > 0 ? p.Profile.ReturnHitRule ?? p.Profile.HitRule : p.Profile.HitRule;

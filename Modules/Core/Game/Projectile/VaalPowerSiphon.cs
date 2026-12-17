@@ -32,6 +32,7 @@ public static partial class Game
                     InitialContactTargets = targets.Select(e => session.ActorKey(e.Key, e.Value)).ToArray(),
                 },
                 ParallelOrigins = null,
+                ReturnHitRule = new(ProjectileHitScope.InitialProjectile),
             },
         };
     }
