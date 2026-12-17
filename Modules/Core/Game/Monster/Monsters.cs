@@ -736,11 +736,12 @@ public static partial class Game
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedBaseData);
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
-        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
+        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
+        Action<uint, SpawnedMonster>? onRevived = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
-            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original);
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => MonsterBrains.SetAggro(monster, true), revivedFrom: original, onRevived: onRevived);
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>
@@ -826,7 +827,8 @@ public static partial class Game
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false)
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
+        Action<uint, SpawnedMonster>? onRevived = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1368,6 +1370,8 @@ public static partial class Game
             };
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
+            // Set revival rules before the monster enters either the active or the buried roster.
+            onRevived?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
@@ -4949,6 +4953,14 @@ public static partial class Game
         return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0, stable);
     }
 
+    static bool TargetCannotEvade(IReadOnlyDictionary<uint, int> target) =>
+        target.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || target.GetValueOrDefault(Stat.CannotEvade) != 0
+        || target.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || target.GetValueOrDefault(Stat.MapCannotEvade) != 0
+        || target.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0;
+
+    static bool MonsterAttackCannotBeEvaded(MonsterModEffects source, IReadOnlyDictionary<uint, int> target) =>
+        TargetCannotEvade(target) || AttackAccuracyProfile.AlwaysHits(source.Stats) || source[Stat.MapMonstersAlwaysHit] != 0;
+
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
     internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
@@ -4960,9 +4972,7 @@ public static partial class Game
         evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
         evasion = EvasionKeystones.Rating(evasion, projectile, melee, stats);
         int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        cannotEvade = stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || stats.GetValueOrDefault(Stat.CannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || stats.GetValueOrDefault(Stat.MapCannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        cannotEvade = MonsterAttackCannotBeEvaded(m.Effects, stats);
         if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
             hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
         if (attackHit && !cannotEvade && melee && !projectile
