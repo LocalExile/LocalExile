@@ -1034,6 +1034,8 @@ public static partial class Game
             || definition.Family == "Spectre" && IsItemisedCorpseBody(variety) || spectreChild is not null))
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
+        if (replacingOld is null && reformingSpectre is null && spectreChild is null)
+            inheritedMods = WithFarrulMods(player, definition.Family, variety, level, playerStats, inheritedMods);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
         bool newlySummoned = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival;
         int raisedAdrenaline = newlySummoned && reformingSpectre is null && spectreChild is null

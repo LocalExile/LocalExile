@@ -217,6 +217,12 @@ Rules the code cannot tell:
   It is one factor for hits, ailments, damage over time and ground of that use; the minions that a Vaal skill calls do not get it.
   The doubles of Vaal Double Strike get it. Thrown traps and mines keep the factor of the use that placed them, each for the souls of one use.
   Totems that use a Vaal skill (Vaal Ancestral Warchief too) do not get it yet.
+- Farrul's Will (Farrul): the Presence is an aura of the raised Beast, 5 m, for itself and its allies:
+  its owner, his other minions, his party.
+  An area gives each kind of Beast its three modifiers once: raised again there, it has the same ones.
+  The body stays Normal: no life, damage or name of a rare monster.
+  Only modifiers that act through the monster's own stats are drawn.
+  Auras, trails, beacons and the like run for hostile monsters alone.
 - Cryogenesis (Breachlord): added damage becomes Lightning (Intelligence strictly highest) or Cold (Dexterity strictly
   highest), in the stat snapshot and in each hit.
   The weapon's own damage and Elemental Hit's added damage keep their type.

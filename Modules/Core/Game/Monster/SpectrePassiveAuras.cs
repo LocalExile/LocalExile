@@ -8,6 +8,7 @@ public static partial class Game
     {
         public readonly PlayerMinions.Aura[] Passive = passive;
         public PlayerMinions.Aura[] Active = [];
+        public PlayerMinions.Aura[] Presence = [];
         public PlayerMinions.Aura[] Combined = passive;
     }
 
@@ -71,13 +72,15 @@ public static partial class Game
 
     static PlayerMinions.Aura[] WithSpectrePassiveAuras(GolemState.Golem source, PlayerMinions.Aura[] active)
     {
-        if (source.Monster.Variety is not { } body || !SpectrePassiveAurasByVariety.TryGetValue(body.Row, out var passive))
-            return active;
+        var passive = source.Monster.Variety is { } body ? SpectrePassiveAurasByVariety.GetValueOrDefault(body.Row, []) : [];
+        var presence = FarrulPresence(source);
+        if (passive.Length == 0 && presence.Length == 0 && !SpectrePassiveAuraStates.TryGetValue(source, out _)) return active;
         var state = SpectrePassiveAuraStates.GetValue(source, _ => new(passive));
-        if (!ReferenceEquals(state.Active, active))
+        if (!ReferenceEquals(state.Active, active) || !ReferenceEquals(state.Presence, presence))
         {
             state.Active = active;
-            state.Combined = active.Length == 0 ? state.Passive : [.. state.Passive, .. active];
+            state.Presence = presence;
+            state.Combined = [.. state.Passive, .. presence, .. active];
         }
         return state.Combined;
     }

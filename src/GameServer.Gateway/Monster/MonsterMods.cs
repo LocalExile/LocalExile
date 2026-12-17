@@ -900,6 +900,10 @@ public sealed class MonsterModCatalog
         return modelled > 0 ? Support.Partial : Support.None;
     }
 
+    /// <summary>Whether all of a mod is in the stats of its monster: no aura, no granted skill, nothing on death.</summary>
+    public static bool ActsThroughStats(ModCatalog.Mod m) =>
+        !SupportedSpecialMods.Contains(m.Id) && !SupportedAuraMods.Contains(m.Id) && SupportOf(m) == Support.Full;
+
     /// <summary>Whether unsupported mods roll too (<c>Game_MONSTER_MODS=all</c>): for checking how the client shows them.</summary>
     public bool RollUnsupported { get; init; } = Environment.GetEnvironmentVariable("Game_MONSTER_MODS") == "all";
 
@@ -978,7 +982,13 @@ public sealed class MonsterModCatalog
     /// not checked (the /mob_mods command).
     /// </summary>
     public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone = false,
-        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null)
+        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null) =>
+        Roll(variety, level, rarity, rng, alone, count, forced, allowed: null);
+
+    /// <summary>The same, with only the affixes that <paramref name="allowed"/> accepts in the pool (null: all). An overload
+    /// of its own, so that mods built against the method above still find it.</summary>
+    public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone,
+        int? count, IReadOnlyList<ModCatalog.Mod>? forced, Func<ModCatalog.Mod, bool>? allowed)
     {
         var tags = TagsOf(variety, rarity, alone);
         var chosen = new List<ModCatalog.Mod>(forced ?? []);
@@ -987,13 +997,14 @@ public sealed class MonsterModCatalog
             int want = count ?? AffixCount(rarity, level, rng);
             var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
             var pool = Pool(tags, level, RollUnsupported);
+            if (allowed is not null) pool = [.. pool.Where(p => allowed(p.Mod))];
             while (chosen.Count < want)
             {
-                var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                var open = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
                         < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
                     && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
-                if (allowed.Count == 0) break;
-                chosen.Add(Pick(allowed, rng));
+                if (open.Count == 0) break;
+                chosen.Add(Pick(open, rng));
             }
         }
         var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng));

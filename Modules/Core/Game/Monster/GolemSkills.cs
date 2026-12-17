@@ -1777,6 +1777,7 @@ public static partial class Game
             hash.Add(GolemStat(playerStats, Stat.SpectresBaseMaximumAllResistancesPct));
             hash.Add(GolemStat(playerStats, Stat.SpectresBaseSkillAreaOfEffectPlusPct));
             hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
+            foreach (var (passive, _) in FarrulPresences) hash.Add(GolemStat(playerStats, passive));
         }
         hash.Add(LivingZombieCorpse(golem, playerStats));
         if (golem.Definition.Kind == "Zombie")

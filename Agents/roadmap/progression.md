@@ -81,9 +81,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Chaos: Corruption's Embrace (keystones by corrupted count; Sacrifice of Blood is Blood Barrier) and the Priests of
   Yaomac, Kopec and Kamasa with Vaal souls per minute. Shepherd of Souls, Everlasting Sacrifice, Blood Barrier and
   passive Vaal soul gain have no consumer yet (PR #1918, which had them, closed unmerged).
-  Velka: barnacles, the Brine Rot aura and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
+  Velka: barnacles, the Brine Rot aura and the crab-arm graft.
   Saresh: Bound Flesh (Blood Phylactery). Olroth: Volatile Runes.
-  Velka: the bar of the stored Brine Rot and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
+  Velka: the bar of the stored Brine Rot and the crab-arm graft.
   Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty).
   Delirious: the insanity effects. Cryogenesis still misses target-state added damage and warcry global base damage.
 - **Known:** family gem levels for Herald, Vaal, Link and Raise Zombie reach the common effective skill level.

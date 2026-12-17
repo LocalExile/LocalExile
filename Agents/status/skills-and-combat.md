@@ -1236,7 +1236,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `ChargeOnslaught`, and Sanctum Unique Relic constraints apply through their audited subsystems.
 - Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
 - Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
-  Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
+  Servitude, Farrul's one-spectre cap, the Presence and the three modifiers of Farrul's Will, Saresh's Afarud Ritual
+  and Breachlord's Cryogenesis.
   Docs: [ascendancies](../docs/game/ascendancies.md) "Bloodlines".
 
 - Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player

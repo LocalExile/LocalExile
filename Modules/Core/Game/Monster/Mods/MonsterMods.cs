@@ -30,6 +30,7 @@ public static partial class Game
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
         LoadMonsterPackBeaconModData();
+        LoadFarrulBeastsData();
     }
 
     public static bool MonsterOnLowLife(SpawnedMonster monster)
