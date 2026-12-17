@@ -1153,7 +1153,7 @@ public sealed partial class AbyssEncounter
         foreach (var arm in state.Arms) arm.AdjacentAt = state.Now + AbyssTables.Frame;
     }
 
-    static async Task SpawnWave(Player player, State state)
+    async Task SpawnWave(Player player, State state)
     {
         if (state.WaveSpawned == 0)
         {
@@ -1172,7 +1172,8 @@ public sealed partial class AbyssEncounter
             var (path, elite) = wave[i];
             // One the server cannot create is skipped, so the wave never waits on it.
             state.WaveSpawned = i + 1;
-            uint id = await Spawn(player, state, path, elite ? MonsterRarity.Rare : state.MagicPit ? MonsterRarity.Magic : MonsterRarity.Normal, at, soul);
+            uint id = await Spawn(player, state, path, elite ? MonsterRarity.Rare : state.MagicPit ? MonsterRarity.Magic : MonsterRarity.Normal, at, soul,
+                path == AbyssScarabs.Consort ? AllOf(player).Count(p => p != state && p.PitState >= AbyssTables.PitOpening) : 0);
             if (id != 0) state.WaveMonsters.Add(id);
         }
     }
@@ -1481,7 +1482,7 @@ public sealed partial class AbyssEncounter
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
         ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
 
-    static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell, Soul? soul)
+    static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell, Soul? soul, int consortPriorPits = 0)
     {
         if (Monsters.Find(path) is not { Supported: true } variety || variety.Id != path) return 0;
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
@@ -1500,7 +1501,24 @@ public sealed partial class AbyssEncounter
         // client data none either, so both bonuses are ESTIMATED loot constants.
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
         MonsterModSet? inherited = null;
-        if (path == AbyssScarabs.Consort || path == AbyssScarabs.Spire) rarity = MonsterRarity.Unique;
+        if (path == AbyssScarabs.Consort)
+        {
+            rarity = MonsterRarity.Unique;
+            if (consortPriorPits > 0)
+            {
+                stats[Stat.AbyssPitsPriorToSpawningAbyssMiniboss] = consortPriorPits;
+                // shortcut: use the local Atlas scaling per open pit until native Consort magnitudes are measured.
+                stats[Stat.MaximumLifePlusPct] += consortPriorPits * 30;
+                stats[Stat.DamagePlusPct] += consortPriorPits * 20;
+                stats[Stat.BaseItemFoundQuantityPlusPct] += consortPriorPits * 25;
+                stats[Stat.BaseItemFoundRarityPlusPct] += consortPriorPits * 25;
+                var affixes = MonsterModRolls.Roll(variety, state.Level, MonsterRarity.Rare, state.Random,
+                    alone: true, count: consortPriorPits).Affixes;
+                var unique = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true);
+                inherited = MonsterModRolls.Create([.. unique.Mods, .. affixes], unique.NameWords, rarity, state.Level);
+            }
+        }
+        else if (path == AbyssScarabs.Spire) rarity = MonsterRarity.Unique;
         else if (soul is not null)
         {
             rarity = (MonsterRarity)Math.Max((int)rarity, (int)soul.Rarity);
