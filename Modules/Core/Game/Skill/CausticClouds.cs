@@ -62,6 +62,9 @@ public static partial class Game
             if (surgeMore != 0 && ArcaneSurgeActive(player, ProjectileWorldTime(player)))
                 more *= Math.Max(0, 1 + surgeMore / 100d);
         }
+        int morePerPowerCharge = own.GetValueOrDefault(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge);
+        if (morePerPowerCharge != 0)
+            more *= Math.Max(0, 1 + morePerPowerCharge * (double)StandardChargeCount(player, ChargeType.Power) / 100);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         if (mine || trap)
         {
