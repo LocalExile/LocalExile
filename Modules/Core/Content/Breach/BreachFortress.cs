@@ -1340,7 +1340,7 @@ public sealed class BreachFortress
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            isLarge: chest.Bonus, isFortress: true);
+            isLarge: chest.Bonus, isCoffer: true);
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));

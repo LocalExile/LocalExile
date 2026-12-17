@@ -687,7 +687,7 @@ public sealed class BreachBosses
 
                 await ShowChestOpened(player, coffer.Id, coffer.X, coffer.Y, coffer.Rotation, coffer.Model);
                 var placed = await PlaceBreachChestRewards(player, cell, state.Level, BreachAtlas.From(player),
-                    AreaRng(player), isFortress: true);
+                    AreaRng(player), isCoffer: true);
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));
