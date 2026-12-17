@@ -24,7 +24,7 @@ public static partial class Game
                 : ActorScale.Saturate((long)count * Trap.Own.GetValueOrDefault(perEnemy) + Trap.Own.GetValueOrDefault(withAny));
         }
 
-        internal void StartSiphoningTrap(PlacedSkills.Placed placed, double more)
+        internal void StartSiphoningTrap(PlacedSkills.Placed placed, double now, double more)
         {
             if (!Active || placed.EffectDurationSeconds <= 0) return;
             var caster = placed.Offense?.Caster ?? CharacterPlayerStats(Player);
@@ -38,6 +38,7 @@ public static partial class Game
 
             double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true)
                 * Math.Max(0, 1 + Get(Stat.IceSiphonTrapDamagePlusPct) / 100d)
+                * LifetapDamageOverTimeMore(Player, now, own.GetValueOrDefault)
                 * more;
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, dps, placed.EffectDurationSeconds)).DamagePerSecond;
