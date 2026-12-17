@@ -37,6 +37,11 @@ public static partial class Game
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<uint, int>, MapMods> MapModsByStats = new();
 
+    /// <summary>Whether this connection's instance is a recreated area (a Mirage, map_is_djinn_recreated_area): it copies
+    /// its source map's league content but not the master missions, the doors to other areas or Valdo's reward
+    /// (poewiki Mirage, "Not duplicated").</summary>
+    public static bool IsRecreatedArea(Player player) => MapModsOf(player)?.Get(Stat.MapIsDjinnRecreatedArea) > 0;
+
     const ushort MarkedForDeathBuffRow = 2431;
     static readonly IReadOnlyDictionary<uint, int> MarkedForDeathStats =
         new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 50 };

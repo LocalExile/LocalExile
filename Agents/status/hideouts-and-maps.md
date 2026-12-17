@@ -191,6 +191,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+- The Faridun map stats (3.29 data, used by 3.30's Mirage) act where an area has them: Afarud Shrines, Opalescent
+  Strongboxes, Afarud packs guarding strongboxes and an Astral-touched map boss (the mod and its Astrally Empowered
+  buff). Live 2026-12-16 (robot, 3.29.3d): all four show and act, and so do the boss's nova and astral mines
+  (estimated values), the Essence of Desolation, the Tormented Deserter's Faridun touch, Delirium's mirror by the
+  entrance and a recreated area's rerolled Sacred Grove. Not checked live: the closed Abyssal Depths, Beyond's extra
+  demon, Ritual's Faridun corpses, Blight's Afarud lane, Delirium's Astral spawners and Breach's Astral-touched Vruun.
+  A recreated area (`map_is_djinn_recreated_area`) rerolls its strongboxes and Settlers ores on the same spots, and has
+  no Jun, Einhar, Alva or Niko mission, safehouse, side-area door or Valdo reward (live 2026-12-16, robot: boxes and
+  ores rerolled, no Alva or Einhar mission, no door out, Ritual altars kept).
+  Its Eldritch progress counts only while the map's own boss lives.
+  In a recreated area, teleporting out of a started Hive Fortress fails it.
+  The Mirage's eight Foulborn uniques drop only from a recreated area's Breaches, not from the Genesis Tree.
+  Built, not checked live: Breach's Foulborn uniques, Abyss's pit surprises and eye-jewel Stygian Vise, the Deserter's
+  Debilitate and equipment-to-gold drops, and the hourglass chance of a recreated area's ores.
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified

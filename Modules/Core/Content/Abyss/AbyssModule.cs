@@ -43,6 +43,7 @@ public sealed class AbyssModule : IModule
         GameEvents.Experience.Add(id, _encounter.OnExperience);
         GameEvents.Kill.Add(id, AbyssBloodline.Killed);
         GameEvents.Kill.Add(id, AbyssLich.Killed);
+        GameEvents.Drops.Add(id, AbyssMirage.Drops);
         GameEvents.MonsterSpawnStats.Add(id, AbyssLich.SpawnStats);
         GameEvents.ObjectUse.Add(id, AbyssBloodline.OnUse);
         GameEvents.ObjectUse.Add(id, AbyssLich.OnUse);

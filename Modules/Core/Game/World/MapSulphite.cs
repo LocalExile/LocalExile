@@ -57,6 +57,8 @@ public static class MapSulphite
     static bool Excluded(MapMods mods) =>
         (mods.Get(Stat.MapDisableLeagues) & (1 << DelveLeagueRow)) != 0
         || mods.Get(Stat.MapDisableMissions) != 0
+        // A Mirage does not copy Niko's mission (poewiki Mirage).
+        || mods.Get(Stat.MapIsDjinnRecreatedArea) != 0
         || mods.Get(Stat.AtlasKeystoneNoExtraContent) != 0
         || mods.Get(Stat.MapNukeEverything) != 0
         || mods.Get(Stat.MapAreaUnderlevelled) != 0;

@@ -233,7 +233,8 @@ public sealed class IncursionEncounter
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        if (S(Stat.MapDisableMissions) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
+        // A Mirage (map_is_djinn_recreated_area) does not copy Alva's mission (poewiki Mirage).
+        if (S(Stat.MapDisableMissions) > 0 || S(Stat.MapIsDjinnRecreatedArea) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
         int chance;
         if (forced is int test) chance = test;
@@ -385,6 +386,9 @@ public sealed class IncursionEncounter
         int maxSpots;
         if (layout.Level is not null)
         {
+            // A Mirage copy keeps its source's terrain plugin states, so the past rooms stand in its level (same layout),
+            // but Alva's mission is not copied.
+            if (IsRecreatedArea(player)) return Task.CompletedTask;
             var pastRecords = PastRecordsOf(layout);
             if (pastRecords.Count == 0) return Task.CompletedTask;
             rng = new Random(area.Seed ^ 0x496e6375);
@@ -425,7 +429,7 @@ public sealed class IncursionEncounter
     {
         if (IncursionTables.RulesetRow is not byte rules || player.Layout.Walkable is null) return [];
         bool has = LiveOf(player) is not null
-            || DeclaredPastStates(player).Count > 0
+            || DeclaredPastStates(player).Count > 0 && !IsRecreatedArea(player)
             || (player.Layout.Level is null && player.Instance?.World.Populated != true
                 && RolledFor(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), out _));
         return has ? [($"0x001f ruleset IncursionRules (row {rules})", InstanceProtocol.AddRuleset(rules))] : [];

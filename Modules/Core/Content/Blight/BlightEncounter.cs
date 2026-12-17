@@ -1123,14 +1123,23 @@ public sealed class BlightEncounter
             int extraBosses = Math.Max(0, stats.GetValueOrDefault(Stat.MapBlightUpToXAdditionalBosses));
             d.LaneEncounterTypes.Clear();
             var laneTypes = BlightWaves.PickLaneTypes(plan.Lanes.Count, bossOnlyCount, laneRng, out var bossOnly);
-            foreach (var (lane, encType) in laneTypes)
-                d.LaneEncounterTypes[lane] = encType;
             d.BossOnlyLanes.Clear();
             d.BossOnlyLanes.UnionWith(bossOnly);
 
             d.LaneRewards.Clear();
             foreach (var (lane, reward) in BlightChests.PickLaneRewards(plan.Lanes.Count, Program.LeagueFor(player).HardMode, stats, laneRng))
                 d.LaneRewards[lane] = reward;
+            if (stats.GetValueOrDefault(Stat.MapBlightFaridunAdditionalSpecialLane) > 0)
+            {
+                // The Afarud lane takes a lane whose reward is not Blight's, so the guaranteed oil lane stays (a single lane keeps it).
+                static bool Oils(string? reward) => reward is "Blight" or "HardModeBlight";
+                var open = Enumerable.Range(0, plan.Lanes.Count).Where(l => !Oils(d.LaneRewards.GetValueOrDefault(l))).ToList();
+                int faridunLane = BlightWaves.AddFaridunLane(laneTypes, bossOnly, open.Count > 0 ? open : [.. Enumerable.Range(0, plan.Lanes.Count)], laneRng);
+                if (faridunLane >= 0 && !Oils(d.LaneRewards.GetValueOrDefault(faridunLane)))
+                    d.LaneRewards[faridunLane] = bossOnly.Contains(faridunLane) ? "FaridunBossWave" : "Faridun";
+            }
+            foreach (var (lane, encType) in laneTypes)
+                d.LaneEncounterTypes[lane] = encType;
 
             d.BossLanes.Clear();
             d.BossLanes.UnionWith(BlightWaves.PickBossLanes(plan.Lanes.Count, d.Level, d.Blighted, d.UberBlighted, extraBosses, d.BossOnlyLanes, laneRng));

@@ -616,7 +616,7 @@ public static class EldritchInfluence
     public static async Task OnEldritchMonsterKilled(Player player, InstanceContext ctx, MonsterInfo monster,
         IReadOnlyList<Player>? peers)
     {
-        if (global::Game.MapRunOf(player) is not { Atlas: true } run) return;
+        if (global::Game.MapRunOf(player) is not { Atlas: true } run || MirageAfterMapBoss(player, run)) return;
         var livePeers = peers ?? [player];
         if (!ctx.StoryStepAdvanced)
             await TryAdvanceStoryNonBossStep(player, ctx, run.Area.Tier, livePeers);
@@ -624,6 +624,14 @@ public static class EldritchInfluence
             await TryAdvanceRepeatableTrack(player, ctx, ctx.Boss, run.Area.Tier, monster, livePeers,
                 rng: null, deferInvitationToBoss: true);
     }
+
+    // A Mirage copies its map with the map boss. Its Eldritch progress counts while the map's own boss lives, so
+    // killing the Mirage's boss first gives a second invitation and the other order does not (the wiki's Mirage page).
+    // The run is the source map's, shared by its Mirage.
+    static readonly ConditionalWeakTable<object, object> MapBossesDead = new();
+
+    static bool MirageAfterMapBoss(Player player, object run) =>
+        global::Game.IsRecreatedArea(player) && MapBossesDead.TryGetValue(run, out _);
 
     /// <summary>Handles Eldritch story progression, quest invitation drops, and repeatable 28-map tracker advancement
     /// when a map boss is killed in an Eldritch-influenced map.</summary>
@@ -633,6 +641,8 @@ public static class EldritchInfluence
         var boss = BossFromOption(run.BossOption);
         if (boss == PrimordialBoss.None) return;
         if (!global::Game.IsBossOptionEligible(run.BossOption, run.Area.Tier, run.Mods.MapRarity)) return;
+        if (MirageAfterMapBoss(player, run)) return;
+        if (!global::Game.IsRecreatedArea(player)) MapBossesDead.AddOrUpdate(run, run);
 
         var ctx = GetOrCreateContext(player, boss, run.Area.Tier);
         ctx.MapBossDead = true;

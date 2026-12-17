@@ -271,6 +271,8 @@ public sealed partial class BetrayalEncounter
         var player = area.Player;
         var layout = player.Layout;
         if (player.Instance is not { } instance || layout.Walkable is null || lives.TryGetValue(instance, out _)) return;
+        // A Mirage copies its map's terrain (the job index too) but not Jun's mission or safehouse.
+        if (IsRecreatedArea(player)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
         if (layout.Id == MastermindArea)
         {
