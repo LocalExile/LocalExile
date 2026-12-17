@@ -265,10 +265,7 @@ public static class DeepwaterChartStats
             for (int i = 0; i < count; i++)
             {
                 var d = drops[i];
-                if (d.Type.Class != "StackableCurrency") continue;
-                if (d.Type.Id == StackedDeckId || d.Type.Id == SulphurItemId
-                    || d.Type.Id.StartsWith(DeepwaterItemPrefix, StringComparison.Ordinal))
-                    continue;
+                if (d.Type.Id == StackedDeckId || !roller.IsBasicCurrency(d.Type)) continue;
                 int total = Math.Max(1, (int)d.Item.StackSize);
                 int first = Math.Min(total, maxStack);
                 drops[i] = new ItemDrops.Drop(ItemCatalog.Create(deckType) with { StackSize = (ushort)first }, deckType);

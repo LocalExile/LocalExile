@@ -1491,6 +1491,15 @@ public sealed class ItemDrops
         return drops;
     }
 
+    /// <summary>Whether this base belongs to the core currency drop tables.</summary>
+    public bool IsBasicCurrency(ItemCatalog.BaseType type)
+    {
+        if (type.Class != "StackableCurrency") return false;
+        var state = CurrentState();
+        return state.DropData.CurrencyWeights.ContainsKey(type.Id) || Currency.Any(entry => entry.Id == type.Id)
+            || state.Pools.GlobalRareDrops.Any(entry => entry.Type.Id == type.Id);
+    }
+
     /// <summary>A weighted currency drop using this instance's resolved, DropDataProvider-backed currency pool
     /// (respecting <c>drop_currency_weights.drop_level</c> and runtime currency overlays).</summary>
     public Drop? CurrencyDrop(int level, Random rng) => CurrencyDrop(level, rng, null);
