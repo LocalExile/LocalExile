@@ -39,6 +39,7 @@ public static partial class Game
             double dps = ColdGroundDps(Get, own.GetValueOrDefault, spell: true, mine: false, trap: true)
                 * Math.Max(0, 1 + Get(Stat.IceSiphonTrapDamagePlusPct) / 100d)
                 * LifetapDamageOverTimeMore(Player, now, own.GetValueOrDefault)
+                * InspirationElementalDamageMore(Player, own.GetValueOrDefault(Stat.ElementalDamagePlusPctFinalPerRighteousCharge))
                 * more;
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, dps, placed.EffectDurationSeconds)).DamagePerSecond;
