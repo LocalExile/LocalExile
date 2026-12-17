@@ -402,6 +402,8 @@ public static class DeepwaterCrafting
         }
 
         var random = AreaRng(player);
+        bool spendsMemoryStrands = catalog.CurrencyAction(currencyType) == CurrencyEffects.UnravelAction
+            || currencyType.Id is CurrencyEffects.ChaosOrb or CurrencyEffects.ExaltedOrb;
         int copyCount = Math.Clamp(row.MaxCopies, 1, 4);
         bool intangTriggered = targetInvItem is { Item.Intangibility: > 0 } && copyCount > 1
             && random.Next(100) < targetInvItem.Item.Intangibility;
@@ -453,8 +455,9 @@ public static class DeepwaterCrafting
                     int add = !preventsIntangibility && row.IntangMax > 0
                         ? random.Next(row.IntangMin, Math.Max(row.IntangMin, row.IntangMax) + 1) : 0;
                     byte intang = preventsIntangibility ? (byte)0 : (byte)Math.Min(100, src.Intangibility + add);
-                    if (rolled.Intangibility != intang || rolled.MemoryStrands != src.MemoryStrands)
-                        rolled = rolled with { Intangibility = intang, MemoryStrands = src.MemoryStrands };
+                    byte strands = spendsMemoryStrands ? rolled.MemoryStrands : src.MemoryStrands;
+                    if (rolled.Intangibility != intang || rolled.MemoryStrands != strands)
+                        rolled = rolled with { Intangibility = intang, MemoryStrands = strands };
                 }
                 copies.Add(rolled);
             }

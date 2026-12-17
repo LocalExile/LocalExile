@@ -305,7 +305,7 @@ public static class CurrencyEffects
     /// <summary>Exalted Orb: a modifiable rare item keeps its affixes and name and gets one more within its rare
     /// limits (three per side, two for jewels). Flasks are magic-only; non-rare items, unknown/unmodifiable bases and
     /// full items are refused before the inventory handler spends an orb.</summary>
-    public static Item? Exalted(Item item, ItemRolls rolls, Random random) => rolls.Exalted(item, random);
+    public static Item? Exalted(Item item, ItemRolls rolls, Random random) => rolls.Exalted(item, random, useMemoryStrands: true);
 
     /// <summary>Regal Orb: a modifiable magic item becomes rare with its affixes kept, one more affix from the rare
     /// pool (at most three of each kind) and a rare name. Flasks are magic-only; anything else, or no affix that
@@ -741,7 +741,8 @@ public static class CurrencyEffects
     public static Item? Alchemy(Item item, ItemRolls rolls, Random random) => rolls.Alchemy(item, random);
 
     // Kept with its earlier signature for compiled mods.
-    public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random, false);
+    public static Item? Chaos(Item item, ItemRolls rolls, Random random) =>
+        rolls.Chaos(item, random, ignoreUnmodifiable: false, useMemoryStrands: true);
 
     /// <summary>Chaos Orb: a modifiable rare item gets all unprotected explicit affixes rerolled (4-6 new ones, new
     /// tiers and values) and a new rare name; implicits stay. Flasks are magic-only; non-rare items, unknown/

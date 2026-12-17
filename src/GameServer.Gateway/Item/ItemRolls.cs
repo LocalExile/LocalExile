@@ -357,11 +357,22 @@ public sealed class ItemRolls
 
     /// <summary>Exalted Orb's validated rare addition: the affixes and name stay and one more weighted affix is
     /// added within the base's rare limits. Flasks and tinctures are magic-only and cannot be rare.</summary>
-    public Item? Exalted(Item item, Random random)
+    public Item? Exalted(Item item, Random random) => Exalted(item, random, useMemoryStrands: false);
+
+    // Observed 3.29 caps by the number of explicit mods before the new one.
+    static readonly int[] ExaltedStrandCaps = [16, 22, 26, 32, 34, 38];
+
+    internal Item? Exalted(Item item, Random random, bool useMemoryStrands)
     {
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type))
             return null;
-        return AddAffix(item, MaxAffixesPerSide(type, item), random);
+        byte strands = useMemoryStrands ? item.MemoryStrands : (byte)0;
+        var added = AddAffixCore(item, MaxAffixesPerSide(type, item), random, respectMetamods: true,
+            requiredTag: null, memoryStrands: strands);
+        if (added is null || strands == 0) return added;
+
+        int count = item.Mods.Count(m => m.Section == ModSection.Explicit);
+        return SpendMemoryStrands(added, ExaltedStrandCaps[Math.Min(count, ExaltedStrandCaps.Length - 1)], random);
     }
 
     /// <summary>Foulborn Exalted Orb (<c>mutated_add_mod_to_rare</c>): augments a rare item with a new random modifier
@@ -379,12 +390,18 @@ public sealed class ItemRolls
     /// <summary>Chaos Orb's validated rare reroll: every unprotected explicit affix is replaced by 4-6 new weighted
     /// ones, a new rare name is drawn, and metamod-protected affixes stay. Flasks and tinctures are magic-only and cannot be
     /// rare.</summary>
-    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable)
+    public Item? Chaos(Item item, Random random, bool ignoreUnmodifiable) =>
+        Chaos(item, random, ignoreUnmodifiable, useMemoryStrands: false);
+
+    internal Item? Chaos(Item item, Random random, bool ignoreUnmodifiable, bool useMemoryStrands)
     {
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) ||
             !(ignoreUnmodifiable ? TryModifiableBase(item, out var type) : TryModifiable(item, out type)) ||
             Pool(type, item).Count == 0) return null;
-        return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
+        byte strands = useMemoryStrands ? item.MemoryStrands : (byte)0;
+        var rolled = RollCore(item, ItemRarity.Rare, random, null, null, null, true, null, null, memoryStrands: strands)!
+            with { Identified = true };
+        return strands == 0 ? rolled : SpendMemoryStrands(rolled, 50, random);
     }
 
     /// <summary>Eldritch Chaos Orb: as <see cref="Chaos(Item, Random)"/>, but only the explicits of one side
@@ -415,6 +432,10 @@ public sealed class ItemRolls
         int exarch = EldritchImplicitOn(item, ExarchImplicit)?.Tier ?? 0, eater = EldritchImplicitOn(item, EaterImplicit)?.Tier ?? 0;
         return exarch == eater ? null : exarch > eater ? Prefix : Suffix;
     }
+
+    // shortcut: the 3.29 sample supports a uniform draw; replace it if the exact distribution is known.
+    static Item SpendMemoryStrands(Item item, int max, Random random) =>
+        item with { MemoryStrands = (byte)Math.Max(0, item.MemoryStrands - random.Next(max + 1)) };
 
     /// <summary>A Tainted Chaos Orb's "removes all of its modifiers": every explicit but the fractured ones leaves a
     /// modifiable rare, which drops to the lowest rarity its fractured mods allow (none normal, at most one prefix and
@@ -1234,11 +1255,11 @@ public sealed class ItemRolls
     /// <summary><see cref="AffixesToAdd(Item, (int Prefix, int Suffix), bool, string?)"/> filtered by
     /// <paramref name="rules"/> (none when null), which may be read from the item before a removal.</summary>
     IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
-        MetacraftRules? rules, string? requiredTag)
+        MetacraftRules? rules, string? requiredTag, byte memoryStrands = 0)
     {
         if (catalog.ByHash(item.TypeHash) is not { } t) return [];
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
+        return [.. MemoryStrandTiers(Pool(t, item), memoryStrands).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && p.Mod.CanGenerateWith(t.Tags, have) &&
             (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
@@ -1270,9 +1291,9 @@ public sealed class ItemRolls
         [.. pool.Select(p => (p.Mod, Math.Max(1, p.Weight * (1 + p.Mod.Level / 20))))];
 
     Item? AddAffixCore(Item item, (int Prefix, int Suffix) max, Random rng, bool respectMetamods, string? requiredTag,
-        bool favorHigherTiers = false, string? spawnTag = null)
+        bool favorHigherTiers = false, string? spawnTag = null, byte memoryStrands = 0)
     {
-        var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
+        var allowed = AffixesToAdd(item, max, respectMetamods ? new MetacraftRules(item, catalog.Mods) : null, requiredTag, memoryStrands);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (t_affixFilter is { } filter) allowed = filter(allowed);
