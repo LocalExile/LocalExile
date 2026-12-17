@@ -81,7 +81,7 @@ public static partial class Game
             },
             Profile = use.Profile with
             {
-                Returns = false, CannotReturn = true, NativeVolley = new() { Nova = true },
+                NativeVolley = new() { Nova = true },
                 EndArea = new("Thunderburst expiry", radius, Multiplier: areaMore),
                 EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Lifetime },
                 Legs = index => new SparkLegs(sequence, index, use.Owner.Id, life,
