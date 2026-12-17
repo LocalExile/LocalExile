@@ -176,6 +176,12 @@ public sealed partial class BetrayalEncounter
                     }
                 }
         }
+        // Save the entire plan, but run only one division and its reinforcements at a time.
+        if (snapshot.Length > 1 && snapshot[0].Run.Plan is { Raid: null, MastermindStage: 0 })
+        {
+            var next = snapshot.FirstOrDefault(l => l.Run.Current != BetrayalRun.Stage.Done) ?? snapshot[^1];
+            return snapshot.Where(l => l.Run.Plan.Job == next.Run.Plan.Job).ToArray();
+        }
         return snapshot;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
@@ -303,13 +309,13 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (!AllowsRandomLeagueEncounters(player)) return;
-        Job? plannedJob = null;
+        Job[] scheduled = [Job.Research, Job.Intervention, rng.Next(2) == 0 ? Job.Transportation : Job.Fortification];
         if (instance.KeptAreaStats is { } stats && stats.TryGetValue(Stat.BetrayalJobIndex, out int mask))
         {
             if (mask == 0) return;
             var jobs = Enum.GetValues<Job>().Where(job => (BetrayalPlan.JobBit(job) & mask) != 0).ToArray();
             if (jobs.Length == 0) return;
-            plannedJob = mask == -1 ? Job.Fortification : jobs[rng.Next(jobs.Length)];
+            scheduled = mask == -1 ? [Job.Fortification] : jobs;
         }
         else if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
@@ -318,50 +324,57 @@ public sealed partial class BetrayalEncounter
         if (BetrayalReceipts.Hosted(player)) return;
         var board = BetrayalBoard.ForField(player, rng);
         if (board.Roster.Count != BetrayalBoard.Slots) return;
-        if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
+        var scheduledLives = new List<Live>();
+        var reserved = new HashSet<int>();
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
         var taken = area.Taken.ToList();
-        var plan = BetrayalPlan.PlaceTerrain(member, layout.Level, Floor);
-        if (plan is null && member.Job is (Job.Fortification or Job.Research))
-        {
-            // Native features can fail placement for some seeds. Still run an encounter the map can host.
-            if (BetrayalPlan.Pick(board, rng) is not { } fallback) return;
-            member = fallback;
-        }
-        for (int tries = 0; tries < 8 && plan is null; tries++)
-        {
-            if (AreaPopulation.EncounterSpot(area, taken, rng)
-                is not { } spot) break;
-            taken.Add(spot);
-            plan = BetrayalPlan.Place(member, spot, Floor, rng, area.Level);
-            if (plan is { Job: Job.Transportation, CartOffset: null } && Route(layout, plan) == null)
-                plan = null;
-        }
-        if (plan is null) return;
+        lives.AddOrUpdate(instance, scheduledLives);
         instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
         instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.PrisonTerms());
-        var run = new BetrayalRun(plan, area.Level);
-        var live = new Live(run);
-        lives.AddOrUpdate(instance, [live]);
-        if (plan.Job == Job.Fortification) await PlaceFort(player, area.Level, raid: false);
-        foreach (var (variety, cell) in plan.Guards)
-            if (Monsters.Find(variety) is { Supported: true } guard)
-                await SpawnMonster(player, guard, area.Level, MonsterRarity.Normal, cell.X, cell.Y, bulk: true);
-        run.Jun = instance.World.TakeObjectId();
-        byte[] jun = BetrayalWire.Create(run.Jun, BetrayalWire.JunType, BetrayalWire.JunBody(plan.Jun, plan.JunRotation, flag: 0));
-        // Asleep, as captured, and unwoken: the spot can be over 171 cells (the wake zone) from the arrival, and
-        // waking it there crashed the client before (review #1379 point 5). The carts are woken at Start, when a
-        // character is within StartDistance; Jun is removed there, so he needs no wake.
-        await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} at ({plan.Jun.X}, {plan.Jun.Y})", wake: false, awaitBirth: false);
-        foreach (var cell in plan.Carts)
+        foreach (var job in scheduled)
         {
-            uint id = instance.World.TakeObjectId();
-            run.Carts.Add(id);
-            byte[] cart = BetrayalWire.Create(id, BetrayalWire.CartType, BetrayalWire.CartBody(cell, BetrayalPlan.CartRotation(plan.Angle)));
-            await SendWorldCreate(player, id, () => cart, $"0x02bb Betrayal cart 0x{id:x}", wake: false, awaitBirth: false);
+            if (BetrayalPlan.Pick(board, rng, job, reserved) is not { } member) continue;
+            var plan = BetrayalPlan.PlaceTerrain(member, layout.Level, Floor);
+            if (plan is null && member.Job is (Job.Fortification or Job.Research))
+            {
+                if (member.Job == Job.Research || scheduled.Contains(Job.Transportation)
+                    || BetrayalPlan.Pick(board, rng, Job.Transportation, reserved) is not { } fallback) continue;
+                member = fallback;
+            }
+            for (int tries = 0; tries < 8 && plan is null; tries++)
+            {
+                if (AreaPopulation.EncounterSpot(area, taken, rng)
+                    is not { } spot) break;
+                taken.Add(spot);
+                plan = BetrayalPlan.Place(member, spot, Floor, rng, area.Level);
+                if (plan is { Job: Job.Transportation, CartOffset: null } && Route(layout, plan) == null)
+                    plan = null;
+            }
+            if (plan is null) continue;
+            reserved.Add(member.Row);
+            var run = new BetrayalRun(plan, area.Level);
+            var live = new Live(run);
+            scheduledLives.Add(live);
+            if (plan.Job == Job.Fortification) await PlaceFort(player, area.Level, raid: false);
+            foreach (var (variety, cell) in plan.Guards)
+                if (Monsters.Find(variety) is { Supported: true } guard)
+                    await SpawnMonster(player, guard, area.Level, MonsterRarity.Normal, cell.X, cell.Y, bulk: true);
+            run.Jun = instance.World.TakeObjectId();
+            byte[] jun = BetrayalWire.Create(run.Jun, BetrayalWire.JunType, BetrayalWire.JunBody(plan.Jun, plan.JunRotation, flag: 0));
+            // Asleep, as captured, and unwoken: the spot can be over 171 cells (the wake zone) from the arrival, and
+            // waking it there crashed the client before (review #1379 point 5). The carts are woken at Start, when a
+            // character is within StartDistance; Jun is removed there, so he needs no wake.
+            await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} at ({plan.Jun.X}, {plan.Jun.Y})", wake: false, awaitBirth: false);
+            foreach (var cell in plan.Carts)
+            {
+                uint id = instance.World.TakeObjectId();
+                run.Carts.Add(id);
+                byte[] cart = BetrayalWire.Create(id, BetrayalWire.CartType, BetrayalWire.CartBody(cell, BetrayalPlan.CartRotation(plan.Angle)));
+                await SendWorldCreate(player, id, () => cart, $"0x02bb Betrayal cart 0x{id:x}", wake: false, awaitBirth: false);
+            }
+            Persist(player, live);
+            Console.WriteLine($"[betrayal] {layout.Id}: {plan.Job} with {member.Id} at ({plan.Spot.X}, {plan.Spot.Y}), level {area.Level}");
         }
-        Persist(player, live);
-        Console.WriteLine($"[betrayal] {layout.Id}: {plan.Job} with {member.Id} at ({plan.Spot.X}, {plan.Spot.Y}), level {area.Level}");
     }
 
     // ---- the players ---------------------------------------------------------------------------------------------
@@ -765,7 +778,8 @@ public sealed partial class BetrayalEncounter
                     if (board.Leaders.GetValueOrDefault(plan.Job) == m.Row) weight *= Math.Max(1, 100L + leaderChance) / 100d;
                     return -Math.Log(1 - rng.NextDouble()) / weight;
                 }
-                var pool = board.Available().Where(m => m.Row != plan.Member.Row && Monsters.Find(m.Variety) is { Supported: true })
+                var assigned = mission.Select(l => l.Run.Plan.Member.Row).ToHashSet();
+                var pool = board.Available().Where(m => !assigned.Contains(m.Row) && Monsters.Find(m.Variety) is { Supported: true })
                     .OrderBy(Weight).Take(rng.Next(1, 3));
                 foreach (var member in pool)
                 {
