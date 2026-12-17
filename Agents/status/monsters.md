@@ -304,7 +304,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Bestowed Knighthood`, `Legendary Arms` + unique-slot nodes).
   Hired companions use independent projectile contacts, timed ground effects and minion offerings.
   Hostile mercenary kits dispatch staged casts, secondary strikes, per-effect projectiles and placed spells.
-  Timed traps, ground contacts and typed aegis pools follow the same kit model.
+  Timed traps, ground effects, armour-based guards and player-to-player chains use the hostile kit model.
   Hired companions resolve equipment triggers, warcries and timed hits in combat (`MercenaryCompanion.cs`).
   Supports roll 3.29 endgame counts from area level 68 with one tier per support by level.
   Guaranteed campaign zones ignore the level gate with no Rucksack; other encounters carry a 2x2 currency/Trarthan
