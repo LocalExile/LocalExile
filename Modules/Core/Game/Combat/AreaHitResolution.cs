@@ -1268,7 +1268,7 @@ public static partial class Game
                             + state.SkillStat(global::Stat.InfernalBlowExplosionAppliesUnchargedDebuffOnHitPctChance), 100, AreaRng(player))))
                     ApplyInfernalBlowContact(player, id, m, overlay.InfernalBlast, immolation: false,
                         splash: true, playerStats, at);
-                if (state.PestilentStrike && !isSplashVictim)
+                if (state.PestilentStrike)
                     MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
                 if (IsFrostBladesOfKatabasis(gem.Effect) && !isSplashVictim)
                     PlaceFrostBladesKatabasisGroundLocked(player, gem.Effect, state.AdmittedGem.Stats, playerStats,
