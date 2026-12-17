@@ -43,6 +43,7 @@ public static class AilmentPanelStats
         internal bool AllDamageWithTriggeredSpell { get; init; }
         internal bool CapturePoisonAgainstVines { get; init; }
         internal bool PoisonTargetConditionsKnown { get; init; }
+        internal bool TriggeredSpell { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
         public int BleedMorePct { get; init; }
@@ -136,6 +137,7 @@ public static class AilmentPanelStats
             return PerMinute(dps);
         }
 
+        if (context.TriggeredSpell) more *= Game.TriggerbotsDamageFactor(get);
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
             foreach (bool critical in new[] { false, true })

@@ -436,7 +436,8 @@ public static partial class Game
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
                     ? MonsterPrideTakenFactorLocked(player, until) : 1,
                 damageBleed: routeBleed,
-                shiftedPhysical: shiftedPhysical, shiftedChaos: shiftedChaos));
+                shiftedPhysical: shiftedPhysical, shiftedChaos: shiftedChaos,
+                poisonSourceFactor: category => Math.Max(0, 1 - RavenousMagnitude(player, category) / 100d)));
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
             !chaosHasUnimmuneTarget, letheFactor, from, chaosShifted ? immunities : null));
@@ -636,8 +637,9 @@ public static partial class Game
                 * (skillPoisonSeconds > 0 ? skillPoisonSeconds / Ailments.PoisonDurationSeconds : 1)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
-                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
-                victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
+                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source, reflected: false,
+                victim: victim, durationFactor: LetheShadeAilmentDuration(Player),
+                sourceCategory: m.Hostile ? m.Variety?.Category : null);
         }
     }
 

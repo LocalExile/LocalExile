@@ -244,13 +244,11 @@ public static partial class Game
                 if (mana == 0 || rune.UpgradeCost <= 0 || rune.Level >= rune.MaxLevel
                     || !rune.Source.Current(Player)) return;
                 uint cost = (uint)rune.UpgradeCost;
-                ulong totalNeeded = (ulong)(rune.MaxLevel - rune.Level) * cost;
-                ulong remaining = totalNeeded > rune.SpentMana ? totalNeeded - rune.SpentMana : 0;
-                uint add = (uint)Math.Min(mana, remaining);
-                if (add == 0) return;
+                uint needed = cost > rune.SpentMana ? cost - rune.SpentMana : 0;
+                uint add = Math.Min(mana, needed);
                 mana -= add;
                 rune.SpentMana += add;
-                while (rune.SpentMana >= cost && rune.Level < rune.MaxLevel)
+                if (rune.SpentMana >= cost)
                 {
                     rune.SpentMana -= cost;
                     rune.Level++;

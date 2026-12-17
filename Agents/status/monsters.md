@@ -222,6 +222,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
+  (headless checks only).
+  Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.

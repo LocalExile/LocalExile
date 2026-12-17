@@ -187,6 +187,8 @@ public static partial class Game
             // All equipped minions lose the percentage stat in GolemModifiers to avoid a second regeneration tick.
             double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
             if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
+            if (RecoveryStat(Stat.Strength) >= 400)
+                perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength);
             perMinute += PerChargeRegenPerMinute(g.Gear);
             regen += perMinute / 6000d;
         }
@@ -560,7 +562,7 @@ public static partial class Game
             _ => a.Effect == 406,
         } : a.Effect switch
     {
-        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 => false,
+        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or BloodDemonCorruptExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 => false,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
         5069 => !g.Definition.Special,
@@ -1111,7 +1113,7 @@ public static partial class Game
         }
         if (SpectreChargeRoar(g, action.Ability.Effect) is { } charge)
         {
-            ReleaseSpectreChargeRoarLocked(player, g.Monster.Walk.Position(now), charge, action.Ability, now);
+            ReleaseSpectreChargeRoarLocked(player, g, g.Monster.Walk.Position(now), charge, action.Ability, now);
             return;
         }
         var a = action.Ability; var at = g.Monster.Walk.Position(now);
@@ -1583,14 +1585,15 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false) =>
-        ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false, double consumedCorruptedBlood = 0) =>
+        ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _,
+            consumedCorruptedBlood: consumedCorruptedBlood);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
         bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
         bool piercedTarget = false, bool committedCast = false, bool fuseBlast = false,
-        DamageType? wildElement = null, bool wildFollowUp = false)
+        DamageType? wildElement = null, bool wildFollowUp = false, double consumedCorruptedBlood = 0)
     {
         blocked = false;
         SupportedGem? releasedByShattering = null;
@@ -1647,8 +1650,9 @@ public static partial class Game
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
-        bool markedByMinion = TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, g.Id, effects.Stats, a.Stats);
-        blocked = !a.Attack.Secondary && !markedByMinion && MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now,
+        bool cannotBlockOrSuppress = a.Attack.CannotBeBlockedDodgedOrSuppressed
+            || TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, g.Id, effects.Stats, a.Stats);
+        blocked = !a.Attack.Secondary && !cannotBlockOrSuppress && MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now,
             supported.Stats, effects.Stats, projectile, g.Id, attackHit ? g.Weapon : null);
         if (effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(g.Monster)) return true;
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a, now);
@@ -1775,6 +1779,8 @@ public static partial class Game
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
+        if (consumedCorruptedBlood > 0)
+            hitPacket = hitPacket.Add(DamageType.Physical, new(consumedCorruptedBlood, consumedCorruptedBlood));
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage, weaponLocal,
             a.Stats, critical, chilled, a.Radius > 0 || profile is { AreaSkill: true }, profile is { ElementalSkill: true });
@@ -1787,7 +1793,7 @@ public static partial class Game
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         var (damage, _, mitigated, takenRules) = ResolveMinionDamage(g, a, profile, supported.Stats, currentPlayer,
-            target, now, rolled, critical, markedByMinion, against, projectileTaken, random);
+            target, now, rolled, critical, cannotBlockOrSuppress, against, projectileTaken, random);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -1949,7 +1955,11 @@ public static partial class Game
             System.Diagnostics.Debug.Assert(row == 2452);
             if (row != 0) AddMinionStatBuff(player, g, GuardianChaoticMight, row, g.Id, GuardianChaoticMight, 4);
         }
-        if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
+        if (g.Definition.Kind == "Spectre" && damage > 0)
+        {
+            SpectreRoleOnHitLocked(player, g, a, id, target, now);
+            SpectreBloodExplosionLocked(player, g, a, id, target, now);
+        }
         SpectreShockExplosionLocked(player, g, a, target, to, now);
         if (!target.Dead)
         {
@@ -2089,7 +2099,7 @@ public static partial class Game
     static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMinionDamage(
         GolemState.Golem g, GolemState.Ability a, MinionHitProfile? profile, IReadOnlyDictionary<uint, int> summon,
         IReadOnlyDictionary<uint, int> currentPlayer, SpawnedMonster target, double now, DamagePacket rolled,
-        bool critical, bool markedByMinion, TargetStateEffects against, int projectileTaken, Random random)
+        bool critical, bool cannotBlockOrSuppress, TargetStateEffects against, int projectileTaken, Random random)
     {
         var effects = g.Monster.Mods.Effects;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
@@ -2124,7 +2134,7 @@ public static partial class Game
         return ResolveMonsterHit(target, rolled, critical, attackHit, now, resistanceMods,
             penetration, invert, random, additionalTakenPct: projectileTaken, additionalElementalTakenPct: witheredElemental,
             spell: a.Attack.Spell, overwhelmPhysicalReduction: overwhelm,
-            cannotSuppress: markedByMinion || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+            cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
                 || GolemStat(a.Stats, Stat.YourSpellsCannotBeSuppressed) != 0);
     }
 

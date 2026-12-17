@@ -36,6 +36,34 @@ public static partial class Game
         }
     }
 
+    // Roll only after the trigger paid its cost. A prevented use still needs a native
+    // correction after the client has processed the instant action.
+    readonly struct TriggeredCooldownUse(Player player, int effect, ushort skill, SingleUseCooldownState state)
+    {
+        public bool Ready => state.Ready;
+        public double RemainingSeconds => state.RemainingSeconds;
+        public int UseVersion => state.UseVersion;
+
+        public void TryUse(double now, SingleUseCooldown plan)
+        {
+            if (!CooldownResetTriggered(player, effect, skill, AreaRng(player)))
+            {
+                state.TryUse(now, plan);
+                return;
+            }
+
+            state.SynchronizeNativeReset(skill, plan.BaseMilliseconds);
+            if (!player.Connection.LockstepClient) return;
+            var owner = player;
+            var session = ProjectilesFor(owner);
+            session.ScheduleContact(ProjectileRuntime.Time(now) + 1, () => session.Active,
+                () => session.Enqueue(() => SendNativeCooldownRefresh(owner)));
+        }
+
+        public void ConfirmNativeUse(int version, ushort skillId, bool synchronizeProgress) =>
+            state.ConfirmNativeUse(version, skillId, synchronizeProgress);
+    }
+
     static void TriggerDoomBlastLocked(Player player, MonsterCurses.EndTrigger blast, (int X, int Y) centre, double now)
     {
         if (!GemSourceLifetimeCurrentLocked(player, blast.Skill, blast.Effect, blast.Source)
@@ -45,7 +73,7 @@ public static partial class Game
         if (!session.Active) return;
 
         int key = CooldownKey(player, blast.Effect, blast.Skill);
-        var state = CooldownStateLocked(player, key, cooldown, now);
+        var state = new TriggeredCooldownUse(player, blast.Effect, blast.Skill, CooldownStateLocked(player, key, cooldown, now));
         if (!state.Ready || !PayMana(player, blast.Skill, out uint mana, out uint life, 100, triggered: true)) return;
         state.TryUse(now, cooldown);
         player.CooldownSources[blast.Effect] = blast.Skill;

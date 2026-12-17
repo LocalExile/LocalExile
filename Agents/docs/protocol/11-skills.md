@@ -1568,7 +1568,11 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   (`0x141bb3e30`: [sequence, +0x11c, +0x458, +0x2d0, owner]) and the return roll's fourth.
   `SpellRepeats` sends the count with the skill and the server repeats its releases (`ScheduleGemProjectile`) and
   area hits (`LaunchProjectile`) a cast time apart, with the use's one cost and critical roll; a new action cancels the
-  rest. The ordinary Ice Nova replay uses the same timing; see “Ice Nova's ring” above.
+  rest. A monster's projectile spells repeat the same way (`BossMoves.ShotRepeats`): one volley a cast, aimed anew each
+  time, and the monster stays in its action until the last one. Its area and contact spells (`BossMoves.AreaRepeats`)
+  land once a cast where the use was aimed, Fire Nova's later casts with `fire_nova_damage_+%_per_repeat_final` × index
+  (ESTIMATED linear); Flameblast's count is its stages. Whether the client re-aims a repeat is not traced.
+  The ordinary Ice Nova replay uses the same timing; see “Ice Nova's ring” above.
   Not modelled: the final-repeat and per-repeat stats (Greater and Awakened Spell Echo), and whether a repeat re-aims
   at a moving target.
   Lockstep holds a repeated use through all casts; ordinary Fireball/Freezing Pulse cancellation uses the first
@@ -3052,7 +3056,8 @@ making the golem controller retire their still-equipped sources.
 
 Golem native skill ids follow the variety's full GrantedEffects order (`0x4000 + index`), including conditional skills.
 Monster spell stat rows are selected by `PlayerLevelReq` at the minion's actor level, not by treating that level as
-`GemLevel`; float interpolation 3 uses the effectiveness constants in `GameConstants`.
+`GemLevel`; float interpolation 3 uses the effectiveness constants in `GameConstants`, and an additional stat with
+interpolation 2 grows evenly with that level from the row's value to the next row's (the last row keeps its value).
 Recovery buffs have extra packet fields: Safeguarding's `rock_golem_alt_buff` (592) needs `u82` and one recovery value;
 Withered (506) needs `u82` and two. Omitting these misaligns the next packet and crashes the native parser.
 Holy Relic regeneration (1181) and Reaper consumption (1870) have `IsRecovery=false`: omit recovery values even
@@ -3092,6 +3097,8 @@ It aims at the nearest enemy within 60 cells, or with none any way (seen on the 
 A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down around that enemy, or on the object.
 An attack thrown as a trap or mine is paced by the throw, not by the weapon's attack time.
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
+A monster's trap goes off at its end only when its skill has `traps_explode_on_timeout` (Rima's Ice Nova and Ice Storm
+traps, Shade of a Shadow's fire, ice and lightning traps, Olmec's caustic bomb); any other one leaves.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
 Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell

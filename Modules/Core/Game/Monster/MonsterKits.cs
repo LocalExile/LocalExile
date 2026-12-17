@@ -77,7 +77,7 @@ public static class MonsterKits
         if (variety.Row == 8552 && effect == 955) return true;
         if (effect == MonsterSkills.BramblebackEnrage) return variety.Row != MonsterSkills.Brambleback;
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
-        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
+        if (Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
@@ -88,6 +88,9 @@ public static class MonsterKits
             return true;
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return true;
         if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
+            return false;
+        // CageSpiderCycloneTriggerSandstorms is the Cyclone itself, not the spell that it triggers.
+        if (MonsterSkills.IsCyclone(effect) && catalog.EffectStats(effect, 1).Any(s => s is (Stat.CycloneHasTriggeredSkill, not 0)))
             return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.
         // Its children leave the kit in BuildTemplate, and only once the parent has built.

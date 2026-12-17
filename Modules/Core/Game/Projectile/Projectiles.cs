@@ -1646,7 +1646,7 @@ public static partial class Game
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
             if (!immune && shot.SomaticApplications is not null)
                 ApplySomaticShell(contact, target, shot, player, targetSurvived: hit.Value.Life > 0);
-            Player.RecentEvents.RecordCriticalOutcome(at, critical);
+            if (ownHit) Player.RecentEvents.RecordCriticalOutcome(at, critical);
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).

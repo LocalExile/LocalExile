@@ -163,6 +163,7 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
         if (duration <= 0) return;
+        duration /= RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
 
         var cooldown = CooldownForSkill(player, skill);
         int cdKey = CooldownKey(player, gem.Effect, gem.Level);

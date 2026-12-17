@@ -86,7 +86,8 @@ public static partial class Game
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault)
+            / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         if (duration > 0)
         {
             ClearPlayerCursesForWardingLocked(player);

@@ -99,8 +99,7 @@ public static partial class Game
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
         double elemental = InspirationElementalDamageFactor(player, skill);
         if (elemental != 1)
-            packet = packet.Select((type, range) => type is DamageType.Fire or DamageType.Cold or DamageType.Lightning
-                ? range.Scale(elemental) : range);
+            packet = packet.ScaleElementalOrigin(elemental);
         return packet;
     }
 

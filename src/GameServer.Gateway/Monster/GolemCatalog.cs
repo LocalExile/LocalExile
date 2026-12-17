@@ -86,7 +86,8 @@ public sealed class GolemCatalog
         (int Level, Dictionary<uint, int> Stats, double Multiplier, int Crit) Compute(SkillCatalog skills, int effect,
             int actorLevel, int set, ClientRow[] candidates)
         {
-            var row = candidates.LastOrDefault(r => r.Int("PlayerLevelReq") <= actorLevel, candidates[0]);
+            int at = Math.Max(0, Array.FindLastIndex(candidates, r => r.Int("PlayerLevelReq") <= actorLevel));
+            var row = candidates[at];
             int level = row.Int("GemLevel");
             var stats = skills.EffectStats(effect, level).ToDictionary(p => p.Item1, p => p.Item2);
             var definition = sets![set];
@@ -98,8 +99,30 @@ public sealed class GolemCatalog
                 if (interpolation[i] == 3)
                     stats[(uint)keys[i] + 1] = ActorScale.Saturate((long)Math.Round(effectiveness * values[i]
                         * (bases[i] == 1 ? 1000.0 / 60 : 1), MidpointRounding.AwayFromZero));
+            if (at + 1 < candidates.Length && Array.IndexOf(interpolation, 2, keys.Length) >= 0)
+                GrowEvenly(stats, row, candidates[at + 1], keys.Length, actorLevel);
             return (level, stats, 1 + row.Real("BaseMultiplier") / 10000,
                 Math.Max(row.Int("SpellCritChance"), row.Int("AttackCritChance")));
+        }
+
+        /// <summary>StatInterpolations 2 (its entries follow those of the FloatStats): the stat grows evenly with the actor's
+        /// level from this row's value to the next row's. Kaom's fire beam totems have two rows, totem level 1 at level 1
+        /// and 83 at level 83.</summary>
+        static void GrowEvenly(Dictionary<uint, int> stats, ClientRow row, ClientRow next, int floats, int actorLevel)
+        {
+            int from = row.Int("PlayerLevelReq"), to = next.Int("PlayerLevelReq");
+            if (actorLevel <= from || to <= from) return;
+            var interpolation = row.Ints("StatInterpolations");
+            int[] keys = row.Ints("AdditionalStats"), values = row.Ints("AdditionalStatsValues"),
+                nextKeys = next.Ints("AdditionalStats"), nextValues = next.Ints("AdditionalStatsValues");
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (interpolation[floats + i] != 2 || Array.IndexOf(nextKeys, keys[i]) is not (>= 0 and var other)) continue;
+                double grown = ((double)nextValues[other] - values[i]) * (actorLevel - from) / (to - from);
+                uint key = (uint)keys[i] + 1;
+                stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key)
+                    + (long)Math.Round(grown, MidpointRounding.AwayFromZero));
+            }
         }
     }
 
