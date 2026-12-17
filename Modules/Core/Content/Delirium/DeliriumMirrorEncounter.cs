@@ -116,6 +116,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Flames { get; set; }
         /// <summary>Whether Crushing Terror is among them.</summary>
         public bool? Terrors { get; set; }
+        /// <summary>Whether Cascading Storm is among them.</summary>
+        public bool? Storms { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }

@@ -459,6 +459,14 @@ of Banishing Flame, so the server gives it the same use and beam; its spot is 5 
 as the clip `groundslam_01`, with the cast speed) and at the clip's contact (1.404 s, 4 cells ahead) a 0x1ce of the first
 goes out, `AfflictionDaemonSlam`: a circle of 20 cells (GeometryAttack 432).
 
+Cascading Storm (Mods row 22728, the light is visual 1313) was in none of the five areas either; the server has it as it has
+Crushing Terror. `AfflictionSkillDaemonLightningBolt` again has the four kinds of skill, its spot 10 to 15 cells from the
+target (GeometryTrigger 151). `AfflictionSkillDaemonMonsterLightningBolt` casts its third skill
+(`EASAfflictionLightningModDemon`, 2500 ms as long as the clip `spellcast_lightning_01`), which turns to the target until
+1.76 s. At the contact (1.964 s, 13.8 cells ahead) the line of its second skill starts there, the way it faces:
+GeometryTrigger 156, 6 strikes of the first skill (`AfflictionLightningStrike`, 11 cells, EffectDrivenSkill 29) in 800
+ms over 60 cells, read as the line of Vengeful Bones: 133 ms and 10 cells apart, each a 0x1ce on its cell.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
