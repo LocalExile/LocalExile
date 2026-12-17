@@ -578,7 +578,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         // The claim, alert cost and ground roll belong to the chest, even if the
         // opening animation loses its sender. Keep successful packet order intact.
         float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Weight, box.Display.Kind, box.Job) : 0;
-        var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
+        var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null,
+            chestType: box.Display.Type);
         await PresentDrops(p, placed, DropDelay(box.Display), async () =>
         {
             try

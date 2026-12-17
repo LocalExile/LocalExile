@@ -32,7 +32,16 @@ static class TempleLoot
         return stats;
     }
 
-    public static IEnumerable<ItemDrops.Drop> Roll(Player player, string type, string kind, int level, (int X, int Y) at)
+    /// <summary>A temple chest's or cursed treasure's drops, after <see cref="GameEvents.ChestDrops"/> (kind "chest", the
+    /// chest's type id) has seen them, as other containers' drops are.</summary>
+    public static List<ItemDrops.Drop> Roll(Player player, string type, string kind, int level, (int X, int Y) at)
+    {
+        var drops = RollItems(player, type, kind, level, at).ToList();
+        GameEvents.RunChestDrops(player, "chest", type, drops);
+        return drops;
+    }
+
+    static IEnumerable<ItemDrops.Drop> RollItems(Player player, string type, string kind, int level, (int X, int Y) at)
     {
         var rng = AreaRng(player);
         var catalog = ItemsFor(player);
