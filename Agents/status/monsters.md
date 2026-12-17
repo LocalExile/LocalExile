@@ -302,7 +302,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   20 levels above their owner.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
-  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
+  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
+  they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
