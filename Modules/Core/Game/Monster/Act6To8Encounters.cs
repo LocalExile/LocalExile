@@ -143,28 +143,13 @@ internal static class Act6To8Driver
 
     static readonly RuleTable<SpawnedMonster, Dictionary<int, ushort>> BoundSkillMaps = new();
 
-    static bool CanActAs(Player player) =>
-        player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.Paused
-        && !player.RageRetired && player.PendingTransfer is null;
-
-    /// <summary>Picks a living, non-closed, non-leaving, non-paused viewer of the area to carry monster actions when the
-    /// area-frame runner cannot act (Dominus's ActionActor pattern), falling back to the caller's runner.</summary>
-    internal static Player ActionActor(Player runner)
-    {
-        if (CanActAs(runner)) return runner;
-        foreach (var p in ActivePlayers(runner))
-            if (CanActAs(p)) return p;
-        return runner;
-    }
-
     /// <summary>Shows the boss health bar for every active player who has not received it yet (including late joiners
     /// and portal re-entry clients).</summary>
     public static async Task EnsureBossBar(Player runner, uint id, SpawnedMonster boss)
     {
         if (boss.Variety is not { BossHealthBar: true }) return;
         if (boss.States?.IndexOf("boss_life_bar") is not >= 0) return;
-        var actor = ActionActor(runner);
-        foreach (var p in ActivePlayers(actor))
+        foreach (var p in ActivePlayers(runner))
         {
             if (MonsterShown(p, id) && !MonsterAsleep(p, id) && BossBars(p).Add(id))
             {
@@ -276,7 +261,7 @@ internal static class Act6To8Driver
                 boss.ClientChase = null;
                 boss.ClientActionWalkStop = null;
             }
-            ushort sequence = actor.Connection.LockstepClient ? boss.NextSequence() : actor.NextActionSequence();
+            ushort sequence = NextMonsterMoveSequence(actor, boss);
             return InstanceProtocol.ActionStarted(id, here.X, here.Y, dest.X, dest.Y, MoveSkillId, sequence,
                 actor.MonsterOrderFlags);
         }, log);
@@ -300,8 +285,7 @@ internal static class Act6To8Driver
         bool sent = await SendMonsterAction(actor, id, boss, gen, () =>
         {
             var here = boss.Walk.Position(AreaTime(actor));
-            bool monsterOrder = useMonsterOrder || actor.Connection.LockstepClient;
-            seq = monsterOrder ? boss.NextSequence() : actor.NextActionSequence();
+            seq = useMonsterOrder ? boss.NextSequence() : NextMonsterMoveSequence(actor, boss);
             ushort flags = actor.MonsterOrderFlags;
             if (attackInPlace) flags |= 0x0001; // Keep the aim, skip the client's melee walk-up.
             return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq, flags,
@@ -321,7 +305,6 @@ internal static class Act6To8Driver
     public static async Task<double> StepChaseOrMelee(Player runner, uint id, SpawnedMonster boss, Player target,
         double now, double nextChaseAt, List<ScheduledHit> hits, double meleeScale = 1.0, int meleeEffect = 406)
     {
-        var actor = ActionActor(runner);
         var pos = boss.Walk.Position(now);
         var aim = target.Walk.Position(now);
         double dist = Distance(pos, aim);
@@ -329,13 +312,13 @@ internal static class Act6To8Driver
         if (dist <= reach + 2)
         {
             double swingSec = Math.Clamp((boss.Variety?.AttackMs ?? 1100) / 1000.0, 0.55, 1.8);
-            if (await CastAction(actor, id, boss, meleeEffect, aim, swingSec, now) is { } gen)
+            if (await CastAction(runner, id, boss, meleeEffect, aim, swingSec, now) is { } gen)
                 hits.Add(new(now + swingSec * 0.5, id, boss, aim, reach + 3, PhysicalAttack(boss, meleeScale, reach + 3), gen));
             return nextChaseAt;
         }
         if (now >= nextChaseAt)
         {
-            await MoveToward(actor, id, boss, aim, now, Math.Max(4, reach - 2));
+            await MoveToward(runner, id, boss, aim, now, Math.Max(4, reach - 2));
             return now + 0.7;
         }
         return nextChaseAt;
@@ -353,15 +336,14 @@ internal static class Act6To8Driver
         var due = hits.Where(hit => hit.At <= now).OrderBy(hit => hit.At).ToArray();
         if (due.Length == 0) return;
         hits.RemoveAll(hit => hit.At <= now);
-        var actor = ActionActor(runner);
-        var players = ActivePlayers(actor).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
         foreach (var h in due)
         {
             if (!Alive(h.Source) || h.Source.WorldHidden) continue;
             if (h.Generation is int gen && (h.Source.ActionGeneration != gen || MonsterActionFactor(h.Source, now) == 0))
                 continue;
             if (!string.IsNullOrEmpty(h.ImpactAo))
-                await SpawnTimedEffect(actor, effects, h.Spot, h.ImpactAo, now + 1.1, scale: h.ImpactScale);
+                await SpawnTimedEffect(ActionActor(runner), effects, h.Spot, h.ImpactAo, now + 1.1, scale: h.ImpactScale);
             foreach (var p in players)
                 await ArenaHazards.Hit(p, h.SourceId, h.Source, h.Attack,
                     at => Distance(at, h.Spot) <= h.Radius,
@@ -381,8 +363,7 @@ internal static class Act6To8Driver
             if (along < 2 || along > length) return false;
             return Math.Abs(-dx * sin + dy * cos) <= halfWidth;
         }
-        var actor = ActionActor(runner);
-        var players = ActivePlayers(actor).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+        var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
         foreach (var p in players)
             await ArenaHazards.Hit(p, sourceId, source, attack, Inside, () => active() && Alive(source));
     }

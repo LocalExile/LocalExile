@@ -2559,7 +2559,7 @@ public static partial class Game
     // The actor installs each order's sequence on its action (0x14219aa10); its hit lookup matches that sequence
     // on the same actor (0x141e977f0). Lockstep Moves and chases share the actor's rising order counter.
     // Called only after admission, in the area's frame, so a refused Move consumes no sequence.
-    static ushort NextMonsterMoveSequence(Player player, SpawnedMonster m) =>
+    internal static ushort NextMonsterMoveSequence(Player player, SpawnedMonster m) =>
         player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence();
 
     // A lockstep client takes a Move order only when its target is 3 or more cells from the walker's cell. The test is
