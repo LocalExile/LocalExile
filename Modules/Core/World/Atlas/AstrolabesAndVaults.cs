@@ -378,6 +378,12 @@ public static class AstrolabesAndVaults
         var regions = LoadShapedRegions(data);
         var region = regions.FirstOrDefault(r => r.RemainingNodeIds.Contains(node.Id));
         if (region is null || !_byMissionRow.TryGetValue(region.MissionTypeRow, out var mission)) return;
+        if (opening.Area.Tier < 16)
+        {
+            request.Opening = null;
+            request.Reason = "An Astrolabe map must be Tier 16 or higher.";
+            return;
+        }
 
         var extra = new Dictionary<uint, int>();
         foreach (var (statKey, val) in mission.Stats)
