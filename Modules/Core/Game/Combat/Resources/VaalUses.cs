@@ -313,8 +313,19 @@ public static partial class Game
         VaalUseReservation paid)
     {
         var previous = Program.ProjectileOutputGuard.Value;
-        bool Current() => VaalAdmissionCurrent(player, paid) && PlayerActionCurrent(player, paid.Action)
-            && (previous?.Invoke() ?? true);
+        // A use paid in Rage reads the equipment again, and that read asks CurrentGameWork: it must not meet this guard,
+        // or the two call each other without end.
+        bool Current()
+        {
+            var held = Program.ProjectileOutputGuard.Value;
+            Program.ProjectileOutputGuard.Value = previous;
+            try
+            {
+                return VaalAdmissionCurrent(player, paid) && PlayerActionCurrent(player, paid.Action)
+                    && (previous?.Invoke() ?? true);
+            }
+            finally { Program.ProjectileOutputGuard.Value = held; }
+        }
         Program.ProjectileOutputGuard.Value = Current;
         try
         {
