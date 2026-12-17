@@ -713,6 +713,9 @@ public static partial class Game
         if (actorSource && !reflectedPhysical)
         {
             ApplyMercenaryStrikeContact(player, attacker, source, attack, g.Id, m.Walk.Position(now), now, sequence);
+            if (attack.Effect == MercenaryAbsolutionEffect)
+                MarkMercenaryAbsolutionVictim(player, attacker, source, g, now);
+        }
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
                 - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0)
@@ -1358,6 +1361,7 @@ public static partial class Game
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
+        ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         SyncGuardianTyrantResistance(player, g, 0, now);

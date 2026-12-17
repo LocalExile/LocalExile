@@ -4757,6 +4757,11 @@ public static partial class Game
         if (falling is not null)
             skills = BossKits.SkillsOf(player, variety, m.Level, [new MonsterKitSkill(FallingMercenaryZombieImpact, falling, 0)]);
         var modifiers = EssenceSummonModifiers(variety);
+        if (summon.DamageMorePct != 0)
+        {
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.ActiveSkillMinionDamagePlusPctFinal, summon.DamageMorePct) };
+        }
         if (summon.ActorScalePct != 0)
         {
             modifiers ??= MonsterModSet.None;
