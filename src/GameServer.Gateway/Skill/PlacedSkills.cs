@@ -46,6 +46,7 @@ public sealed class PlacedSkills
         public int Sequence;
         public double LandAt;
         public double TrapProtectedUntil { get; init; }
+        public double PlacedAt { get; init; }
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
         public double TriggerRadius = 10;

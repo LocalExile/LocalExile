@@ -4833,6 +4833,8 @@ public static partial class Game
                         outcome = CommitMonsterHitLocked(player, id, monster, playerHit, now, here, origin, checkRange: false, sequence: sequence);
                     }
                 }
+                if (monster.Hostile && !InGracePeriod(player))
+                    HostileAreaHitsMinesLocked(player, now, mine => Contact(mine.At, out var hit) ? hit.Damage : null);
                 reached = front;
                 return outcome?.HitPacket;
             });
@@ -5583,6 +5585,9 @@ public static partial class Game
             outcome = CommitMonsterHitLocked(player, id, m, HitAt(here, player.Id), now, here,
                 reaveFrom ?? ((int)Math.Round(centre.X), (int)Math.Round(centre.Y)), checkRange: false, sequence: sequence);
         RegisterHit(player.Id, here, outcome is { Blocked: false });
+        if (m.Hostile)
+            HostileAreaHitsMinesLocked(player, now, mine => (reave is { } arc ? arc.Covers(mine.At, 0) : Inside(mine.At, Closest(mine.At)))
+                && TryContact(mine.Id) ? HitAt(mine.At, mine.Id, minion: true).Damage : null);
         bool hit = allyHit || outcome is { Blocked: false };
         if (reaveCap > 0 && hit) GainMonsterReaveStage(m, now, reaveStages, reaveCap);
         if (hit || totemHit) a.AreaHitConfirmed?.Invoke();

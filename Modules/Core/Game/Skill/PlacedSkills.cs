@@ -856,7 +856,7 @@ public static partial class Game
                         {
                         TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
                             : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
-                            LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
+                            LandAt = land, PlacedAt = now, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                             Source = admission.Source,
                             VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
@@ -909,7 +909,7 @@ public static partial class Game
                 });
             void PublishRoster(WorldRecordBuilder bytes)
             {
-                PlacedResourcesLocked(player, bytes);
+                PlacedResourcesLocked(player);
                 bool detonation = CanDetonateMines(player);
                 var added = new List<MinionOwnershipChange>(born.Count);
                 foreach (var birth in born)
@@ -946,11 +946,19 @@ public static partial class Game
         }
     }
 
-    internal static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
+    static bool RemovePlacedStateLocked(Player player, PlacedSkills.Placed placed)
     {
-        if (!player.Placed.All.Remove(placed.Id)) return;
+        if (!player.Placed.All.Remove(placed.Id)) return false;
         RemoveEnemyMineAura(player.Area, placed.Id);
         player.Area.Buffs.Clear(placed.Id, TrarthanRuin, placed.Id);
+        player.Placed.Dirty = true;
+        player.Minions.StatRevision++;
+        return true;
+    }
+
+    internal static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
+    {
+        if (!RemovePlacedStateLocked(player, placed)) return;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
             bytes.Remove(placed.Id);
         bool detonation = CanDetonateMines(player);
@@ -959,6 +967,29 @@ public static partial class Game
         RecordDetonationPublished(player, detonation);
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
+    }
+
+    static void HostileAreaHitsMinesLocked(Player player, double now, Func<PlacedSkills.Placed, DamagePacket?> damageAt)
+    {
+        if (player.Placed.All.Count == 0 || CharacterPlayerStats(player).GetValueOrDefault(Stat.MinesInvulnerable) != 0)
+            return;
+        List<MinionOwnershipChange>? removed = null;
+        foreach (var mine in player.Placed.All.Values.Where(p => p.Mine && p.Landed && p.Armed <= now
+            && now >= p.PlacedAt + 2 && now < p.Until).ToArray())
+        {
+            if (damageAt(mine) is not { } damage || damage.RollTotal(AreaRng(player)) < 1
+                || !RemovePlacedStateLocked(player, mine)) continue;
+            if (!player.Placed.Grounds.Any(g => g.Object == mine.Id))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(mine.Id), "mine destroyed by hostile area hit",
+                    WorldId: mine.Id, RemovesObject: true));
+            (removed ??= []).Add(new(mine.Id, 0, PlacedMinionType(true)));
+        }
+        if (removed is null) return;
+        bool detonation = CanDetonateMines(player);
+        player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removed, detonation),
+            "destroyed mines removed from roster", WorldId: player.Id));
+        RecordDetonationPublished(player, detonation);
+        PlacedResourcesLocked(player);
     }
 
     // A trap or mine that has gone off stays for its activation to play, then is removed (0.6 s, a local value):
@@ -1396,7 +1427,7 @@ public static partial class Game
             {
                         TrapProtectedUntil = Get(Stat.TrapsInvulnerable) != 0 ? double.PositiveInfinity
                             : now + Math.Max(2000, Get(Stat.TrapsInvulnerableForDurationMs)) / 1000d,
-                LandAt = land, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
+                LandAt = land, PlacedAt = now, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
                 Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
                 VaalPreventionSeconds = mine.VaalPreventionSeconds, VaalTemptationPerMinute = mine.VaalTemptationPerMinute,
                 VaalDamageMore = mine.VaalDamageMore,
@@ -2808,7 +2839,7 @@ public static partial class Game
                     bytes.Remove(leaving.Object);
                     player.Placed.Leaving.Remove(leaving);
                 }
-                if (player.Placed.Dirty) PlacedResourcesLocked(player, bytes);
+                if (player.Placed.Dirty) PlacedResourcesLocked(player);
                 bool detonation = CanDetonateMines(player);
                 if (detonation != player.Placed.DetonationPublished)
                 {
