@@ -1314,6 +1314,15 @@ public static class BossKits
             return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
+        if (effect == Game.MercenaryImmolationEffect)
+            return attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+                AreaRadius = 0,
+                Projectile = null,
+                Ranged = false,
+            };
         if (effect == Game.MercenaryFlameWallEffect)
             return attack with { Ranged = true, Projectile = null, Damage = DamagePacket.Empty,
                 AreaRadius = Game.FlameWallHalfWidth };

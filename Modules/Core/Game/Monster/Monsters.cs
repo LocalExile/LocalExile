@@ -5567,6 +5567,7 @@ public static partial class Game
         {
             m.HitPlayerAt = now;
             MonsterAttackHits.GetOrCreateValue(m)[player] = now;
+            if (!baseHit.IsZero) ApplyMercenaryStrikeContact(player, id, m, a, player.Id, here, now, sequence);
         }
         if (StatOf(Stat.BaseElementalDamageHeals) != 0)
         {
