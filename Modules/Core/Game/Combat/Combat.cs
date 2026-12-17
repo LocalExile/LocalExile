@@ -4027,7 +4027,7 @@ public static partial class Game
     // as part of the channel); the walk gets its usual speed back.
     public static void ChannelReleased(Player player, double at) => EndChannel(player, at);
 
-    static (int X, int Y)? EndChannel(Player player, double at)
+    internal static (int X, int Y)? EndChannel(Player player, double at)
     {
         var session = player.ProjectileRuntime as ProjectileSession;
         var lycia = session?.LyciaChannel;

@@ -144,8 +144,9 @@ internal sealed class RalakeshEncounter : IEncounter
         readonly HashSet<uint> adds = [];
 
         uint bossId;
-        bool initialized, transforming, blessed, cleaned, stopped;
+        bool initialized, transforming, blessed, cleaned, stopped, bossSeen;
         double transformEndsAt, immortalEndsAt, nextChaseAt, nextPrimaryAt, nextSecondaryAt, nextMobilityAt, nextAddAt;
+        double beastsWaitEndsAt;
 
         public Fight(RalakeshEncounter encounter, Player owner)
         {
@@ -197,7 +198,11 @@ internal sealed class RalakeshEncounter : IEncounter
                 }
             }
             if (boss is null)
+            {
+                if (bossSeen && !cleaned) await Cleanup(runner, null);
                 return;
+            }
+            bossSeen = true;
 
             if (!Alive(boss))
             {
@@ -216,13 +221,76 @@ internal sealed class RalakeshEncounter : IEncounter
             // Restored fights can already be underway, including saves from before the opening wave.
             if (!initialized && avatar == Greust && boss.Life == boss.MaxLife
                 && boss.LifePhases!.Completed == 0 && !IsStarted(runner.Instance, PhaseKey)
-                && await WaitingForBeasts(runner, boss, pos, target is not null))
+                && await WaitingForBeasts(runner, boss, pos, target is not null, now))
                 return;
-            if (target is null)
+
+            if (avatar != Greust)
             {
-                encounter.ResetExposures();
-                return;
+                if (!initialized)
+                {
+                    initialized = true;
+                    boss.Aggro = true;
+                    MarkStarted(runner.Instance, PhaseKey);
+                    await BindEffects(runner, bossId, boss, AvatarEffects(avatar));
+                    await EnsureBossBar(runner, bossId, boss);
+                    if (boss.LifePhases!.Completed > 0)
+                        ApplyBlessingEmpower(runner, boss);
+                    nextPrimaryAt = now + 3.5;
+                    nextSecondaryAt = now + 6.5;
+                    nextMobilityAt = now + 5.0;
+                    nextAddAt = now + 10.0;
+                    Console.WriteLine($"[gateway] Ralakesh controller active for {boss.Variety.Name} (0x{bossId:x}, blessed={blessed})");
+                }
+                else
+                {
+                    await EnsureBossBar(runner, bossId, boss);
+                }
+
+                await StepDesecrateGround(runner, boss, now);
+
+                // End Oak's brief Immortal Call invulnerability
+                if (immortalEndsAt > 0 && now >= immortalEndsAt)
+                {
+                    immortalEndsAt = 0;
+                    if (!transforming)
+                        SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+                }
+
+                // Finish 50% RalakeshBlessing[8450] transformation even if the target left range.
+                if (transforming)
+                {
+                    if (now < transformEndsAt) return;
+                    transforming = false;
+                    SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+                    ApplyBlessingEmpower(runner, boss);
+                    uint healTo = (uint)Math.Min((ulong)boss.MaxLife, (ulong)boss.Life + (ulong)Math.Max(1, boss.MaxLife / 4));
+                    await HealBoss(runner, bossId, boss, healTo, "[Ralakesh] Blessing heal");
+                    await SpawnPossessionWave(runner, boss, avatar, pos);
+                    MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
+                    boss.LifePhases!.Finish();
+                    nextPrimaryAt = now + 1.5;
+                    nextSecondaryAt = now + 3.5;
+                    Console.WriteLine($"[gateway] Ralakesh: {boss.Variety.Name} possessed — empowered Blessing skills active");
+                    return;
+                }
+
+                // Trigger 50% HP RalakeshBlessing[8450]
+                var phases = boss.LifePhases!;
+                if (!blessed && !phases.Active && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
+                {
+                    transforming = true;
+                    transformEndsAt = now + 2.0;
+                    SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+                    await CastAction(runner, bossId, boss, 8450, pos, 2.0, now, "[Ralakesh] Blessing possession");
+                    await SpawnTimedEffect(runner, effects, pos, BuffActivateArt, now + 2.4, scale: 1.35f);
+                    return;
+                }
+
+                if (immortalEndsAt == 0 && boss.Effects[Stat.BaseCannotBeDamaged] != 0)
+                    SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             }
+
+            if (target is null) return;
 
             if (!initialized)
             {
@@ -231,8 +299,6 @@ internal sealed class RalakeshEncounter : IEncounter
                 MarkStarted(runner.Instance, PhaseKey);
                 await BindEffects(runner, bossId, boss, AvatarEffects(avatar));
                 await EnsureBossBar(runner, bossId, boss);
-                if (avatar != Greust && boss.LifePhases!.Completed > 0)
-                    ApplyBlessingEmpower(runner, boss);
                 nextPrimaryAt = now + 3.5;
                 nextSecondaryAt = now + 6.5;
                 nextMobilityAt = now + 5.0;
@@ -241,58 +307,15 @@ internal sealed class RalakeshEncounter : IEncounter
             }
             else
             {
-                boss.Target = target;
-                await EnsureBossBar(runner, bossId, boss);
+                if (avatar == Greust) await EnsureBossBar(runner, bossId, boss);
             }
+            boss.Target = target;
 
             if (avatar == Greust)
             {
                 if (CanAct(boss, now)) await StepGreust(runner, boss, target, now);
                 return;
             }
-
-            await StepDesecrateGround(runner, boss, now);
-
-            // End Oak's brief Immortal Call invulnerability
-            if (immortalEndsAt > 0 && now >= immortalEndsAt)
-            {
-                immortalEndsAt = 0;
-                if (!transforming)
-                    SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-            }
-
-            // Finish 50% RalakeshBlessing[8450] transformation
-            if (transforming)
-            {
-                if (now < transformEndsAt) return;
-                transforming = false;
-                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-                ApplyBlessingEmpower(runner, boss);
-                uint healTo = (uint)Math.Min((ulong)boss.MaxLife, (ulong)boss.Life + (ulong)Math.Max(1, boss.MaxLife / 4));
-                await HealBoss(runner, bossId, boss, healTo, "[Ralakesh] Blessing heal");
-                await SpawnPossessionWave(runner, boss, avatar, pos);
-                MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
-                boss.LifePhases!.Finish();
-                nextPrimaryAt = now + 1.5;
-                nextSecondaryAt = now + 3.5;
-                Console.WriteLine($"[gateway] Ralakesh: {boss.Variety.Name} possessed — empowered Blessing skills active");
-                return;
-            }
-
-            // Trigger 50% HP RalakeshBlessing[8450]
-            var phases = boss.LifePhases!;
-            if (!blessed && !phases.Active && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                transforming = true;
-                transformEndsAt = now + 2.0;
-                SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
-                await CastAction(runner, bossId, boss, 8450, pos, 2.0, now, "[Ralakesh] Blessing possession");
-                await SpawnTimedEffect(runner, effects, pos, BuffActivateArt, now + 2.4, scale: 1.35f);
-                return;
-            }
-
-            if (immortalEndsAt == 0 && boss.Effects[Stat.BaseCannotBeDamaged] != 0)
-                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
 
             if (!CanAct(boss, now)) return;
 
@@ -313,7 +336,7 @@ internal sealed class RalakeshEncounter : IEncounter
             }
         }
 
-        async Task<bool> WaitingForBeasts(Player runner, SpawnedMonster boss, (int X, int Y) pos, bool awake)
+        async Task<bool> WaitingForBeasts(Player runner, SpawnedMonster boss, (int X, int Y) pos, bool awake, double now)
         {
             if (!boss.EntranceGrace)
             {
@@ -340,6 +363,7 @@ internal sealed class RalakeshEncounter : IEncounter
                     if (beastIds[i] == 0)
                         Console.WriteLine($"[gateway] Greust could not spawn {Beasts[i]}, skipping missing beast");
                 }
+                if (beastsWaitEndsAt == 0) beastsWaitEndsAt = now + 45.0;
             }
 
             bool living = false;
@@ -354,8 +378,25 @@ internal sealed class RalakeshEncounter : IEncounter
                     beastIds[i] = 0;
                 }
             }
+            if (living && beastsWaitEndsAt > 0 && now >= beastsWaitEndsAt)
+            {
+                // Watchdog for unreachable/stuck beasts: never hold Greust invulnerable forever.
+                List<uint> leftover = [];
+                for (int i = 0; i < beastIds.Length; i++)
+                {
+                    if (beastIds[i] == 0) continue;
+                    if (area.Monsters.TryGetValue(beastIds[i], out var beast) && Alive(beast)) leftover.Add(beastIds[i]);
+                    MarkPhaseCompleted(runner.Instance, BeastPhaseKey, i);
+                    beastIds[i] = 0;
+                }
+                if (leftover.Count > 0) await RetireMonsters(runner, leftover);
+                living = false;
+                beastsWaitEndsAt = 0;
+                Console.WriteLine("[gateway] Greust beast wait timed out; retiring remaining beasts and starting combat");
+            }
             if (living || !awake) return true;
 
+            beastsWaitEndsAt = 0;
             boss.EntranceGrace = false;
             SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             return false;
@@ -437,17 +478,17 @@ internal sealed class RalakeshEncounter : IEncounter
             }
         }
 
-        async Task ThrowSpears(Player runner, SpawnedMonster boss, Player target, (int X, int Y) aim, double now, bool barrage)
+        async Task<bool> ThrowSpears(Player runner, SpawnedMonster boss, Player target, (int X, int Y) aim, double now, bool barrage)
         {
             int effect = barrage ? BossMoves.GreustSpearBarrageEffect : SpearThrow;
             var attack = boss.Kit.FirstOrDefault(skill => skill.Effect == effect)?.Attack;
-            if (attack?.Projectile is not { } spear) return;
+            if (attack?.Projectile is not { } spear) return false;
             var catalog = Game.SkillsFor(runner);
             double seconds = barrage ? catalog.CastTimeMs(effect) / 1000d : attack.Seconds;
             ushort sequence = 0;
             if (await CastAction(runner, bossId, boss, effect, aim, seconds + runner.LockstepActionTail, now,
                 barrage ? "[Greust] Spear Barrage" : "[Greust] Spear Throw", useMonsterOrder: true,
-                attackInPlace: true, onStarted: seq => sequence = seq) is not { } action) return;
+                attackInPlace: true, onStarted: seq => sequence = seq) is not { } action) return false;
 
             // The generic kit resolves Melee for both skills. Greust uses Throw and CastFast instead.
             if (barrage)
@@ -463,6 +504,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 attack = attack with { Release = new(clip?.Animation ?? "attack_projectile_01", contact, null, false) };
                 Game.ReleaseSharedVolley(target, bossId, boss, attack, spear, action, aim, sequence, now + seconds * contact);
             }
+            return true;
         }
 
         async Task StepGreust(Player runner, SpawnedMonster boss, Player target, double now)
@@ -474,26 +516,27 @@ internal sealed class RalakeshEncounter : IEncounter
             if (dist <= 65 && now >= nextBlessingAt && (ulong)boss.Life * 4 < (ulong)boss.MaxLife * 3)
             {
                 double cast = catalog.CastTimeMs(Blessing) / 1000d;
-                blessingAction = await CastAction(runner, bossId, boss, Blessing, pos, cast + runner.LockstepActionTail,
-                    now, "[Greust] Blessing", useMonsterOrder: true);
-                // power_up_01 contacts at 1699 ms in the 2466 ms clip.
-                blessingContact = now + cast * 1699 / 2466;
                 nextBlessingAt = now + catalog.CooldownMs(Blessing, catalog.MaxLevelAt(Blessing, boss.Level)) / 1000d;
-                return;
+                if (await CastAction(runner, bossId, boss, Blessing, pos, cast + runner.LockstepActionTail,
+                    now, "[Greust] Blessing", useMonsterOrder: true) is { } action)
+                {
+                    blessingAction = action;
+                    // power_up_01 contacts at 1699 ms in the 2466 ms clip.
+                    blessingContact = now + cast * 1699 / 2466;
+                    return;
+                }
             }
             const int barrage = BossMoves.GreustSpearBarrageEffect;
             if (blessingEnds > now && dist <= 65 && now >= nextBarrageAt
                 && now + catalog.CastTimeMs(barrage) / 1000d <= blessingEnds)
             {
                 nextBarrageAt = now + catalog.CooldownMs(barrage, catalog.MaxLevelAt(barrage, boss.Level)) / 1000d;
-                await ThrowSpears(runner, boss, target, aim, now, barrage: true);
-                return;
+                if (await ThrowSpears(runner, boss, target, aim, now, barrage: true)) return;
             }
             if (now >= nextPrimaryAt && dist <= 65 && blessingEnds == 0)
             {
                 nextPrimaryAt = now + 6.5;
-                await ThrowSpears(runner, boss, target, aim, now, barrage: false);
-                return;
+                if (await ThrowSpears(runner, boss, target, aim, now, barrage: false)) return;
             }
 
             // GreustCharge[4364]
@@ -587,9 +630,11 @@ internal sealed class RalakeshEncounter : IEncounter
             {
                 nextPrimaryAt = now + (blessed ? 4.8 : 6.5);
                 int eff = blessed ? 8755 : 8754;
-                if (await CastAction(runner, bossId, boss, eff, aim, 1.2, now, "[Alira] Volatile Dead") is { } gen)
+                int orbs = blessed ? 4 : 2;
+                // Cover the latest orb (1.65s blessed / 1.25s normal) so the next action cannot drop it.
+                double castSeconds = 1.05 + (orbs - 1) * 0.2 + 0.05;
+                if (await CastAction(runner, bossId, boss, eff, aim, castSeconds, now, "[Alira] Volatile Dead") is { } gen)
                 {
-                    int orbs = blessed ? 4 : 2;
                     var rng = Rng;
                     var atk = ElementalSpellAttack(boss, DamageType.Fire, blessed ? 1.15 : 0.95, 10.5);
                     for (int i = 0; i < orbs; i++)
@@ -696,13 +741,17 @@ internal sealed class RalakeshEncounter : IEncounter
                     () => !stopped && Alive(boss));
             }
         }
-        async Task Cleanup(Player runner, SpawnedMonster boss)
+        async Task Cleanup(Player runner, SpawnedMonster? boss)
         {
             cleaned = true;
-            if (boss.Variety?.Id == Greust) boss.EntranceGrace = false;
-            SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-            boss.RemoveTemporaryStats(BlessingStatsKey);
-            boss.RebuildStats();
+            if (boss is null && bossId != 0) area.Monsters.TryGetValue(bossId, out boss);
+            if (boss is not null)
+            {
+                if (boss.Variety?.Id == Greust) boss.EntranceGrace = false;
+                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+                boss.RemoveTemporaryStats(BlessingStatsKey);
+                boss.RebuildStats();
+            }
             runner.Area.Buffs.Clear(bossId, RalakeshBuffRow, bossId);
             greustCharge = null;
             hits.Clear();

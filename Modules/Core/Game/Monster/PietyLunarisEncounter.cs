@@ -159,11 +159,10 @@ public static class PietyLunarisEncounter
             }
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
-            if (target is null) return;
-
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (!initialized)
             {
+                if (target is null) return;
                 initialized = true;
                 nextTransformAt = now + 10;
                 InitPortalSlots(runner, pos);
@@ -182,6 +181,7 @@ public static class PietyLunarisEncounter
 
             if (form == Form.Normal)
             {
+                if (target is null) return;
                 await EnsurePortalsSpawned(runner, boss, now, initial: false);
                 if (now >= nextTransformAt)
                 {
@@ -205,6 +205,8 @@ public static class PietyLunarisEncounter
                 return;
             }
 
+            if (target is null) return;
+
             if (now >= nextFormActionAt)
             {
                 if (form == Form.Fire)
@@ -217,6 +219,7 @@ public static class PietyLunarisEncounter
                 else
                 {
                     nextFormActionAt = now + 2.6;
+                    if (target is null) return;
                     var aim = target.Walk.Position(now);
                     var atk = ElementalSpellAttack(boss, DamageType.Cold, 1.10, radius: 12);
                     foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
