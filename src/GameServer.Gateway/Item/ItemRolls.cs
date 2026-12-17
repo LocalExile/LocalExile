@@ -198,6 +198,42 @@ public sealed class ItemRolls
         return PoolWithTags(t, itemLevel, item.Influences, extra);
     }
 
+    internal Item? Unravel(Item item, Random random)
+    {
+        if (item is not { Rarity: ItemRarity.Rare, Identified: true, MemoryStrands: > 0 }
+            || !TryModifiable(item, out var type)) return null;
+
+        var pool = Pool(type, item);
+        var fractured = item.FracturedIndexes();
+        ItemMod[]? changed = null;
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var affix = item.Mods[i];
+            if (affix.Section != ModSection.Explicit || fractured.Contains(i)) continue;
+            var (current, _) = pool.FirstOrDefault(p => p.Mod.Hash == affix.Hash);
+            if (current is null) continue;
+
+            var side = pool.Where(p => p.Mod.GenerationType == current.GenerationType);
+            var better = side.Where(p => p.Mod.Level > current.Level
+                    && p.Mod.Families.Intersect(current.Families).Any()
+                    && p.Mod.Stats.Select(s => s.Id).SequenceEqual(current.Stats.Select(s => s.Id)))
+                .OrderByDescending(p => p.Mod.Level).ToArray();
+            if (better.Length == 0) continue;
+
+            // shortcut: use the observed 3.29 upgrade weights until the official roll is available.
+            long chanceNumerator = item.MemoryStrands * better.Sum(p => (long)p.Weight);
+            if (random.NextInt64(2 * side.Sum(p => (long)p.Weight)) >= chanceNumerator) continue;
+
+            int cumulativeWeight = 0;
+            var destinations = new List<(ModCatalog.Mod, int)>(better.Length);
+            foreach (var (mod, weight) in better)
+                destinations.Add((mod, cumulativeWeight += weight));
+            changed ??= item.Mods.ToArray();
+            changed[i] = Pick(destinations, random).Roll(ModSection.Explicit, random);
+        }
+        return item with { MemoryStrands = 0, Mods = changed ?? item.Mods };
+    }
+
     /// <summary>A base's spawn tags with those its influences open.</summary>
     public IReadOnlySet<string> TagsWith(ItemCatalog.BaseType t, ItemInfluence influences)
     {
