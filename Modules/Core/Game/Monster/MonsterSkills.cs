@@ -1087,7 +1087,14 @@ public static partial class MonsterSkills
                     await SyntheteMark.Start(player, id, m, action, use);
                 break;
             case MonsterSkillShape.Curse:
-                await Curse(player, id, use);
+                if (a.Effect == MercenaryEnfeebleEffect)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryEnfeebleAuraLocked(player, m);
+                        return null;
+                    }, null);
+                else
+                    await Curse(player, id, use);
                 break;
             case MonsterSkillShape.TargetDebuff:
                 double contactAt = AreaTime(player);
