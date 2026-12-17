@@ -82,6 +82,24 @@ public static partial class Game
         MonsterCharges.TryGetValue(m, out var s)
             ? (s.Endurance, s.Frenzy, s.Power) : (0, 0, 0);
 
+    static bool SpendMonsterChargeLocked(GameArea area, uint id, SpawnedMonster monster, ChargeType type, double now)
+    {
+        if (!MonsterCharges.TryGetValue(monster, out var state)) return false;
+        switch (type)
+        {
+            case ChargeType.Endurance when state.Endurance > 0 && now < state.EnduranceUntil:
+                state.Endurance--;
+                break;
+            case ChargeType.Power when state.Power > 0 && now < state.PowerUntil:
+                state.Power--;
+                break;
+            default:
+                return false;
+        }
+        SyncMonsterChargeStatsLocked(area, id, monster, state, now);
+        return true;
+    }
+
     static int MonsterChargeMaximum(SpawnedMonster monster, ChargeType type) =>
         MonsterChargeLimit(monster.Effects.Stats, type);
 

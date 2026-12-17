@@ -1370,6 +1370,19 @@ public static class BossKits
         if (effect == MercenaryScorchingRayTotemEffect && body)
             return attack with { Summon = null, Projectile = null, Damage = DamagePacket.Empty, Ranged = true,
                 StationaryAttack = true };
+        if (effect == MercenaryTectonicSlam)
+            return attack with
+            {
+                AreaRadius = SkillArea.BaseRadius("TectonicSlam", Get),
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
+            };
+        if (effect == MercenaryHolyStrike)
+            return attack with
+            {
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
         if (effect == MercenaryHolyHammers)
             return attack with
             {

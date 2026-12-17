@@ -3905,6 +3905,11 @@ public static partial class Game
                 if (!ContinueMonsterAction(ref player, next)) return false;
             }
             else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
+        if (a.Effect == MercenaryTectonicSlam)
+        {
+            await ReleaseMercenaryTectonicSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+            return false;
+        }
         if (a.Effect == MercenaryHolyHammers)
         {
             await ReleaseMercenaryHolyHammers(player, id, m, a, action, seq, beamOrigin, beamAim);
