@@ -265,8 +265,6 @@ public static partial class Game
             Taunted = m.TauntedUntil > now,
         };
         RaiseCombatEvent(player, kill);
-        // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
-        if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SpiritChargeOnKill(player, AreaTime(player));
         SelfBuffsOnKill(player);
         var stats = PlayerStatValues(player);

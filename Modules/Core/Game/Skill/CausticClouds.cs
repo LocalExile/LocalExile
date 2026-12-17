@@ -163,6 +163,8 @@ public static partial class Game
             public SiphoningLinks? Siphoning { get; init; }
             public bool Proxy { get; init; }
             public TotemState.Totem? Totem { get; init; }
+            public int ColdSnapKillChance { get; init; }
+            public ColdGroundKind ColdKind { get; init; }
             public bool Registered;
             public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
 
@@ -433,6 +435,8 @@ public static partial class Game
                 Siphoning = siphoning,
                 Proxy = proxy,
                 Totem = totem,
+                ColdSnapKillChance = coldSnapKillChance,
+                ColdKind = coldKind,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;

@@ -43,6 +43,8 @@ public static partial class Game
     {
         var instance = host.Instance;
         if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
+        using (ProjectileMutation(host, advance: false))
+            ProjectileSession.ColdSnapFrenzyOnGroundDeath(host.Area, at, now);
         if (host.Summons.Fighters.Count != 0)
             using (ProjectileMutation(host, advance: false))
                 foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))
