@@ -500,6 +500,10 @@ public static partial class Game
     }
 
     static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedSkills.DamageSnapshot> RecentMineAreaProfiles = new();
+    sealed record PlacedHitInputs(SupportedHitInputs Inputs, long DeviceDamage);
+    static readonly RuleTable<PlacedSkills.DamageSnapshot, PlacedHitInputs> PlacedDeviceDamage = new();
+    static long ActiveDeviceDamage(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        (long)player.Placed.All.Count * stats.GetValueOrDefault(Stat.DamagePlusPctForEachTrapAndMineActive);
     sealed record HydrospherePlacedProfiles(PlacedSkills.DamageSnapshot? Lightning, PlacedSkills.DamageSnapshot? Mixed);
     static readonly RuleTable<PlacedSkills.DamageSnapshot, HydrospherePlacedProfiles> PlacedHydrosphereDamage = new();
     sealed record PlacedTornadoElement(DamageType Type);
@@ -564,7 +568,7 @@ public static partial class Game
                 SupportedPoison(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: source));
         }
         var normal = Profile(0);
-        return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
+        var snapshot = new PlacedSkills.DamageSnapshot(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
                 local: inputs.Attack ? MainHandLocalSources(player) : null, bow: false, offHand: false,
@@ -573,6 +577,34 @@ public static partial class Game
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
             RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
+        };
+        PlacedDeviceDamage.Add(snapshot, new(inputs, ActiveDeviceDamage(player, inputs.Caster)));
+        return snapshot;
+    }
+
+    static PlacedSkills.DamageProfile BuildPlacedDamageProfile(Player player, ushort skill, SupportedHitInputs inputs, long increased)
+    {
+        bool spell = !inputs.Attack;
+        return new(SupportedHitFrom(inputs, suppress: true, additionalIncreased: increased),
+            SupportedIgnite(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: inputs),
+            SupportedBleed(player, skill, spell, inputs.Caster, melee: inputs.Melee,
+                additionalIncreased: increased, capturedInputs: inputs),
+            SupportedPoison(player, skill, spell, inputs.Caster, additionalIncreased: increased, capturedInputs: inputs));
+    }
+
+    static PlacedSkills.DamageSnapshot WithCurrentDeviceDamage(Player player, ushort skill,
+        PlacedSkills.DamageSnapshot snapshot, IReadOnlyDictionary<uint, int> owner)
+    {
+        long current = ActiveDeviceDamage(player, owner);
+        if (!PlacedDeviceDamage.TryGetValue(snapshot, out var saved) || current == saved.DeviceDamage) return snapshot;
+        long delta = current - saved.DeviceDamage;
+        long blinded = saved.Inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
+        var normal = BuildPlacedDamageProfile(player, skill, saved.Inputs, delta);
+        return snapshot with
+        {
+            Normal = normal,
+            Blinded = blinded == 0 ? normal : BuildPlacedDamageProfile(player, skill, saved.Inputs, delta + blinded),
+            Spider = snapshot.Spider is { } spider ? spider with { ExtraIncreased = spider.ExtraIncreased + delta } : null,
         };
     }
 
@@ -2162,6 +2194,8 @@ public static partial class Game
         if (offenseSnapshot is not null && placed.Mine && RecentMineAreaProfiles.TryGetValue(offenseSnapshot, out var active)
             && player.RecentEvents.Happened(StatConditions.DetonatedMine, now))
             offenseSnapshot = active;
+        if (offenseSnapshot is not null)
+            offenseSnapshot = WithCurrentDeviceDamage(player, placed.Skill, offenseSnapshot, owner);
         var playerStats = offenseSnapshot?.Caster ?? owner;
         int weaponWither = offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
 
