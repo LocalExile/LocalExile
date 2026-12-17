@@ -279,52 +279,83 @@ Now the Gateway keeps its data the way a game server does (TrinityCore loads its
   and flushes experience with a single-row `UPDATE` (`WriteCharacterExperience`), integrating with `Saves` pinned-session
   caching.
 
-## Lockstep responsiveness (2026-12-17, `perf/lockstep`)
+## Stats refresh and dense area hits (2026-12-17)
+
+`dotnet run -c Release --project scripts/perf/PerfBench -- fight` and `-- sweep` (Release, defaults) on the shared
+machine; before is `c33ae8e015`, after is this branch (median/ranges of two runs where the host was quiet enough;
+allocation is exact). The skill refresh keeps the granted-skill list reference stable across stat-only updates and
+recomputes only gems whose tracked stat or dynamic inputs changed (`SkillStatMap.cs`, `SkillListCache.cs`, `Skills.cs`);
+`fight` sent the same 4,434 records / 104,842 bytes on the wire (SHA-256 `999942AA52A6528D2A67DC81CD87AB4688EDA9B723208EF205D58265B88E493E`).
+The full `PlayerSkills` rebuild remains rare (~8.1-8.8 ms / 4.9 MB in `fight`), so it stays a follow-up.
+
+| Measure | Before | After |
+|---|---:|---:|
+| `fight`: Stats phase per frame | 5.82 ms / 3.45 MB | 1.20-1.36 ms / 252-283 KB |
+| `fight`: skill list builds in 390 frames | 166 | 0 |
+| `stats`: `CharacterPlayerStats` per call | 223 µs / 152.7 KB | 230-260 µs / 128 KB |
+| `sweep` 100 monsters: median sweep | 22.4 ms / 2.27 MB | 4.8-5.1 ms / 0.47 MB |
+| `sweep` 300 monsters: median sweep | 59.2 ms / 5.05 MB | 11.1-12.7 ms / 0.67-0.77 MB |
+| `sweep` 500 monsters: median sweep | 87.5 ms / 7.88 MB | 15.9-17.3 ms / 0.86 MB |
+
+The dense area-hit path (`AreaHitPipeline.cs`, `AreaHitResolution.cs`, `HitAilmentContext.cs`, `Combat.cs`, and the
+combat/monster response writers) computes per-sweep hit inputs and optional-effect gates once, replaces per-victim
+LINQ/iterator/closure allocations with direct loops and pooled state, caches per-monster/player lookups, batches
+unframed world-record sends (`WireBatch`), and moves the three per-victim verbose hit feedback, stun-recovery and life
+lines behind `Game_TRACE=hits` (skill summaries and kill lines stay on; see [debugging](debugging.md)). Deterministic
+500-victim critical and non-critical runs kept identical monster life/order and concatenated TCP bytes; the
+`Game_TRACE=hits` log multiset matched after timestamp/clock normalization (2,563 lines). `statflips` keeps 0 cache
+misses in both stages; `skills` life ticks rebuild ~0.002 % of calls (228 µs / 129 KB per call).
+
+## Lockstep responsiveness (2026-12-17)
 
 `dotnet run -c Release --project scripts/perf/PerfBench -- lockstep` (default 8 s / 2 s warm-up per phase, 4 x 60-frame
-periods; measured window 7.90 s, drain 2-6 ms). Figures are the median of two Release runs on the shared machine of the
-final scenario against baseline `c33ae8e015` (production code at that commit with the same scenario, the telemetry phase
-slot/`Reset`, and the budget-recording hook only), against the final branch. The fight phase's frame totals and entry
-figures vary with the shared machine and the stats system; the range is given where the two runs disagreed. Timings are
-server-side request read-to-record assembly (`Written`, before encryption/socket write), excluding client transport,
-socket write completion and client frame scheduling.
+periods; active window 7.91-7.94 s, 239 active frames; drain 2.1-9.3 ms, probe/log drain 0 ms). Figures are the
+ranges of three final Release runs on the shared machine against baseline `c33ae8e015` (production code at that
+commit with the same scenario, telemetry phase slot/`Reset`, and budget-recording hook only). Retail 3.30.0f capture
+aggregates: frame cadence p50 33 / p90 38 / p95 39 / p99 42 / p99.9 55 ms; non-queued click/object request→echo p50 31 /
+p90 44-45 / p95 48 ms including ~13 ms RTT; tick `0x1b`→`0x1c` `serverDelay` p50 17 / p90 30 / p99 33 ms. In last
+night's LocalExile gateway log steady combat was clean (input-queue quantization 30-33 ms, handler max 8.55 ms); every
+>50 ms stall was area-entry `0x7d`/levelgen (51-474 ms; 386 ms levelgen) or the mod packet `0x0071` (120 ms), with one
+10 ms `[stats] Sources` rebuild. Local held-Move echo cadence p90 was 99 ms vs retail 71 ms. Timings are server-side
+request read-to-record assembly (`Written`, before encryption/socket write), excluding client transport, socket write
+completion and client frame scheduling.
 
 | Measure | Before fix | After fix | Retail / local target |
 |---|---:|---:|---|
-| Held Move `0x192` → `0x1ab`, idle p50 / p90 / p99 | 17.1 / 32.1 / 32.1 ms | 18.3 / 65.1 / 66.2 ms | retail fresh p50 30 / p90 60 / p99 68 incl. ~13 ms RTT; **protocol ceiling is the 2-frame (~66 ms) player tick**, so the p90 ≤50 / p99 ≤60 parts of the earlier local budget are below that ceiling |
-| Held Move `0x192` → `0x1ab`, fight p50 / p90 / p99 | 17.2 / 32.1 / 33.6 ms | 17.1 / 65.1 / 65.1 ms | same; p90 is one 66 ms tick plus input wait |
-| Held Move echo interval p50 / p90 / p95 / p99 / max, idle | 66.0 / 98.6 / 99.0 / 99.0 / 99.0 ms | 66.0 / 66.6 / 67.0 / 67.2 / 67.2 ms | retail p50 66 / p90 71 / p95 74; p99 299 (client stalls) |
-| Held Move echo interval p50 / p90 / p95 / p99 / max, fight | 66.1 / 98.7 / 99.0 / 100.5 / 100.5 ms | 66.0 / 66.0 / 66.0 / 66.0 / 66.0 ms | same |
+| Held Move `0x192` → `0x1ab`, idle p50 / p90 / p99 | 17.1 / 32.1 / 32.1 ms | 17.2 / 65.1 / 65.1 ms | retail fresh p50 30 / p90 60 / p99 68 incl. ~13 ms RTT; **protocol ceiling is the 2-frame (~66 ms) player tick**, so the p90 ≤50 / p99 ≤60 parts of the earlier local budget are below that ceiling |
+| Held Move `0x192` → `0x1ab`, fight p50 / p90 / p99 | 17.2 / 32.1 / 33.6 ms | 17.2-17.3 / 65.1 / 65.1 ms | same; p90 is one 66 ms tick plus input wait |
+| Held Move echo interval p50 / p90 / p95 / p99 / max, idle | 66.0 / 98.6 / 99.0 / 99.0 / 99.0 ms | 66.0-66.1 / 66.0-67.1 / 66.1-67.2 / 66.1-67.5 / 66.1-67.5 ms | retail p50 66 / p90 71 / p95 74; p99 299 (client stalls) |
+| Held Move echo interval p50 / p90 / p95 / p99 / max, fight | 66.1 / 98.7 / 99.0 / 100.5 / 100.5 ms | 66.0 / 66.1-67.1 / 66.1-67.2 / 66.1-67.8 / 66.1-67.8 ms | same |
 | Held Move continuation echoes (`held move reissues`) | 0 | 4 per phase (one per hold) | retail 1,008 extra echoes per 10,872 updates (~9 %) |
-| Move click `0x18e` → `0x1ab`, idle p50 / p90 / p99 | 10.2 / 26.1 / 30.6 ms | 10.2 / 26.4 / 31.1 ms | p50 ≤20 / p90 ≤35 / p99 ≤50 |
-| Fresh click during a held walk → `0x1ab`, idle p50 / p90 / p99 | 5.1 / 30.6 / 30.6 ms | 5.1 / 30.7 / 30.7 ms | next frame start (p50 ≤20 / p90 ≤35 / p99 ≤50); restored after the intermediate tick-gate regression dropped it |
-| Fresh click during a held walk → `0x1ab`, fight p50 / p90 | 5.2 / 30.6 ms | 5.1 / 30.6 ms | same |
-| Object interaction `0x18f` → `0x1ab`, idle p50 / p90 / p99 | 15.6 / 30.6 / 30.6 ms | 16.5 / 30.6 / 31.1 ms | p50 ≤20 / p90 ≤35 / p99 ≤50 |
-| Attack use `0x18f` default attack → `0x1ab`, idle p90 | 30.6 ms | 31.2 ms | same as object use |
-| Held skill/aim `0x192` → `0x1ad`, idle p50 / p90 / p99 | 5.1 / 30.6 / 30.6 ms | 5.1 / 30.6 / 30.6 ms | held skill p50 ≤20 / p90 ≤34 / p99 ≤42 |
-| Queued Move `0x18e` (`extra=3`) → `0x1ab`, idle p50 / p90 | 71.1 / 81.6 ms | 71.1 / 81.9 ms | action-busy bound; idle attack cut-in 427 ms |
-| Queued Move `0x18e` (`extra=3`) → `0x1ab`, fight p50 / p90 | 203.3 / 214.6 ms | 203.1 / 213.6 ms | fight attack cut-in 540 ms; queued read ~345 ms into the swing |
-| Tick `0x1b` → `0x1c`, idle p50 / p90 / p99 | 15.5 / 30.5 / 32.1 ms | 15.5 / 30.5 / 38.6 ms | p50 ≤20 / p90 ≤34 / p99 ≤42 (retail 30/43/54 incl. RTT) |
-| Tick `0x1b` → `0x1c`, fight p50 / p90 / p99 | 15.6 / 30.6 / 41.8 ms | 15.6 / 30.5 / 31.1 ms | same |
-| `0x1c` serverDelay p50 / p90 / p99 (idle and fight) | 16 / 31 / 32-33 ms | 16 / 31 / 31-32.5 ms | retail 17 / 30 / 33 ms (uniform 0..33) |
+| Move click `0x18e` → `0x1ab`, idle p50 / p90 / p99 | 10.2 / 26.1 / 30.6 ms | 10.1-12.3 / 26.1-29.0 / 30.6-30.8 ms | p50 ≤20 / p90 ≤35 / p99 ≤50 |
+| Fresh click during a held walk → `0x1ab`, idle p50 / p90 / p99 | 5.1 / 30.6 / 30.6 ms | 2.2-5.1 / 26.2-30.6 / 26.2-30.6 ms | next frame start (p50 ≤20 / p90 ≤35 / p99 ≤50); restored after the intermediate tick-gate regression dropped it |
+| Fresh click during a held walk → `0x1ab`, fight p50 / p90 | 5.2 / 30.6 ms | 5.1-5.4 / 30.6-30.8 ms | same |
+| Object interaction `0x18f` → `0x1ab`, idle p50 / p90 / p99 | 15.6 / 30.6 / 30.6 ms | 15.7-16.8 / 30.6-30.8 / 30.6-32.2 ms | p50 ≤20 / p90 ≤35 / p99 ≤50 |
+| Attack use `0x18f` default attack → `0x1ab`, idle p90 | 30.6 ms | 30.7 ms | same as object use |
+| Held skill/aim `0x192` → `0x1ad`, idle p50 / p90 / p99 | 5.1 / 30.6 / 30.6 ms | 5.1-6.8 / 30.6-31.1 / 30.6-31.1 ms | held skill p50 ≤20 / p90 ≤34 / p99 ≤42 |
+| Queued Move `0x18e` (`extra=3`) → `0x1ab`, idle p50 / p90 | 71.1 / 81.6 ms | 71.1 / 81.6 ms | action-busy bound; idle attack cut-in 427 ms |
+| Queued Move `0x18e` (`extra=3`) → `0x1ab`, fight p50 / p90 | 203.3 / 214.6 ms | 203.1-204.1 / 213.6-213.7 ms | fight attack cut-in 540 ms; queued read ~345 ms into the swing |
+| Tick `0x1b` → `0x1c`, idle p50 / p90 / p99 | 15.5 / 30.5 / 32.1 ms | 15.5-15.9 / 30.5-30.6 / 31.8-34.6 ms | p50 ≤20 / p90 ≤34 / p99 ≤42 (retail 30/43/54 incl. RTT) |
+| Tick `0x1b` → `0x1c`, fight p50 / p90 / p99 | 15.6 / 30.6 / 41.8 ms | 15.6-15.6 / 30.5-30.6 / 30.6-31.8 ms | same |
+| `0x1c` serverDelay p50 / p90 / p99 (idle and fight) | 16 / 31 / 32-33 ms | 16 / 31 / 31-33 ms | retail 17 / 30 / 33 ms (uniform 0..33) |
 | `0x1c` with `0x2b7` ≤1 ms / echo recorded with frame end ≤1 ms | 99.4-100 % / 99.3-100 % | 100 % / 100 % | retail 97.8 % / 97.4-99.8 % |
-| Frame interval p50 / p90 / p95 / p99 / p99.9, idle | 33.0 / 33.3 / 33.7 / 34.4 / 35.4 ms | 33.0 / 33.2 / 33.9 / 35.2 / 50.0 ms | p50 33 / p90 ≤38 / p95 ≤39 / p99 ≤42 / p99.9 ≤55 |
-| Frame interval p50 / p90 / p95 / p99 / p99.9, fight | 33.0 / 34.4 / 37.4 / 50.2 / 84.6 ms | 33.0 / 33.1 / 33.3 / 33.8 / 48.1 ms | same; shared-machine noise |
-| Frame total p50 / p90 / p99 / max, idle | 0.25 / 1.54 / 7.16 / 9.78 ms | 0.29 / 1.75 / 8.11 / 30.11 ms | p99 ≤15 / max ≤25; one idle run had a 44 ms stats pulse |
-| Frame total p50 / p90 / p99 / max, fight | 0.93 / 24.0 / 49.0 / 84.2 ms | 0.51 / 11.6 / 24.7 / 47.9 ms | p99 ≤15 / max ≤25; dominated by the stats system (out of this change's lane) |
-| Frame input p99 / max, fight | 0.11 / 0.29 ms | 0.05 / 0.08 ms | p99 ≤10 / max ≤15 |
-| Frame step p99 / max, fight | 49.0 / 84.1 ms | 24.7 / 47.8 ms | p99 ≤5 / max ≤10; stats system follow-up |
-| Frame step p99 / max, idle | 6.8 / 8.9 ms | 7.7 / 29.6 ms | p99 ≤5 / max ≤10; shared-machine noise |
-| Frame write p99 / max, idle / fight | 0.51/1.24 and 0.89/1.89 ms | 0.39/1.22 and 0.13/0.27 ms | p99 ≤3 |
-| Frame msgs mean / p90 / p99 / max, fight | 9.92 / 28-29 / 31 / 32 | 9.95 / 29 / 31 / 32 | retail combat mean 14.1 / p90 36 / p99 144 / max 1,521; guard p99 ≤200 |
-| Frame bytes mean / p90 / p99 / max, fight | 221 / 637 / 741 / 819 B | 221 / 635.5 / 737.5 / 814 B | retail combat mean 595 / p90 1,907 / p99 5,574 B; guard p99 ≤8 KB |
-| Frame msgs/bytes mean, idle | 0.91 / 17.5 B | 0.94 / 17.9 B | includes the probe `0x194` every ~2 s now riding the frame write |
-| Echo record → frame end p50 / p99 / max, idle / fight | 0.002/0.22-0.26/0.22-0.26 and 0.002/0.003-0.006/0.003-0.87 ms | 0.002/0.41-0.97/0.64-0.97 and 0.001/0.005-0.007/0.005-0.007 ms | record assembly only, before encryption/socket write |
-| Entry ready / first-frame peak step, idle (cold) | 231-253 / 212-217 ms | 255-413 / 232-366 ms | separate gate; variance from cold start; live `0x7d` 51-474 ms remains a follow-up (`Messages.cs` not in this lane) |
-| Entry ready / first-frame peak step, fight (warm) | 44-46 / 31-37 ms | 41-73 / 26-52 ms | separate from steady p99 |
-| Allocated KB/frame, idle / fight | 88.3-94.3 / 2,999-3,001 | 83.6-83.9 / 2,993-3,070 | active request window excludes drain |
-| Process CPU ms/s, idle / fight | 261-278 / 320-378 | 311-322 / 254-285 | shared machine; allocation per frame did not regress |
-| Measured frames kept in frame-budget report | 239 | 239 (all, off the 256-frame ring) | `BeginBudgetRecording`/`EndBudgetRecording`; longer runs keep every frame |
+| Frame interval p50 / p90 / p95 / p99 / p99.9, idle | 33.0 / 33.3 / 33.7 / 34.4 / 35.4 ms | 33.0-33.01 / 33.1-34.3 / 33.1-35.2 / 34.2-36.6 / 37.5-39.4 ms | p50 33 / p90 ≤38 / p95 ≤39 / p99 ≤42 / p99.9 ≤55 |
+| Frame interval p50 / p90 / p95 / p99 / p99.9, fight | 33.0 / 34.4 / 37.4 / 50.2 / 84.6 ms | 33.0 / 33.1-33.7 / 33.2-34.4 / 34.0-35.1 / 34.2-35.3 ms | same; shared-machine noise |
+| Frame total p50 / p90 / p99 / max, idle | 0.25 / 1.54 / 7.16 / 9.78 ms | 0.25-0.51 / 1.67-3.60 / 3.07-6.89 / 4.83-9.87 ms | p99 ≤15 / max ≤25 |
+| Frame total p50 / p90 / p99 / max, fight | 0.93 / 24.0 / 49.0 / 84.2 ms | 0.76-0.78 / 2.9-3.7 / 8.7-13.1 / 9.4-25.1 ms | p99 ≤15 / max ≤25; one run had a 25 ms pulse on the shared host |
+| Frame input p99 / max, fight | 0.11 / 0.29 ms | 0.05-0.07 / 0.07-0.44 ms | p99 ≤10 / max ≤15 |
+| Frame step p99 / max, fight | 49.0 / 84.1 ms | 8.7-13.0 / 9.3-25.0 ms | p99 ≤5 / max ≤10; stats refresh now in this PR |
+| Frame step p99 / max, idle | 6.8 / 8.9 ms | 2.8-6.8 / 4.7-9.8 ms | p99 ≤5 / max ≤10 |
+| Frame write p99 / max, idle / fight | 0.51/1.24 and 0.89/1.89 ms | 0.26-0.49/0.91-1.15 and 0.08-0.25/0.31-1.05 ms | p99 ≤3 |
+| Frame msgs mean / p90 / p99 / max, fight | 9.92 / 28-29 / 31 / 32 | 9.98 / 29 / 31 / 32 | retail combat mean 14.1 / p90 36 / p99 144 / max 1,521; guard p99 ≤200 |
+| Frame bytes mean / p90 / p99 / max, fight | 221 / 637 / 741 / 819 B | 221 / 638 / 741 / 809 B | retail combat mean 595 / p90 1,907 / p99 5,574 B; guard p99 ≤8 KB |
+| Frame msgs/bytes mean, idle | 0.91 / 17.5 B | 0.94-0.95 / 17.7-17.9 B | includes the probe `0x194` every ~2 s now riding the frame write |
+| Echo record → frame end p50 / p99 / max, idle / fight | 0.002/0.22-0.26/0.22-0.26 and 0.002/0.003-0.006/0.003-0.87 ms | 0.002-0.003/0.24-0.46/0.24-0.46 and 0.001/0.004-0.008/0.004-0.008 ms | record assembly only, before encryption/socket write |
+| Entry ready / first-frame peak step, idle (cold) | 231-253 / 212-217 ms | 263-337 / 223-311 ms | separate gate; variance from cold start; live `0x7d` 51-474 ms remains a follow-up (`Messages.cs` not in this lane) |
+| Entry ready / first-frame peak step, fight (warm) | 44-46 / 31-37 ms | 40.6-45.4 / 24.8-31.1 ms | separate from steady p99 |
+| Allocated KB/frame, idle / fight | 88.3-94.3 / 2,999-3,001 | 78.4-96.7 / 375.8-376.9 | active request window excludes drain; stats refresh included |
+| Process CPU ms/s, idle / fight | 261-278 / 320-378 | 283-401 / 119-147 | shared machine; allocation per frame did not regress |
+| Frame-budget frames kept (default / 12 s) | 239 (ring-limited beyond 256) | 239 / 359, matching frames ended and active-window frames | `BeginBudgetRecording`/`EndBudgetRecording`; trace and budget spans aligned |
 
 What changed:
 - **Held Move cadence and fresh clicks.** `Game.LockstepMoveDue` starts a held walking Move on GGG's 2-frame player tick
@@ -334,23 +365,25 @@ What changed:
   echo per hold (4 per phase; retail ~9 % extra echoes). Echo p90 falls 99 → 66 ms; update→echo p90 rises 32 → 65 ms,
   which is the protocol's 2-frame tick ceiling (retail fresh p90 60 incl. RTT), documented honestly above.
 - **Probe and pong path.** The lockstep `0x194` probe is queued for the connection's next frame write instead of a
-  background socket write: it rides `WritePackets` in frame order, cannot hold the wire gate across a blocked socket ahead
-  of frame writes, only the latest queued probe is kept, and `EndWorldFrame` stamps `LockstepProbeSentAt` when the frame
-  write begins. Pong `serverDelay` is sampled after the frame's records are built.
-- **Telemetry.** `LatencyPhase.LockstepResponse` now keeps per-request entries (kind, read time, 1 s expiry, newest of a
-  kind wins) and matches response kinds (`0x1ab` ← `0x18e`/`0x18f`/`0x192`; `0x1ad` ← `0x18e`/`0x192`; `0x1ae` ←
-  `0x195`/`0x196`; `0x1b7` ← `0x18e`/`0x18f`/`0x192`) at the actual record-write notification (`Written` and
-  `SendBatched`, covering every action-record admission path), so ignored/superseded releases and multiple responses in
-  one frame cannot attribute stale waits. Active only under `Game_TRACE=lag`/`latency`; one static check when off.
-  Verified under `Game_TRACE=lag` in a 1-period run: 18 matched responses per phase, matching the scenario trace's
-  matched classes (including the fresh click and queued Move; 0x1b7 does not occur in this scene).
-- **Scenario validity.** Frame budgets are recorded off the 256-frame ring during the measured window; CPU/allocation/GC
-  rates use the active request window and `drain ms` is recorded separately; echo-to-frame-end metrics are named and
-  documented as record assembly (`Written`), not socket write completion; a fresh click while walking is part of the
-  script; per-frame messages/bytes include the frame-carried `0x194` probe.
-- **Follow-ups.** Area-entry `0x7d` population/join handlers (51-474 ms in the live log) and the stats system's 10-26 ms
-  rebuild pulses (fight-frame p99 above budget here) are in files outside this change; the lockstep scenario records
-  them separately so their cost does not hide steady-state request latency.
+  background socket write: it rides `WritePackets` in frame order (and paused frames drain a pending probe), cannot hold
+  the wire gate across a blocked socket ahead of frame writes, only the latest queued probe is kept, and the answer is
+  armed when the frame write begins. Pong `serverDelay` is sampled after the frame's records are built.
+- **Telemetry.** `LatencyPhase.LockstepResponse` records accepted requests only (no-op updates, non-channel stops and
+  unresolved ground aims are rejected by the handler), keeps pending entries for one second, collapses newer
+  overlapping requests and consumes older compatible waits on response, and matches response kinds (`0x1ab` ←
+  `0x18e`/`0x18f`/`0x192`; `0x1ad` ← `0x18e`/`0x192`; `0x1ae` ← `0x195`/`0x196`; `0x1b7` ← `0x18e`/`0x18f`/`0x192`)
+  at the actual record-write notification (`Written` and `SendBatched`, covering every action-record admission path).
+  Active only under `Game_TRACE=lag`/`latency`; one static check when off. Verified under `Game_TRACE=lag` in a 1-period
+  run: 18 matched responses per phase, matching the scenario trace's matched classes (including the fresh click and
+  queued Move; 0x1b7 does not occur in this scene), with no pending leftovers.
+- **Scenario validity.** Frame budgets are recorded off the 256-frame ring during the measured window and filtered to
+  the exact trace frame span, so frames ended, active-window frames and budget frames agree (239 each; 359 each at 12 s);
+  CPU/allocation/GC rates freeze before the drain, while `drain ms` and `drain probe/log ms` are reported separately;
+  echo-to-frame-end metrics are named and documented as record assembly (`Written`), not socket write completion; a
+  fresh click while walking is part of the script; per-frame messages/bytes include the frame-carried `0x194` probe.
+- **Follow-ups.** Area-entry `0x7d` population/join handlers and `levelgen` (51-474 ms and 386 ms in the live log) are in
+  files outside this change; the lockstep scenario records them separately so their cost does not hide steady-state
+  request latency. The stats refresh pulses are covered by the section above (fight frame p99 8.7-13.1 ms).
 
 ## Where the remaining cost is
 
