@@ -1443,7 +1443,16 @@ public sealed partial class AbyssEncounter
         if (Monsters.Find(path) is not { Supported: true } variety || variety.Id != path) return 0;
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
         // Crystal scaling is server calibration; the client publishes the mechanic but no numeric curve.
-        var stats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = crystals * 50, [Stat.DamagePlusPct] = crystals * 50, [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 };
+        int astrolabe = MapModsOf(player) is { } mods && mods.Get(Stat.MapAstrolabeAbyssMonsterRewardAndDifficulty) > 0
+            ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
+        var stats = new Dictionary<uint, int>
+        {
+            [Stat.MaximumLifePlusPct] = crystals * 50,
+            [MonsterModCatalog.EncounterLifeStat] = astrolabe * 30,
+            [Stat.DamagePlusPct] = crystals * 50 + astrolabe * 20,
+            [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 + astrolabe * 25,
+            [Stat.BaseItemFoundRarityPlusPct] = astrolabe * 25,
+        };
         // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
         // client data none either, so both bonuses are ESTIMATED loot constants.
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
