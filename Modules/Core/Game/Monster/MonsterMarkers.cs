@@ -42,6 +42,10 @@ public static partial class Game
         MonsterSkills.RemoveMercenaryAllyGuardsOnUnload();
         RemoveMercenarySkitterbotsOnUnload();
         RemoveMercenarySmokeMinesOnUnload();
+        RemoveMercenaryMoltenShellsOnUnload();
+        RemoveMercenaryWitheringStepsOnUnload();
+        RemoveMercenaryAbsolutionOnUnload();
+        RemoveEnemySigilsOnUnload();
         RemoveHostileVenomGyresOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {

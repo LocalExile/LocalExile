@@ -1305,16 +1305,12 @@ public static class BossKits
             {
                 Ranged = true, AreaHitsAllPlayers = true,
                 AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("Absolution", Get), Get, spell: true),
-                Damage = attack.Damage.Convert(new DamageConversion()
-                    .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
         if (effect == MercenaryFireLightningStrike && ArtShot(catalog, effect, level) is { } fireBolt)
             return attack with
             {
                 Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus), Ranged = false, Projectile = null,
                 Release = MonsterReleaseFor(player, variety, effect, level, fireBolt),
-                Damage = attack.Damage.Convert(new DamageConversion()
-                    .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
             };
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
@@ -1415,8 +1411,6 @@ public static class BossKits
             {
                 AreaAtSelf = true, AreaHitsAllPlayers = true,
                 AreaRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false),
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
             };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
@@ -1564,11 +1558,7 @@ public static class BossKits
             };
         }
         if (effect == MercenaryAshenFissure)
-            return attack with
-            {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                    Get(Stat.SkillPhysicalDamagePctToConvertToFire))),
-            };
+            return attack;
         if (effect == MercenaryTunnelslam)
             return attack with
             {

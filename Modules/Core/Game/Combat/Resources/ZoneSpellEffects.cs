@@ -479,9 +479,11 @@ public static partial class Game
         if (value != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
     }
 
-    sealed class EnemySigil(SpawnedMonster source, (int X, int Y) centre, double at, MonsterSkillUse use)
+    sealed class EnemySigil(SpawnedMonster source, GameArea area, uint id, (int X, int Y) centre, double at, MonsterSkillUse use)
     {
         public readonly SpawnedMonster Source = source;
+        public readonly GameArea Area = area;
+        public readonly uint Id = id;
         public readonly double Until = at + use.Seconds;
         public readonly IReadOnlyDictionary<uint, int> Stats = use.Stats;
         public int Stage = 1;
@@ -497,15 +499,25 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, List<EnemySigil>> EnemySigils = new();
 
+    internal static void RemoveEnemySigilsOnUnload()
+    {
+        foreach (var (area, zones) in EnemySigils)
+        {
+            ArenaHazards.RetireObjects(area, [.. zones.Select(z => z.Id).Where(id => id != 0)]);
+            zones.Clear();
+        }
+        EnemySigils.Clear();
+    }
+
     internal static async Task PlaceEnemySigil(Player player, SpawnedMonster source, MonsterSkillUse use)
     {
         double now = AreaTime(player);
         var centre = source.Walk.Position(now);
         var zones = EnemySigils.GetValue(player.Area, _ => new());
         zones.RemoveAll(z => z.Until <= now || z.Source == source);
-        var zone = new EnemySigil(source, centre, now, use);
-        zones.Add(zone);
         uint id = player.TakeObjectId();
+        var zone = new EnemySigil(source, player.Area, id, centre, now, use);
+        zones.Add(zone);
         var visual = new EffectObject(centre.X, centre.Y, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao");
         var instance = player.Instance;
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
@@ -513,6 +525,7 @@ public static partial class Game
         _ = AreaFrames.Start(async () =>
         {
             await AreaDelay(player, use.Seconds);
+            if (!CurrentGameWork) return;
             zones.Remove(zone);
             if (LiveAreaPlayer(player, instance) is { } peer) await SendWorldRemoval(peer, id, null);
         });

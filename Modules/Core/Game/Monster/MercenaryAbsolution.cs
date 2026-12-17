@@ -11,6 +11,18 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, MercenaryAbsolutionMark> MercenaryAbsolutionMarks = new();
     static readonly RuleTable<SpawnedMonster, Queue<(Player Player, (int X, int Y) At)>> MercenaryAbsolutionDeaths = new();
 
+    internal static void RemoveMercenaryAbsolutionOnUnload()
+    {
+        foreach (var (target, mark) in MercenaryAbsolutionMarks.ToArray())
+        {
+            void Remove(GameArea world) => world.Buffs.Clear(target.Id, MercenaryAbsolutionBuff, mark.Id);
+            if (mark.Area.Driven && !mark.Area.Owned) mark.Area.Defer(Remove);
+            else Remove(mark.Area);
+        }
+        MercenaryAbsolutionMarks.Clear();
+        MercenaryAbsolutionDeaths.Clear();
+    }
+
     static void MarkMercenaryAbsolutionVictim(Player player, uint id, SpawnedMonster source, GolemState.Golem target, double now)
     {
         if (!source.Hostile || !source.CanFight(player) || MonsterDamageSuppressed(source, now)

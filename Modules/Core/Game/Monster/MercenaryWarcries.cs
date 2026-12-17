@@ -99,7 +99,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, RallyingWeapon> RallyingWeapons = new();
 
     public static void CaptureRallyingWeapon(SpawnedMonster source, DamagePacket damage) =>
-        RallyingWeapons.GetValue(source, _ => new(damage));
+        RallyingWeapons.AddOrUpdate(source, new(damage));
 
     internal static void ApplyMercenaryRallyingCry(Player player, uint id, SpawnedMonster source)
     {

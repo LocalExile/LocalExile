@@ -66,8 +66,30 @@ public static partial class Game
             BossKits.Consume(monster, slither.Attack, Math.Min(at, slither.Until));
     }
 
+    internal static void RemoveMercenaryWitheringStepsOnUnload()
+    {
+        foreach (var (area, active) in MercenarySlithers)
+        {
+            var entries = active.ToArray();
+            void Remove(GameArea world)
+            {
+                foreach (var (monster, slither) in entries)
+                {
+                    monster.RemoveTemporaryStats(MercenarySlitherStats);
+                    world.Buffs.Clear(slither.Id, WitheringStepBuffRow, slither.Id);
+                    world.Buffs.Clear(slither.Id, ElusiveBuffRow, slither.Id);
+                }
+                active.Clear();
+            }
+            if (area.Driven && !area.Owned) area.Defer(Remove);
+            else Remove(area);
+        }
+        MercenarySlithers.Clear();
+    }
+
     static async Task TickMercenaryWitheringStep(Player player)
     {
+        if (!IsMonsterRunner(player) || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         var area = player.Area;
         if (!MercenarySlithers.TryGetValue(area, out var active) || active.Count == 0) return;
         KeyValuePair<SpawnedMonster, MercenarySlither>[] casts;

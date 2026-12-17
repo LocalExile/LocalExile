@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 public static partial class Game
 {
     internal const int MercenaryMoltenShell = 1578;
@@ -5,9 +7,10 @@ public static partial class Game
     const string MercenaryMoltenShellStats = "mercenary Molten Shell";
     static readonly RuleTable<SpawnedMonster, MercenaryShell> MercenaryMoltenShells = new();
 
-    sealed class MercenaryShell(uint id, ushort skill, int armour, int percent, double until)
+    sealed class MercenaryShell(uint id, GameArea area, ushort skill, int armour, int percent, double until)
     {
         public readonly uint Id = id;
+        public readonly GameArea Area = area;
         public readonly ushort Skill = skill;
         public readonly int Armour = armour, Percent = percent;
         public readonly double Until = until;
@@ -33,7 +36,7 @@ public static partial class Game
         // The area normally rebuilds dirty stats on the next frame. This pool snapshots the new armour now.
         caster.RebuildStats();
         int currentArmour = caster.Effects.Armour(Monsters.BaseArmour(caster.Variety, caster.Level) ?? 0);
-        var shell = new MercenaryShell(id, skill, armour, percent, now + duration)
+        var shell = new MercenaryShell(id, area, skill, armour, percent, now + duration)
         {
             Remaining = (int)Math.Min(Own(Stat.MoltenShellMaxDamageAbsorbed),
                 (long)currentArmour * Own(Stat.MoltenShellDamageAbsorbLimitPctOfArmour) / 100),
@@ -53,6 +56,23 @@ public static partial class Game
     static void PresentMercenaryMoltenShell(GameArea area, MercenaryShell shell, double now) =>
         area.Buffs.Set(shell.Id, new(MercenaryMoltenShellBuff, shell.Id, shell.Skill,
             U68: Buff.Seconds(shell.Until - now), List: [(uint)shell.Remaining], KeepInstance: true));
+
+    internal static void RemoveMercenaryMoltenShellsOnUnload()
+    {
+        foreach (var (caster, shell) in MercenaryMoltenShells.ToArray())
+        {
+            shell.Timer?.Cancel();
+            caster.RemoveTemporaryStats(MercenaryMoltenShellStats);
+            void Remove(GameArea world)
+            {
+                world.Buffs.Clear(shell.Id, MercenaryMoltenShellBuff, shell.Id);
+                if (shell.Armour != 0) world.Buffs.Clear(shell.Id, MercenaryMoltenShellArmour, shell.Id);
+            }
+            if (shell.Area.Driven && !shell.Area.Owned) shell.Area.Defer(Remove);
+            else Remove(shell.Area);
+        }
+        MercenaryMoltenShells.Clear();
+    }
 
     static void ClearMercenaryMoltenShell(GameArea area, SpawnedMonster caster)
     {
