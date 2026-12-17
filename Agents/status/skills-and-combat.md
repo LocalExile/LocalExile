@@ -3,14 +3,6 @@
 Part of [Status](../Status.md); what to build next in this area is in
 [roadmap/skills-and-combat.md](../roadmap/skills-and-combat.md).
 
-## Server checks
-
-- Scripted allies, hired mercenaries, converted monsters and beast companions use their own hit
-  conditions for ailments and debuffs. Exposure from these allies no longer counts as the player's
-  recent exposure.
-- Mercenary poison uses the skill's damage sources and poison limits. Damage over time checks the final
-  damage type and the caster and skill restrictions. Righteous Fire self-damage stays separate.
-
 ## Works (verified with the real client)
 
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
@@ -238,6 +230,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   events ([11](../docs/protocol/11-skills.md)).
 
 ## Partly working
+
+- Server checks cover ally ailment and debuff conditions, mercenary poison and final-type damage over time limits.
+  Exposure from allies does not count as the player's recent exposure.
+  Party play and client displays remain unverified.
 
 - Ailments use the source skill and target state. Ground damage and self-damage track damage types and elapsed time.
   Monster hits use the same defences for damage, shield bypass and ailment thresholds.
