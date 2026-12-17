@@ -731,7 +731,7 @@ public static partial class Game
         var replacedByTimeless = new HashSet<ushort>();
         if (timeless.Spec is { } timelessSpec)
         {
-            var affected = new HashSet<ushort>(tree.NodesInRadius(timeless.Socket, timelessSpec.Radius));
+            var affected = TimelessJewels.Affected(tree, timeless.Socket, timelessSpec, allocated, c.IntegerId, selectedDefinition);
             conquered = affected;
             foreach (ushort node in nodes)
                 if (affected.Contains(node) && tree.Find(node) is { } passive

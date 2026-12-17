@@ -38,6 +38,134 @@ public sealed class TimelessJewelEngine
         IReadOnlyDictionary<(int Version, int Conqueror, int ConquerorVersion), AltSkill> Keystones);
 
     readonly Data? _data;
+    sealed record AbyssGraph(ushort[] Roots, IReadOnlyDictionary<ushort, ushort[]> Edges);
+    static readonly Lazy<AbyssGraph?> AbyssLinks = new(() => LoadAbyssGraph("metadata/passiveskillgraph.psg"));
+    static readonly Lazy<AbyssGraph?> CustomAbyssLinks = new(() =>
+        LoadAbyssGraph("metadata/alternateskillgraphs/customascendancypassiveskillgraph.psg"));
+
+    static AbyssGraph? LoadAbyssGraph(string path)
+    {
+        if (!File.Exists(GamePack.DefaultFile) || GamePack.Default.TryRead(path) is not { } raw)
+            return null;
+        var graph = PassiveSkillGraph.Read(raw);
+        var incoming = graph.Nodes.Keys.ToDictionary(id => id, _ => new List<uint>());
+        foreach (var node in graph.Groups.SelectMany(group => group.Nodes))
+            foreach (uint target in node.Connections)
+                incoming[target].Add(node.Id);
+        // The seed indexes the frontier in incoming, then outgoing, drawing-edge order.
+        return new(graph.Roots.Select(id => checked((ushort)id)).ToArray(),
+            graph.Nodes.Values.ToDictionary(node => checked((ushort)node.Id),
+                node => incoming[node.Id].Concat(node.Connections).Select(id => checked((ushort)id)).ToArray()));
+    }
+
+    public HashSet<ushort> Affected(PassiveTree tree, ushort socket, TimelessSpec spec, IReadOnlySet<ushort> allocated,
+        int baseClass, AscendancyCatalog.Definition? ascendancy)
+    {
+        if (!spec.IsAbyss) return tree.NodesInRadius(socket, spec.Radius).ToHashSet();
+        var graph = ascendancy is { Identity.Family: not AscendancyFamily.Normal } ? CustomAbyssLinks.Value : AbyssLinks.Value;
+        if (graph is null || !graph.Edges.ContainsKey(socket)) return [];
+        if (spec.AbyssToCharacterStart || spec.AbyssAscendancyNotable)
+        {
+            if (JewelPathEffects.ClassStart(baseClass) is not { } start) return [];
+            HashSet<ushort> path = spec.AbyssToCharacterStart
+                ? AllocatedPath(socket, start, graph.Edges, id => allocated.Contains(id)
+                    && tree.Find(id) is { IsAscendancy: false, IsMastery: false, IsStart: false, IsProxy: false, IsExpansion: false })
+                : [];
+            if (spec.AbyssAscendancyNotable && ascendancy is not null
+                && AbyssAscendancyNode(tree, graph, start, ascendancy, (uint)spec.Seed) is { } notable && allocated.Contains(notable))
+                path.Add(notable);
+            return path;
+        }
+        if (spec.AbyssSize is <= 0 or > 60) return [];
+
+        var random = new TinyMt32(socket, (uint)spec.Seed, abyss: true);
+        var frontier = new List<(ushort Node, uint Weight)> { (socket, 1) };
+        var visited = new HashSet<ushort>();
+        var result = new HashSet<ushort>();
+        uint total = 1;
+        for (int attempt = 0; attempt < spec.AbyssSize && frontier.Count > 0; attempt++)
+        {
+            uint roll = random.GenerateSingle(total);
+            int index = 0;
+            while (roll >= frontier[index].Weight)
+                roll -= frontier[index++].Weight;
+            var (node, weight) = frontier[index];
+            frontier.RemoveAt(index);
+            total -= weight;
+            if (tree.Find(node) is { } picked && CanConquer(picked)) result.Add(node);
+            foreach (ushort next in graph.Edges[node])
+            {
+                var passive = tree.Find(next);
+                if (passive is { IsMastery: true } or { IsStart: true } || !visited.Add(next)) continue;
+                uint nextWeight = passive is { IsNotable: true } ? 25u : passive is not null && Type(passive) == 1 ? 1u : 5u;
+                frontier.Add((next, nextWeight));
+                total += nextWeight;
+            }
+        }
+        return result;
+    }
+
+    internal static HashSet<ushort> AllocatedPath(ushort socket, ushort start,
+        IReadOnlyDictionary<ushort, ushort[]> edges, Func<ushort, bool> allocated)
+    {
+        var parent = new Dictionary<ushort, ushort> { [socket] = socket };
+        var pending = new Queue<ushort>();
+        pending.Enqueue(socket);
+        while (pending.TryDequeue(out ushort node))
+        {
+            foreach (ushort next in edges.GetValueOrDefault(node) ?? [])
+            {
+                if (next == start)
+                {
+                    var path = new HashSet<ushort> { start, socket };
+                    for (ushort step = node; step != socket; step = parent[step]) path.Add(step);
+                    return path;
+                }
+                if (allocated(next) && parent.TryAdd(next, node)) pending.Enqueue(next);
+            }
+        }
+        return [];
+    }
+
+    static ushort? AbyssAscendancyNode(PassiveTree tree, AbyssGraph graph, ushort classStart,
+        AscendancyCatalog.Definition ascendancy, uint seed)
+    {
+        ushort start = ascendancy.StartNode;
+        if (!graph.Edges.TryGetValue(start, out var startEdges)) return null;
+        bool hasBridge = startEdges.Contains(classStart);
+        var distance = new Dictionary<ushort, int> { [start] = 0 };
+        var pending = new Queue<ushort>();
+        pending.Enqueue(start);
+        while (pending.TryDequeue(out ushort node))
+        {
+            if (distance[node] == 3) continue;
+            foreach (ushort next in graph.Edges[node])
+                if (ascendancy.Nodes.ContainsKey(next) && distance.TryAdd(next, distance[node] + 1))
+                    pending.Enqueue(next);
+        }
+
+        var random = new TinyMt32(seed);
+        var frontier = new List<ushort>();
+        var visited = new HashSet<ushort>();
+        foreach (ushort root in graph.Roots.Append(start))
+            if ((root == start || hasBridge && root == classStart) && visited.Add(root))
+                frontier.Add(root);
+        while (frontier.Count > 0)
+        {
+            int index = (int)random.GenerateSingle((uint)frontier.Count);
+            ushort node = frontier[index];
+            frontier.RemoveAt(index);
+            foreach (ushort next in graph.Edges[node])
+            {
+                if (!visited.Add(next) || !ascendancy.Nodes.TryGetValue(next, out var candidate)) continue;
+                if (!candidate.IsStart && !candidate.IsChoice && !candidate.IsChoiceOption
+                    && distance.ContainsKey(next) && tree.Find(next) is { IsNotable: true })
+                    return next;
+                frontier.Add(next);
+            }
+        }
+        return null;
+    }
 
     public bool Loaded => _data is not null;
 
