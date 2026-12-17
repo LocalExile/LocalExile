@@ -555,6 +555,10 @@ public static partial class MonsterSkills
         {
             string name = Stats.Name(key);
             if (key == Stat.BaseSkillEffectDuration) { seconds = value / 1000.0; continue; }
+            // Skill-delivery prohibitions only say this use deals no hit of that kind; they must not become
+            // buff stats (a monster's warcry would otherwise suppress its own attacks and spells while active).
+            if (key is Stat.BaseDealNoAttackDamage or Stat.BaseDealNoSpellDamage or Stat.BaseDealNoSecondaryDamage
+                or Stat.BaseDealNoMainHandDamage or Stat.BaseDealNoOffHandDamage) continue;
             if (name.StartsWith("active_skill_", StringComparison.Ordinal) || name.Contains("area_of_effect", StringComparison.Ordinal)
                 || name.StartsWith("skill_", StringComparison.Ordinal) || name.StartsWith("display_", StringComparison.Ordinal)) continue;
             name = name.Replace("_granted_from_skill", "", StringComparison.Ordinal);
