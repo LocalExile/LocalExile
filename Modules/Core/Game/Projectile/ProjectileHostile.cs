@@ -594,7 +594,7 @@ public static partial class Game
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
-                    { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
+                    { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage, CausticTrail = mercenaryTrail, TravelDebuff = travelDebuff,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
                             + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
@@ -1083,6 +1083,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 {
     public uint? ExcludedReceiver { get; init; }
     public DamagePacket? AreaDamage { get; init; }
+    public MonsterGroundSpec? CausticTrail { get; init; }
+    public MonsterDebuffSpec? TravelDebuff { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
     public int ProjectileDamagePct { get; init; }

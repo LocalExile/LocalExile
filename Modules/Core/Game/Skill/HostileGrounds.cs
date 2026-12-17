@@ -128,7 +128,12 @@ public static partial class Game
                 uint ground = player.TakeObjectId();
                 if (count == 0) first = ground;
                 grounds[ground] = new(ground, owner, kind.BuffRow, stats, point,
-                    radius, now + seconds, drawn, kind.UseEffectObject) { CombatParticipants = source?.CombatParticipants };
+                    radius, now + seconds, drawn, kind.UseEffectObject)
+                {
+                    CombatParticipants = combatParticipants ?? source?.CombatParticipants,
+                    LingerSeconds = lingerSeconds,
+                    Motion = moveLimit > 0 ? new(ProjectileSession.Vector(point), now, moveSpeed) : null,
+                };
                 count++;
                 if (kind.BuffRow == GroundTypes.GetValueOrDefault("Fire").Buff && grounds.TryGetValue(ground, out var fire))
                     GroundStarts.Add(fire, new(now));
