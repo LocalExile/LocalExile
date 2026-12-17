@@ -258,8 +258,10 @@ public static partial class Game
                 PlacedActionRecords(bytes, trap.Id, trap.At, spire is null && blades is null ? aim : trap.At,
                     0x4000, 0xffff, player.MonsterOrderFlags,
                     targetObjectId: singleTarget ? minion?.Id ?? companion?.EntityId ?? target.Id : null);
-                if (trap.Payload.Ground is { ClientDrawn: true } drawn)
-                    placed.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
+                double activeSeconds = spire?.Seconds ?? blades?.Seconds
+                    ?? (trap.Payload.Ground is { ClientDrawn: true } drawn ? drawn.Seconds : 0);
+                if (spire is not null || blades is not null || trap.Payload.Ground is { ClientDrawn: true })
+                    placed.Traps[trap.Id] = trap with { Until = now + activeSeconds, Spent = true, Landed = true };
                 else placed.Traps.Remove(trap.Id);
                 fired.Add((trap, target, minion, companion, singleTarget, aim, spire, blades));
             }
