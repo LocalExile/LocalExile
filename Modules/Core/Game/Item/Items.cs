@@ -2967,7 +2967,7 @@ public static partial class Game
         {
             if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : target.Item.Vestigial ? "vestigial" : "corrupted")}{where}");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(stateError == InstanceItems.ItemErrorItemMirrored ? "mirrored" : stateError == ItemErrorCannotApplyToVestigialItem ? "vestigial" : "corrupted")}{where}");
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, stateError);
                 return;
             }
@@ -3257,11 +3257,12 @@ public static partial class Game
             or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor
             or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber
             or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
+            or "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral"
             || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id))
             return true;
         if (catalog.CurrencyAction(type) is "upgrade_to_unique_hellscape" or "transmute_to_random"
             or "add_influence_mod_to_rare" or "add_eldritch_implicit_amulet" or "fracture_random_mod"
-            or "legion_cocoon_unique" or "breach_add_foulborn_mod")
+            or "legion_cocoon_unique")
             return true;
         return CurrencyEffects.ResonatorFractures(currency, catalog);
     }
