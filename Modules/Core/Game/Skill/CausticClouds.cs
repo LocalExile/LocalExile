@@ -36,7 +36,7 @@ public static partial class Game
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.ActiveSkillDamagePlusPctFinal,
         Stat.ActiveSkillFireDamagePlusPctFinal, Stat.ActiveSkillElementalDamagePlusPctFinal,
         Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal,
-        Stat.SupportCrabTotemDamagePlusPctFinal,
+        Stat.SupportCrabTotemDamagePlusPctFinal, Stat.SupportSpellCascadeDamagePlusPctFinal,
     ];
 
     public static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
