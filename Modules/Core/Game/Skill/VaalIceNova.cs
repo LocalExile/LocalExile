@@ -33,7 +33,7 @@ public static partial class Game
             if (!CastCurrent()) return;
             int radius = Size(depth);
             if (radius <= 0) return;
-            if (depth > 0)
+            if (depth > 0 || at != player.Walk.Position(ProjectileWorldTime(player)))
                 session.Effect(at.X, at.Y, VaalIceNovaRingArt, ProjectileRuntime.Time(IceNovaRing.Seconds(variation)), radius);
             long started = session.Runtime.Now;
             double now = ProjectileWorldTime(player);
@@ -68,7 +68,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         internal bool ScheduleVaalIceNova((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-            ushort sequence, double releaseAt, Func<bool> current, VaalUseReservation paid)
+            (int X, int Y) aim, ushort sequence, double releaseAt, Func<bool> current, VaalUseReservation paid)
         {
             using var mutation = ProjectileMutation(Player, advance: false);
             if (!Active || !current() || !paid.Executed) return false;
@@ -79,7 +79,7 @@ public static partial class Game
                 && paid.Epoch == Player.ProjectileEpoch && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CastCurrent(), () =>
             {
-                var origin = Player.Walk.Position(ProjectileWorldTime(Player));
+                var origin = SpellCentre(Player, gem.Effect, Player.Walk.Position(ProjectileWorldTime(Player)), aim);
                 ReleaseVaalIceNovaCore(Player, this, gem, source, origin, CastCurrent,
                     CharacterPlayerStats(Player), 1, (id, at, radius, more, onHit) =>
                     {

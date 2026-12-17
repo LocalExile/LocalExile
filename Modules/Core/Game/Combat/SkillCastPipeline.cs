@@ -936,7 +936,7 @@ public static partial class Game
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + novaCast / 1000d
                 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, state.Sequence, releaseAt,
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, state.To, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int stormCallCast && SkillsFor(player).EffectId(gem.Effect) == VaalStormCallEffect)
