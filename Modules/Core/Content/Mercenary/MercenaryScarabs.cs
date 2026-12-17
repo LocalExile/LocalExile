@@ -103,9 +103,7 @@ public sealed partial class MercenaryModule
         }
         int chance = stats.GetValueOrDefault(Stat.MapExileAccompaniedByWildMercenaryChancePct);
         if (chance > 0)
-            foreach (var monster in player.Area.Monsters.Values.Where(m => !m.Dead && m.PackId == 0
-                && player.Instance.World.MonsterOrigins.TryGetValue(m.ObjectId, out var origin)
-                && origin.Object.Stats?.Any(s => s.Key == Stat.IsRogueExile && s.Value > 0) == true).ToArray())
+            foreach (var monster in player.Area.Monsters.Values.Where(m => !m.Dead && m.IsWildRogueExile).ToArray())
                 if (rng.Next(100) < chance)
                 {
                     var at = monster.Walk.Position(AreaTime(player)); points.Add((at.X + 8, at.Y));

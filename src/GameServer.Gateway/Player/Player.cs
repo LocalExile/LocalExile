@@ -485,6 +485,7 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public bool IsWildRogueExile { get; set; }
     public IReadOnlySet<string>? CombatParticipants { get; set; }
 
     public bool CanFight(Player player) =>
