@@ -865,9 +865,11 @@ public static partial class Game
                 {
                     var rng = AreaRng(player);
                     var added = PoachersAddedPhysical(m, now);
-                    var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
-                    var rawOnTarget = added.IsZero ? raw : raw.Add(DamageType.Physical, added.Normalized.NonNegative);
-                    var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
+                    var addedType = AddedDamageTarget(Get) ?? DamageType.Physical;
+                    var rawOnTarget = added.IsZero ? raw : raw.Add(addedType, added.Normalized.NonNegative);
+                    var contact = added.IsZero ? hit ??= source.Hit(physical)
+                        : addedType == DamageType.Physical ? source.Hit(physical.Add(added.Normalized.NonNegative))
+                        : source.Resolve(rawOnTarget);
                     // Deathrattle is an ascendancy non-skill corpse explosion: warcry skill/support stats do not apply.
                     bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, null, 0, now);
                     contact = RollSecondaryExplosionDamage(rolls, contact, m, critical, now, rng, stats, null);

@@ -219,22 +219,26 @@ public readonly record struct TargetStateEffects(
         || BleedIncreased != 0 || BleedMorePct != 0 || BleedDotMultiplierPlus != 0 || IgniteIncreased != 0
         || HasConversionGain || HasAddedBase || HasAddedHitOnly;
 
-    public DamagePacket AddBaseTo(DamagePacket raw, double effectiveness)
+    public DamagePacket AddBaseTo(DamagePacket raw, double effectiveness) => AddBaseTo(raw, effectiveness, retype: null);
+
+    public DamagePacket AddBaseTo(DamagePacket raw, double effectiveness, DamageType? retype)
     {
         if (!HasAddedBase) return raw;
-        if (!AddedBasePhysical.IsZero) raw = raw.Add(DamageType.Physical, AddedBasePhysical.Scale(effectiveness));
-        if (!AddedBaseFire.IsZero) raw = raw.Add(DamageType.Fire, AddedBaseFire.Scale(effectiveness));
-        if (!AddedBaseCold.IsZero) raw = raw.Add(DamageType.Cold, AddedBaseCold.Scale(effectiveness));
-        if (!AddedBaseLightning.IsZero) raw = raw.Add(DamageType.Lightning, AddedBaseLightning.Scale(effectiveness));
-        if (!AddedBaseChaos.IsZero) raw = raw.Add(DamageType.Chaos, AddedBaseChaos.Scale(effectiveness));
+        if (!AddedBasePhysical.IsZero) raw = raw.Add(retype ?? DamageType.Physical, AddedBasePhysical.Scale(effectiveness));
+        if (!AddedBaseFire.IsZero) raw = raw.Add(retype ?? DamageType.Fire, AddedBaseFire.Scale(effectiveness));
+        if (!AddedBaseCold.IsZero) raw = raw.Add(retype ?? DamageType.Cold, AddedBaseCold.Scale(effectiveness));
+        if (!AddedBaseLightning.IsZero) raw = raw.Add(retype ?? DamageType.Lightning, AddedBaseLightning.Scale(effectiveness));
+        if (!AddedBaseChaos.IsZero) raw = raw.Add(retype ?? DamageType.Chaos, AddedBaseChaos.Scale(effectiveness));
         return raw;
     }
 
-    public DamagePacket AddHitOnlyTo(DamagePacket raw, double effectiveness)
+    public DamagePacket AddHitOnlyTo(DamagePacket raw, double effectiveness) => AddHitOnlyTo(raw, effectiveness, retype: null);
+
+    public DamagePacket AddHitOnlyTo(DamagePacket raw, double effectiveness, DamageType? retype)
     {
         if (!HasAddedHitOnly) return raw;
-        if (!AddedHitFire.IsZero) raw = raw.Add(DamageType.Fire, AddedHitFire.Scale(effectiveness));
-        if (!AddedHitLightning.IsZero) raw = raw.Add(DamageType.Lightning, AddedHitLightning.Scale(effectiveness));
+        if (!AddedHitFire.IsZero) raw = raw.Add(retype ?? DamageType.Fire, AddedHitFire.Scale(effectiveness));
+        if (!AddedHitLightning.IsZero) raw = raw.Add(retype ?? DamageType.Lightning, AddedHitLightning.Scale(effectiveness));
         return raw;
     }
 

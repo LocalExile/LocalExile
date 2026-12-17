@@ -61,7 +61,7 @@ public static partial class Game
 
     // The type the added damage becomes from the attributes: Lightning when Intelligence is strictly highest and the stat is
     // on, Cold the same with Dexterity, otherwise none.
-    static DamageType? AddedDamageTarget(Func<uint, int> get)
+    internal static DamageType? AddedDamageTarget(Func<uint, int> get)
     {
         bool lightning = get(Stat.AllAddedDamageTreatedAsAddedLightningDamageIfIntHigherThanDexAndStrength) != 0;
         bool cold = get(Stat.AllAddedDamageTreatedAsAddedColdDamageIfDexHigherThanIntAndStrength) != 0;
@@ -71,6 +71,18 @@ public static partial class Game
         if (cold && dexterity > intelligence && dexterity > strength) return DamageType.Cold;
         return null;
     }
+
+    internal static DamagePacket RetypeTargetAdded(DamagePacket added, Func<uint, int> get)
+    {
+        if (added.IsZero || AddedDamageTarget(get) is not { } target) return added;
+        var total = default(DamageRange);
+        foreach (var type in ReplacedAddedTypes)
+            total = total.Add(added[type]);
+        return DamagePacket.Of(target, total.Min, total.Max);
+    }
+
+    internal static DamagePacket AddRetyped(DamagePacket raw, DamageType type, DamageRange range, Func<uint, int> get) =>
+        range.IsZero ? raw : raw.Add(AddedDamageTarget(get) ?? type, range);
 
     /// <summary>Installs the per-hit part; the module owns the returned handle.</summary>
     internal static IDisposable InstallAddedDamageReplacement() => DamageStats.UseAddedDamageRetype(AddedRetyperFor);

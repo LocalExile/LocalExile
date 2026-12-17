@@ -403,9 +403,10 @@ public static partial class Game
         DamageRange addedPhysical, TargetStateEffects targetEffects = default)
     {
         var Get = WeaponAttributeDamage.Read(WeaponAttributeDamage.Armed(weapon), name => RageStat(stats, name));
+        var retype = AddedDamageTarget(Get);
         var raw = targetEffects.AddHitOnlyTo(
-            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0), 1.0);
-        if (!addedPhysical.IsZero) raw = raw.Add(DamageType.Physical, addedPhysical);
+            targetEffects.AddBaseTo(SupportedAttackDamage.Raw(weapon, Get, accuracy, melee: melee), 1.0, retype), 1.0, retype);
+        if (!addedPhysical.IsZero) raw = raw.Add(retype ?? DamageType.Physical, addedPhysical);
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,

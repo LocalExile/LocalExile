@@ -364,12 +364,16 @@ public static class DamageStats
 
     public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
     {
+        var retyper = addedDamageRetype?.Invoke(get);
+        var added = DamagePacket.Empty;
         foreach (var type in Types)
         {
-            var added = GlobalAdded(Slug(type), get);
-            if (!added.IsZero) hit = hit.Add(type, added);
+            var range = GlobalAdded(Slug(type), get);
+            if (!range.IsZero) added = added.Add(type, range);
         }
-        return hit;
+        if (added.IsZero) return hit;
+        if (retyper is not null) added = retyper(added, spell: true, effectiveness: 1);
+        return hit.Add(added);
     }
 
     /// <summary>Re-types the added-damage packet of one hit (its ranges, whether it is a spell hit, the effectiveness they
