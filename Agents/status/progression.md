@@ -12,6 +12,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §2.
 - Passive masteries, with Block, Fire and Wand Mastery effects. Docs: [15](../docs/protocol/15-progression.md) §2.
   Attack Mastery's attack speed per enemy in close range counts living hostile enemies within 20 cells.
+- Notables Mark the Prey, Concussive Force, Snowforged and Storm Weaver, Wildwood Blessing's Barkskin and Bitter
+  Lash's main-hand Cruelty (#2436).
 - A passive node's conditional stats (`..._while_dual_wielding`, `..._if_..._recently`) count only while their
   condition holds, on the same conditions items use, and an attack's hit and its damaging ailments take the tree's
   "with &lt;weapon type&gt;" rows (mace, axe, sword, claw, dagger, staff, wand). Resolute Technique (hits cannot be
