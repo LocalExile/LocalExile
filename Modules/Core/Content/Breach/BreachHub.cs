@@ -649,12 +649,10 @@ public static class BreachHub
         if (toClear is { Count: > 0 }) await SetQuestFlags(player, toClear, on: false);
     }
 
-    public enum BodyPartSource { Encounter, Vruun, Breachlords }
+    public enum BodyPartSource { Hive, Unstable, Fortress, Vruun, Breachlords }
 
-    /// <summary>Drop helper called by <c>@breach-world</c> encounters/bosses: if the player still needs any of
-    /// <c>BodyPart1..10</c> (neither turned in nor already carried), creates the next eligible quest item; otherwise
-    /// returns <see langword="null"/>.</summary>
-    public static Item? TryRollBodyPart(Player player, int areaLevel, Random rng, BodyPartSource source = BodyPartSource.Encounter)
+    /// <summary>Rolls an unclaimed Hiveborn body part from the activity that awards it.</summary>
+    public static Item? TryRollBodyPart(Player player, int areaLevel, Random rng, BodyPartSource source)
     {
         var catalog = ItemsFor(player);
         var items = ItemsOf(player);
@@ -663,19 +661,35 @@ public static class BreachHub
             foreach (var inv in items.Items(row))
                 carried.Add(inv.Item.TypeHash);
 
+        bool ordinary = source is BodyPartSource.Hive or BodyPartSource.Unstable;
+        bool map = ordinary && MapDevices.IsMapArea(player.Layout.Hash);
+        List<ItemCatalog.BaseType> candidates = [];
         for (int i = 0; i < BodyPartItemIds.Length; i++)
         {
-            var requiredSource = i switch { 7 => BodyPartSource.Vruun, 8 => BodyPartSource.Breachlords, _ => BodyPartSource.Encounter };
-            if (requiredSource != source) continue;
-            if (player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)) continue;
-            if (carried.Contains(BodyPartHashes[i])) continue;
-
-            // Higher body parts gate gently on map progression (BodyPart8 = Vruun, BodyPart9 = Breachlords).
-            int minLevel = i switch { 0 => 1, <= 3 => 20, <= 6 => 50, <= 8 => 68, _ => 75 };
-            if (areaLevel < minLevel) continue;
+            bool eligible = i switch
+            {
+                0 or 1 => ordinary,
+                2 or 4 => source == BodyPartSource.Hive,
+                3 => source == BodyPartSource.Unstable,
+                5 => source == BodyPartSource.Hive && map,
+                6 => source == BodyPartSource.Unstable && map,
+                7 => source == BodyPartSource.Vruun && areaLevel >= 68,
+                8 => source == BodyPartSource.Breachlords && areaLevel >= 68,
+                9 => source == BodyPartSource.Fortress,
+                _ => false,
+            };
+            if (!eligible || player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)
+                || carried.Contains(BodyPartHashes[i])) continue;
             if (catalog.ById(BodyPartItemIds[i]) is not { Supported: true } baseType) continue;
-            return ItemCatalog.Create(baseType, random: rng) with { ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100) };
+
+            if (i is 0 or >= 7)
+                return ItemCatalog.Create(baseType, random: rng) with { ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100) };
+            candidates.Add(baseType);
         }
-        return null;
+
+        // ESTIMATED: use a shared 50% chance for random body parts until original per-encounter rates are available.
+        return candidates.Count != 0 && rng.NextDouble() < 0.5
+            ? ItemCatalog.Create(candidates[rng.Next(candidates.Count)], random: rng) with { ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100) }
+            : null;
     }
 }

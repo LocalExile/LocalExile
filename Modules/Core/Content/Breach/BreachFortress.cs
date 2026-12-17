@@ -1021,7 +1021,7 @@ public sealed class BreachFortress
             // ESTIMATED: estimated Gland chance until observed drop rates are available.
             if (rng.NextDouble() < 0.30 && MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, at, gland, "Hive Fortress Hivebrain Gland");
-            if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Fortress) is { } bodyPart)
             {
                 await DropGroundItem(m, at, bodyPart, "Hive Fortress quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);

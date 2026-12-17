@@ -1765,7 +1765,7 @@ public sealed class BreachHive
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, (hive.CentreX, hive.CentreY), gift, "Breach Hive completion Wombgift");
             }
-            if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Hive) is { } bodyPart)
             {
                 await DropGroundItem(m, (hive.CentreX, hive.CentreY), bodyPart, "Breach Hive quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);

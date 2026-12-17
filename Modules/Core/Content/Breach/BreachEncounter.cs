@@ -1293,7 +1293,7 @@ public sealed class BreachEncounter
                         if (MakeWombgift(member, giftId, level, rng) is { } gift)
                             await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
                     }
-                    if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
+                    if (BreachHub.TryRollBodyPart(member, level, rng, BreachHub.BodyPartSource.Unstable) is { } bodyPart)
                     {
                         await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
                         await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
