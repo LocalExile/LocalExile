@@ -52,6 +52,7 @@ public sealed partial class AbyssEncounter
         public required List<(string Shape, int Rotation, int Mirror)> Shapes;
         public List<Piece> Pieces = [];
         public double? StartedAt;
+        public Soul? HostSoul;
         /// <summary>When the pit-side piece starts closing: the pit opening + 1 frame [capture 5/5].</summary>
         public double? AdjacentAt;
     }
@@ -99,7 +100,7 @@ public sealed partial class AbyssEncounter
         public bool ChestReady;
         public bool ChestOpened;
         /// <summary>Kills since the last tick (a kill can come from any client's connection; the tick applies them).</summary>
-        [JsonIgnore] public readonly ConcurrentQueue<(int X, int Y)> Kills = new();
+        [JsonIgnore] public readonly ConcurrentQueue<HostKill> Kills = new();
         public bool Final = true;
         public uint Crystal, DepthEntrance;
         [JsonIgnore] public bool DepthGatePublished;
@@ -118,6 +119,8 @@ public sealed partial class AbyssEncounter
         [JsonIgnore] public string Snapshot = "";
     }
 
+    public sealed record Soul(MonsterRarity Rarity, ushort[] Affixes);
+    public readonly record struct HostKill((int X, int Y) At, uint Id, Soul? Soul);
     public sealed record Body(uint Id, string Path, int X, int Y, bool Wave, bool Elite = false);
 
     /// <summary>GameEvents.Experience: a slain elite gives <see cref="EliteExperience"/>% more (3.29.2, ESTIMATED amount).</summary>
@@ -566,7 +569,7 @@ public sealed partial class AbyssEncounter
             double now = AreaTime(player);
             var here = Here(player, now);
             await Reveal(player, state, here);
-            while (state.Kills.TryDequeue(out var at)) OnKill(state, at);
+            while (state.Kills.TryDequeue(out var host)) OnKill(state, host);
             switch (state.Stage)
             {
                 case Stage.Arms:
@@ -603,23 +606,43 @@ public sealed partial class AbyssEncounter
     /// <summary>A kill (<see cref="GameEvents.Kill"/>: the character's or a minion's), applied at the next tick.</summary>
     public void Killed(KillContext kill)
     {
-        foreach (var state in AllOf(kill.Player).Where(s => s.Stage == Stage.Arms)) state.Kills.Enqueue(kill.At);
+        var states = AllOf(kill.Player);
+        if (!states.Any(s => s.Stage == Stage.Arms)) return;
+        var monster = kill.Monster;
+        Soul? soul = MapRunOf(kill.Player) is { Atlas: true } && !monster.NoRewards
+            ? new(monster.Rarity == MonsterRarity.Unique ? MonsterRarity.Rare : monster.Rarity,
+                monster.Mods.Affixes.Select(mod => mod.Hash).ToArray())
+            : null;
+        var host = new HostKill(kill.At, monster.ObjectId, soul);
+        foreach (var state in states.Where(s => s.Stage == Stage.Arms))
+            state.Kills.Enqueue(host);
     }
 
-    static void OnKill(State state, (int X, int Y) at)
+    static void OnKill(State state, HostKill host)
     {
         if (state.Stage != Stage.Arms) return;
+        var origin = new[] { host.At };
         foreach (var arm in state.Arms)
-            if (arm.StartedAt is null && Within([at], arm.Cells, AbyssTables.InfluenceDistance))
+        {
+            bool startsArm = arm.StartedAt is null;
+            bool feedsArm = host.Soul is not null && arm.HostSoul is null && !state.ArmMonsters.Contains(host.Id)
+                && arm.Cells.Skip(1).Where((cell, i) => arm.Pieces[i + 1].State < AbyssTables.CrackClosing1)
+                    .Any(cell => Within(origin, cell, AbyssTables.InfluenceDistance));
+            if (!feedsArm && (!startsArm || !Within(origin, arm.Cells, AbyssTables.InfluenceDistance))) continue;
+            if (feedsArm) arm.HostSoul = host.Soul;
+            if (!startsArm)
             {
-                arm.StartedAt = state.Now;
                 state.Souls++;
-                int extra = Math.Max(0, state.SoulIncrease) / 100 + (state.Random.Next(100) < Math.Max(0, state.SoulIncrease) % 100 ? 1 : 0);
-                int ai = state.Arms.IndexOf(arm);
-                var fed = state.Slots.Where(s => s.Arm == ai).ToArray();
-                for (int n = 0; n < extra; n++) foreach (var slot in fed) state.Slots.Add(new Slot { Arm = slot.Arm, Closing = slot.Closing, Path = slot.Path });
                 break;
             }
+            arm.StartedAt = state.Now;
+            state.Souls++;
+            int extra = Math.Max(0, state.SoulIncrease) / 100 + (state.Random.Next(100) < Math.Max(0, state.SoulIncrease) % 100 ? 1 : 0);
+            int ai = state.Arms.IndexOf(arm);
+            var fed = state.Slots.Where(s => s.Arm == ai).ToArray();
+            for (int n = 0; n < extra; n++) foreach (var slot in fed) state.Slots.Add(new Slot { Arm = slot.Arm, Closing = slot.Closing, Path = slot.Path });
+            break;
+        }
     }
 
     /// <summary>A click on the reward chest: walk up to it, open it only in reach with the action still current, and
@@ -1099,7 +1122,7 @@ public sealed partial class AbyssEncounter
             if (slot.Spawned || slot.Arm != ai || slot.Closing != closing) continue;
             slot.Spawned = true;
             var at = SpotNear(player, state, arm.Cells[index], AbyssTables.ArmMonsterDistanceMin, AbyssTables.ArmMonsterDistanceMax);
-            uint id = await Spawn(player, state, slot.Path, state.MagicPath ? MonsterRarity.Magic : MonsterRarity.Normal, at);
+            uint id = await Spawn(player, state, slot.Path, state.MagicPath ? MonsterRarity.Magic : MonsterRarity.Normal, at, arm.HostSoul);
             if (id != 0) state.ArmMonsters.Add(id);
         }
     }
@@ -1126,6 +1149,7 @@ public sealed partial class AbyssEncounter
         }
         double dt = state.Now - state.StageAt;
         var wave = state.Plan.Wave;
+        var soul = state.Arms.Select(a => a.HostSoul).OfType<Soul>().MaxBy(host => (int)host.Rarity);
         for (int i = state.WaveSpawned; i < wave.Count; i++)
         {
             if (dt < AbyssTables.WaveFirstSeconds + i * AbyssTables.WaveEverySeconds) break;
@@ -1133,7 +1157,7 @@ public sealed partial class AbyssEncounter
             var (path, elite) = wave[i];
             // One the server cannot create is skipped, so the wave never waits on it.
             state.WaveSpawned = i + 1;
-            uint id = await Spawn(player, state, path, elite ? MonsterRarity.Rare : state.MagicPit ? MonsterRarity.Magic : MonsterRarity.Normal, at);
+            uint id = await Spawn(player, state, path, elite ? MonsterRarity.Rare : state.MagicPit ? MonsterRarity.Magic : MonsterRarity.Normal, at, soul);
             if (id != 0) state.WaveMonsters.Add(id);
         }
     }
@@ -1438,7 +1462,7 @@ public sealed partial class AbyssEncounter
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
         ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
 
-    static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell)
+    static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell, Soul? soul)
     {
         if (Monsters.Find(path) is not { Supported: true } variety || variety.Id != path) return 0;
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
@@ -1456,8 +1480,22 @@ public sealed partial class AbyssEncounter
         // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
         // client data none either, so both bonuses are ESTIMATED loot constants.
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
-        uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
-            cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
+        MonsterModSet? inherited = null;
+        if (path == AbyssScarabs.Consort || path == AbyssScarabs.Spire) rarity = MonsterRarity.Unique;
+        else if (soul is not null)
+        {
+            rarity = (MonsterRarity)Math.Max((int)rarity, (int)soul.Rarity);
+            var tags = MonsterModRolls.TagsOf(variety, rarity, alone: true);
+            var affix = soul.Affixes.Select(MonsterModRolls.Mods.ByHash).FirstOrDefault(mod => mod is not null
+                && mod.Domain == MonsterModCatalog.Domain && mod.GenerationType is MonsterModCatalog.Prefix or MonsterModCatalog.Suffix
+                && mod.Level <= state.Level && mod.WeightFor(tags) > 0 && MonsterModCatalog.SupportOf(mod) != MonsterModCatalog.Support.None);
+            // ESTIMATED: carry one eligible native affix until inheritance rates are measured on the reference server.
+            if (affix is not null)
+                inherited = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true, forced: [affix]);
+        }
+        uint id = await SpawnMonster(player, variety, state.Level, rarity, cell.X, cell.Y,
+            mods: inherited, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)),
+            log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
         // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
         // abyss_emerge_* clips) aimed at itself, flags 0x0800, and sends it nothing until the clip has played. Retail
         // puts the action in the create; a 3.29 client froze and crashed right after such creates, so the action
