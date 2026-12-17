@@ -644,7 +644,11 @@ public static partial class Game
                 if (attack.Spell) history.Spell = now;
                 else history.Attack = now;
             }
-            if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now, actorSource ? attacker : 0);
+            if (!reflectedPhysical && !partialBlock)
+            {
+                GolemWhenHitLocked(player, g, source, now, actorSource ? attacker : 0);
+                ApplyPunishmentOnHitLocked(player, source, now);
+            }
             if (source.Hostile && !reflectedPhysical && !partialBlock)
                 MinionChargesWhenHitLocked(player, g, critical: false, spellHit, now, random);
             if (actorSource && !reflectedPhysical
@@ -1015,6 +1019,7 @@ public static partial class Game
             }
         }
         GolemWhenHitLocked(player, g, source, now, actorSource && !reflectedPhysical ? attacker : 0);
+        ApplyPunishmentOnHitLocked(player, source, now);
         if (m.Life > 0)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour

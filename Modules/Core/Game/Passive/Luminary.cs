@@ -784,6 +784,7 @@ public static partial class Game
                 RecordIncoming(false, false, 0);
                 CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, false, random, now);
                 ChillAttackerWhenHit();
+                ApplyPunishmentOnHitLocked(player, source, now);
                 return false;
             }
         }
@@ -1017,7 +1018,7 @@ public static partial class Game
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
-        if (!blocked && !attack.Secondary) ApplyPunishmentOnHitLocked(player, source, now);
+        ApplyPunishmentOnHitLocked(player, source, now);
         if (!blocked && actorSource) QueueAttackHitSpellsLocked(player, attacker, source, attack, m.Walk.Position(now), now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
