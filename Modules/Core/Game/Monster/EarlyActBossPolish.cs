@@ -230,7 +230,6 @@ public static class EarlyActBossPolish
             if (weaverBossId != 0 && gameArea.Monsters.TryGetValue(weaverBossId, out var weaver))
             {
                 ClearInvulnerableOnUnload(gameArea, weaverBossId, weaver);
-                weaver.WorldHidden = false;
             }
         }
 
@@ -367,6 +366,7 @@ public static class EarlyActBossPolish
                 // A reload forgets the ceiling state; re-adopt surviving spiders and let the return timer bring her back.
                 weaverHidden = true;
                 weaverReturnAt = now + (phases.Active ? 14 : 0);
+                if (phases.Active) SetInvulnerable(runner, bossId, boss, true);
                 foreach (var (mid, sm) in runner.Area.Monsters)
                     if (sm.SummonerId == bossId && Alive(sm)
                         && sm.Variety?.Id is WeaverSpiderExplode or WeaverSpiderSmall)
