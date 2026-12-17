@@ -597,7 +597,12 @@ public static class DeepwaterCrafting
 
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random, Item? currency = null)
+        ItemCatalog.BaseType? targetType, Random random) =>
+        ApplyCraftCurrency(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency: null);
+
+    public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+        UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, Item? currency)
     {
         if (currencyType.Hash == DeepwaterDucats.ChangelingHash)
             return DeepwaterDucats.Apply(catalog, rolls, currencyType.Hash, null, null, random);
