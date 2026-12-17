@@ -1229,7 +1229,7 @@ public sealed class DeliriumMirrorEncounter
         // full depth (3.14 manifesto, forum thread 3079632; even across monster rarities, so a normal monster, with no
         // inbuilt rarity, gets the quantity only). Growing linearly with the depth is an assumption; 3.25.0 may have
         // retuned it without numbers, and 3.30.0 removed the quantity.
-        int depth = Math.Clamp(state.DepthPercent, 0, 100);
+        int depth = state.IsCellInFog(drop.Monster.X, drop.Monster.Y) ? Math.Clamp(state.DepthPercent, 0, 100) : 0;
         if (depth > 0)
         {
             double d = depth / 100.0;
