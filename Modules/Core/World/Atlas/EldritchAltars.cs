@@ -468,8 +468,10 @@ public static class EldritchAltars
         int exarchExtraUpsideChance = boss == PrimordialBoss.CleansingFire
             ? areaStats?.GetValueOrDefault(Stat.MapSearingExarchAlterExtraUpside) ?? 0
             : 0;
-        int extraOtherUpsideSameDownsideChance =
-            areaStats?.GetValueOrDefault(Stat.Of("map_primordial_alter_extra_upside_of_other_type_and_downside_of_same_type_chance")) ?? 0;
+        int otherInfluenceChance =
+            areaStats?.GetValueOrDefault(Stat.MapPrimordialAlterExtraUpsideOfOtherTypeAndDownsideOfSameTypeChance) ?? 0;
+        bool extraInfluencePair = otherInfluenceChance > 0 && rng.Next(100) < otherInfluenceChance;
+        var otherBoss = boss == PrimordialBoss.Tangle ? PrimordialBoss.CleansingFire : PrimordialBoss.Tangle;
 
         AltarOption? RollOne(HashSet<int> usedModRows)
         {
@@ -513,31 +515,9 @@ public static class EldritchAltars
             // Wrath of the Cosmos: chance for an extra upside on Searing Exarch altars.
             if (exarchExtraUpsideChance > 0 && upsides.Count < 3 && rng.Next(100) < exarchExtraUpsideChance)
             {
-                if (PickChoice(upsidePool, usedModRows, rng) is { } extraUp)
-                {
-                    usedModRows.Add(extraUp.ModRow);
-                    upsides.Add(RollValues(extraUp, rng));
-                }
-            }
-
-            // Extra upside of other type + extra downside of same type.
-            if (extraOtherUpsideSameDownsideChance > 0 && rng.Next(100) < extraOtherUpsideSameDownsideChance)
-            {
-                if (downsides.Count < 3 && PickChoice(downsidePool, usedModRows, rng) is { } bonusDown)
-                {
-                    usedModRows.Add(bonusDown.ModRow);
-                    downsides.Add(RollValues(bonusDown, rng));
-                }
-                if (upsides.Count < 3)
-                {
-                    int otherTarget = targetCandidates.FirstOrDefault(t => t != target, target);
-                    var otherPool = GetPool(boss, otherTarget, isUpside: true, hardMode);
-                    if (PickChoice(otherPool, usedModRows, rng) is { } bonusUp)
-                    {
-                        usedModRows.Add(bonusUp.ModRow);
-                        upsides.Add(RollValues(bonusUp, rng));
-                    }
-                }
+                offeredDownsides.Add(bonusDown.ModRow);
+                downsides.Add(RollValues(bonusDown, rng));
+                upsides.Add(RollValues(bonusUp, rng));
             }
 
             // Wrath of the Cosmos scales only options that actually gained a second upside.
