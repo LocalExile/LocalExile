@@ -323,7 +323,8 @@ public sealed partial class Program
             GameTables.Isolated(() => GameData.Open(worldPath));
             WorldLoader.Load();
             StartMods();
-            return [.. ItemCrafter.Catalog(Items, Rolls, Bench, StatDescriptions.Load(), new UniqueCatalog(Items, "data", Rolls)).Select(l => l.ToJsonString())];
+            return [.. ItemCrafter.Catalog(Items, Rolls, Bench, StatDescriptions.Load(), new UniqueCatalog(Items, "data", Rolls))
+                .Concat(GemCrafting.Lines(Items, Skills)).Select(l => l.ToJsonString())];
         }
         finally
         {

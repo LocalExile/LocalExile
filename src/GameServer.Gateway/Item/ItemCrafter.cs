@@ -574,7 +574,13 @@ public static class ItemCrafter
         public bool? Foulborn { get; init; }
         /// <summary>The AlternateQualityTypes Id of <see cref="Quality"/>; null for ordinary quality.</summary>
         public string? QualityType { get; init; }
+        /// <summary>The level, variant and imbued support when <see cref="Base"/> is a gem.</summary>
+        public SpecGem? Gem { get; init; }
     }
+
+    /// <param name="Variant">The gem's variant (0 the ordinary gem, others transfigured), as the catalog's "gem" lines list it.</param>
+    /// <param name="Imbued">The BaseItemTypes Id of the support a skill gem is imbued with.</param>
+    public sealed record SpecGem(int Level = 1, int Variant = 0, string? Imbued = null);
 
     /// <param name="Section">implicit, explicit, enchant, scourge or hidden; the mod's own list when missing.</param>
     public sealed record SpecMod(string Id, string? Section = null, IReadOnlyList<int>? Values = null);
@@ -643,6 +649,8 @@ public static class ItemCrafter
         else
         {
             if (items.Find(spec.Base!) is not { } baseType) { error = $"No item type \"{spec.Base}\""; return null; }
+            if (items.Gem(baseType) is { } gem)
+                return GemCrafting.Build(items, baseType, gem, spec, out error) is { } made ? WithStates(made, spec.States, out error) : null;
             if (!Craftable(items, baseType)) { error = $"{baseType.Name} is not a craftable item"; return null; }
             type = baseType;
             var rarity = ItemRarity.Normal;
@@ -674,9 +682,8 @@ public static class ItemCrafter
             byte amount = (byte)Math.Clamp(spec.Quality ?? 0, 0, byte.MaxValue);
             item = item with { Quality = amount, AlternateQualityType = amount > 0 ? kind.Row : null };
         }
-        foreach (string state in spec.States ?? [])
-            if (On(item, state) is { } changed) item = changed;
-            else { error = $"no state {state}"; return null; }
+        if (WithStates(item, spec.States, out error) is not { } stated) return null;
+        item = stated;
         if (spec.Sockets is { } layout)
         {
             if (string.IsNullOrWhiteSpace(layout)) item = item with { Sockets = [], Links = null };
@@ -763,6 +770,15 @@ public static class ItemCrafter
                 : UniqueCatalog.RollOwn(mod, section, m.Values ?? [], random, stat => UniqueCatalog.RollOf(unique, mod, section, stat)));
         }
         return true;
+    }
+
+    static Item? WithStates(Item item, IReadOnlyList<string>? states, out string? error)
+    {
+        error = null;
+        foreach (string state in states ?? [])
+            if (On(item, state) is { } changed) item = changed;
+            else { error = $"no state {state}"; return null; }
+        return item;
     }
 
     /// <summary>The item with a state of /item_state's on (a state named twice stays on), or null for no such state.</summary>
