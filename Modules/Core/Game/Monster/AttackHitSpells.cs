@@ -31,8 +31,8 @@ public static partial class Game
             if (!IsAttackHitSpell(catalog, effect) || m.KitReadyAt.GetValueOrDefault(effect) > now) continue;
             int chance = GolemData.Skill(catalog, effect, m.Level).Stats.GetValueOrDefault(Stat.MonsterCastSpellPctOnAttackHit);
             if (!RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            if (catalog.CooldownMs(effect, catalog.MonsterEffectLevel(effect, m.Level)) is > 0 and var cooldown)
-                m.KitReadyAt[effect] = now + cooldown / 1000d;
+            if (MonsterKits.NativeCooldown(player, effect, m.Level) is > 0 and var cooldown)
+                m.KitReadyAt[effect] = now + cooldown / Math.Max(.01, 1 + m.Effects[Stat.BaseCooldownSpeedPlusPct] / 100d);
             (cast ??= []).Add(effect);
         }
         return cast;
