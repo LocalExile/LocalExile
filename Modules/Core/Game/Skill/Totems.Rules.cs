@@ -1432,6 +1432,8 @@ public static partial class Game
             Penetration.Of(caster, Stats, attack, skill.Stats));
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        bool tincturedWeapon = attack && !SkillsFor(player).RequiresShield(skill.Effect)
+            && TinctureStat(caster, "tincture_applied_to_main_hand") != 0;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
@@ -1563,6 +1565,8 @@ public static partial class Game
                 session.PlaceFlameSurgeGround(m, skill.Effect, combusting: false, now,
                     flameSurgeGroundDps, skill.Stats, caster, totem);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
+            if (tincturedWeapon)
+                TincturedWeaponTargetEffectsLocked(player, caster, m, lifeBefore, now, AreaRng(player));
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (canLeech)

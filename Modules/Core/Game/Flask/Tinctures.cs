@@ -672,29 +672,7 @@ public static partial class Game
         if (TinctureStat(playerStats, "tincture_applied") == 0) return;
         int Get(string name) => TinctureStat(playerStats, name);
         random ??= AreaRng(player);
-
-        // Grasping Nightshade & Wildfire Phloem apply while active or lingering on living hostile targets.
-        if (target.Hostile && !target.Dead && !target.Invulnerable && target.Life > 0)
-        {
-            int witherStacks = Get("apply_X_wither_stacks_for_2_seconds_with_tinctured_weapons");
-            if (witherStacks > 0)
-                ApplyWitherStacksLocked(target, witherStacks, WitherDurationSeconds(2.0, k => playerStats.GetValueOrDefault(k)),
-                    k => playerStats.GetValueOrDefault(k), now, player.Id, random, applyResistances: true, reflectTo: player);
-            int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
-            if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
-                RefreshMonsterIgnitesLocked(target, now);
-            if (targetLifeBefore == target.MaxLife)
-            {
-                int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
-                int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
-                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
-                if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
-                if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
-            }
-            int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
-            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
-                AddMonsterGraspingVineLocked(target, now);
-        }
+        TincturedWeaponTargetEffectsLocked(player, playerStats, target, targetLifeBefore, now, random);
 
         if (!effects.AnyActive) return;
 
@@ -726,6 +704,34 @@ public static partial class Game
             SyncTinctureBurnBuffLocked(player, effects.LifeBurn);
         RecomputePoolsAndSpeed(player);
         Automation(player).StatRevision++;
+    }
+
+    static void TincturedWeaponTargetEffectsLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random random)
+    {
+        int Get(string name) => TinctureStat(playerStats, name);
+        // Grasping Nightshade & Wildfire Phloem apply while active or lingering on living hostile targets.
+        if (target.Hostile && !target.Dead && !target.Invulnerable && target.Life > 0)
+        {
+            int witherStacks = Get("apply_X_wither_stacks_for_2_seconds_with_tinctured_weapons");
+            if (witherStacks > 0)
+                ApplyWitherStacksLocked(target, witherStacks, WitherDurationSeconds(2.0, k => playerStats.GetValueOrDefault(k)),
+                    k => playerStats.GetValueOrDefault(k), now, player.Id, random, applyResistances: true, reflectTo: player);
+            int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
+            if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
+                RefreshMonsterIgnitesLocked(target, now);
+            if (targetLifeBefore == target.MaxLife)
+            {
+                int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
+                int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
+                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
+                if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
+                if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
+            }
+            int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
+            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
+                AddMonsterGraspingVineLocked(target, now);
+        }
     }
 
     // Called on player kill: handles "X% chance to remove 1 stack of Mana Burn on Kill".
