@@ -4474,6 +4474,15 @@ public static partial class Game
             }
             return range.Scale(ResistanceFactor(type, pen, strike, elemental));
         });
+        int elementalArmourPct = m.Effects[Stat.ArmourPctAppliesToFireColdLightningDamage];
+        if (elementalArmourPct > 0)
+        {
+            double armour = m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0)
+                * (Math.Min(100, elementalArmourPct) / 100d);
+            if (armour > 0)
+                mitigated = mitigated.Select((type, range) => DamageTypes.IsElemental(type) && range.Min > 0
+                    ? range.Scale(1 - Math.Min(.9, armour / (armour + 5 * range.Min))) : range);
+        }
         int ignorePhysicalChance = ActorScale.Saturate((long)mods.IgnorePhysicalReductionChance
             + (attack ? mods.TincturedWeaponIgnorePhysicalReductionChance : 0));
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0

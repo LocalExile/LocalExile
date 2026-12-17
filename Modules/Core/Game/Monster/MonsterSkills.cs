@@ -149,6 +149,14 @@ public static partial class MonsterSkills
         if (effect == BramblebackEnrage)
             return new(shape, BuffRows.GetValueOrDefault("harvest_hulk_enrage"), SelfSeconds, BramblebackRunning);
 
+        if (IsMercenaryOffering(effect))
+        {
+            var offeringStats = GolemData.Skill(skills, effect, level).Stats;
+            return new(shape, effect == MercenaryBoneOffering ? (ushort)296 : (ushort)295,
+                offeringStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, offeringStats, OnCorpse: true,
+                Radius: SkillArea.Radius(OfferingBaseRadius, offeringStats.GetValueOrDefault, spell: true), Corpses: 5);
+        }
+        if (IsMercenaryAllyProtection(effect)) return MercenaryAllyProtectionOf(skills, effect, level, shape);
         if (IsFleshrendRaise(effect))
         {
             var raise = GolemData.Skill(skills, FleshrendRaiseZombie, level).Stats;
@@ -407,6 +415,9 @@ public static partial class MonsterSkills
 
     internal const int MonsterAllyBuffRange = 45;
 
+    internal static bool TargetsMonsterAlly(int effect) =>
+        effect is 6193 or 6824 or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
+
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, SpawnedMonster caster, int effect, double now)
     {
         bool flameLink = effect == MercenaryFlameLink;
@@ -418,6 +429,9 @@ public static partial class MonsterSkills
         foreach (var (id, ally) in player.Area.MonstersNear(from, radius + 4))
         {
             if (ReferenceEquals(ally, caster) || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.EntranceGrace) continue;
+            if (flameLink && (!CanReceiveFlameLink(player, caster, ally, now)
+                || HasFlameLink(player, ally, now, outgoing: false))) continue;
+            if (IsMercenaryAllyProtection(effect) && !CanReceiveMercenaryProtection(player, caster, ally, effect, now)) continue;
             if (effect == 6193 && (ally.Life >= ally.MaxLife
                 || ally.Variety?.Id.StartsWith("Metadata/Monsters/Skeletons/", StringComparison.Ordinal) != true)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
@@ -979,7 +993,24 @@ public static partial class MonsterSkills
                         await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
                     return;
                 }
-                if (recipient is { } selected)
+                if (a.Effect == MercenaryAbyssalCryEffect)
+                    await AbyssalCry(player, id, m, use, mercenary: true);
+                else if (a.Effect == MercenaryFlameLink && recipient is { } linked)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartHostileFlameLink(player, id, m, linked.Id, linked.Monster, a, use);
+                        return null;
+                    }, null);
+                else if (IsMercenaryAllyProtection(a.Effect) && recipient is { } protectedAlly)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        double now = AreaTime(player);
+                        if (MonsterPresent(player, protectedAlly.Id, protectedAlly.Monster)
+                            && CanReceiveMercenaryProtection(player, m, protectedAlly.Monster, a.Effect!.Value, now))
+                            ApplyMercenaryAllyProtection(player, id, protectedAlly.Id, protectedAlly.Monster, use, a.Effect.Value, now);
+                        return null;
+                    }, null);
+                else if (recipient is { } selected)
                 {
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
