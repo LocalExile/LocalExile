@@ -2778,6 +2778,8 @@ public static class BossKits
         {
             Spell = spell,
             Ailments = IncomingAilmentSettings(Raw),
+            VulnerabilityOnHitPct = Raw(Stat.CurseOnHitPctVulnerability),
+            WeaponBaseCriticalChance = attackWeapon?.BaseCritPermyriad,
             Debuffs = NativeHitDebuffs(catalog, effect, Raw),
             Ground = effect == 841 && Raw(Stat.LeapSlamBaseCausticCloudDamageToDealPerMinute) is > 0 and var caustic
                 && Raw(Stat.BaseSkillEffectDuration) is > 0 and var cloudMs

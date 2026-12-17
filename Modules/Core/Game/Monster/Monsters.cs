@@ -6638,7 +6638,8 @@ public static partial class Game
         bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random)
             || playerStats.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) != 0;
-        bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
+        int vulnerabilityChance = ActorScale.Saturate((long)e[Stat.CurseOnHitPctVulnerability] + attack.VulnerabilityOnHitPct);
+        bool vulnerability = GameServer.Core.World.RandomRolls.Chance(vulnerabilityChance, 100, random);
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
         int uncursedChance = e[Stat.RandomCurseOnHitPctAgainstUncursedEnemies];
         if (randomCurses == 0 && uncursedChance > 0 && !HasAnyPlayerCurse(player, now)

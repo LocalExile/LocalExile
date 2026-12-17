@@ -260,6 +260,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
     public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     public int IntimidateOnHitPct { get; init; }
+    public int VulnerabilityOnHitPct { get; init; }
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
