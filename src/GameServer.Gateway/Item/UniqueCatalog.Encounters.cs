@@ -34,6 +34,7 @@ public sealed partial class UniqueCatalog
             if (pool.Count < 0 || options.Count < (pool.Repeats ? 1 : pool.Count)) return false;
             for (int i = 0; i < pool.Count; i++)
             {
+                if (options.Count == 0) return false;
                 // Weighted: Voices' 1-passive row has weight 5 of 1000 (poedb).
                 int weightOf(RollOption option) => (int)option.Weight;
                 int roll = random.Next(options.Sum(weightOf)), pick = 0;
