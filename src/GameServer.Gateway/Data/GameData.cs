@@ -86,6 +86,7 @@ public static class GameData
             Volatile.Write(ref _globalMerged, null);
             _leagueMerged.Clear();
             Interlocked.Increment(ref _overlayRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasFxOverlays, 0);
         }
         StatConditions.ResetOverlays();
@@ -163,6 +164,7 @@ public static class GameData
         LimitSettings.Default.Replace(limits);
         Quantities.Load(snapshot.FxQuantities);
         Volatile.Write(ref _snapshot, snapshot);
+        SourceRevisionClock.Bump();
         StatConditions.ApplyBaseTable(snapshot.FxModifiers, compiledConditions, baseWindows);
         ChargeEffects.ApplyCompiledTable(compiledCharges);
         AuraCatalog.LoadEffectTable(snapshot.FxAuraEffects);
@@ -441,6 +443,7 @@ public static class GameData
             Volatile.Write(ref _globalMerged, null);
             _leagueMerged.Clear();
             Interlocked.Increment(ref _overlayRevision);
+            SourceRevisionClock.Bump();
             Volatile.Write(ref _hasFxOverlays, 1);
         }
         var handle = new FxOverlayHandle(entry);
@@ -571,6 +574,7 @@ public static class GameData
                     Volatile.Write(ref _globalMerged, null);
                     _leagueMerged.Clear();
                     Interlocked.Increment(ref _overlayRevision);
+            SourceRevisionClock.Bump();
                     Volatile.Write(ref _hasFxOverlays, _fxOverlays.Count > 0 ? 1 : 0);
                 }
             }

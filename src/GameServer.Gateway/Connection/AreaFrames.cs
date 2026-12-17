@@ -124,6 +124,7 @@ public sealed class AreaFrames
     readonly int[] active = new int[Roles];
     readonly double[] roleMs = new double[Roles];
     readonly FrameBudget[] ring = new FrameBudget[BudgetFrames];
+    List<FrameBudget>? keptBudgets;
     int activeTotal, unsettled, joined;
     long order, ringCount, stepStarted, contentionAtStep;
     double stepMs, settleMs, writeMs, inputMs;
@@ -1114,6 +1115,7 @@ public sealed class AreaFrames
             entry = new(Frame, Time, members.Count, stepMs, settleMs, writeMs, records, bytes,
                 Monitor.LockContentionCount - contentionAtStep, unsettled, [.. roleMs], inputMs, inputs, spilled);
             ring[ringCount++ % BudgetFrames] = entry;
+            if (keptBudgets is not null) keptBudgets.Add(entry);
             records = bytes = inputs = spilled = 0; writeMs = inputMs = 0;
         }
         if (ServerTrace.Budget && entry.TotalMs > Program.FrameMs)
@@ -1142,6 +1144,30 @@ public sealed class AreaFrames
         {
             long n = Math.Min(ringCount, BudgetFrames);
             return [.. Enumerable.Range(0, (int)n).Select(i => ring[(ringCount - n + i) % BudgetFrames])];
+        }
+    }
+
+    /// <summary>Keeps every completed frame budget from now until <see cref="EndBudgetRecording"/>, for a benchmark
+    /// window longer than the ring buffer.</summary>
+    public void BeginBudgetRecording()
+    {
+        lock (gate) keptBudgets = [];
+    }
+
+    /// <summary>Whether the budget recording has completed an entry for <paramref name="frame"/>.</summary>
+    public bool BudgetRecordedThrough(long frame)
+    {
+        lock (gate) return keptBudgets is { Count: > 0 } kept && kept[^1].Frame >= frame;
+    }
+
+    /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>
+    public FrameBudget[] EndBudgetRecording()
+    {
+        lock (gate)
+        {
+            var kept = keptBudgets;
+            keptBudgets = null;
+            return kept is null ? [] : [.. kept];
         }
     }
 }

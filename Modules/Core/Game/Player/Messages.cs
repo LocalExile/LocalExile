@@ -766,8 +766,11 @@ public static partial class Game
             }
             else if (InstanceProtocol.IsLockstepRequest(id))
             {
-                // The client chose lockstep (07 §6): it is served as it asks.
-                OnLockstepRequest(player, id, bytes);
+                // The client chose lockstep (07 §6): it is served as it asks. Only accepted requests are timed, after
+                // the handler decides whether they were ignored/rejected.
+                bool accepted = ApplyLockstepRequest(player, id, bytes);
+                if (accepted && ConnectionPerformance.TraceLockstep)
+                    player.Connection.Performance.LockstepRequest(readAt, id);
                 if (id == InstanceProtocol.LockstepMoveUpdateId && !HeldLockstepAimedChannel(player))
                     await AimLockstepChannel(player);
             }

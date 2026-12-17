@@ -17,7 +17,7 @@ static class HeistModifierMagnitudes
     public static ItemModStats.ModifierValueRule? For(Item item, ModCatalog mods)
     {
         Dictionary<string, long>? effects = null;
-        var catalyst = CatalystQuality.For(item);
+        var catalyst = AlternateQuality.RuleOf(item);
         long enchantEffect = 0;
         long implicitEffect = 0;
         int implicitMore = 1;

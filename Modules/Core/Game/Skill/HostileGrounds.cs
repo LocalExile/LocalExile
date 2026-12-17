@@ -12,7 +12,7 @@ using GameServer.Core.Protocol.Login;
 /// they stand in it, with the stats the skill gives the ground (its <c>base_{type}_damage_taken_per_minute</c>: the
 /// skill's <c>base_{type}_damage_to_deal_per_minute</c>). The degeneration and the look are the player's debuffs'
 /// (Game.PlayerDebuffs). Grounds of one kind do not add up: the player has the strongest of those they stand in.
-/// A ground outlives its owner and goes when its time is up or the area changes.
+/// Grounds normally outlive their owners. Attached effects follow their living source and end when it leaves.
 /// </summary>
 public static partial class Game
 {
@@ -44,15 +44,17 @@ public static partial class Game
         {
             if (holders.Count == 0 && !player.OnBurningGround && !player.InCausticCloud
                 && !HasGroundContact(player, GroundContactSource.MonsterSkill) && !IsPlayerInHostileSmoke(player)) continue;
+            bool wasBurning = player.OnBurningGround;
             player.OnBurningGround = false;
             player.InCausticCloud = false;
+            if (wasBurning) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
             MarkPlayerStats(player, PlayerStatStep.Sources);
             if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) continue;
             for (int i = set.Active.Count - 1; i >= 0; i--)
             {
                 var debuff = set.Active[i];
-                if (debuff.Holder is null || !ReferenceEquals(debuff.Holder, holders.GetValueOrDefault(debuff.Row))) continue;
+                if (debuff.Holder is null || !holders.Values.Any(holder => ReferenceEquals(holder, debuff.Holder))) continue;
                 ClearPlayerDebuff(player, debuff);
                 set.Active.RemoveAt(i);
             }
@@ -109,10 +111,17 @@ public static partial class Game
         PlaceHostileGround(player, owner, kind, stats, at, radius, seconds, trailEnd,
             combatParticipants: null, lingerSeconds: 0, moveSpeed: 0, moveLimit: 0, expectedArea: null);
 
+    public static Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
+        (int X, int Y)? trailEnd, IReadOnlySet<string>? combatParticipants, double lingerSeconds,
+        double moveSpeed, int moveLimit, GameArea? expectedArea) =>
+        PlaceHostileGround(player, owner, kind, stats, at, radius, seconds, trailEnd, combatParticipants,
+            lingerSeconds, moveSpeed, moveLimit, expectedArea, attachedTo: null);
+
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
         (int X, int Y)? trailEnd = null, IReadOnlySet<string>? combatParticipants = null, double lingerSeconds = 0,
-        double moveSpeed = 0, int moveLimit = 0, GameArea? expectedArea = null)
+        double moveSpeed = 0, int moveLimit = 0, GameArea? expectedArea = null, SpawnedMonster? attachedTo = null)
     {
         if (radius <= 0 || seconds <= 0) return;
         int count = 0;
@@ -138,7 +147,12 @@ public static partial class Game
                 }
                 else stats = clean;
             }
-            if (source is not null && MonsterDamageSuppressed(source, now))
+            if (attachedTo is not null)
+            {
+                if (!ReferenceEquals(source, attachedTo) || !MonsterPresent(player, owner, attachedTo)) return null;
+                at = attachedTo.Walk.Position(now);
+            }
+            else if (source is not null && MonsterDamageSuppressed(source, now))
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
             if (radius <= 0 || seconds <= 0) return null;
             bool drawn = kind.Art.Length > 0;
@@ -166,6 +180,8 @@ public static partial class Game
                     CombatParticipants = combatParticipants ?? source?.CombatParticipants,
                     LingerSeconds = lingerSeconds,
                     Motion = moveLimit > 0 ? new(ProjectileSession.Vector(point), now, moveSpeed) : null,
+                    ActionSlowDecaySeconds = kind.Type == "TemporalAnomaly" ? seconds : 0,
+                    AttachedTo = attachedTo,
                 };
                 count++;
                 if (kind.BuffRow == GroundTypes.GetValueOrDefault("Fire").Buff && grounds.TryGetValue(ground, out var fire))
@@ -285,6 +301,13 @@ public static partial class Game
     static void MoveHostileGround(Player player, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground> grounds,
         MonsterPlacedObjects.Ground ground, double now, WorldRecordBuilder bytes, Player[] peers)
     {
+        if (ground.AttachedTo is { } source)
+        {
+            var at = source.Walk.Position(now);
+            if (at != ground.At && grounds.TryUpdate(ground.Id, ground with { At = at }, ground) && ground.Drawn)
+                bytes.World(ground.Id, InstanceProtocol.Teleport(ground.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+            return;
+        }
         if (ground.Motion is not { CellsPerSecond: > 0 } motion || now <= motion.LastStep) return;
         double elapsed = Math.Min(now - motion.LastStep, .1);
         uint aimId = 0;
@@ -501,6 +524,7 @@ public static partial class Game
     /// holds each kind's buff with the strongest one's stats.</summary>
     static async Task HostileGroundsTick(Player player)
     {
+        await TickHostileVoidSphereHinder(player);
         if (HasMercenaryFlameWallState) await TickMercenaryFlameWalls(player);
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
@@ -522,7 +546,7 @@ public static partial class Game
             if (grounds is not null)
                 foreach (var (id, ground) in grounds)
                 {
-                    if (now < ground.Until && (ground.BuffRow != DistantMemory.QuicksandBuff
+                    if (now < ground.Until && (ground.AttachedTo is not { } source || !source.WorldHidden && source.Hostile && MonsterPresent(player, ground.Owner, source)) && (ground.BuffRow != DistantMemory.QuicksandBuff
                         || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 }))
                     {
                         MoveHostileGround(player, grounds, ground, now, bytes,
@@ -576,9 +600,11 @@ public static partial class Game
                     if (now >= ground.Until) shared.TryRemove(id, out _);
             IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            long sporeSlow = 0, sporeDamage = 0;
+            int sporeCap = 0;
             foreach (var ground in liveGrounds)
             {
-                if (now >= ground.Until || ground.CombatParticipants?.Contains(CharacterName(player)) == false) continue;
+                if (now >= ground.Until || ground.AttachedTo is { } source && MonsterDamageSuppressed(source, now) || ground.CombatParticipants?.Contains(CharacterName(player)) == false) continue;
                 if (consecrationRow != 0 && ground.BuffRow == consecrationRow
                     && ground.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct) > 0)
                 {
@@ -592,6 +618,12 @@ public static partial class Game
                     exposure.Grounds.Add(ground);
                 }
                 if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
+                if (ground.BuffRow == MercenaryToxicPodBuff)
+                {
+                    sporeSlow += ground.Stats.GetValueOrDefault(Stat.RainOfSporesVinesMovementSpeedPlusPctFinal);
+                    sporeCap = Math.Min(sporeCap, ground.Stats.GetValueOrDefault(Stat.MinimumRainOfSporesMovementSpeedPlusPctFinalCap));
+                    sporeDamage += ground.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute);
+                }
                 if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
                 if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
                 if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
@@ -608,7 +640,14 @@ public static partial class Game
                     if (residue is null) GroundResidue.Add(player, residue = new(area));
                     residue.Contacts[ground.Id] = (ground, now + ground.LingerSeconds);
                 }
-                Consider(ground);
+                if (ground.ActionSlowDecaySeconds > 0)
+                {
+                    int initial = ground.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPct);
+                    int slow = (int)Math.Ceiling(initial * (ground.Until - now) / ground.ActionSlowDecaySeconds);
+                    if (slow <= 0) continue;
+                    Consider(ground with { Stats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow } });
+                }
+                else Consider(ground);
             }
             if (residue is not null)
             {
@@ -631,6 +670,15 @@ public static partial class Game
                 }
                 standing[ground.BuffRow] = ground;
             }
+            if (standing.GetValueOrDefault(MercenaryToxicPodBuff) is { } spores)
+                standing[MercenaryToxicPodBuff] = spores with
+                {
+                    Stats = new Dictionary<uint, int>
+                    {
+                        [Stat.RainOfSporesVinesMovementSpeedPlusPctFinal] = (int)Math.Max(sporeSlow, sporeCap),
+                        [Stat.BaseChaosDamageTakenPerMinute] = ActorScale.Saturate(sporeDamage),
+                    },
+                };
             if (consecrated is not null)
                 StepConsecratedGroundRegen(area, consecrated, now, (id, life) =>
                 {
@@ -646,6 +694,7 @@ public static partial class Game
             bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
+            if (burningChanged) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
             SetPlayerInHostileSmoke(player, inSmoke);
@@ -676,7 +725,9 @@ public static partial class Game
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.LeavingArea || player.Closed) break;
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
-            else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
+            // The native vine aura expects a pod actor. These ground patches have no actor to tether to.
+            // Keep the holder and both stats server-side, without sending the actor-bound buff.
+            else await HoldPlayerDebuff(player, holder, row == MercenaryToxicPodBuff ? (ushort)0 : row, ground.Owner, ground.Stats);
             if (row == ShockedGroundBuff)
                 player.ElementalAilments.GroundShockPct = ground is not null && HasPlayerDebuff(player, row)
                     ? (int)Math.Truncate(ground.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
@@ -686,8 +737,8 @@ public static partial class Game
 
     // A ground's strength: its damage a minute of every type, chill magnitude, or shock magnitude.
     static long Strength(MonsterPlacedObjects.Ground ground) =>
-        ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.BaseDamageTakenPlusPctFromShock
-            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
+        ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.ActionSpeedMinusPct or Stat.BaseDamageTakenPlusPctFromShock
+            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value) - Math.Min(0, ground.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
 
     static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);
 }

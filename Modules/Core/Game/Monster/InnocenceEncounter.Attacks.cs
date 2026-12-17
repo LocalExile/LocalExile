@@ -8,7 +8,8 @@ using static Program;
 public static partial class InnocenceEncounter
 {
     const int Fireball = 22, Cleave = 6284, Rapid = 6314, Slam = 6318, Raise = 6326,
-        Orb = 6293, Blast = 2728, Call = 1466, Dash = 6568, DashSlam = 6569, Spark = 910, DivineFireball = 6286;
+        Orb = 6293, Blast = 2728, Call = 1466, Dash = 6568, DashSlam = 6569, Spark = 910, DivineFireball = 6286,
+        BasicMelee = 406;
     static readonly int[] TemplarMoves = [Fireball, Rapid, 6287, Slam, 6289, Cleave];
     static readonly int[] DivineMoves = [Dash, DivineBeam, Call, Orb, DashSlam, Blast, DivineFireball];
 
@@ -19,7 +20,7 @@ public static partial class InnocenceEncounter
         readonly List<ScheduledHit> impacts = [];
         readonly List<Cue> cues = [];
         int move;
-        double nextRaise;
+        double nextRaise, nextChaseAt;
         sealed record Cue(double At, int Action, int Skill, (int X, int Y) Spot, int Index = 0, double Travel = 0);
 
         void ResetRotation()
@@ -27,7 +28,9 @@ public static partial class InnocenceEncounter
             move = 0;
             cooldowns.Clear();
             nextRaise = 0;
+            nextChaseAt = 0;
         }
+
 
         void CancelAttacks()
         {
@@ -44,11 +47,12 @@ public static partial class InnocenceEncounter
         async Task<(int Gen, ushort Seq)?> Cast(Player runner, SpawnedMonster boss, int skill, (int X, int Y) aim,
             double duration, double now, string label)
         {
+            var actor = ActionActor(runner);
             var pos = boss.Walk.Position(now);
             boss.Walk.Order(pos.X, pos.Y, now);
             int gen = ++boss.ActionGeneration;
             boss.SwingGeneration = null;
-            boss.BusyUntil = now + duration + runner.LockstepActionTail;
+            boss.BusyUntil = now + duration + actor.LockstepActionTail;
             ushort seq = boss.NextSequence();
             // The looping beam action can hold the client at the previous position through the next dash.
             // The spirit rig's divinebeam_all includes its windup, five-second channel and recovery.
@@ -63,12 +67,12 @@ public static partial class InnocenceEncounter
                     Call => (15u, 1.333),
                     _ => (37u, 1.5),
                 };
-                return await SendMonsterAction(runner, currentId, boss, gen, () =>
+                return await SendMonsterAction(actor, currentId, boss, gen, () =>
                     MonsterNativeCombatCues.StartRigClip(currentId, clip, (float)(seconds / duration), pos, aim), label)
                     ? (gen, seq) : null;
             }
-            return await SendMonsterAction(runner, currentId, boss, gen, () =>
-                [.. InstanceProtocol.ActionStarted(currentId, pos.X, pos.Y, aim.X, aim.Y, Skill(boss, skill), seq, runner.MonsterOrderFlags),
+            return await SendMonsterAction(actor, currentId, boss, gen, () =>
+                [.. InstanceProtocol.ActionStarted(currentId, pos.X, pos.Y, aim.X, aim.Y, Skill(boss, skill), seq, actor.MonsterOrderFlags),
                  .. InstanceProtocol.ActionEnded(currentId)], label) ? (gen, seq) : null;
         }
 
@@ -91,7 +95,23 @@ public static partial class InnocenceEncounter
                 if (candidate is Dash or DashSlam && boss.Walk.MovementBlocked(now)) continue;
                 skill = candidate;
             }
-            if (skill == 0) skill = divine ? DivineFireball : Fireball;
+            double reach = Math.Max(10, boss.Variety?.AttackRange ?? 12);
+            if (skill == 0)
+            {
+                if (distance <= reach + 2 && now >= cooldowns.GetValueOrDefault(BasicMelee))
+                    skill = BasicMelee;
+                else
+                {
+                    // No special available: chase with the lockstep-correct monster move instead of standing idle.
+                    if (now >= nextChaseAt)
+                    {
+                        nextChaseAt = now + 0.7;
+                        await MoveToward(runner, currentId, boss, aim, now,
+                            stopRange: Math.Max(4, reach - 2), requireArrival: true);
+                    }
+                    return;
+                }
+            }
 
             var catalog = SkillsFor(runner);
             var stats = GolemData.Skill(catalog, skill, boss.Level).Stats;
@@ -127,6 +147,10 @@ public static partial class InnocenceEncounter
             cooldowns[skill] = ready;
             switch (skill)
             {
+                case BasicMelee:
+                    cooldowns[skill] = now + Math.Max(0.6, hold);
+                    impacts.Add(new(now + hold * 0.5, currentId, boss, aim, reach + 3, Attack(runner, boss, skill), gen));
+                    break;
                 case Raise or 6328 or 6329:
                     nextRaise = ready;
                     cues.Add(new(now + (divine ? .5 : .666), gen, Raise, aim));

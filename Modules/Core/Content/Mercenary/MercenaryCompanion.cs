@@ -1852,7 +1852,7 @@ public sealed partial class MercenaryModule
                 commonMore = MulMore(commonMore, vsMercs);
 
             // Avoid double-applying skill-native ActiveSkillDamagePlusPctFinal if BossKits.AttackFor already baked it into a fallback hit
-            if (!usedFallbackBaseDamage || isSpell)
+            if (!usedFallbackBaseDamage || (isSpell && effect != 8887))
                 commonMore = MulMore(commonMore, SkillOrSupp(Stat.ActiveSkillDamagePlusPctFinal));
             else
                 commonMore = MulMore(commonMore, supportStats?.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) ?? 0);
@@ -5316,7 +5316,7 @@ public sealed partial class MercenaryModule
             if (old.HasVisual && old.Id != 0) (removals ??= []).Add(old.Id);
         }
 
-        var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.SkillLevel, native);
+        var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.SkillLevel, native, comp.Monster);
         uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(smokeMine || mine, key => native.GetValueOrDefault(key)));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)

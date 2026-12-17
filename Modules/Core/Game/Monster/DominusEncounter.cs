@@ -116,6 +116,8 @@ public static partial class DominusEncounter
     [
         FirstChillingBond, FirstChillingBond + 1, FirstChillingBond + 2, FirstChillingBond + 3,
         LightningSoulsSkill, LightningSlamSkill, DominusMarkSkill, DominusDashSkill, DeathTeleportSkill,
+        // Zero-cooldown basic melee slot (0x4009) so P1 is never idle between rotation cooldowns.
+        DemonMeleeSkill,
     ];
 
     static readonly int[] DemonSkills =
@@ -363,7 +365,7 @@ public static partial class DominusEncounter
         bool p2Initialized, p2Cleaned, bloodRainActive;
         uint p2BossId;
         SpawnedMonster? p2BossRef;
-        double nextBloodRainAt, bloodRainEndsAt, nextP2AddAt, bloodRainPerStackDps;
+        double nextBloodRainAt, bloodRainEndsAt, nextP2AddAt, bloodRainPerStackDps, p2EntranceGraceUntil;
         (int X, int Y) bloodRainCenter;
         uint bloodRainShieldId;
         int bloodRainShieldTrIdx = -1;

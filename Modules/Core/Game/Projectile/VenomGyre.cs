@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const string VenomGyreProjectile = "Metadata/Projectiles/SnappingAdder";
+    internal const string VenomGyreProjectile = "Metadata/Projectiles/SnappingAdder";
     public const string VenomGyreReleased = "Metadata/Projectiles/SnappingAdderReleased";
     const string VaalVenomGyreEffect = "VaalVenomGyre";
 

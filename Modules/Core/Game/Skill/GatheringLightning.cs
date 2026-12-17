@@ -60,7 +60,7 @@ static partial class Game
 
     static void PublishGatheringLightningSkills(Player player, ProjectileSession session, double now)
     {
-        if (player.PlayerSkillsCache is not { } skills) return;
+        if (CurrentPlayerSkills(player) is not { } skills) return;
         var changed = GatheringLightningSkillRecords(player, skills, now)
             .Where(skill => IsGatheringLightning(player, skill)).ToArray();
         if (changed.Length == 0) return;

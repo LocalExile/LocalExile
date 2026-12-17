@@ -215,7 +215,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         // The stateful preludes are shared with the legacy selector: a form's teleport opener, a ranged default burst,
         // and a melee walk-up all spend or keep kit state, so both selectors must use the same code.
         for (int i = 0; i < Policies.Count; i++)
-            if (Policies[i].Select(context) is { } attack)
+            if (Policies[i].Select(context) is { } attack && BossKits.SkillUsable(context, attack))
             {
                 policy = Policies[i].Name;
                 return attack;
@@ -282,6 +282,11 @@ sealed class UtilityAbilitySelector : IAbilitySelector
                 continue;
             if (!MonsterAbilityPolicies.Allows(monster, entry.Effect)) continue;
             if (!BossKits.SkillUsable(context, attack)) continue;
+            if (entry.Effect == Game.MercenaryDivineRetribution)
+            {
+                score = double.PositiveInfinity;
+                return i;
+            }
             eligible[i] = true;
             ready[i] = used;
             tier[i] = tierOf;

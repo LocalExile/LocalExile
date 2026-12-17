@@ -453,7 +453,14 @@ public static partial class Game
         var pending = Automation(player);
         var endedGrounds = state.Expire(now);
         foreach (var ground in endedGrounds) RemoveGroundArtLocked(player, ground);
-        if (endedGrounds.Any(ground => ground.Kind == FlaskGrounds.Kind.Slipstream)) SyncSlipstreamZones(player);
+        if (endedGrounds.Any(ground => ground.Kind == FlaskGrounds.Kind.Slipstream))
+        {
+            SyncSlipstreamZones(player);
+            SkillDynamic.MarkChanged(player, SkillDynamicKey.ActionFactor);
+            foreach (var peer in AreaPlayers(player))
+                if (!ReferenceEquals(peer, player) && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, player.Area))
+                    SkillDynamic.MarkChanged(peer, SkillDynamicKey.ActionFactor);
+        }
         if (endedGrounds.Any(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround || g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight))
             WakeAlliesForGrounds(player);
         foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
+using GameServer.Modding;
 
 namespace GameServer.Modules.Incursion;
 
@@ -331,12 +332,15 @@ static class TempleRewards
         }
 
         int level = MapRunOf(player)!.Area.Level;
+        List<Item>? special = null;
         if (cache.Kind == "Bomb")
         {
-            if (ItemsFor(player).Find(Keg) is { Supported: true } keg) Drop(ItemCatalog.Create(keg));
+            special = [];
+            if (ItemsFor(player).Find(Keg) is { Supported: true } keg) special.Add(ItemCatalog.Create(keg));
         }
         else if (RoomUniques.TryGetValue(cache.Kind, out string? name))
         {
+            special = [];
             var rng = AreaRng(player);
             var catalog = ItemsFor(player);
             var uniques = UniquesFor(player);
@@ -349,29 +353,42 @@ static class TempleRewards
                 && uniques.Create(definition with { ItemLevel = (byte)level }, rng) is { } unique)
             {
                 var item = UniqueCatalog.WithUniqueSockets(unique, type, catalog, rng, naturalDropSockets: true);
-                Drop(item with { Identified = false });
+                special.Add(item with { Identified = false });
                 named = true;
             }
             if (!LeagueFor(player).HardMode)
             {
-                foreach (var item in IncursionRares.Room(player, cache.Kind, !named, level, rng)) Drop(item);
+                special.AddRange(IncursionRares.Room(player, cache.Kind, !named, level, rng));
             }
             else if (!named)
             {
                 var fragments = Enumerable.Range(1, 4)
                     .Select(i => catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{i}"))
                     .Where(t => t is { Supported: true } && t.DropLevel <= level).ToArray();
-                if (fragments.Length > 0) Drop(ItemCatalog.Create(fragments[rng.Next(fragments.Length)]!));
+                if (fragments.Length > 0) special.Add(ItemCatalog.Create(fragments[rng.Next(fragments.Length)]!));
             }
         }
         else if (cache.Kind == "Storm")
         {
+            special = [];
             if (DropsFor(player).UniqueDrop(level, AreaRng(player)) is { } unique)
-                Drop(unique.Item with { ItemLevel = (byte)level, Identified = false });
+                special.Add(unique.Item with { ItemLevel = (byte)level, Identified = false });
         }
         else
             foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, cache.Chest.Type, cache.Kind, level, at)))
                 Drop(prize.Item);
+        if (special is not null)
+        {
+            var catalog = ItemsFor(player);
+            var drops = new List<ItemDrops.Drop>();
+            var untyped = new List<Item>();
+            foreach (var item in special)
+                if (catalog.ByHash(item.TypeHash) is { } type) drops.Add(new(item, type));
+                else untyped.Add(item);
+            GameEvents.RunChestDrops(player, "chest", cache.Chest.Type, drops);
+            foreach (var prize in ItemDrops.Stacked(drops)) Drop(prize.Item);
+            foreach (var item in untyped) Drop(item);
+        }
         return placed;
     }
 

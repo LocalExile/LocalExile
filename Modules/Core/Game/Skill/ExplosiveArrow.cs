@@ -212,6 +212,7 @@ public static partial class Game
 
         void ClearExplosiveFuses()
         {
+            hostileFuses.Clear();
             while (pendingDeathDetonations.TryDequeue(out _)) { }
             ExplosiveFuses[] owned;
             lock (activeExplosiveFuses)

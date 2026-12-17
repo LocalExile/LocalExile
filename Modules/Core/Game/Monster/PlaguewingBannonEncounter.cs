@@ -136,7 +136,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
         uint plaguewingId;
         int waveStage; // 0 = idle, 1 = cultist wave 1, 2 = cultist + Herald wave 2, 3 = Plaguewing finale
         bool plaguewingHeld, bossInitialized, cleaned, stopped;
-        double waveTimeoutAt, nextSpecial, nextPoolTick;
+        double waveTimeoutAt, nextSpecial, nextPoolTick, nextPlaguewingSpawnAt;
         int rotation;
 
         public Fight(PlaguewingBannonEncounter encounter, Player owner)
@@ -233,7 +233,13 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
             // Stage 3: Active Plaguewing finale.
             if (bossEntry.Value is not { } boss)
             {
-                await BeginPlaguewingFinale(runner, arenaAt, 0, null, now);
+                if (plaguewingId != 0)
+                {
+                    // The spawned/woken Plaguewing left the area; treat that as defeated instead of respawning.
+                    if (!cleaned) await Cleanup(runner);
+                    return;
+                }
+                if (now >= nextPlaguewingSpawnAt) await BeginPlaguewingFinale(runner, arenaAt, 0, null, now);
                 return;
             }
 
@@ -277,6 +283,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
         {
             waveStage = 3;
             var spawnAt = plaguewingSpot ?? RingSpot(runner, center, 1.0, 16);
+            bool spawned = false;
             if (existingBoss is not null && Alive(existingBoss))
             {
                 plaguewingId = existingId;
@@ -284,6 +291,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
                 await TeleportBoss(runner, existingId, existingBoss, spawnAt, now);
                 await Combat.SetWorldHidden(runner, existingId, existingBoss, false);
                 SetInvulnerable(runner, existingId, existingBoss, false, CannotBeDamagedBuff);
+                spawned = true;
             }
             else if (Game.Monsters.Find(Plaguewing) is { Supported: true } v)
             {
@@ -293,7 +301,15 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
                     instanceOwned: true,
                     owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; },
                     ownedCurrent: () => !stopped && !cleaned);
+                spawned = plaguewingId != 0;
             }
+            if (!spawned)
+            {
+                nextPlaguewingSpawnAt = now + 2.5;
+                Console.WriteLine($"[gateway] Cathedral Rooftop: Plaguewing spawn failed at {spawnAt}; retrying");
+                return;
+            }
+            nextPlaguewingSpawnAt = 0;
             await SpawnTimedEffect(runner, effects, spawnAt, SlamImpactArt, now + 2.0, scale: 1.35f);
             Console.WriteLine($"[gateway] Cathedral Rooftop: Plaguewing 0x{plaguewingId:x} descended for Bannon finale");
         }
@@ -306,20 +322,19 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
             if (boss.WorldHidden)
                 await Combat.SetWorldHidden(runner, bossId, boss, false);
 
-            var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
-            if (target is null) return;
-
             await EnsureBossBar(runner, bossId, boss);
-            boss.Target = target;
-            boss.Aggro = true;
-            boss.EntranceGrace = false;
-
             if (!bossInitialized)
             {
                 bossInitialized = true;
                 nextSpecial = now + 2.2;
             }
+
+            var pos = boss.Walk.Position(now);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            if (target is null) return;
+            boss.Target = target;
+            boss.Aggro = true;
+            boss.EntranceGrace = false;
 
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 

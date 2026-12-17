@@ -153,6 +153,7 @@ internal sealed class VilentaEncounter : IEncounter
         BossCombat Combat => encounter.Combat;
         EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
+        readonly HashSet<string> createdGateKeys = [];
 
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
@@ -171,7 +172,7 @@ internal sealed class VilentaEncounter : IEncounter
         (int X, int Y) arenaCenter;
         uint bossId;
         bool gatesInit, gatesLocked, initialized, airborne, enraged, cleaned, stopped;
-        double airborneEndsAt, nextCarpetLaneAt, nextSpecial, nextGasTick;
+        double airborneEndsAt, nextCarpetLaneAt, nextSpecial, nextGasTick, nextGateAttemptAt;
         int carpetLaneIndex, rotation;
 
         public Fight(VilentaEncounter encounter, Player owner)
@@ -223,21 +224,48 @@ internal sealed class VilentaEncounter : IEncounter
         /// them to every viewer as the old per-player Tick did. Returns true only on the frame it creates them.</summary>
         public async Task<bool> EnsureGates(Player runner, double now)
         {
-            if (gatesInit || stopped || !Game.CurrentGameWork || runner.Paused) return false;
+            if (gatesInit || stopped || !Game.CurrentGameWork || runner.Paused || now < nextGateAttemptAt) return false;
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Vilenta);
             if (entry.Value is not { } boss) return false;
-            gatesInit = true;
             var pos0 = boss.Walk.Position(now);
+            bool allReady = true;
+            bool createdAny = false;
             foreach (var (type, dp) in doorPlacements)
             {
                 if (Distance(pos0, (dp.X, dp.Y)) > 140) continue;
+                string key = $"{type}:{dp.X},{dp.Y}";
+                if (createdGateKeys.Contains(key)) continue;
+                if (QuestObjectTypes.Find(type) is not { } info || !QuestObject.CanSerialize(info.Components)
+                    || QuestObject.TransitionableIndex(info.Components) < 0)
+                {
+                    // An unsupported placement cannot be created; do not retry it forever or block readiness.
+                    createdGateKeys.Add(key);
+                    continue;
+                }
                 bool startsOpen = type == GenericDoorToggleOpenType;
                 byte locked = startsOpen ? (byte)1 : (byte)2;
                 byte unlocked = startsOpen ? (byte)2 : (byte)1;
                 if (await CreateGate(runner, type, dp, startLocked: false, lockedState: locked, unlockedState: unlocked) is { } g)
+                {
                     Gates.Add(g);
+                    createdGateKeys.Add(key);
+                    createdAny = true;
+                }
+                else
+                {
+                    allReady = false;
+                }
             }
-            return true;
+            if (allReady)
+            {
+                gatesInit = true;
+                nextGateAttemptAt = 0;
+            }
+            else
+            {
+                nextGateAttemptAt = now + 2.0;
+            }
+            return createdAny || allReady;
         }
 
         public async Task Step(Player runner, double now)
@@ -248,7 +276,11 @@ internal sealed class VilentaEncounter : IEncounter
             await StepDelayedAttacks(runner, now);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Vilenta);
-            if (entry.Value is not { } boss) return;
+            if (entry.Value is not { } boss)
+            {
+                if (bossId != 0 && !cleaned) await Cleanup(runner);
+                return;
+            }
             bool rebound = bossId != entry.Key;
             bossId = entry.Key;
 
@@ -278,8 +310,53 @@ internal sealed class VilentaEncounter : IEncounter
                 }
                 Console.WriteLine($"[gateway] Vilenta controller synced for 0x{bossId:x} (intermissions done={phases.Completed}/2)");
             }
+            await EnsureBossBar(runner, bossId, boss);
 
-            var target = NearestLivingTarget(runner, airborne ? arenaCenter : pos, now, maxRange: 140, awakeId: airborne ? null : bossId);
+            // Active [66, 33] aerial carpet-bomb intermission runs its timers before the target gate and
+            // can finish/land even when no target is in range.
+            if (airborne)
+            {
+                boss.Aggro = true;
+                boss.EntranceGrace = false;
+                MarkStarted(runner.Instance, PhaseKey);
+                var airTarget = NearestLivingTarget(runner, arenaCenter, now, maxRange: 140);
+                if (airTarget is not null) boss.Target = airTarget;
+                await StepGasPools(runner, bossId, boss, now);
+                await StepAirborneIntermission(runner, bossId, boss, airTarget, now);
+                return;
+            }
+
+            // Safety guarantee: never leave Vilenta invulnerable or hidden outside an intermission.
+            if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
+                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+            if (boss.WorldHidden)
+                await Combat.SetWorldHidden(runner, bossId, boss, false);
+
+            await StepGasPools(runner, bossId, boss, now);
+
+            // Trigger [66, 33] aerial carpet-bomb intermission before the target gate.
+            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
+            {
+                await BeginAirborneIntermission(runner, bossId, boss, phases.Completed, now);
+                return;
+            }
+
+            // Sub-50% Enrage Stance (VilentaChangeToStance2[6203] -> StanceVilentaEnrage).
+            if (!enraged && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 50)
+            {
+                enraged = true;
+                bool cast = await CastAction(runner, bossId, boss, VilentaEffects, ChangeToStance2Effect, pos, now, DamageType.Fire, 0.5, 16, "Vilenta") is not null;
+                boss.SetTemporaryStats("vilenta_enrage", EnrageStats);
+                boss.RebuildStats();
+                runner.Area.Buffs.Set(bossId, new(EnrageBuff, bossId));
+                if (runner.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin))
+                    runner.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { ActorStance = 1 } };
+                await SpawnTimedEffect(runner, effects, pos, RageBeamArt, now + 2.5, scale: 1.3f);
+                Console.WriteLine($"[gateway] Vilenta 0x{bossId:x} entered StanceVilentaEnrage below 50% HP");
+                if (cast) return;
+            }
+
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 140, awakeId: bossId);
             if (target is null)
             {
                 if (gatesLocked)
@@ -296,48 +373,10 @@ internal sealed class VilentaEncounter : IEncounter
                 foreach (var g in Gates) await SetGateLocked(runner, g, true);
             }
 
-            await EnsureBossBar(runner, bossId, boss);
             boss.Target = target;
             boss.Aggro = true;
             boss.EntranceGrace = false;
             MarkStarted(runner.Instance, PhaseKey);
-
-            await StepGasPools(runner, bossId, boss, now);
-
-            // Active [66, 33] aerial carpet-bomb intermission.
-            if (airborne)
-            {
-                await StepAirborneIntermission(runner, bossId, boss, target, now);
-                return;
-            }
-
-            // Safety guarantee: never leave Vilenta invulnerable or hidden outside an intermission.
-            if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
-                SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
-            if (boss.WorldHidden)
-                await Combat.SetWorldHidden(runner, bossId, boss, false);
-
-            // Trigger [66, 33] aerial carpet-bomb intermission.
-            if (phases.Completed < 2 && phases.Begin(boss.Life, boss.MaxLife))
-            {
-                await BeginAirborneIntermission(runner, bossId, boss, phases.Completed, now);
-                return;
-            }
-
-            // Sub-50% Enrage Stance (VilentaChangeToStance2[6203] -> StanceVilentaEnrage).
-            if (!enraged && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 50)
-            {
-                enraged = true;
-                await CastAction(runner, bossId, boss, VilentaEffects, ChangeToStance2Effect, pos, now, DamageType.Fire, 0.5, 16, "Vilenta");
-                boss.SetTemporaryStats("vilenta_enrage", EnrageStats);
-                boss.RebuildStats();
-                runner.Area.Buffs.Set(bossId, new(EnrageBuff, bossId));
-                if (runner.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin))
-                    runner.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { ActorStance = 1 } };
-                await SpawnTimedEffect(runner, effects, pos, RageBeamArt, now + 2.5, scale: 1.3f);
-                Console.WriteLine($"[gateway] Vilenta 0x{bossId:x} entered StanceVilentaEnrage below 50% HP");
-                return;
-            }
 
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
@@ -476,14 +515,14 @@ internal sealed class VilentaEncounter : IEncounter
             Console.WriteLine($"[gateway] Vilenta airborne carpet-bomb intermission {phaseIdx + 1}/2 started");
         }
 
-        async Task StepAirborneIntermission(Player runner, uint ownerId, SpawnedMonster boss, Player target, double now)
+        async Task StepAirborneIntermission(Player runner, uint ownerId, SpawnedMonster boss, Player? target, double now)
         {
             // Sweep 3 fire/gas carpet-bomb lanes across the arena using VilentaGasMortarMulti[8906].
             if (carpetLaneIndex < 3 && now >= nextCarpetLaneAt)
             {
                 nextCarpetLaneAt = now + 2.8;
                 int lane = carpetLaneIndex++;
-                var aim = target.Walk.Position(now);
+                var aim = target?.Walk.Position(now) ?? arenaCenter;
                 var origin = carpetBombAnchors.Count > 0
                     ? carpetBombAnchors[lane % carpetBombAnchors.Count]
                     : RingSpot(runner, arenaCenter, lane * (Math.Tau / 3.0), 26);
@@ -507,7 +546,9 @@ internal sealed class VilentaEncounter : IEncounter
             airborne = false;
             previousWaveAdds.UnionWith(waveAdds);
             waveAdds.Clear();
-            var landAt = RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 12);
+            var landAt = target is not null
+                ? RingSpot(runner, target.Walk.Position(now), Rng.NextDouble() * Math.Tau, 12)
+                : WalkableNear(runner, arenaCenter);
             await TeleportBoss(runner, ownerId, boss, landAt, now);
             await Combat.SetWorldHidden(runner, ownerId, boss, false);
             SetInvulnerable(runner, ownerId, boss, false, CannotBeDamagedBuff);
