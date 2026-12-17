@@ -1401,6 +1401,22 @@ public static class BossKits
         if (effect == MercenaryFrostBladesEffect)
             return attack with { Ranged = false, Projectile = null, AreaRadius = 0,
                 Range = variety.AttackRange + Get(Stat.MeleeWeaponRangePlus) };
+        string? steelProjectile = effect switch
+        {
+            MercenaryShatteringSteel => "Metadata/Projectiles/ShatteringSteelProjectile",
+            MercenarySplittingSteel => "Metadata/Projectiles/ImpactingSteelProjectile",
+            MercenaryLancingSteel => "Metadata/Projectiles/LancingSteelNewProjectile",
+            _ => null,
+        };
+        if (steelProjectile is not null && catalog.Projectile(steelProjectile) is { } steel)
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(45, attack.Range), AreaRadius = 0,
+                Projectile = new(steel.Id, steel.Speed, Lobbed: false, catalog.ProjectileContactCells(steel.Id) ?? 2)
+                {
+                    Count = Math.Max(1, Get(Stat.BaseNumberOfProjectiles)),
+                },
+            };
         if (effect == MercenaryScourgeMenace && catalog.Projectile(ScourgeMenaceProjectile) is { } virulentArrow)
         {
             var virulentShot = new SkillCatalog.MonsterProjectileInfo(virulentArrow.Id, virulentArrow.Speed, false,

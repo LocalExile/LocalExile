@@ -36,6 +36,8 @@ public static partial class Game
 
     internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
         (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
+    internal const int MercenaryShatteringSteel = 10038;
+    internal const int MercenarySplittingSteel = 11456;
 
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
@@ -280,6 +282,24 @@ public static partial class Game
             };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        if (nativeEffect is MercenaryShatteringSteel or MercenarySplittingSteel)
+        {
+            bool splits = nativeEffect == MercenarySplittingSteel;
+            string steelEffect = splits ? "SplittingSteel" : "ShatteringSteel";
+            int SteelStat(uint key) => splits && key == Stat.NumberOfAdditionalProjectiles
+                ? SkillStat(key) + count - 1 : SkillStat(key);
+            var steel = GatewayProjectileSkillProfiles.Resolve(steelEffect, projectile.Metadata, SteelStat, speed, attack: true);
+            double areaScale = effects.AreaScaleFactor;
+            steel = GatewayProjectileSkillProfiles.ScaleAreas(steel, steelEffect, SteelStat, spell: false, areaScale * areaScale);
+            profile = steel with
+            {
+                Count = splits ? steel.Count : count,
+                ParallelOrigins = steel.ParallelOrigins is { } parallel ? parallel with { PointsPerSide = count / 2 } : null,
+                Radius = profile.Radius,
+                HideVisual = profile.HideVisual,
+            };
+        }
+        ProjectileOffense.LancingSteelHitSeries? steelHits = null;
         if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
             profile = profile with
             {
@@ -671,7 +691,7 @@ public static partial class Game
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
     static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
-        attack.Effect == LightningReprisal || IsSandwornFrostBlades(monster.Variety, attack.Effect)
+        attack.Effect is LightningReprisal or MercenaryShatteringSteel || IsSandwornFrostBlades(monster.Variety, attack.Effect)
         || (monster.Variety?.Row, attack.Effect) is (6050, ErebixCurtain.Payload) or (6688, SiloGasMortar)
             or (4316, 4800) or (4184, 4802 or 4803)
         || monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
