@@ -616,6 +616,15 @@ sealed partial class VendorRecipes
             }
         }
 
+        foreach (var entry in pool.Where(i => i.Left > 0
+            && (i.Type.Id.StartsWith("Metadata/Items/MapFragments/CurrencyBreachFragment", StringComparison.Ordinal)
+                || i.Type.Id.StartsWith("Metadata/Items/MapFragments/BreachFragment", StringComparison.Ordinal))))
+        {
+            Money("Metadata/Items/MapFragments/CurrencyBrequelBossKey", entry.Left);
+            entry.Left = 0;
+            recipes.Add("legacy breachstone for a hivebrain gland");
+        }
+
         // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random
         // scarab of the seller's league drop pool, as its right-click reveal (Game.DrawStacked with Game.DropsFor),
         // drawn when the sale is accepted.
