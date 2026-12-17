@@ -45,7 +45,7 @@ public sealed class SpiderWebState
         for (int i = 0; i < count; i++)
         {
             var w = Webs[i];
-            if (w.From > now || w.Until <= now) continue;
+            if (!(w.From <= now && now < w.Until)) continue;
             uint caster = w.Caster;
             bool seen = false;
             for (int k = 0; k < i; k++)
