@@ -126,6 +126,11 @@ public static class BossKits
     public static bool IsCampaignBoss(MonsterCatalog.Variety? variety) =>
         variety is not null && CampaignBosses.Contains(variety.Id);
 
+    /// <summary>Whether the ordinary AI treats this actor as a boss for movement and engagement rules: a unique, a
+    /// monster with its own life bar, or a campaign boss without one.</summary>
+    internal static bool IsBossLike(SpawnedMonster monster) =>
+        monster.Rarity == MonsterRarity.Unique || monster.Variety is { BossHealthBar: true } || IsCampaignBoss(monster.Variety);
+
     static HashSet<string> CampaignBosses = default!;
 
     static HashSet<string> LoadCampaignBosses()
@@ -3066,7 +3071,8 @@ public static class BossKits
         // A boss whose other skills all reach across the room (Merveil's Ice Spear: her whole aggro range) would never
         // walk again: its melee swing is only a candidate in reach, and the spell always is. When the swing has waited
         // its turn, the boss walks up for it (the ordinary chase does, with the swing as its attack).
-        if (WalkUpFor(monster, now, distance) is { } walk) return walk;
+        if (WalkUpFor(monster, now, distance) is { } walk
+            && IsSkillUsable(player, monsterId, monster, walk, now, usable, cachedAreaLists)) return walk;
         // Specials take a ready turn, but not every one: with several cooldowns between them (Merveil, the Twisted, has
         // five) they would take every turn and the skills without one would never come. So after a special, a skill
         // without a cooldown goes next when one can, and after one of those a ready special does.
@@ -3221,15 +3227,17 @@ public static class BossKits
     }
 
     // When no kit skill is both in reach and off cooldown, never return the last-used special in monster.Attack (which
-    // would be an InPlace ranged skill on cooldown and immediately re-fire, bypassing its cooldown). Prefer a
-    // zero-cooldown pathing melee swing so the boss walks into melee reach, then any zero-cooldown skill, then any
-    // pathing melee skill, then the first allowed entry.
+    // would be an InPlace ranged skill on cooldown and immediately re-fire, bypassing its cooldown). Only skills that
+    // pass SkillUsable, the ranged block and the minimum range are candidates; a max-range failure keeps a pathing
+    // melee (which walks into reach) or an InPlace skill (approached by PlanMonsterMeleeChase or surround), and
+    // ready-now skills outrank specials still on cooldown.
     static MonsterAttack? FallbackCore(SpawnedMonster monster, double now, double distance, Player? player, uint monsterId,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool isArakaali, bool rangedBlocked)
     {
-        MonsterAttack? anyNoCooldown = null, anyBlockedNoCooldown = null, anyMelee = null,
-            anyMinRangeOkSoonest = null, anySoonest = null, anyAllowed = null;
-        double minRangeOkReadyAt = double.PositiveInfinity, soonestReadyAt = double.PositiveInfinity;
+        MonsterAttack? inRangeNoCooldown = null, pathingMeleeReady = null, approachReady = null,
+            inRangeSoonest = null, pathingMeleeSoonest = null, approachSoonest = null;
+        double inRangeReadyAt = double.PositiveInfinity, pathingMeleeReadyAt = double.PositiveInfinity,
+            approachReadyAt = double.PositiveInfinity;
         var kit = monster.Kit;
         var slots = monster.KitReadyAtSlot;
         bool useSlots = slots is not null && slots.Length == kit.Count;
@@ -3241,40 +3249,37 @@ public static class BossKits
                 || MonsterCandidateCues.IsPayloadOnly(monster.Variety, entry.Effect)
                 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
             var atk = entry.Attack;
-            bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
-            bool noCooldown = entry.CooldownSeconds <= 0;
-            bool melee = !atk.InPlace;
+            if (!IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists)) continue;
+            if (IsBlockedRanged(atk, rangedBlocked)) continue;
             double minRange = atk.Use is { MinRange: > 0 } u
                 ? (entry.MinRange > u.MinRange ? entry.MinRange : u.MinRange)
                 : entry.MinRange;
-            bool minRangeOk = minRange <= 0 || distance >= minRange;
-            bool unblocked = !IsBlockedRanged(atk, rangedBlocked);
-            if (ok && melee && noCooldown && unblocked && minRangeOk) return atk;
-            if (ok)
+            if (minRange > 0 && distance < minRange) continue;
+            bool noCooldown = entry.CooldownSeconds <= 0;
+            bool pathing = !atk.InPlace;
+            if (pathing && noCooldown) return atk;
+            double readyAt = noCooldown ? 0 : (useSlots ? slots![i] : monster.KitReadyAt.GetValueOrDefault(entry.Effect));
+            if (!noCooldown && entry.CooldownGroup > 0 && cdGroups is not null)
+                readyAt = Math.Max(readyAt, cdGroups.GetValueOrDefault(entry.CooldownGroup));
+            bool readyNow = noCooldown || readyAt <= now;
+            if (pathing)
             {
-                if (noCooldown && unblocked)
-                {
-                    if (minRangeOk) anyNoCooldown ??= atk;
-                    else anyBlockedNoCooldown ??= atk;
-                }
-                if (melee && unblocked && minRangeOk) anyMelee ??= atk;
-                double readyAt = noCooldown ? 0 : (useSlots ? slots![i] : monster.KitReadyAt.GetValueOrDefault(entry.Effect));
-                if (!noCooldown && entry.CooldownGroup > 0 && cdGroups is not null)
-                    readyAt = Math.Max(readyAt, cdGroups.GetValueOrDefault(entry.CooldownGroup));
-                if (unblocked && minRangeOk && readyAt < minRangeOkReadyAt)
-                {
-                    minRangeOkReadyAt = readyAt;
-                    anyMinRangeOkSoonest = atk;
-                }
-                if (readyAt < soonestReadyAt)
-                {
-                    soonestReadyAt = readyAt;
-                    anySoonest = atk;
-                }
+                if (readyNow) pathingMeleeReady ??= atk;
+                else if (readyAt < pathingMeleeReadyAt) { pathingMeleeReadyAt = readyAt; pathingMeleeSoonest = atk; }
             }
-            anyAllowed ??= atk;
+            if (atk.Range >= distance)
+            {
+                if (noCooldown) inRangeNoCooldown ??= atk;
+                else if (readyAt < inRangeReadyAt) { inRangeReadyAt = readyAt; inRangeSoonest = atk; }
+            }
+            else if (atk.InPlace)
+            {
+                if (readyNow) approachReady ??= atk;
+                else if (readyAt < approachReadyAt) { approachReadyAt = readyAt; approachSoonest = atk; }
+            }
         }
-        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed;
+        return inRangeNoCooldown ?? pathingMeleeReady ?? approachReady
+            ?? inRangeSoonest ?? pathingMeleeSoonest ?? approachSoonest;
     }
 
     /// <summary>Records the swing just ordered: the skill it used goes on cooldown, and even one without a cooldown

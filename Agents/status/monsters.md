@@ -470,6 +470,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hostile uniques use ordinary caster reach for direct spells without a separate delivery mechanic.
   Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
+- Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
+  hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
+  basic AI with spawn watchdogs (offline checks).
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.

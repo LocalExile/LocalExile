@@ -545,10 +545,11 @@ public static partial class Game
     public const int PopulationRevealPerPass = 6;
     public const int PopulationShownPerPass = 6;
 
-    // A unique or a monster with a boss bar is never held back: fights and quest scripts address it wherever the player
-    // stands, and StepAreaWake wakes a far boss when a player enters its 15×15-tile wake zone.
+    // A unique, a monster with a boss bar, or a campaign boss is never held back: fights and quest scripts address it
+    // wherever the player stands, and StepAreaWake wakes a far boss when a player enters its 15×15-tile wake zone.
     static bool HeldBackAt(MonsterCatalog.Variety variety, MonsterRarity rarity, bool hostile, (int X, int Y) at, (int X, int Y) player) =>
-        hostile && rarity != MonsterRarity.Unique && !variety.BossHealthBar && Dist(at, player) > PopulationRevealCells;
+        hostile && rarity != MonsterRarity.Unique && !variety.BossHealthBar && !BossKits.IsCampaignBoss(variety)
+        && Dist(at, player) > PopulationRevealCells;
 
     /// <summary>The monsters the area still holds back: all hostile and alive. In the area's frame.</summary>
     public static IReadOnlyList<SavedMonster> HeldBackLocked(Player player) =>
