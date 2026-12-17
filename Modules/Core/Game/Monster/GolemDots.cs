@@ -69,8 +69,8 @@ public static partial class Game
     internal static double GolemSupportDamageTaken(Player player, GolemState.Golem golem, double now) =>
         GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, now);
 
-    static double GolemElementalReductionFactor(MonsterModEffects effects) =>
-        (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
+    static double MonsterElementalReductionFactor(SpawnedMonster m, double now) =>
+        (100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d;
 
     internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
         MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
@@ -414,6 +414,7 @@ public static partial class Game
 
     static long MinionSuppressionChance(MonsterModEffects effects, bool suppressedRecently) =>
         (long)effects[Stat.BaseSpellSuppressionChancePct]
+        + (long)effects[Stat.BaseSpellSuppressionChance150PctOfValue] * 3 / 2
         + (suppressedRecently ? effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently] : 0);
 
     static long MinionSuppressionAvoidance(MonsterModEffects effects, bool suppressedRecently) =>
