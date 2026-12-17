@@ -4040,9 +4040,17 @@ public static partial class Game
 
     // A gem skill's secondary radius in cells (active_skill_base_secondary_area_of_effect_radius: Holy Sweep's hammers'
     // 12), grown by the player's area stats as the main one is; 0 for a skill without one.
-    public static int SkillSecondaryRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect = -1)
+    public static int SkillSecondaryRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect = -1) =>
+        SkillSecondaryRadius(player, skillStats, spell, effect, null, null);
+
+    internal static int SkillSecondaryRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect,
+        IReadOnlyDictionary<uint, int>? playerStats, SkillStatTracker? tracker)
     {
-        var areaStats = effect >= 0 ? SkillAreaStats(player, skillStats, effect) : MergeSkillStats(AreaPlayerStats(player), skillStats);
+        IReadOnlyDictionary<uint, int> areaStats = effect >= 0
+            ? playerStats is not null && tracker is not null
+                ? SkillAreaStatsTracked(player, skillStats, effect, playerStats, tracker)
+                : SkillAreaStats(player, skillStats, effect, playerStats)
+            : MergeSkillStats(playerStats ?? AreaPlayerStats(player), skillStats);
         int Get(uint k) => areaStats.GetValueOrDefault(k);
         int baseRadius = Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
         return baseRadius > 0 ? SkillArea.Radius(baseRadius, Get, spell) : 0;

@@ -23,6 +23,11 @@ public static partial class Game
         ReconcileBeastCompanionsLocked(player);
         double now = AreaTime(player);
         var currentStats = PlayerStatValues(player);
+        if (FrameStatsOf.TryGetValue(player, out var pendingFrame) && pendingFrame.SkillsDirty)
+        {
+            pendingFrame.SkillsDirty = false;
+            return BuildPlayerSkills(player, currentStats, now);
+        }
         if (PlayerSkillsStates.TryGetValue(player, out var state) && ReferenceEquals(player.PlayerSkillsCache, state.Container)
             && TryUpdatePlayerSkills(player, state, currentStats, now, out var updated))
             return GatheringLightningSkillRecords(player, updated, now);
@@ -44,8 +49,6 @@ public static partial class Game
         }
         if (state.HasExtraOrSentinel) return false;
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
-        // A queued build publication (items, passives, level, gems) is the full refresh path; rebuild from its inputs.
-        if (frame.Publish == PlayerStatChange.Build) return false;
         var character = new Dictionary<uint, int>(currentStats);
         var finalStats = new Dictionary<uint, int>(character);
         FinalPlayerStatsFrom(player, finalStats);
@@ -361,6 +364,7 @@ public static partial class Game
         internal void SetTracker(SkillStatTracker? next) => CurrentTracker = next;
         public List<(uint, int)>? Final;
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
+        internal readonly Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem> BuildSupported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
@@ -862,6 +866,7 @@ public static partial class Game
         statsOut = null;
         var (id, effect, name, _, quality, gem) = gemInfo;
         var supported = SupportedSkill(player, id);
+        if (build is { Building: true }) build.Supported[id] = supported;
         int level = supported.Level;
         UnleashSeals(player, id, supported, ProjectileWorldTime(player));
         var skills = SkillsFor(player);
@@ -1147,7 +1152,8 @@ public static partial class Game
         // (0x1414f44b0, 0x1414f50e0), and at 0 the hammers were drawn at scale 0, never seen (live 2026-11-09).
         if (Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius) > 0
             && Stat.ActiveSkillSecondaryAreaOfEffectRadius is var secondaryRadius)
-            stats[secondaryRadius] = SkillSecondaryRadius(player, own, SkillsFor(player).IsSpell(effect), effect);
+            stats[secondaryRadius] = SkillSecondaryRadius(player, own, SkillsFor(player).IsSpell(effect), effect,
+                basePlayerStats, tracker);
         // Hammerfalls' controller times its waves by the skill's combined_main_hand_attack_speed_+% (0x141b1a270); with
         // none sent its waves kept 0.7 s whatever the attack speed (live 2026-11-11). The server's waves read the same.
         if (Get(Stat.HolySweepHammerfallRateMs) > 0 && Stat.CombinedMainHandAttackSpeedPlusPct is var combinedSpeed)
@@ -1538,11 +1544,12 @@ public static partial class Game
         {
             // Native PlacementWrap::CanStart (0x141962e30) refuses any totem skill when number_of_totems_allowed
             // (0x3be) is 0, and network stat snapshots skip its calculator (0x1427b75c0).
-            int totemLimit = TotemLimit(player, id);
+            var totemStats = SupportedStats(player, id);
+            int totemLimit = TotemLimit(player, id, totemStats);
             Publish(Stat.NumberOfTotemsAllowed, totemLimit);
             Publish(Stat.SkillDisplayNumberOfTotemsAllowed, totemLimit);
             Publish(Stat.SkillIsTotemified, 1);
-            Publish(Stat.TotemRange, (int)Math.Round(TotemTargetRange(player, id)));
+            Publish(Stat.TotemRange, (int)Math.Round(TotemTargetRange(player, id, totemStats)));
             if (Get(Stat.BaseTotemDuration) is int baseTotemMs and > 0)
                 Publish(Stat.TotemDuration, (int)Math.Round(baseTotemMs * Math.Max(0, 100 + Get(Stat.TotemDurationPlusPct)) / 100.0));
         }
@@ -2484,8 +2491,15 @@ public static partial class Game
     {
         // In an area's frames the Stats phase keeps the cache current (its inputs and per-skill dependencies checked);
         // clearing it here forced a second full build on every full publication (Smite's aura renewal, auras, flasks).
+        // A Build publication still pending its frame rebuild must not reuse a stale cache if it is published directly.
         if (!StatsPublishedByFrame(player))
         {
+            player.PlayerSkillsCache = null;
+            ActiveSkillSets.Remove(player);
+        }
+        else if (why == PlayerStatChange.Build && FrameStatsOf.TryGetValue(player, out var frame) && frame.SkillsDirty)
+        {
+            frame.SkillsDirty = false;
             player.PlayerSkillsCache = null;
             ActiveSkillSets.Remove(player);
         }

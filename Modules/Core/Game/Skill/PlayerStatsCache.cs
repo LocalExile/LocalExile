@@ -25,16 +25,34 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
     {
         if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
-            || frame.Outputs.Sources is not { } sources) return null;
+            || frame.Graph is not { } graph || graph.MarksPending
+            || frame.Outputs.Sources is not { } sources
+            || frame.Outputs.SourcesRevision != PlayerSourceInputRevision(player)) return null;
         var items = ItemsOfUnread(player);
         return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
     }
+
+    // Condition-aware raw sources: the last Stats step's sources while nothing is pending and their inputs are current,
+    // else a current build.
+    internal static IReadOnlyDictionary<uint, int> RawStatSourceValues(Player player) =>
+        CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
+
+    // The revisions a Sources step output depends on beyond the conditions the stat graph marks itself.
+    internal static long PlayerSourceInputRevision(Player player) =>
+        GameEvents.Stats.Revision + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
+        + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
+        + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+        + GameEvents.EquipmentHandRules.Revision + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision
+        + PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision
+        + StatCaps.HookRevision + GameHooks.SkillHooksRevision + EffectRules.Revision
+        + GameData.Current.Revision + GameData.OverlayRevision + Quantities.Version
+        + StatConditions.TableRevision + ChargeEffects.TableRevision + player.Character.TattooRevision;
 
     /// <summary>The raw passive and item stats. Uses the current frame's sources when available, otherwise rebuilds them.
     /// Stat rules can read their in-scope <see cref="StatMap"/> for inputs tracked by <see cref="StatGraph"/>.</summary>
     public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player)
     {
-        var sources = CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
+        var sources = RawStatSourceValues(player);
         return BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker }
             ? new TrackedStatMap(sources, tracker) : sources;
     }
@@ -93,6 +111,8 @@ public static partial class Game
         public StatGraph? Graph;
         public readonly PlayerStepOutputs Outputs = new();
         public PlayerStatChange? Publish;
+        // A Build publication must rebuild the skill list from its current non-stat inputs even if no stat value changed.
+        public bool SkillsDirty;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
         public bool PublishValues;
         public bool RenewedAura;
@@ -249,12 +269,15 @@ public static partial class Game
         // A build or an aura may change skills, reservations or the bar. A renewal can omit an unchanged
         // skill list only when no other change has requested the full resync.
         lock (frame)
+        {
+            if (change == PlayerStatChange.Build) frame.SkillsDirty = true;
             if (change == PlayerStatChange.Build || change == PlayerStatChange.Auras && !renewedAura) frame.Publish ??= change;
             else
             {
                 frame.PublishValues = true;
                 frame.RenewedAura |= renewedAura;
             }
+        }
         return true;
     }
 
@@ -416,12 +439,7 @@ public static partial class Game
         }
         // Pools are built outside the graph. Stats can also change which items count (the third ring slot).
         // Revisions only increase, so reloading several providers together needs just one rebuild.
-        long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
-            + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
-            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
-            + GameEvents.EquipmentHandRules.Revision
-            + PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision
-            + ClusterJewelStats.AlsoGrantHookRevision + StatCaps.HookRevision;
+        long sourcesRev = PlayerSourceInputRevision(player);
         if (frame.SourceHooksRevision != sourcesRev)
         {
             if (frame.SourceHooksRevision >= 0)
@@ -470,7 +488,8 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged)
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged
+            || frame.SkillsDirty || frame.Publish == PlayerStatChange.Build)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);

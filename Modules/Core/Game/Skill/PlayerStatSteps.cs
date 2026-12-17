@@ -74,6 +74,7 @@ public static partial class Game
         public (long Flat, long Percent) TimedLifeRegeneration;
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
         public IReadOnlyDictionary<uint, int>? Sources;
+        internal long SourcesRevision;
     }
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
@@ -93,6 +94,7 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
+            outputs.SourcesRevision = PlayerSourceInputRevision(player);
             foreach (var (k, v) in sources)
                 stats[k] = v;
             if (HasActiveItemRuleGrants)

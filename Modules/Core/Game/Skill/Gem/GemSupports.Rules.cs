@@ -131,9 +131,17 @@ public static partial class Game
         }
         if (scope is null)
             return SupportedSkillAt(player, skillId, null);
-        // Within one PlayerSkills build each gem is resolved once (its stats are read-only, so it is shared).
-        if (!scope.Supported.TryGetValue(skillId, out var gem))
-            scope.Supported[skillId] = gem = ResolveSupportedSkill(player, skillId, null, scope.Building ? scope : null);
+        if (!scope.Building)
+        {
+            if (!scope.Supported.TryGetValue(skillId, out var kept))
+                scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
+            return kept;
+        }
+        // Within one PlayerSkills build each gem's resolution records the stats it reads into the tracker of the gem
+        // being built: a resolution shared from another gem's tracker would miss this gem's dependencies.
+        var key = (skillId, scope.CurrentTracker);
+        if (!scope.BuildSupported.TryGetValue(key, out var gem))
+            scope.BuildSupported[key] = gem = ResolveSupportedSkill(player, skillId, null, scope);
         return gem;
     }
 
@@ -728,19 +736,46 @@ public static partial class Game
         return SupportedStatsNow(player, skillId);
     }
 
-    static Dictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
+    static IReadOnlyDictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
     {
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final })
+        {
+            var tracked = new SkillStatMap(final, tracker);
+            FillSupportedStats(player, skillId, tracked, tracked.Set, tracked.GetValueOrDefault);
+            return tracked;
+        }
         var playerStats = FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        FillSupportedStats(player, skillId, playerStats, (key, value) => playerStats[key] = value,
+            playerStats.GetValueOrDefault);
+        return playerStats;
+    }
+
+    static SkillStatMap SupportedStatsMap(Player player, ushort skillId, SkillStatTracker tracker)
+    {
+        IReadOnlyDictionary<uint, int> final = BuildScopeOf(player) is { Building: true, FinalDictionary: { } dictionary }
+            ? dictionary
+            : FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        var stats = new SkillStatMap(final, tracker);
+        FillSupportedStats(player, skillId, stats, stats.Set, stats.GetValueOrDefault);
+        return stats;
+    }
+
+    static void FillSupportedStats(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,
+        Action<uint, int> set, Func<uint, int> get)
+    {
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
-            AdditionalLifeCostPercent(scope, playerStats, skill.Stats));
-        bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
-        MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
-            costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
-        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, playerStats);
-        return playerStats;
+            AdditionalLifeCostPercent(scope, stats, skill.Stats));
+        bool? shocked = LightningCostShock(player, scope, stats, costStats);
+        MergeSkillStatsInto(get, set, costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        if (get(Stat.HasSoulGainPrevention) != 0)
+        {
+            int bonus = get(Stat.DamagePlusPctWithNonVaalSkillsDuringSoulGainPrevention);
+            if (bonus != 0 && !skills.HasType(skill.Effect, "Vaal") && skills.VaalBudget(skill.Effect, skill.Level) is null)
+                set(Stat.DamagePlusPct, ActorScale.Saturate((long)get(Stat.DamagePlusPct) + bonus));
+        }
     }
 
     // Frostmage is a variant of Archmage. Support resolution keeps only one member of that family.
@@ -1304,7 +1339,20 @@ public static partial class Game
         bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
     {
         double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
-        var stats = new Dictionary<uint, int>(SupportedStats(player, skillId));
+        IReadOnlyDictionary<uint, int> stats;
+        Action<uint, int> set;
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
+        {
+            var tracked = SupportedStatsMap(player, skillId, tracker);
+            stats = tracked;
+            set = tracked.Set;
+        }
+        else
+        {
+            var copy = new Dictionary<uint, int>(SupportedStats(player, skillId));
+            stats = copy;
+            set = (key, value) => copy[key] = value;
+        }
         int Get(uint k) => stats.GetValueOrDefault(k);
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
@@ -1324,7 +1372,7 @@ public static partial class Game
                 int combinedSpeed = actor.GetValueOrDefault(final);
                 int mainScopedSpeed = DefaultMainHandFamilySpeedPct(player, profile, mainWeapon, actor, combinedSpeed);
                 if (mainScopedSpeed != combinedSpeed)
-                    stats[final] = ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed));
+                    set(final, ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed)));
                 skillSpeed = ActorScale.Saturate((long)skillSpeed
                     + AttackFamilySpeed(selected, Get) - AttackFamilySpeed(profile, actor.GetValueOrDefault));
             }
@@ -1350,22 +1398,22 @@ public static partial class Game
             int skillSpeedAfterMore = (int)Math.Round(skillSpeed * factor);
             long increase = unarmedMelee
                 ? ResolvedUnarmedAttackSpeedIncrease(player.Pools, Get, skillSpeed, skillSpeedAfterMore) : skillSpeedAfterMore;
-            stats[final] = ActorScale.Saturate(Get(final) + increase);
+            set(final, ActorScale.Saturate(Get(final) + increase));
             // "Chain Hook and Shield Charge have X% increased Attack Speed per 10 Rampage Kills".
             if (SkillsFor(player).EffectId(gem.Effect) is { } effectId
                 && (effectId.StartsWith("ChainHook", StringComparison.Ordinal)
                     || effectId.StartsWith("ShieldCharge", StringComparison.Ordinal))
                 && Stat.ChainHookAndShieldChargeAttackSpeedPlusPctPer10RampageStacks is var rampageSpeed
                 && stats.GetValueOrDefault(rampageSpeed) is int perTen and > 0)
-                stats[final] += player.Rampage.Current.Stacks / 10 * perTen;
+                set(final, Get(final) + player.Rampage.Current.Stacks / 10 * perTen);
             if (IsSnipe(gem.Effect) && stats.GetValueOrDefault(Stat.SnipeAttackSpeedPlusPct) is int snipeInc and not 0)
-                stats[final] += snipeInc;
+                set(final, Get(final) + snipeInc);
         }
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
-            stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
+            set(proxySpeed, Get(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
                 + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
                 + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
-                - BallistaSpeedPenalty(player, stats, AreaTime(player));
+                - BallistaSpeedPenalty(player, stats, AreaTime(player)));
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
@@ -1406,7 +1454,7 @@ public static partial class Game
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)
-            stats[rageBucket] += rageSpeed;
+            set(rageBucket, Get(rageBucket) + rageSpeed);
         // A skill's own increased Attack Speed per Frenzy Charge (Flicker Strike's 10%): the character's per-charge stats
         // are in its stats already (ChargeEffects), this one only on the skill. Without it the client swung faster than
         // the server's timer allowed and some uses were ignored (live 2026-11-09, 5-6 charges).
@@ -1415,7 +1463,7 @@ public static partial class Game
             && Stat.MainHandAttackSpeedPlusPct is var frenzyBucket)
         {
             int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
-            stats[frenzyBucket] = stats.GetValueOrDefault(frenzyBucket) + skillPerFrenzy * frenzy;
+            set(frenzyBucket, Get(frenzyBucket) + skillPerFrenzy * frenzy);
         }
         // The Frenzy gem's own "5% more Attack Speed per Frenzy Charge" (a more multiplier of value x charges).
         if (Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) is int frenzyMore and not 0)

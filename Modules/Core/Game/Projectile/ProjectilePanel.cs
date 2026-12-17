@@ -21,7 +21,14 @@ public static partial class Game
             name => stats.Remove(name),
             (profile, parameters) =>
             {
+                if (parameters.PanelStatsWrites is { } writes)
+                {
+                    writes(profile, stats.Set);
+                    return;
+                }
                 if (parameters.PanelStats is not { } panel) return;
+                // External callbacks use the public Dictionary API, which cannot report a write equal to the value
+                // already present; the built-in parameters above use PanelStatsWrites so every write is kept.
                 var before = new Dictionary<uint, int>(stats.PairsUntracked().Length);
                 foreach (var (key, value) in stats.PairsUntracked()) before[key] = value;
                 var after = new Dictionary<uint, int>(before);
