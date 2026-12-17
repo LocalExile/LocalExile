@@ -906,6 +906,8 @@ public static partial class MonsterSkills
                 }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
+                // before the strike: a slam that kills its target leaves its ground too
+                if (a.Effect is int leap) await LeaveLeapSlamGround(player, id, m, leap, target);
                 if (landingHit is { } landing)
                 {
                     if (await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, landing, target, seq))
@@ -1051,11 +1053,39 @@ public static partial class MonsterSkills
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5500),
             key => monster.Effects[key], key => own.GetValueOrDefault(key));
         if (baseDpm <= 0 || duration <= 0) return;
-        int dpm = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(baseDpm, DamageType.Fire)
-            * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 1, int.MaxValue);
+        int dpm = Math.Max(1, MonsterGroundDamage(player, monster, baseDpm, DamageType.Fire));
         await PlaceHostileGround(player, id, fire, new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = dpm },
             target, 14 * monster.Effects.AreaScaleFactor, duration);
     }
+
+    /// <summary>The burning ground or the caustic cloud that a leap slam leaves where it lands, whether or not somebody
+    /// stood there: the skill's own damage per minute, duration and radius (GrantedEffects 834 to 845).</summary>
+    static async Task LeaveLeapSlamGround(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
+    {
+        var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
+        int fire = own.GetValueOrDefault(Stat.LeapSlamBaseGroundFireDamageToDealPerMinute);
+        int caustic = own.GetValueOrDefault(Stat.LeapSlamBaseCausticCloudDamageToDealPerMinute);
+        if (fire <= 0 && caustic <= 0) return;
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        double radius = SkillArea.Radius(own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius, 15),
+            key => own.GetValueOrDefault(key), spell: false) * monster.Effects.AreaScaleFactor;
+        if (duration <= 0 || radius <= 0) return;
+        if (fire > 0)
+            await Leave(GroundKindOf("Fire", own.GetValueOrDefault(Stat.GroundFireArtVariation)),
+                Stat.BaseFireDamageTakenPerMinute, MonsterGroundDamage(player, monster, fire, DamageType.Fire));
+        if (caustic > 0)
+            await Leave(GroundKindOf("CausticCloud", own.GetValueOrDefault(Stat.GroundCausticArtVariation)),
+                Stat.BaseChaosDamageTakenPerMinute, MonsterGroundDamage(player, monster, caustic, DamageType.Chaos));
+
+        Task Leave(GroundKind? kind, uint taken, int damage) => kind is not { } ground || damage <= 0 ? Task.CompletedTask
+            : PlaceHostileGround(player, id, ground, new Dictionary<uint, int> { [taken] = damage }, at, radius, duration);
+    }
+
+    // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
+    static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
+        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type)
+            * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
 
     static async Task LayMonsterSmokeMineCloud(Player player, uint id, SpawnedMonster monster, (int X, int Y) departure)
     {
@@ -1075,9 +1105,7 @@ public static partial class MonsterSkills
         var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
         int baseDamage = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
         if (baseDamage <= 0) return;
-        double outgoing = monster.Mods.Effects.OverTime(baseDamage, DamageType.Fire)
-            * SigilEnemyDamageFactor(player, monster, AreaTime(player));
-        int damage = (int)Math.Clamp(Math.Round(outgoing), 0, int.MaxValue);
+        int damage = MonsterGroundDamage(player, monster, baseDamage, DamageType.Fire);
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             key => monster.Effects[key], key => own.GetValueOrDefault(key));
         if (damage <= 0 || duration <= 0) return;

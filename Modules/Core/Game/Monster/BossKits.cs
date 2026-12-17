@@ -2549,11 +2549,6 @@ public static class BossKits
             Spell = spell,
             Ailments = IncomingAilmentSettings(Raw),
             Debuffs = NativeHitDebuffs(catalog, effect, Raw),
-            Ground = effect == 841 && Raw(Stat.LeapSlamBaseCausticCloudDamageToDealPerMinute) is > 0 and var caustic
-                && Raw(Stat.BaseSkillEffectDuration) is > 0 and var cloudMs
-                ? new("CausticCloud", 0, new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = caustic },
-                    SkillArea.Radius(15, Raw, spell), cloudMs / 1000d)
-                : null,
             SkillPhysicalToFire = Raw(Stat.SkillPhysicalDamagePctToConvertToFire),
             SkillPhysicalToCold = Raw(Stat.SkillPhysicalDamagePctToConvertToCold),
             SkillPhysicalToLightning = Raw(Stat.SkillPhysicalDamagePctToConvertToLightning),

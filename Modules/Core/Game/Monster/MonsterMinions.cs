@@ -16,6 +16,7 @@ public static partial class Game
     internal const int TriskeriakiTailEffect = 4424;
     internal const int ParasiteTreeSummonEffect = 884;
     internal const int MassSummonBloodRavensEffect = 6252;
+    internal const int GhostMonkeysEffect = 3711;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -59,6 +60,20 @@ public static partial class Game
                 {
                     Lifetime = duration / 1000d,
                     DiesWithParent = NativeMonsterStat(ravenStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
+        if (effect == GhostMonkeysEffect)
+        {
+            // Simi, the Nature Touched: the skill has a count of its own and names no monster. The client has one variety
+            // for them, "Aspect of Simi", without loot and experience. That they die with Simi is our own choice.
+            int count = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, level), Stat.NumGhostMonkeysToSummon);
+            return count > 0 && Monsters.Find("Metadata/Monsters/Monkeys/MonkeySideAreaMinion") is { Supported: true } aspect
+                ? new(aspect.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    DiesWithParent = true,
+                    DiesWhenParentDeleted = true,
                 }
                 : null;
         }
