@@ -116,6 +116,7 @@ public static partial class MonsterSkills
         if (IsMercenaryArrowClone(effect)) return null;
         if (effect == MercenaryCallOfSteel) return MonsterSkillShape.Self;
         if (effect is MercenarySpiderAspect or MercenaryFrostShield) return MonsterSkillShape.Self;
+        if (MercenaryHeraldRow(effect) != 0) return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (effect is 6193 or 6824) return MonsterSkillShape.Self;
@@ -170,6 +171,8 @@ public static partial class MonsterSkills
             return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats);
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
+        if (MercenaryHeraldRow(effect) is > 0 and var herald)
+            return new(shape, herald, double.PositiveInfinity, stats);
         if (effect == MercenaryTempestShield)
         {
             System.Diagnostics.Debug.Assert(stats.GetValueOrDefault(Stat.NumberOfChains) == 1);
@@ -387,6 +390,7 @@ public static partial class MonsterSkills
         && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
         && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
+        && (a.Effect is not int herald || MercenaryHeraldRow(herald) == 0 || ActiveSkillBuff(m, herald, now) is null)
         && (a.Effect != MercenaryTrarthusBladefall || MercenaryTrarthusReady(m, now))
         && (a.Effect != MercenarySpiderAspect || !MonsterSpiderAspectActive(m))
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
@@ -1000,6 +1004,13 @@ public static partial class MonsterSkills
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
                 }
+                else if (a.Effect is int heraldEffect && MercenaryHeraldRow(heraldEffect) != 0)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        if (ActiveSkillBuff(m, heraldEffect, AreaTime(player)) is null)
+                            ApplyBuff(player, id, m, id, use, heraldEffect);
+                        return null;
+                    });
                 else if (a.Effect == MercenaryCallOfSteel)
                     await CallMercenarySteel(player, id, m, action, use);
                 else if (a.Effect == MercenaryTrarthusBladefall)

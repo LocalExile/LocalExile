@@ -6092,6 +6092,9 @@ public static partial class Game
             {
                 [Stat.ChanceToBePoisonedPct] = ActorScale.Saturate((long)StatOf(Stat.ChanceToBePoisonedPct) + spellPoison),
             };
+        if (player.PlayerLife == 0 && !damageSuppressed)
+            QueueMercenaryHeraldKill(player, id, m, player.Id, here, now, lifeDamage - lifeBefore,
+                player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0);
         TrimLeechLocked(player);
         // The enemy must already be bleeding or have the required stacks before this hit applies its own.
         int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);

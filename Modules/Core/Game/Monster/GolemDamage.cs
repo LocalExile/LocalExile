@@ -983,6 +983,7 @@ public static partial class Game
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
+        uint lifeBefore = m.Life;
         if (damageAfterInterception > 0 && checkRecoup)
             RecoupMinionHit(g, damageAfterInterception < mitigated.MinTotal ? retainedHit : mitigated,
                 now, suppressed, critical, actorSource && source.Hostile && !reflectedPhysical);
@@ -1071,6 +1072,9 @@ public static partial class Game
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
+            if (actorSource)
+                QueueMercenaryHeraldKill(player, attacker, source, g.Id, to, now, (long)damage - lifeBefore,
+                    m.Ailments.FrozenAtDeath(now));
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
