@@ -577,7 +577,7 @@ public static class DeepwaterCrafting
     // ---- currency application ----
 
     /// <summary>Applies a single Allflame crafting currency to <paramref name="target"/> (or null for Changeling's Ducat).
-    /// Returns null for invalid targets or deferred niche currencies (Veiled, Conflict, Heist, Memory)
+    /// Returns null for invalid targets or unsupported currency actions
     /// before any Sulphur or currency is spent.</summary>
     public static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random) =>
@@ -586,8 +586,11 @@ public static class DeepwaterCrafting
     static Item? ApplyCraftCurrency(Player player, ItemCatalog.BaseType currencyType, Item? target,
         ItemCatalog.BaseType? targetType, Random random, Item? currency)
     {
-        var result = ApplyCraftCurrency(ItemsFor(player), RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
-            currencyType, target, targetType, random, currency);
+        var catalog = ItemsFor(player);
+        var veiled = catalog.CurrencyAction(currencyType) is "reroll_rare_veiled" or "replace_rare_mod_veiled"
+            ? GameEvents.ResolveItemCurrencyEffect(player, currencyType) : null;
+        var result = ApplyCraftCurrency(catalog, RollsFor(player), EssencesFor(player), UniquesFor(player), DropsFor(player),
+            currencyType, target, targetType, random, currency, veiled);
         return result is not null && target is not null
             ? GameEvents.ResolveCurrencyCrafted(player, target, result, currency?.TypeHash ?? currencyType.Hash, random, currency)
             : result;
@@ -600,7 +603,12 @@ public static class DeepwaterCrafting
 
     public static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
         UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
-        ItemCatalog.BaseType? targetType, Random random, Item? currency)
+        ItemCatalog.BaseType? targetType, Random random, Item? currency) =>
+        ApplyCraftCurrency(catalog, rolls, essences, uniques, drops, currencyType, target, targetType, random, currency, null);
+
+    static Item? ApplyCraftCurrency(ItemCatalog catalog, ItemRolls rolls, EssenceCrafting essences,
+        UniqueCatalog uniques, ItemDrops drops, ItemCatalog.BaseType currencyType, Item? target,
+        ItemCatalog.BaseType? targetType, Random random, Item? currency, Func<Item, Random, Item?>? veiled)
     {
         if (currencyType.Hash == DeepwaterDucats.ChangelingHash)
             return DeepwaterDucats.Apply(catalog, rolls, currencyType.Hash, null, null, random);
@@ -667,8 +675,7 @@ public static class DeepwaterCrafting
                 CurrencyEffects.FoulbornExaltedOrb => CurrencyEffects.FoulbornExalted(effective, rolls, random),
                 _ when currency is not null && CurrencyEffects.IsResonatorAction(catalog.CurrencyAction(currencyType)) =>
                     CurrencyEffects.Resonator(currency, effective, catalog, rolls, random),
-                // Deferred niche currencies (Veiled, Conflict/Dominance, Tempering/Tailoring, Memory): refuse cleanly.
-                _ => null,
+                _ => veiled?.Invoke(effective, random),
             };
         }
 
