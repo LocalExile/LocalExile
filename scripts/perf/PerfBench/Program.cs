@@ -974,6 +974,7 @@ static class PerfBench
     {
         public readonly object Gate = new();
         public bool Active;
+        bool framesRecording;
         readonly Player player;
         readonly ushort channelSkillId;
         readonly LockstepSeries[] series = Enumerable.Range(0, (int)LockstepKind.Count).Select(_ => new LockstepSeries()).ToArray();
@@ -1002,11 +1003,29 @@ static class PerfBench
 
         public LockstepTrace(Player player, ushort channelSkillId) { this.player = player; this.channelSkillId = channelSkillId; }
 
+        public void StartActiveWindow()
+        {
+            lock (Gate)
+            {
+                Active = true;
+                framesRecording = true;
+            }
+        }
+
+        // Freezes frame/budget metrics at the active-window end while OnOutgoing keeps matching pending responses for
+        // the drain. Response latencies still complete, so request/response counts stay valid; frame counts and frame
+        // load stop at the active cutoff.
+        public void EndActiveWindow()
+        {
+            lock (Gate) framesRecording = false;
+        }
+
         public void Reset()
         {
             lock (Gate)
             {
                 Active = false;
+                framesRecording = false;
                 foreach (var s in series) { s.Response.Clear(); s.FrameEnd.Clear(); s.ResponseFrameEnd.Clear(); }
                 foreach (var q in pendingResponse) q.Clear();
                 pendingMoves.Clear(); pendingResponseWrites.Clear();
@@ -1069,7 +1088,7 @@ static class PerfBench
             lock (Gate)
             {
                 if (!Active) return;
-                if (id != InstanceProtocol.FrameEndId)
+                if (id != InstanceProtocol.FrameEndId && framesRecording)
                 {
                     frameMsgs++;
                     frameBytes += bytes.Length;
@@ -1107,29 +1126,42 @@ static class PerfBench
                         break;
                     case 0x001c:
                         TickPongs++;
-                        if (bytes.Length >= 4) ServerDelays.Add(BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2)));
-                        if (lastFrameEndTicks != 0) PongFrameEnd.Add(Ms(lastFrameEndTicks, now));
+                        if (framesRecording)
+                        {
+                            if (bytes.Length >= 4) ServerDelays.Add(BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2)));
+                            if (lastFrameEndTicks != 0) PongFrameEnd.Add(Ms(lastFrameEndTicks, now));
+                        }
                         if (pendingTicks.Count > 1) CoalescedPongs++;
                         while (pendingTicks.TryDequeue(out long tickAt))
                             series[(int)LockstepKind.Tick].Response.Add(Ms(tickAt, now));
                         break;
                     case InstanceProtocol.FrameEndId:
-                        if (lastFrameEndTicks != 0) FrameIntervals.Add(Ms(lastFrameEndTicks, now));
-                        lastFrameEndTicks = now;
-                        FrameMsgs.Add(frameMsgs);
-                        FrameBytes.Add(frameBytes);
-                        frameMsgs = frameBytes = 0;
-                        FrameEnds++;
-                        while (pendingFrameEnd.TryDequeue(out var fe))
+                        if (framesRecording)
                         {
-                            double ms = Ms(fe.ReadAt, now);
-                            series[(int)fe.Kind].FrameEnd.Add(ms);
-                            AllRequestFrameEnd.Add(ms);
+                            if (lastFrameEndTicks != 0) FrameIntervals.Add(Ms(lastFrameEndTicks, now));
+                            lastFrameEndTicks = now;
+                            FrameMsgs.Add(frameMsgs);
+                            FrameBytes.Add(frameBytes);
+                            frameMsgs = frameBytes = 0;
+                            FrameEnds++;
+                            while (pendingFrameEnd.TryDequeue(out var fe))
+                            {
+                                double ms = Ms(fe.ReadAt, now);
+                                series[(int)fe.Kind].FrameEnd.Add(ms);
+                                AllRequestFrameEnd.Add(ms);
+                            }
+                            while (pendingResponseFrameEnd.TryDequeue(out var rf))
+                                series[(int)rf.Kind].ResponseFrameEnd.Add(Ms(rf.ReadAt, now));
+                            while (pendingResponseWrites.TryDequeue(out long writeAt))
+                                ResponseToFrameEnd.Add(Ms(writeAt, now));
                         }
-                        while (pendingResponseFrameEnd.TryDequeue(out var rf))
-                            series[(int)rf.Kind].ResponseFrameEnd.Add(Ms(rf.ReadAt, now));
-                        while (pendingResponseWrites.TryDequeue(out long writeAt))
-                            ResponseToFrameEnd.Add(Ms(writeAt, now));
+                        else
+                        {
+                            // Drain tail: clear frame-end waits without adding drain frames to active-window metrics.
+                            while (pendingFrameEnd.TryDequeue(out _)) { }
+                            pendingResponseFrameEnd.Clear();
+                            pendingResponseWrites.Clear();
+                        }
                         break;
                 }
             }
@@ -1154,8 +1186,11 @@ static class PerfBench
             SupersededRequests += n - 1;
             respondedByKind[(int)kind]++;
             series[(int)kind].Response.Add(Ms(latest, now));
-            pendingResponseFrameEnd.Enqueue((latest, kind));
-            pendingResponseWrites.Enqueue(now);
+            if (framesRecording)
+            {
+                pendingResponseFrameEnd.Enqueue((latest, kind));
+                pendingResponseWrites.Enqueue(now);
+            }
         }
 
         void MatchLatestMove(long now)
@@ -1174,8 +1209,11 @@ static class PerfBench
             respondedByKind[(int)latest.Kind]++;
             series[(int)latest.Kind].Response.Add(Ms(latest.ReadAt, now));
             if (latest.Kind == LockstepKind.MoveHeld) MoveHeldEchoTicks.Add(now);
-            pendingResponseFrameEnd.Enqueue((latest.ReadAt, latest.Kind));
-            pendingResponseWrites.Enqueue(now);
+            if (framesRecording)
+            {
+                pendingResponseFrameEnd.Enqueue((latest.ReadAt, latest.Kind));
+                pendingResponseWrites.Enqueue(now);
+            }
         }
 
         public (long[] Requested, long[] Responded, long[] Unmatched) KindCounts()
@@ -1434,9 +1472,9 @@ static class PerfBench
                 using var self = Process.GetCurrentProcess();
                 self.Refresh();
                 var cpuBefore = self.TotalProcessorTime;
-                lock (trace.Gate) trace.Active = true;
                 player.Frames.BeginBudgetRecording();
                 var clock = Stopwatch.StartNew();
+                trace.StartActiveWindow();
                 Dictionary<string, double>? systemMax = null;
                 string systemParts = "";
                 using var probeStop = new CancellationTokenSource();
@@ -1458,12 +1496,21 @@ static class PerfBench
                     : null;
                 await Task.Run(() => Inject(frameCount));
                 // The measured active window ends with the last injected request, before waiting for the final
-                // responses to drain; CPU/allocation/GC rates use this window, not the drain poll.
+                // responses to drain; CPU/allocation/GC rates and the frame denominator use this window, not the drain.
                 double elapsed = clock.Elapsed.TotalSeconds;
                 int gen0Delta = GC.CollectionCount(0) - gen0Before, gen2Delta = GC.CollectionCount(2) - gen2Before;
                 self.Refresh();
                 double cpuMs = (self.TotalProcessorTime - cpuBefore).TotalMilliseconds;
                 long allocated = Allocated() - allocatedBefore;
+                long frameActiveEnd;
+                lock (trace.Gate)
+                {
+                    trace.EndActiveWindow();
+                    frameActiveEnd = player.Frames.Frame;
+                }
+                var measuredBudgets = player.Frames.EndBudgetRecording();
+                // Drain (including stopping and printing the probe) is accounted from the active window's end.
+                var drain = Stopwatch.StartNew();
                 probeStop.Cancel();
                 if (probeTask is not null)
                 {
@@ -1473,16 +1520,14 @@ static class PerfBench
                     foreach (var (name, ms) in max.OrderByDescending(p => p.Value).Take(12))
                         Console.Error.WriteLine($"[lockstep-probe] {phase} {name}={ms:0.00} ms");
                 }
-                var drain = Stopwatch.StartNew();
+                double probeDrainMs = drain.Elapsed.TotalMilliseconds;
                 while (trace.HasPending && drain.Elapsed < TimeSpan.FromMilliseconds(1000)) await Task.Delay(2);
                 double drainMs = drain.Elapsed.TotalMilliseconds;
                 lock (trace.Gate) trace.Active = false;
-                var measuredBudgets = player.Frames.EndBudgetRecording();
-                long frameAfter = player.Frames.Frame;
                 Program.Outgoing = null;
                 loadStop.Cancel();
 
-                Report(frameBefore, frameAfter, elapsed, cpuMs, allocated, gen0Delta, gen2Delta, drainMs, measuredBudgets);
+                Report(frameBefore, frameActiveEnd, elapsed, cpuMs, allocated, gen0Delta, gen2Delta, drainMs, probeDrainMs, measuredBudgets);
             }
             finally
             {
@@ -1631,8 +1676,8 @@ static class PerfBench
             }
         }
 
-        void Report(long frameBefore, long frameAfter, double elapsed, double cpuMs, long allocated, int gen0Delta, int gen2Delta,
-            double drainMs, AreaFrames.FrameBudget[] measuredBudgets)
+        void Report(long frameBefore, long frameActiveEnd, double elapsed, double cpuMs, long allocated, int gen0Delta, int gen2Delta,
+            double drainMs, double probeDrainMs, AreaFrames.FrameBudget[] measuredBudgets)
         {
             string prefix = phase;
             Record("lockstep", $"{prefix} entry ready ms", entryReadyMs, "ms");
@@ -1764,15 +1809,18 @@ static class PerfBench
                 Record("lockstep", $"{prefix} LockstepResponse telemetry avg ms", lockstepResponse.TotalMilliseconds / lockstepResponse.Count, "ms");
                 Record("lockstep", $"{prefix} LockstepResponse telemetry max ms", lockstepResponse.MaximumMilliseconds, "ms");
             }
+            long activeFrames = Math.Max(0, frameActiveEnd - frameBefore);
             Record("lockstep", $"{prefix} active window seconds", elapsed, "s");
+            Record("lockstep", $"{prefix} active window frames", activeFrames, "");
             Record("lockstep", $"{prefix} drain ms", drainMs, "ms");
-            Record("lockstep", $"{prefix} allocated KB per frame", allocated / 1024.0 / Math.Max(1, frameEnds), "KB");
+            Record("lockstep", $"{prefix} drain probe/log ms", probeDrainMs, "ms");
+            Record("lockstep", $"{prefix} allocated KB per frame", allocated / 1024.0 / Math.Max(1, activeFrames), "KB");
             Record("lockstep", $"{prefix} allocated MB per second", allocated / 1048576.0 / Math.Max(1e-9, elapsed), "MB/s");
             Record("lockstep", $"{prefix} process CPU ms per second", cpuMs / Math.Max(1e-9, elapsed), "ms/s");
             Record("lockstep", $"{prefix} gen0 GCs", gen0Delta, "");
             Record("lockstep", $"{prefix} gen2 GCs", gen2Delta, "");
 
-            var budgets = measuredBudgets.Where(b => b.Frame > frameBefore && b.Frame <= frameAfter).ToArray();
+            var budgets = measuredBudgets.Where(b => b.Frame > frameBefore && b.Frame <= frameActiveEnd).ToArray();
             if (budgets.Length > 0)
             {
                 Record("lockstep", $"{prefix} frame budget frames", budgets.Length, "");

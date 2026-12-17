@@ -81,11 +81,14 @@ call; with the probe off each measuring point is one check. Times are millisecon
 | `[cold]` | the first item-stat build of the process: one-time loads, not a steady cost |
 
 `LockstepResponse` appears in `[latency-totals]` only with the lag probe or verbose latency trace (`Game_TRACE=lag` or
-`latency`): it times a matching lockstep request's read time to the action record written for this player (S→C `0x1ab`,
-`0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation. Pending requests are kept per request kind for one
-second and matched only to responding kinds (`0x1ab` ← `0x18e`/`0x18f`/`0x192`, `0x1ad` ← `0x18e`/`0x192`, `0x1ae` ←
-`0x195`/`0x196`, `0x1b7` ← `0x18e`/`0x18f`/`0x192`), so ignored or superseded requests and multiple responses in one
-frame cannot charge stale waits; an ordinary server pays one static check and records nothing.
+`latency`): it times a matching accepted lockstep request's read time to the action record written for this player (S→C
+`0x1ab`, `0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation. Rejected/ignored requests are not recorded;
+pending accepted requests are kept for one second, newer overlapping requests drop older ones (a stop also drops
+older start/update/use), and a matching response consumes older compatible requests (`0x1ab` ←
+`0x18e`/`0x18f`/`0x192`, `0x1ad` ← `0x18e`/`0x192`, `0x1ae` ← `0x195`/`0x196`, `0x1b7` ← `0x18e`/`0x18f`/`0x192`), so a
+superseded request or an older request from the same batch cannot charge a later continuation echo. A request that was
+accepted but produced no response can still expire after one second; an ordinary server pays one static check and
+records nothing.
 
 Set it in the PowerShell session before `live.ps1`, for example `$env:Game_TRACE = 'move,packets'`.
 

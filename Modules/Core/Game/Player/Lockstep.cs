@@ -24,7 +24,11 @@ public static partial class Game
     // rest from the player's own tick. The offsets are from the client's cell, and GGG's target is that cell plus the
     // offset: where the cursor is (median 0.8 cells off over 5 300 requests, moving or not). The newest request wins. A request made during a
     // swing comes with u8 3, and is served like any other.
-    public static void OnLockstepRequest(Player player, ushort id, byte[] bytes)
+    public static void OnLockstepRequest(Player player, ushort id, byte[] bytes) => ApplyLockstepRequest(player, id, bytes);
+
+    // Returns false when the request was ignored/rejected and will produce no action response, so telemetry does not
+    // leave a stale pending wait.
+    internal static bool ApplyLockstepRequest(Player player, ushort id, byte[] bytes)
     {
         var here = LockstepClientCell(player, player.Connection.LockstepFrame?.Start ?? AreaTime(player));
         if (id == InstanceProtocol.LockstepMoveStartId)
@@ -34,7 +38,7 @@ public static partial class Game
             // interactable (chest/stash/waypoint/transition) releases it once the walk-up/interaction finishes.
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
-                && LockstepInteractionActive(player, used)) return;
+                && LockstepInteractionActive(player, used)) return false;
             WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             (int X, int Y) aim = (here.X + click.Dx, here.Y + click.Dy);
@@ -78,14 +82,15 @@ public static partial class Game
         }
         else if (id == InstanceProtocol.LockstepSkillStopId)
         {
-            if (InstanceProtocol.ReadLockstepSkillStop(bytes) == player.LockstepSkill.Skill) player.LockstepSkill.Release();
+            if (InstanceProtocol.ReadLockstepSkillStop(bytes) != player.LockstepSkill.Skill) return false;
+            player.LockstepSkill.Release();
         }
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
         {
             var (target, skill, flags, _) = InstanceProtocol.ReadLockstepUseOnObject(bytes);
             skill = InteractionSkill(player, target, skill);
             if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
-                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
+                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return false;
             WalkOffNpcList(player);
             player.LockstepInteractionTarget = null;
             ClearFreshLockstepMovePress(player);
@@ -97,14 +102,14 @@ public static partial class Game
                     ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
                 var animated = AnimatedCastDefinition(player, effect);
                 // An inaccessible equipment click must not become an untargeted cast or proxy placement.
-                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
+                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return false;
 
                 var m = player.Area.Monsters.GetValueOrDefault(target);
                 if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill, target))
                 {
                     if (ResolveObjectAimCell(player, target, m, AreaTime(player)) is { } cell)
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
-                    return;
+                    return true;
                 }
                 var animatedAim = animated is not null
                     ? AnimatedObjectAim(player, animated, target) : null;
@@ -116,7 +121,7 @@ public static partial class Game
                 if (corpseRaise)
                 {
                     // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
-                    if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return;
+                    if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return false;
                     if (target != player.Id && m is { Dead: true })
                         keepTarget = true;
                     else
@@ -141,6 +146,7 @@ public static partial class Game
                     player.LockstepInteractionTarget = target;
             }
         }
+        return true;
     }
 
     static bool CorpseRaiseEffect(string? effect) => SummonData.Find(effect) is { Corpse: true };
@@ -238,6 +244,7 @@ public static partial class Game
             if (player.PlayerLife == 0)
             {
                 EndShieldChargeIfInterrupted(player);
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 player.LockstepSkill.Clear();
                 player.LockstepChannelAimPending = false;
@@ -257,6 +264,7 @@ public static partial class Game
             // the get-up, never the walk or use asked for, and WakeUpOnBeach holds the player until its clip has played.
             if (LyingOnBeach(player) && (player.LockstepHold.Active || player.LockstepUse is not null || player.LockstepSkill.Pending))
             {
+                ClearFreshLockstepMovePress(player);
                 player.LockstepHold.Clear();
                 player.LockstepSkill.Clear();
                 player.LockstepUse = null;

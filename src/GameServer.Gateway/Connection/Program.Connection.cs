@@ -744,10 +744,6 @@ public partial class Program
     {
         string remote = player.Connection.Session.Remote;
         ActingPlayer.Value = player;
-        if (ConnectionPerformance.TraceLockstep)
-            foreach (var (id, _) in batch.Messages)
-                if (InstanceProtocol.IsLockstepRequest(id))
-                    player.Connection.Performance.LockstepRequest(batch.ReadAt, id);
         long start = Stopwatch.GetTimestamp();
         try { await Logic.OnClientMessages(batch.Messages, batch.Unknown, player, batch.ReadAt); }
         catch (Exception ex)
@@ -1292,7 +1288,7 @@ public partial class Program
             if (ServerTrace.Packets && PacketHistory.Kept(sent: true, PacketHistory.IdOf(bytes)))
                 Console.WriteLine($"[packets] {remote} => 0x{PacketHistory.IdOf(bytes):x4} {bytes.Length} B: {Convert.ToHexString(bytes)}");
             (history ??= HistoryFor(Ciphers)).Sent(bytes);
-            if (Outgoing is { } outgoing && PlayersByCiphers.TryGetValue(Ciphers, out var player)) outgoing(player, bytes);
+            NotifyOutgoing(Ciphers, bytes);
             return TryAppend(Ciphers, stream, bytes);
         }
 

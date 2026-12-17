@@ -385,7 +385,7 @@ public partial class Program
                 bytes += PongPacketLength;
                 slowTickReadAt = tickReadAt;
             }
-            if (probe is not null) player.Connection.LockstepProbeSentAt = Stopwatch.GetTimestamp();
+            if (probe is not null) Volatile.Write(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, trailingPong);
             if (slowTickReadAt != 0)
             {
@@ -536,7 +536,8 @@ public partial class Program
                 && inbox.TryTakeFramePongCount(Stopwatch.GetTimestamp(), FrameMs, out ushort delayMs, out int tickCount, out tickReadAt)
                 ? new DeferredPong(hnc, inbox, delayMs, tickCount)
                 : null;
-            if (records.Count == 0)
+            byte[]? probe = TakePendingLockstepProbe(player);
+            if (records.Count == 0 && probe is null)
             {
                 if (pendingPong is { } p)
                 {
@@ -547,13 +548,16 @@ public partial class Program
                 return;
             }
             committed = true;
-            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 4);
+            var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 5);
             int pausedPreloadBytes = 0;
             AppendUnseenObjectPreloads(player, records, packets, ref pausedPreloadBytes, monsterCreates);
             packets.Add((InstanceProtocol.FrameLength(0), "0x02b8 frame length 0 ms (paused)", null));
             foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
+            if (probe is not null)
+                packets.Add((probe, null, null));
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
+            if (probe is not null) Volatile.Write(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, pendingPong);
             if (tickReadAt != 0) player.Connection.Performance.Elapsed(LatencyPhase.PongWait, tickReadAt);
             player.Connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded: true);
