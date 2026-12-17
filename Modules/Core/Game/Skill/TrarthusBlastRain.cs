@@ -32,6 +32,10 @@ public static partial class Game
 
     public static DamageOverTime BowRainBurnDamage(ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
+        => BowRainBurnDamage(null, shot, own, caster, seconds, trap, mine, recentMine, damageFactor);
+
+    static DamageOverTime BowRainBurnDamage(Player? player, ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
     {
         var merged = MergeSkillStats(caster, own);
         int Get(uint key) => merged.GetValueOrDefault(key);
@@ -42,6 +46,10 @@ public static partial class Game
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + Get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+        if (player is not null) more *= LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
+        int fullLifeMore = own.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal);
+        if (player is not null && fullLifeMore != 0 && AttackSupportOnFullLife(player))
+            more *= Math.Max(0, 1 + fullLifeMore / 100d);
         foreach (uint stat in BowRainBurnMore) more *= Math.Max(0, 1 + Get(stat) / 100d);
         if (trap || mine)
         {

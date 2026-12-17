@@ -79,7 +79,7 @@ public static partial class Game
         {
             double burnDuration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
                 caster.GetValueOrDefault, Own, kinds | SkillDurationModifiers.Kinds.Secondary);
-            var burn = BowRainBurnDamage(shot, own, caster, burnDuration, trap, mine,
+            var burn = BowRainBurnDamage(player, shot, own, caster, burnDuration, trap, mine,
                 mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
             double explosionMore = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
             explosion = shot.ScaleHitAndAilmentDamage(explosionMore) with
