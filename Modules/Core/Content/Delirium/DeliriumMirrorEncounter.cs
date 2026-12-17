@@ -107,6 +107,8 @@ public sealed class DeliriumMirrorEncounter
         public bool? Grips { get; set; }
         /// <summary>Whether Vengeful Bones is among them.</summary>
         public bool? Bones { get; set; }
+        /// <summary>Whether Vengeful Stalker is among them.</summary>
+        public bool? Stalkers { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
