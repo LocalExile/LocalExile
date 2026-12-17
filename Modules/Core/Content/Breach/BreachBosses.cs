@@ -581,12 +581,14 @@ public sealed class BreachBosses
         // (set flags before spawning exit portal so UpdateShownTransitions never collides with it).
         var atlas = BreachAtlas.From(runner);
         var rng = AreaRng(runner);
+        // ESTIMATED: use the observed payout range uniformly until its exact distribution is measured.
+        int baseBlood = rng.Next(1500, 2301);
         foreach (var member in members)
         {
             await SetQuestFlags(member, [DefeatedFlag]);
             if (!member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated))
                 await SetLeagueQuestFlags(member, [BreachHub.LqfEshAndTulDefeated]);
-            await GiveHiveblood(member, atlas.ScaleHiveblood(member, 500));
+            await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
             if (MakeWombgift(member, AncientWombgift, state.Level, rng) is { } ancient)
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY), ancient, "Hive Colony Ancient Wombgift");
             for (int i = 0; i < 2; i++)
