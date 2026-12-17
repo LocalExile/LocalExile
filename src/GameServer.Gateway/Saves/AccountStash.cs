@@ -1132,8 +1132,13 @@ public sealed partial class AccountStash
         if (_rules.TakesAnything(t.Saved.Type, x, y)) return (x, y);   // a crafting slot (currency, delve, blight's anoint cell): any item
         if (_rules.IsMapSlot(t.Saved.Type, x, y))
         {
-            if (_rules.MapTier(item.TypeHash) is null || !_rules.IsBlightedMap(item))
-            { why = $"the {TypeName(t)} tab's map cells take Blighted and Blight-ravaged maps only"; return null; }
+            if (!_rules.MapRowTakes(t.Saved.Type, item))
+            { why = $"the {TypeName(t)} tab's map cells take {StashRules.MapRowItems(t.Saved.Type)} only"; return null; }
+            return (x, y);
+        }
+        if (_rules.AreaTypes(t.Saved.Type, x, y) is { } areaTypes)
+        {
+            if (!areaTypes.Contains(item.TypeHash)) { why = $"those cells of the {TypeName(t)} tab don't take that item"; return null; }
             return (x, y);
         }
         if (_rules.IsTrialSlot(t.Saved.Type, x, y))
@@ -1153,14 +1158,16 @@ public sealed partial class AccountStash
                 .Where(c => !t.Items.Any(i => i.X == c.X && i.Y == c.Y))
                 .Select(c => ((int, int)?)c)
                 .FirstOrDefault() ?? _rules.TrialCells(t.Saved.Type).Select(c => ((int, int)?)c).First();
+        if (_rules.AreaCells(t.Saved.Type, item.TypeHash) is { Count: > 0 } area)   // the first free cell of its run of cells
+            return area.Where(c => !t.Items.Any(i => i.X == c.X && i.Y == c.Y)).Select(c => ((int, int)?)c).FirstOrDefault() ?? area[0];
         if (_rules.SlotOf(t.Saved.Type, item.TypeHash) is not int slot) { why = $"the {TypeName(t)} tab has no slot for that item"; return null; }
         return SlotCell(t, slot);
     }
 
-    // The blight tab's map row for a Ctrl + click (0xe1 affinity 13, or 0xe0): a Blighted or Blight-ravaged map, the same
-    // test CellIn makes on a map cell; an ordinary map has no Blight affinity.
+    // The blight or delirium tab's map row for a Ctrl + click (0xe1 affinity 13, or 0xe0): a Blighted or Blight-ravaged map,
+    // or a delirious one, the same test CellIn makes on a map cell; an ordinary map has no Blight or Delirium affinity.
     bool TakesInMapRow(TabState t, Item item) =>
-        t.Saved.UniqueCategory == 0 && _rules.MapTier(item.TypeHash) is not null && _rules.IsBlightedMap(item)
+        t.Saved.UniqueCategory == 0 && _rules.MapRowTakes(t.Saved.Type, item)
         && Enumerable.Range(0, t.Grid.W).Any(x => _rules.IsMapSlot(t.Saved.Type, x, 0));
 
     // Slot n is cell (n mod width, n / width): divination cards span two rows, and fragments use their Subtab row.
@@ -1189,6 +1196,7 @@ public sealed partial class AccountStash
     int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y) =>
         !item.Components.Contains("Stack") || PlayerInventories.HasSocketedGem(item) ? 1 :
         _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
+            || _rules.AreaTypes(t.Saved.Type, x, y) is not null
             ? shape.MaxStack : _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack;
 
     /// <summary>The item put into a tab at (x, y) (in a slotted tab, its own slot), and the one item it was dropped on
@@ -1570,6 +1578,8 @@ public sealed partial class AccountStash
             if (t.Saved.UniqueCategory == 0 && _rules.TakesInTrialSlot(t.Saved.Type, item.TypeHash))
                 return _rules.TrialCells(t.Saved.Type).Where(c => !t.Items.Any(i => i.X == c.X && i.Y == c.Y))
                     .Select(c => ((byte, byte)?)c).FirstOrDefault();
+            if (t.Saved.UniqueCategory == 0 && _rules.AreaCells(t.Saved.Type, item.TypeHash) is { Count: > 0 } area)
+                return area.Where(c => !t.Items.Any(i => i.X == c.X && i.Y == c.Y)).Select(c => ((byte, byte)?)c).FirstOrDefault();
             if (CellIn(t, item, 0, 0, out _) is not var (sx, sy)) return null;
             if (t.Saved.UniqueCategory != 0)
                 return t.Saved.Type is StashRules.Map or StashRules.Breach
