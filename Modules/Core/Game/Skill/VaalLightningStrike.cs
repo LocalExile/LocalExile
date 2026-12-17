@@ -30,6 +30,7 @@ public static partial class Game
             var sacrifice = new SacrificeUse(Player, gem.Id, gem.Effect, gem.Gem);
             var critical = paid.CriticalRoll ?? CaptureSkillCriticalRoll(Player, gem.Id);
             int Own(uint stat) => source.Stats.GetValueOrDefault(stat);
+            double overheat = ConsumeOverheatAilmentMore(Player, Own, ProjectileWorldTime(Player));
             bool OrbCurrent() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
                 && paid.Epoch == Player.ProjectileEpoch && sacrifice.Current
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
@@ -50,8 +51,9 @@ public static partial class Game
                 var at = RoundCell(Vector(from) + direction.Unit * Math.Min(direction.Length, reach));
                 if (!Player.Layout.WalkableFor(at.X, at.Y, 0) || !MeleeArcSight(Player, from, at)) at = from;
                 var captured = CaptureGemProjectile(Player, this, gem.Id, gem, aim, critical, weaponHand: null,
-                    sequence: sequence, sacrifice: sacrifice, from: at, capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore);
-                uint hostId = LightningStrikeTarget(Player, from, aim, targetId, now);
+                    sequence: sequence, sacrifice: sacrifice, from: at, capturedSkill: source,
+                    hitAndAilmentMore: paid.PactDamageMore, capturedOverheat: overheat);
+                uint hostId = LightningStrikeTarget(Player, from, aim, targetId, now, reach - WeaponFor(Player).Range);
                 SpawnedMonster? host = null;
                 if (area.Monsters.GetValueOrDefault(hostId) is { WorldHidden: false } target)
                 {
@@ -136,7 +138,7 @@ public static partial class Game
                     sequence: sequence, melee: strike, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: OrbCurrent,
                     hitAndAilmentMore: paid.PactDamageMore, scheduledSession: this, savedVaalPayment: paid,
                     singleStrikeTarget: id, contactTargets: [id], onHit: landed is null ? null : _ => landed(),
-                    allowMeleeSplash: strike, triggeredSpellSource: source, projectileImpact: !strike);
+                    allowMeleeSplash: strike, triggeredSpellSource: source, projectileImpact: !strike, ailmentMore: overheat);
                 if (!contact.IsCompleted) throw new InvalidOperationException("Scheduled Vaal Lightning Strike contact must not yield.");
                 contact.GetAwaiter().GetResult();
             }

@@ -11,16 +11,17 @@ public static partial class Game
     /// In the area's frame.</summary>
     public static void OverheatConsumeLocked(Player player, ushort skillId, Func<uint, int> skill, double now)
     {
-        int perThree = skill(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed);
-        if (perThree <= 0)
-        {
-            player.SupportGems.OverheatMore.Remove(skillId);
-            return;
-        }
-        int consumed = FortificationOf(player).ConsumeAll(now);
-        double more = Math.Max(0, 1 + perThree * (consumed / 3) / 100.0);
+        double more = ConsumeOverheatAilmentMore(player, skill, now);
         if (more == 1) player.SupportGems.OverheatMore.Remove(skillId);
         else player.SupportGems.OverheatMore[skillId] = more;
+    }
+
+    static double ConsumeOverheatAilmentMore(Player player, Func<uint, int> skill, double now)
+    {
+        int perThree = skill(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed);
+        if (perThree <= 0) return 1;
+        int consumed = FortificationOf(player).ConsumeAll(now);
+        return Math.Max(0, 1 + perThree * (consumed / 3) / 100.0);
     }
 
     /// <summary>This skill's last use's Overheat more ailment damage (1 when it consumed fewer than three stacks).</summary>
@@ -47,4 +48,9 @@ public static partial class Game
         double more = inputs?.ReleaseAilmentMore ?? OverheatAilmentMore(player, skillId);
         return more == 1 ? settings : settings.ScaleDamage(more);
     }
+
+    static MonsterIgnites.Settings WithOverheat(double more, MonsterIgnites.Settings settings) =>
+        more == 1 ? settings : settings.ScaleDamage(more);
+    static MonsterPoisons.Settings WithOverheat(double more, MonsterPoisons.Settings settings) =>
+        more == 1 ? settings : settings.ScaleDamage(more);
 }

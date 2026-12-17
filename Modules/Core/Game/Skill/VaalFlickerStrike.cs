@@ -78,14 +78,19 @@ public static partial class Game
     {
         var source = SupportedSkill(player, gem.Id);
         int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
-        if (!current() || repeats <= 0) return false;
-        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats);
+        double overheat;
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            if (!current() || repeats <= 0) return false;
+            overheat = ConsumeOverheatAilmentMore(player, source.Stats.GetValueOrDefault, AreaTime(player));
+        }
+        _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats, overheat);
         return true;
     }
 
     static async Task RunVaalFlickerStrike(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats)
+        (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats, double overheat)
     {
         var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
         var world = ProjectilesFor(player);
@@ -140,7 +145,7 @@ public static partial class Game
                 await AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, landing, victimAt,
                     immediate: true, sequence: sequence, targetId: victimId, triggeredCurrent: CanRepeat,
                     hitAndAilmentMore: paid.PactDamageMore, criticalRoll: paid.CriticalRoll, savedVaalPayment: paid,
-                    flickerCuts: cuts);
+                    flickerCuts: cuts, ailmentMore: overheat);
                 start += seconds;
             }
             if (CanRepeat() && start > AreaTime(player)) await AreaDelay(player, start - AreaTime(player));

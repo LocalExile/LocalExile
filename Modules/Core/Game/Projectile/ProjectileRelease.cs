@@ -665,6 +665,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
+        double overheat = capturedOverheat ?? OverheatAilmentMore(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = projectileDamage ? ProjectileAilmentStats(playerStats, admittedGem.Stats) : admittedGem.Stats;
         if (!ReferenceEquals(own, admittedGem.Stats)) admittedGem = admittedGem with { Stats = own };
@@ -948,29 +949,29 @@ public static partial class Game
                 totalExertWarcries, playerStats, own, ambush: criticalRoll.AmbushExerted), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),
             // Burning Arrow's 25% base_chance_to_ignite_% and the caster's sources, with the panel's ignite range.
-            Ignite = WithOverheat(player, skillId, NotedIgnite(player, skillId,
+            Ignite = WithOverheat(overheat, NotedIgnite(player, skillId,
                 WithIgniteSpread(ignite, playerStats, own, spell, hand))),
-            Poison = WithOverheat(player, skillId, PoisonSettingsFrom(ailmentRows, poisonHand, Get, local,
+            Poison = WithOverheat(overheat, PoisonSettingsFrom(ailmentRows, poisonHand, Get, local,
                 projectileAttack: projectileDamage && !spell,
                 applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true, player: player)),
             PoisonSkill = hitInputs is null ? default : SkillPoisonStats.Of(hitInputs.ActiveSkill, Get),
             EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect, admittedGem, actualCaster ?? playerStats, placedMine,
                 castingTotem: totem),
             GhorrDotMore = GhorrDotMore(player, skillId),
-            Bleed = spell ? MonsterIgnites.Settings.None : WithOverheat(player, skillId, BleedSettings(ailmentRows, "main_hand", Get, local, melee: false,
+            Bleed = spell ? MonsterIgnites.Settings.None : WithOverheat(overheat, BleedSettings(ailmentRows, "main_hand", Get, local, melee: false,
                 bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),
             VsBlinded = blindedRows is null || hitInputs is null ? null : new(
                 SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased + additionalBlindedIncreased),
                 areaHitInputs is null ? DamagePacket.Empty
                     : SupportedHitFrom(areaHitInputs, suppress: false,
                         additionalIncreased: exertedIncreased + additionalBlindedIncreased),
-                WithOverheat(player, skillId, NotedIgnite(player, skillId, WithIgniteSpread(
+                WithOverheat(overheat, NotedIgnite(player, skillId, WithIgniteSpread(
                     IgniteWithTargetCondition(blindedRows, hitInputs, hand, Get, exertedIncreased + additionalBlindedIncreased, player),
                     playerStats, own, spell, hand))),
                 spell ? MonsterIgnites.Settings.None
-                    : WithOverheat(player, skillId, BleedSettings(blindedRows, "main_hand", Get, local, melee: false,
+                    : WithOverheat(overheat, BleedSettings(blindedRows, "main_hand", Get, local, melee: false,
                         bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileAttack, player: player)),
-                WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
+                WithOverheat(overheat, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
                     projectileAttack: projectileDamage && !spell,
                     applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison, player: player))),
             MaimChance = spell ? 0 : ActorScale.Saturate((long)Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion)
@@ -1048,8 +1049,8 @@ public static partial class Game
             {
                 var rows = SupportedAilmentRowsFrom(coneInputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
                 var ignite = IgniteWithTargetCondition(rows, coneInputs, hand, Get, additionalIncreased, player);
-                return new(WithOverheat(player, skillId, WithIgniteSpread(ignite, playerStats, own, spell, hand)),
-                    WithOverheat(player, skillId, BleedSettings(rows, hand, Get, local, melee: false, bow: WeaponProfileFor(player, activeSet: true).Bow,
+                return new(WithOverheat(overheat, WithIgniteSpread(ignite, playerStats, own, spell, hand)),
+                    WithOverheat(overheat, BleedSettings(rows, hand, Get, local, melee: false, bow: WeaponProfileFor(player, activeSet: true).Bow,
                         projectileAttack: !somaticExplosion, player: player)),
                     WithOverheat(overheat, PoisonSettingsFrom(rows, hand, Get, local, projectileAttack: !somaticExplosion, player: player)));
             }
