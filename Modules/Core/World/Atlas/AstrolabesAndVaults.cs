@@ -59,6 +59,7 @@ public static class AstrolabesAndVaults
         Guid? HarvestApplication = null, HashSet<ulong>? CompletedHarvestInstances = null)
     {
         public bool FailedObjective { get; init; }
+        public Guid? ActiveRun { get; init; }
     }
 
     readonly record struct HarvestObjective(byte Quadrant, Guid? Application, ulong Instance);
@@ -79,6 +80,10 @@ public static class AstrolabesAndVaults
     const string VaultCursorKey = "atlas.vaultCursor";
     const string PendingVaultsKey = "atlas.pendingVaults";
     static readonly ConditionalWeakTable<AccountStash, SemaphoreSlim> VaultGates = new();
+
+    // Opening a vault synchronously notifies MapClosed for the replaced device run.
+    // Only that nested notification already holds this account's gate.
+    static readonly AsyncLocal<SemaphoreSlim?> OpeningVault = new();
 
     static SemaphoreSlim VaultGate(Player player) =>
         VaultGates.GetValue(PersonalStashOf(player), _ => new SemaphoreSlim(1));
@@ -204,6 +209,7 @@ public static class AstrolabesAndVaults
         GameEvents.AreaQuestFlags.Add(owner, TransientVaultFlags);
         GameEvents.EnterMessages.Add(owner, VaultEnterMessages);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
+        GameEvents.MapClosed.Add(owner, AbandonShapedMap);
         GameEvents.AreaTick.Add(owner, HarvestObjectiveBinding);
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
@@ -375,6 +381,48 @@ public static class AstrolabesAndVaults
 
     // ---- Running & Completing Maps inside a Shaped Region --------------------------------------------------------------
 
+    static async Task AbandonShapedMap(Player observer, MapDevice.OpenMap map)
+    {
+        if (map.ContentData?.GetValueOrDefault(ShapedNodeKey) is not { } node) return;
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed &&
+            string.Equals(CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+        var stash = player != null ? PersonalStashOf(player)
+            : CharacterSaves.LookupCharacter(map.Owner) is { } c && CharacterSaves.AccountOf(map.Owner) is { } account
+                ? AccountStash.For(AccountStash.Key(account, c.League), Items) : null;
+        if (stash is null) return;
+        var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
+        var gate = VaultGates.GetValue(stash, _ => new SemaphoreSlim(1));
+        bool alreadyHeld = OpeningVault.Value == gate;
+        if (!alreadyHeld) await gate.WaitAsync();
+        try
+        {
+            bool changed = Saves.Atomically(() =>
+            {
+                var regions = LoadShapedRegions(data);
+                int index = regions.FindIndex(r => r.ActiveRun == map.Run && r.RemainingNodeIds.Contains(node));
+                if (index < 0) return false;
+                var region = regions[index];
+                region.RemainingNodeIds.Remove(node);
+                KeepLargestConnectedPart(region.RemainingNodeIds);
+                if (region.RemainingNodeIds.Count == 0)
+                {
+                    regions.RemoveAt(index);
+                    var pending = PendingVaults(data);
+                    pending.Add(region.QuadrantId);
+                    SavePendingVaults(data, pending);
+                    int count = map.Mods.Get(Stat.MapAstrolabeVaultNumberOfRewardsOverride);
+                    data.Change(ChoiceKey(region.QuadrantId), _ => (count > 0 ? Math.Clamp(count, 1, 4) : 2).ToString());
+                    stash.ChangeLeagueQuestFlags([LqfVaultAvailable, LqfFirstShapedRegionCompleted], true);
+                }
+                else regions[index] = region with { ActiveRun = null, FailedObjective = true };
+                SaveShapedRegions(data, regions);
+                return true;
+            });
+            if (changed && player != null) await SendShapedRegions(player);
+        }
+        finally { if (!alreadyHeld) gate.Release(); }
+    }
+
     static void OnMapOpening(MapOpening request)
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening) return;
@@ -383,6 +431,8 @@ public static class AstrolabesAndVaults
         var regions = LoadShapedRegions(data);
         var region = regions.FirstOrDefault(r => r.RemainingNodeIds.Contains(node.Id));
         if (region is null || !_byMissionRow.TryGetValue(region.MissionTypeRow, out var mission)) return;
+        if (MapDevice.OpenOf(CharacterName(request.Player)) is { } previous
+            && previous.Run == region.ActiveRun && previous.ContentData?.GetValueOrDefault(ShapedNodeKey) == node.Id) return;
         if (opening.Area.Tier < 16)
         {
             request.Opening = null;
@@ -410,6 +460,19 @@ public static class AstrolabesAndVaults
             : new Dictionary<string, string>(opening.ContentData, StringComparer.Ordinal);
         content[ShapedQuadrantKey] = region.QuadrantId.ToString();
         content[ShapedNodeKey] = node.Id;
+        request.OnActivated.Add((_, map) =>
+        {
+            Saves.Atomically(() =>
+            {
+                var current = LoadShapedRegions(data);
+                int index = current.FindIndex(r => r.QuadrantId == region.QuadrantId && r.RemainingNodeIds.Contains(node.Id));
+                if (index < 0) return false;
+                current[index] = current[index] with { ActiveRun = map.Run };
+                SaveShapedRegions(data, current);
+                return true;
+            });
+            return Task.CompletedTask;
+        });
         if (region.HarvestApplication is Guid application)
             content[HarvestApplicationKey] = application.ToString("N");
 
@@ -587,7 +650,7 @@ public static class AstrolabesAndVaults
                         instances.Add(completed.Instance);
                         region = region with { CompletedHarvestInstances = instances };
                     }
-                    regions[i] = AddShapedModifiers(region);
+                    regions[i] = AddShapedModifiers(region with { ActiveRun = null });
                 }
                 SaveShapedRegions(data, regions);
                 break;
@@ -704,8 +767,16 @@ public static class AstrolabesAndVaults
         };
         bool opened = false;
         if (MapDevice.OpenPortalsFromDevice is { } opener)
-            opened = await opener(player, mapArea, MapMods.None,
-                new Dictionary<string, string> { ["atlas.memoryVault"] = vault.AreaId }, MapDevice.PortalCount) is not null;
+        {
+            var previous = OpeningVault.Value;
+            OpeningVault.Value = VaultGate(player);
+            try
+            {
+                opened = await opener(player, mapArea, MapMods.None,
+                    new Dictionary<string, string> { ["atlas.memoryVault"] = vault.AreaId }, MapDevice.PortalCount) is not null;
+            }
+            finally { OpeningVault.Value = previous; }
+        }
         if (!opened)
         {
             var (px, py) = player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));

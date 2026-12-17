@@ -10,6 +10,16 @@ using static Program;
 
 static class PortalsFeature
 {
+    static MapDevice.OpenMap[] PriorMaps(Player player) =>
+        new[] { MapDevice.OpenOf(CharacterName(player)), MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) }
+            .OfType<MapDevice.OpenMap>().DistinctBy(map => map.Run).ToArray();
+
+    static async Task NotifyReplaced(Player player, MapDevice.OpenMap[] prior)
+    {
+        foreach (var map in prior)
+            if (MapDevice.OpenOf(map.Owner)?.Run != map.Run) await GameEvents.NotifyMapClosed(player, map);
+    }
+
     internal static int MapDeviceSlotLimit(Player player) =>
         player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? 6
         : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? 5
@@ -100,12 +110,14 @@ static class PortalsFeature
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) return null;
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
+        var priorMaps = PriorMaps(player);
         var open = MapDevice.SetMapDeviceType(CharacterName(player), MapDevice.Activate(CharacterName(player), area,
             mods ?? MapMods.None, itemRow: 0,
             returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
             entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
             bossOption: 0, pantheonSoul: null, portalCount: portalCount, contentData: contentData),
             MapDeviceTypeOf(player, device.Value.Id));
+        await NotifyReplaced(player, priorMaps);
         await ShowActivatedMap(player, open);
         await global::MtxStatisticTracking.ResetMapForOpen(player);
         return open;
@@ -642,6 +654,7 @@ static class PortalsFeature
         }
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
+        var priorMaps = PriorMaps(player);
         var open = MapDevice.SetMapDeviceType(CharacterName(player), MapDevice.Activate(CharacterName(player), area,
             opening.Mods, opening.ItemRow,
             // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
@@ -651,6 +664,7 @@ static class PortalsFeature
             pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
             portalVariation: opening.PortalVariation, contentData: opening.ContentData),
             MapDeviceTypeOf(player, device.Value.Id));
+        await NotifyReplaced(player, priorMaps);
         foreach (var activated in request.OnActivated) await activated(player, open);
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
@@ -947,6 +961,7 @@ static class PortalsFeature
     internal static async Task EndMapRun(Player player, MapDevice.OpenMap run, string why, bool notify = true)
     {
         MapDevice.Close(run.Owner, run.Run);
+        await NotifyReplaced(player, [run]);
         Console.WriteLine($"[gateway] {player.Connection.Remote} map run {run.Run} of {run.Area.Id} ends: {why}");
         // The observer may be a guest. Include every view of this run, even during a transfer that may be refused.
         foreach (var visitor in InGame.Keys.Where(c => c.MapPortalRun?.Run == run.Run).Prepend(player).Distinct())

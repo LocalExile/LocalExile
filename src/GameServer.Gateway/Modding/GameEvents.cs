@@ -555,6 +555,14 @@ public static class GameEvents
     /// <summary>A map device's checked input before any item is consumed.</summary>
     public static readonly GameEvent<Action<MapOpening>> MapOpening = new();
 
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, Task>> MapClosed = new();
+
+    public static async Task NotifyMapClosed(Player player, MapDevice.OpenMap map)
+    {
+        foreach (var (owner, run) in MapClosed.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapClosed), () => run(player, map));
+    }
+
     public static void ResolveMapOpening(MapOpening request)
     {
         foreach (var (owner, run) in MapOpening.Subscribers(request.Player))
