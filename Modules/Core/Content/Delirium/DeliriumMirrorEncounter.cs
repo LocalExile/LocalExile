@@ -229,7 +229,7 @@ public sealed class DeliriumMirrorEncounter
             // Unlock an additional reward tile every 2 tiers of the first reward bar (3, 5, 7, 9, ...), matching retail PoE.
             int baseTiles = Math.Clamp(InitialRewards > 0 ? InitialRewards : 1, 1, MaxRewardTiles);
             int firstCount = RewardCounts.Length > 0 ? RewardCounts[0] : 0;
-            int tierUnlocks = firstCount >= 3 ? (firstCount - 1) / 2 : 0;
+            int tierUnlocks = !IsDeliriousMap && firstCount >= 3 ? (firstCount - 1) / 2 : 0;
             UnlockRewardTiles(baseTiles + tierUnlocks + MapCompletionRewardTypes, initialCount: 1);
             TilesDirty = true;
         }
