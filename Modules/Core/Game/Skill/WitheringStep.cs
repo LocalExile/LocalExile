@@ -140,17 +140,27 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, totem.SkillId);
         var stats = TotemCasterStats(CharacterPlayerStats(player));
-        double initial = Math.Max(0, 100d + stats.GetValueOrDefault(Stat.ElusiveEffectPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.ElusiveEffectPlusPct) + gem.Stats.GetValueOrDefault(Stat.SlitherElusiveEffectPlusPct));
+        int Input(uint key) => stats.GetValueOrDefault(key);
+        double effectBonus = Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct)
+            + Input(Stat.BuffEffectOnSelfPlusPct)
+            + gem.Stats.GetValueOrDefault(Stat.ElusiveEffectPlusPct)
+            + Input(Stat.SlitherElusiveEffectPlusPct) + gem.Stats.GetValueOrDefault(Stat.SlitherElusiveEffectPlusPct);
+        double initial = Math.Max(0, 100d + effectBonus);
+        double minimum = Math.Max(0, Input(Stat.ElusiveMinimumEffectPct));
+        double lossRate = 20 * Math.Max(.01, 1 + Input(Stat.ElusiveLossRatePlusPct) / 100d);
+        double rising = Math.Max(0, Input(Stat.ElusiveTicksUpInsteadForXMs)) / 1000d;
+        double duration = Math.Max(0, 2 * rising + (initial - minimum) / lossRate);
         long first = Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(totem.NextCast));
-        long until = first + GameServer.Core.Projectiles.ProjectileRuntime.Time(initial / 20);
+        long until = first + GameServer.Core.Projectiles.ProjectileRuntime.Time(duration);
         var cooldown = CooldownForSkill(player, totem.SkillId);
         var targets = new HashSet<uint>();
         totem.NextCast = until / (double)GameServer.Core.Projectiles.ProjectileRuntime.QuantaPerSecond;
         if (cooldown is { } plan) totem.Cooldown?.Hold(plan.BaseMilliseconds);
 
         bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
-        session.ScheduleContact(first, Current, Step);
+        int castInterruption = totem.CastInterruption;
+        bool Pending() => castInterruption == totem.CastInterruption && Current();
+        session.ScheduleContact(first, Pending, Step);
         session.ScheduleContact(until, Current, () =>
         {
             if (cooldown is { } ending) totem.Cooldown?.Resume(ProjectileWorldTime(player), ending.BaseMilliseconds);
@@ -158,7 +168,7 @@ public static partial class Game
 
         void Step()
         {
-            if (session.Runtime.Now >= until) return;
+            if (session.Runtime.Now >= until || AreaTime(player) < totem.StunnedUntil) return;
             ApplyWitheringStepWitherLocked(player, gem, totem.At, targets, totem.Id, ProjectileWorldTime(player), stats);
             long next = session.Runtime.Now + GameServer.Core.Projectiles.ProjectileRuntime.TickQuanta;
             if (next < until) session.ScheduleContact(next, Current, Step);

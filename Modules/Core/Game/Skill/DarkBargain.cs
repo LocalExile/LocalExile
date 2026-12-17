@@ -173,7 +173,7 @@ public static partial class Game
 
     // Spell-totem proxy: the totem owns its life and stats; the skeletons remain the owner's.
     static void ScheduleDarkBargainTotem(Player player, ProjectileSession session, TotemState.Totem totem,
-        (int X, int Y) aim, ushort sequence, Func<bool> current)
+        (int X, int Y) aim, ushort sequence, Func<bool> current, Func<bool>? pending = null)
     {
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, totem.SkillId);
@@ -181,8 +181,9 @@ public static partial class Game
         int radius = SkillRadius(player, stats, spell: true, totem.Effect);
         bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && current()
             && SpellTotemCurrent(player, totem);
+        bool Pending() => Current() && (pending?.Invoke() ?? true);
         long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast));
-        session.ScheduleContact(due, Current, () =>
+        session.ScheduleContact(due, Pending, () =>
         {
             if (!Current()) return;
             List<((int X, int Y) At, int Sacrificed, uint Skeleton)> blasts;

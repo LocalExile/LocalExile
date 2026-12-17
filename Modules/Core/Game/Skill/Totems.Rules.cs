@@ -416,7 +416,7 @@ public static partial class Game
         int flatPerMin = sources.GetValueOrDefault(Stat.TotemsRegenerateLifePerMinute);
         var burningGrounds = BurningGroundsForTotems.TryGetValue(player, out var exposure)
             && exposure.Area.TryGetTarget(out var currentArea) && ReferenceEquals(currentArea, player.Area) ? exposure.Grounds : null;
-        bool damagedTotemDied = false;
+        int damagedTotemsDied = 0;
         var snapshot = player.Instance?.PlayersSnapshot ?? [];
         bool hasRegenOrShieldAuras = HasAnyTotemRegenOrShieldSharedAura(player, snapshot);
         bool hasPassiveRegen = pctPerMin > 0 || flatPerMin > 0;
@@ -433,7 +433,7 @@ public static partial class Game
                 if (totem.Life == 0)
                 {
                     totem.DiedAt = now;
-                    damagedTotemDied = true;
+                    damagedTotemsDied++;
                     continue;
                 }
             }
@@ -471,7 +471,7 @@ public static partial class Game
                     if (totem.Life == 0)
                     {
                         totem.DiedAt = now;
-                        damagedTotemDied = true;
+                        damagedTotemsDied++;
                         continue;
                     }
                 }
@@ -537,7 +537,7 @@ public static partial class Game
                 if (vitality.LifeLeech.Count > 0) vitality.LifeLeech.Clear(now);
             }
         }
-        if (damagedTotemDied) TotemsDiedLocked(player, now, CharacterPlayerStats(player));
+        if (damagedTotemsDied > 0) TotemsDiedLocked(player, now, CharacterPlayerStats(player), damagedTotemsDied);
     }
 
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
