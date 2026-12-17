@@ -173,6 +173,7 @@ public static partial class Game
         auras.AddRange(ItemDamageAuras(local));
         state.Auras = [.. auras];
         SyncGuardianTyrantResistance(player, guardian, resistances, now);
+        SyncGuardianEquipmentEnemyAuras(player, guardian);
     }
 
     public static IEnumerable<PlayerMinions.Aura> ItemDamageAuras(IReadOnlyDictionary<uint, int> local)

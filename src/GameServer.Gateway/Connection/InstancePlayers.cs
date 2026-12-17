@@ -8,6 +8,8 @@ public sealed record FortificationShare(int ChampionFortification, int ChampionR
     (int X, int Y)? AnimatedGuardianAt)
 {
     public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) GuardianKingmaker { get; init; }
+    public (int X, int Y)? CompanionAt { get; init; }
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) CompanionKingmaker { get; init; }
 }
 
 public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,

@@ -320,6 +320,10 @@ public static class MercenaryEquipment
         internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
+        public bool HasPerquilsToeAura { get; init; }
+        public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) KingmakerAura { get; init; }
+        public (ushort Buff, uint Stat, int Value)[] HelmetEnemyAuras { get; init; } = [];
+        public bool HasGarbNoCritAura { get; init; }
         public uint MaxWard { get; init; }
         public WornGrantedSkills.Grant? Feast { get; init; }
         public int MaxMana { get; init; }
@@ -1138,7 +1142,7 @@ public static class MercenaryEquipment
         long gearWard = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
-        bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
+        bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false, hasPerquilsToeAura = false;
         var skillCatalog = SkillsFor(player);
 
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
@@ -1187,9 +1191,14 @@ public static class MercenaryEquipment
                 if (scorch != 0) stats[nearbyScorch] = scorch;
                 AddLocalStat(stats, item, Stat.LocalDisplayTriggerDeathWalkOnEquipLevel);
             }
+            if (equipRow == PlayerInventories.Gloves)
+                AddLocalStat(stats, item, Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou);
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
                 hasActionSpeedFloorAura = true;
+            if (!hasPerquilsToeAura
+                && ItemModStats.ModifierStatValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesExtraDamageRolls) > 0)
+                hasPerquilsToeAura = true;
 
             if (!bt.Components.Contains("Armour")) continue;
             var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
@@ -1604,7 +1613,24 @@ public static class MercenaryEquipment
         var localGear = ItemModStats.Sum(equipped, Program.Items.Mods, local: true);
         // The local stat sum filters display values on modifiers that grant enemy auras.
         var helmet = equipment.FirstOrDefault(slot => slot.Row == PlayerInventories.Helmet).Item?.Item;
+        var bodyArmour = equipment.FirstOrDefault(slot => slot.Row == PlayerInventories.BodyArmour).Item?.Item;
         int HelmetAura(uint stat) => helmet is null ? 0 : ItemModStats.ModifierStatValue(helmet, Program.Items.Mods, stat);
+        var (helmetEnemyAuras, hasGarbNoCritAura) = ReadAllyEquipmentEnemyAuras(helmet, bodyArmour, Program.Items.Mods);
+        var equipmentAuras = new List<PlayerMinions.Aura>(ItemDamageAuras(localGear));
+        if (helmet is not null)
+        {
+            var tyrantDamage = new Dictionary<uint, int>();
+            EmptySocketPools.ApplyItemSocketScaling([helmet], Program.Items.Mods, tyrantDamage);
+            if (tyrantDamage.Count > 0)
+                equipmentAuras.Add(new(AuraCatalog.TyrantCrownAlly, 0, 60,
+                    [.. tyrantDamage.Select(stat => (stat.Key, stat.Value))])
+                {
+                    SharesWithAllies = true,
+                    AffectsSource = false,
+                    RadiusIncludesSourceArea = true,
+                });
+        }
+        var kingmaker = ReadKingmaker(equipped, Program.Items.Mods);
         var wornGrants = WornGrantedSkillOwner(player).For(equipment);
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
@@ -1618,9 +1644,11 @@ public static class MercenaryEquipment
             Applied = nearby & watched,
             ChargeSnapshot = watchCharges ? charges : null,
             Weapons = weapons,
-            EquipmentAuras = [.. ItemDamageAuras(localGear)],
+            EquipmentAuras = [.. equipmentAuras],
             TyrantResistance = HelmetAura(Stat.LocalDisplayNearbyEnemiesAllResistancesPct),
             EyeResistance = HelmetAura(Stat.LocalDisplayFireAndColdResistDebuff),
+            HelmetEnemyAuras = helmetEnemyAuras,
+            HasGarbNoCritAura = hasGarbNoCritAura,
             UncappedFireResistance = uncappedFire,
             MaxFireResistance = maxFire,
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
@@ -1631,6 +1659,8 @@ public static class MercenaryEquipment
             MaxWard = maxWard,
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
+            HasPerquilsToeAura = hasPerquilsToeAura,
+            KingmakerAura = (kingmaker.Fortify, kingmaker.Culling, kingmaker.CritMulti, kingmaker.Iir, kingmaker.Radius),
         };
     }
 

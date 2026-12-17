@@ -233,9 +233,10 @@ public static partial class Game
         }
         else
         {
+            int extraRolls = effects[Stat.BaseExtraDamageRolls];
             int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
-            rolledBase = lightningExtraRolls != 0
-                ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
+            rolledBase = extraRolls != 0 || lightningExtraRolls != 0
+                ? new HitRollModifiers { DamageExtraRolls = extraRolls, LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
                 : baseHit.Roll(random);
         }
         var rolled = MonsterModHitAgainstTarget(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,

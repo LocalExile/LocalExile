@@ -117,7 +117,11 @@ public static partial class Game
             ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
         if (fighter.Definition.Kind == "AnimatedGuardian")
+        {
             ApplyGuardianDeathsOathLocked(player, fighter, now);
+            int legacyChance = fighter.Monster.Effects[Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance];
+            if (legacyChance > 0) TryTriggerLegacyOfFuryBurnLocked(player, victim, legacyChance, now);
+        }
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")

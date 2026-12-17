@@ -99,6 +99,7 @@ public static partial class Game
     {
         ClearSharedMinionAuras(owner, entityId);
         SyncCompanionResistanceAuras(owner, entityId, 0, 0);
+        ClearAllyEquipmentEnemyAuras(owner, entityId);
     }
 
     const string AllyNpcKind = "AllyNpc";

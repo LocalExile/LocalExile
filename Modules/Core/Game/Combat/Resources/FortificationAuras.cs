@@ -8,6 +8,9 @@ public static partial class Game
     // BuffTemplates row 286 (NearbyAlliesCannotBeSlowedUnique__1): AuraRadius = 50, BuffDefinitions row 1291.
     public const int GarbActionSpeedFloorRadius = 50;
     const ushort GarbActionSpeedFloorBuffRow = 1291;
+    // BuffTemplates row 264 (UniqueNearbyAlliesAreLucky): AuraRadius = 50, BuffDefinitions row 1175.
+    public const int PerquilsToeRadius = 50;
+    const ushort PerquilsToeBuffRow = 1175;
 
     public readonly record struct KingmakerAura(int Fortify, bool Culling, int CritMulti, int Iir, int Radius = KingmakerAuraRadius)
     {
@@ -23,6 +26,10 @@ public static partial class Game
     static readonly RuleTable<Item, CachedItemGarb> ItemGarbAuras = new();
     static readonly RuleTable<Player, CachedOwnGarb> OwnGarbCache = new();
     static readonly RuleTable<Player, PresentedActionSpeedFloor> PresentedGarbFloor = new();
+    static readonly RuleTable<Item, CachedItemGarb> ItemPerquilsToes = new();
+    static readonly RuleTable<Player, CachedOwnGarb> OwnPerquilsToeCache = new();
+    static readonly RuleTable<Player, ActionSpeedFloorShare> PerquilsToeShares = new();
+    static readonly RuleTable<Player, PresentedActionSpeedFloor> PresentedPerquilsToe = new();
 
     sealed class PermanentPresentation
     {
@@ -276,6 +283,196 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
+    static bool ReadPerquilsToe(Item item, ModCatalog mods)
+    {
+        if (item.Mods.Count == 0) return false;
+        if (ItemPerquilsToes.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+            return cached.Grants;
+        bool grants = ItemModStats.ModifierStatValue(item, mods, Stat.LocalDisplayNearbyAlliesExtraDamageRolls) > 0;
+        ItemPerquilsToes.AddOrUpdate(item, new CachedItemGarb(mods, grants));
+        return grants;
+    }
+
+    static GolemState.Golem? LiveAnimatedGuardianWithPerquilsToeLocked(Player player)
+    {
+        if (player.Summons.GuardianEquipment.Count == 0) return null;
+        GolemState.Golem? ag = null;
+        foreach (var g in player.Summons.Fighters.Values)
+            if (g.Definition.Kind == "AnimatedGuardian" && !g.Monster.Dead && g.Monster.Life > 0)
+            {
+                ag = g;
+                break;
+            }
+        if (ag is null) return null;
+        var mods = ItemsFor(player).Mods;
+        foreach (var item in player.Summons.GuardianEquipment.Values)
+            if (ReadPerquilsToe(item, mods))
+                return ag;
+        return null;
+    }
+
+    static bool OwnEquippedPerquilsToeLocked(Player player)
+    {
+        var items = ItemsOf(player);
+        var mods = ItemsFor(player).Mods;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        int inactiveCount = inactive?.Count ?? 0;
+        long changes = items.Changes;
+        var entry = OwnPerquilsToeCache.GetOrCreateValue(player);
+        if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
+            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
+            && ReferenceEquals(entry.Mods, mods))
+            return entry.Grants;
+
+        bool grants = false;
+        foreach (byte row in ItemModStats.EquipmentRows)
+        {
+            foreach (var placed in items.Items(row))
+                if ((inactive is null || !inactive.Contains(placed.Id)) && ReadPerquilsToe(placed.Item, mods))
+                {
+                    grants = true;
+                    break;
+                }
+            if (grants) break;
+        }
+
+        entry.Items = items;
+        entry.Changes = changes;
+        entry.Inactive = inactive;
+        entry.InactiveCount = inactiveCount;
+        entry.Mods = mods;
+        entry.Grants = grants;
+        return grants;
+    }
+
+    static ActiveCompanion? LiveCompanionWithPerquilsToeLocked(Player player) =>
+        player.Companion is { PerquilsToeAura: true } c && !c.Monster.Dead && c.Monster.Life > 0 ? c : null;
+
+    public static ActionSpeedFloorShare? OwnPerquilsToeShareLocked(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        bool own = OwnEquippedPerquilsToeLocked(player);
+        var ag = LiveAnimatedGuardianWithPerquilsToeLocked(player);
+        var comp = LiveCompanionWithPerquilsToeLocked(player);
+        if (!own && ag is null && comp is null) return null;
+        return new(own, PerquilsToeRadius,
+            ag is not null ? ag.Monster.Walk.Position(now) : null,
+            own ? player.Walk.Position(now) : null,
+            comp is not null ? comp.Monster.Walk.Position(now) : null);
+    }
+
+    internal static void UpdatePerquilsToeShareLocked(Player player, double now)
+    {
+        var next = player.Closed || player.LeavingArea ? null : OwnPerquilsToeShareLocked(player, now);
+        PerquilsToeShares.TryGetValue(player, out var previous);
+        if (next == previous) return;
+        if (next is null) PerquilsToeShares.Remove(player);
+        else PerquilsToeShares.AddOrUpdate(player, next);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                PresentNearby(peer);
+    }
+
+    static ActionSpeedFloorShare? PeerPerquilsToeShareLocked(Player peer, double now) =>
+        PerquilsToeShares.TryGetValue(peer, out var cached) ? cached : OwnPerquilsToeShareLocked(peer, now);
+
+    public static uint? SelfAllyPerquilsToeSourceLocked(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        var peers = player.Instance?.PlayersExcept(player.Id);
+        var comp = LiveCompanionWithPerquilsToeLocked(player);
+        if (player.Summons.GuardianEquipment.Count == 0 && comp is null && (peers is null || peers.Length == 0)) return null;
+        var here = player.Walk.Position(now);
+        if (LiveAnimatedGuardianWithPerquilsToeLocked(player) is { } ag
+            && Dist(here, ag.Monster.Walk.Position(now)) <= PerquilsToeRadius)
+            return ag.Id;
+        if (comp is not null && Dist(here, comp.Monster.Walk.Position(now)) <= PerquilsToeRadius)
+            return comp.EntityId;
+        if (peers is not null)
+            for (int i = 0; i < peers.Length; i++)
+            {
+                var peer = peers[i];
+                if (peer.PlayerLife == 0 || PeerPerquilsToeShareLocked(peer, now) is not { } share) continue;
+                if (share.OwnAura && Dist(here, peer.Walk.Position(now)) <= share.Radius)
+                    return peer.Id;
+                if (share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.Radius)
+                    return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(here, peerComp) <= share.Radius)
+                    return peer.Id;
+            }
+        return null;
+    }
+
+    public static uint? AllyPerquilsToeSourceLocked(Player player, GolemState.Golem? golem,
+        (int X, int Y) allyAt, double now, uint excludeEntityId = 0)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        if (OwnEquippedPerquilsToeLocked(player)
+            && Dist(allyAt, player.Walk.Position(now)) <= PerquilsToeRadius)
+            return player.Id;
+        if (LiveAnimatedGuardianWithPerquilsToeLocked(player) is { } ag && !ReferenceEquals(ag, golem)
+            && Dist(allyAt, ag.Monster.Walk.Position(now)) <= PerquilsToeRadius)
+            return ag.Id;
+        if (LiveCompanionWithPerquilsToeLocked(player) is { } comp && comp.EntityId != excludeEntityId
+            && Dist(allyAt, comp.Monster.Walk.Position(now)) <= PerquilsToeRadius)
+            return comp.EntityId;
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+            {
+                if (peer.PlayerLife == 0 || PeerPerquilsToeShareLocked(peer, now) is not { } share) continue;
+                if (share.OwnAura && Dist(allyAt, peer.Walk.Position(now)) <= share.Radius)
+                    return peer.Id;
+                if (share.AnimatedGuardianAt is { } peerAg && Dist(allyAt, peerAg) <= share.Radius)
+                    return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(allyAt, peerComp) <= share.Radius)
+                    return peer.Id;
+            }
+        return null;
+    }
+
+    static Task SendPerquilsToe(Player player)
+    {
+        double now = AreaTime(player);
+        var comp = LiveCompanionWithPerquilsToeLocked(player);
+        if (player.Connection.PlayerSent && (PerquilsToeShares.TryGetValue(player, out _)
+            || player.Summons.GuardianEquipment.Count > 0 || comp is not null || OwnEquippedPerquilsToeLocked(player)))
+            UpdatePerquilsToeShareLocked(player, now);
+        bool hadPresented = PresentedPerquilsToe.TryGetValue(player, out var presented) && presented.Source is not null;
+        var peers = player.Instance?.PlayersExcept(player.Id);
+        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null
+            && (peers is null || peers.Length == 0 || !peers.Any(p => p.PlayerLife > 0 && PeerPerquilsToeShareLocked(p, now) is not null)))
+            return Task.CompletedTask;
+
+        uint? source = !CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
+            ? null : SelfAllyPerquilsToeSourceLocked(player, now);
+        uint? oldSource = presented?.Source;
+        bool sameArea = presented is not null && ReferenceEquals(presented.Area, player.Area);
+        if (oldSource == source && (source is null || sameArea)) return Task.CompletedTask;
+
+        if (oldSource is uint previous && sameArea)
+            player.Area.Buffs.Clear(player.Id, PerquilsToeBuffRow, previous);
+        if (source is uint next)
+        {
+            presented ??= PresentedPerquilsToe.GetOrCreateValue(player);
+            presented.Source = next;
+            presented.Area = player.Area;
+            player.Area.Buffs.Set(player.Id, new(PerquilsToeBuffRow, next));
+        }
+        else if (presented is not null)
+        {
+            presented.Source = null;
+            presented.Area = null;
+            PresentedPerquilsToe.Remove(player);
+        }
+
+        if ((oldSource is not null) != (source is not null) && !player.Closed && !player.LeavingArea)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.TailCritical);
+        }
+        return Task.CompletedTask;
+    }
+
     static KingmakerAura ReadKingmaker(Item item, ModCatalog mods)
     {
         if (item.Mods.Count == 0) return default;
@@ -368,6 +565,14 @@ public static partial class Game
         return aura;
     }
 
+    static (ActiveCompanion? Companion, KingmakerAura Aura) LiveCompanionKingmakerLocked(Player player)
+    {
+        if (player.Companion is not { } comp || comp.Monster.Dead || comp.Monster.Life == 0) return default;
+        var k = comp.KingmakerAura;
+        var aura = new KingmakerAura(k.Fortify, k.Culling, k.CritMulti, k.Iir, k.Radius > 0 ? k.Radius : KingmakerAuraRadius);
+        return aura.Active ? (comp, aura) : default;
+    }
+
     static KingmakerAura PeerKingmakerAt(FortificationShare share, (int X, int Y) ownerAt, (int X, int Y) recipient)
     {
         KingmakerAura aura = Dist(recipient, ownerAt) <= share.KingmakerRadius
@@ -376,6 +581,9 @@ public static partial class Game
         var ag = share.GuardianKingmaker;
         if (share.AnimatedGuardianAt is { } guardian && Dist(recipient, guardian) <= ag.Radius)
             aura = MergeKingmaker(aura, new(ag.Fortify, ag.Culling, ag.CritMulti, ag.Iir, ag.Radius));
+        var comp = share.CompanionKingmaker;
+        if (share.CompanionAt is { } companion && Dist(recipient, companion) <= comp.Radius)
+            aura = MergeKingmaker(aura, new(comp.Fortify, comp.Culling, comp.CritMulti, comp.Iir, comp.Radius));
         return aura;
     }
 
@@ -388,6 +596,8 @@ public static partial class Game
         if (InTown(player)) return false;
         if (player.Summons.GuardianEquipment.Count > 0 && player.Summons.Fighters.Values.Any(g =>
             g.Definition.Kind == "AnimatedGuardian" && !g.Monster.Dead && g.Monster.Life > 0))
+            return true;
+        if (LiveCompanionKingmakerLocked(player).Aura.Active)
             return true;
         if (player.Instance is { } instance && instance.PlayersExcept(player.Id).Any(p => p.PlayerLife > 0 && p.Fortification is not null))
             return true;
@@ -404,6 +614,10 @@ public static partial class Game
         var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
         if (ag is not null && agKm.Active && Dist(here, ag.Monster.Walk.Position(now)) <= agKm.Radius)
             km = MergeKingmaker(km, agKm);
+
+        var (comp, compKm) = LiveCompanionKingmakerLocked(player);
+        if (comp is not null && compKm.Active && Dist(here, comp.Monster.Walk.Position(now)) <= compKm.Radius)
+            km = MergeKingmaker(km, compKm);
 
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
@@ -465,11 +679,15 @@ public static partial class Game
         var ownKm = OwnEquippedKingmakerLocked(player);
         var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
         (int X, int Y)? agPos = ag is not null && agKm.Active ? ag.Monster.Walk.Position(now) : null;
-        if (championFort <= 0 && !ownKm.Active && agPos is null) return null;
+        var (comp, compKm) = LiveCompanionKingmakerLocked(player);
+        (int X, int Y)? compPos = comp is not null && compKm.Active ? comp.Monster.Walk.Position(now) : null;
+        if (championFort <= 0 && !ownKm.Active && agPos is null && compPos is null) return null;
         return new(championFort, ChampionFortitudeRadius, ownKm.Fortify, ownKm.Culling, ownKm.CritMulti,
             ownKm.Iir, ownKm.Radius, agPos)
         {
             GuardianKingmaker = (agKm.Fortify, agKm.Culling, agKm.CritMulti, agKm.Iir, agKm.Radius),
+            CompanionAt = compPos,
+            CompanionKingmaker = (compKm.Fortify, compKm.Culling, compKm.CritMulti, compKm.Iir, compKm.Radius),
         };
     }
 
@@ -492,15 +710,20 @@ public static partial class Game
             : 0;
         bool allyActionFloor = GetStat(Stat.ActionSpeedCannotBeReducedBelowBase) == 0
             && SelfAllyActionSpeedFloorSourceLocked(player, now) is not null;
+        bool allyPerquilsToe = GetStat(Stat.BaseExtraDamageRolls) <= 0
+            && SelfAllyPerquilsToeSourceLocked(player, now) is not null;
 
         if (!countsChanged && !ally.KingmakerCulling && ally.KingmakerCritMulti == 0 && ally.KingmakerIir == 0
-            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0 && !allyActionFloor)
+            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0
+            && !allyActionFloor && !allyPerquilsToe)
             return stats;
 
         var next = new Dictionary<uint, int>(stats);
         if (countsChanged) AddFortificationCounts(new PlainStatMap(next), eval.Value);
         if (allyActionFloor)
             next[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
+        if (allyPerquilsToe)
+            next[Stat.BaseExtraDamageRolls] = next.GetValueOrDefault(Stat.BaseExtraDamageRolls) + 1;
         if (ally.KingmakerCulling)
             next[Stat.KillEnemyOnHitIfUnder10PctLife] = Math.Max(next.GetValueOrDefault(Stat.KillEnemyOnHitIfUnder10PctLife), 1);
         if (ally.KingmakerCritMulti != 0)
@@ -522,7 +745,11 @@ public static partial class Game
         MinionAllyFortificationLocked(player, golem, minionAt, now).KingmakerCulling ? new Cull(10, 0) : default;
 
     public static AllyFortificationBonus MinionAllyFortificationLocked(Player player, GolemState.Golem? golem,
-        (int X, int Y) minionAt, double now)
+        (int X, int Y) minionAt, double now) =>
+        MinionAllyFortificationLocked(player, golem, minionAt, now, excludeEntityId: 0);
+
+    public static AllyFortificationBonus MinionAllyFortificationLocked(Player player, GolemState.Golem? golem,
+        (int X, int Y) minionAt, double now, uint excludeEntityId)
     {
         if (player.PlayerLife == 0 || InTown(player)) return default;
         var ownerAt = player.Walk.Position(now);
@@ -548,7 +775,13 @@ public static partial class Game
             && Dist(minionAt, ag.Monster.Walk.Position(now)) <= agKm.Radius)
             km = MergeKingmaker(km, agKm);
 
-        // Nearby party members and their Animated Guardians.
+        // Living Mercenary wielding Kingmaker buffs OTHER nearby allies (not itself).
+        var (comp, compKm) = LiveCompanionKingmakerLocked(player);
+        if (comp is not null && comp.EntityId != excludeEntityId && compKm.Active
+            && Dist(minionAt, comp.Monster.Walk.Position(now)) <= compKm.Radius)
+            km = MergeKingmaker(km, compKm);
+
+        // Nearby party members and their Animated Guardians / Mercenaries.
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
             {

@@ -517,6 +517,8 @@ public sealed partial class MercenaryModule
             CurrentEnergyShield = () => runtime.ShieldPool.Current,
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
+            PerquilsToeAura = computed.HasPerquilsToeAura,
+            KingmakerAura = computed.KingmakerAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ModifyTakenHitLocked = (amount, now) => ConsumeCompanionIceShell(player, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs, isHit: false),
@@ -610,7 +612,9 @@ public sealed partial class MercenaryModule
         companions.AddOrUpdate(player, runtime);
         player.Companion = activeHandle;
         SyncCompanionResistanceAuras(player, id, computed.TyrantResistance, computed.EyeResistance);
-        if (activeHandle.ActionSpeedFloorAura) NotifyActionSpeedFloorChanged(player);
+        SyncAllyEquipmentEnemyAuras(player, id, computed.HelmetEnemyAuras, computed.HasGarbNoCritAura);
+        if (HasCompanionAllyAura(activeHandle, id, out bool hasKingmaker))
+            NotifyCompanionAllyAurasChanged(player, hasKingmaker);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
 
@@ -662,13 +666,13 @@ public sealed partial class MercenaryModule
             ClearCompanionTauntsLocked(player, entityId);
             ClearCompanionSelfBuffs(player, comp);
             ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
-            bool hadFloorAura = player.Companion?.EntityId == entityId && player.Companion.ActionSpeedFloorAura;
+            bool hadAllyAura = HasCompanionAllyAura(player.Companion, entityId, out bool hadKingmaker);
             if (player.Companion is { } activeComp && activeComp.EntityId == entityId)
             {
                 ClearCompanionBootEffectsLocked(activeComp);
                 player.Companion = null;
             }
-            if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
+            if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
             RemoveEntitySync(player, entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
@@ -723,13 +727,13 @@ public sealed partial class MercenaryModule
                 ClearCompanionSelfBuffs(player, comp);
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
                 companions.Remove(player);
-                bool hadFloorAura = player.Companion?.EntityId == comp.EntityId && player.Companion.ActionSpeedFloorAura;
+                bool hadAllyAura = HasCompanionAllyAura(player.Companion, comp.EntityId, out bool hadKingmaker);
                 if (player.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
                 {
                     ClearCompanionBootEffectsLocked(activeComp);
                     player.Companion = null;
                 }
-                if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
+                if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
@@ -1205,6 +1209,7 @@ public sealed partial class MercenaryModule
             }
         }
         SyncCompanionResistanceAuras(player, comp.EntityId, comp.Computed.TyrantResistance, comp.Computed.EyeResistance);
+        SyncAllyEquipmentEnemyAuras(player, comp.EntityId, comp.Computed.HelmetEnemyAuras, comp.Computed.HasGarbNoCritAura);
         comp.BlasphemyAuras = built.BlasphemyAuras;
 
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
@@ -4699,13 +4704,56 @@ public sealed partial class MercenaryModule
         }
     }
 
-    static void NotifyActionSpeedFloorChanged(Player player)
+    static bool HasCompanionAllyAura(ActiveCompanion? companion, uint entityId, out bool hasKingmaker)
+    {
+        if (companion is null || companion.EntityId != entityId)
+        {
+            hasKingmaker = false;
+            return false;
+        }
+        var km = companion.KingmakerAura;
+        hasKingmaker = km.Fortify > 0 || km.Culling || km.CritMulti > 0 || km.Iir > 0;
+        return companion.ActionSpeedFloorAura || companion.PerquilsToeAura || hasKingmaker;
+    }
+
+    static void NotifyCompanionAllyAurasChanged(Player player, bool fortificationChanged = false)
     {
         if (!player.Closed && !player.LeavingArea)
+        {
             PresentNearby(player);
+            if (fortificationChanged)
+            {
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                ProjectilesFor(player).EnqueueLater(() => SendFortification(player));
+            }
+        }
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
+            {
                 PresentNearby(peer);
+                if (fortificationChanged)
+                {
+                    MarkPlayerStats(peer, PlayerStatStep.Sources);
+                    ProjectilesFor(peer).EnqueueLater(() => SendFortification(peer));
+                }
+            }
+    }
+
+    static readonly RuleTable<SpawnedMonster, CompanionRuntime> DirectCompanionKills = new();
+    const int CompanionGravebindRadius = 40;
+
+    void OnCompanionGravebindKill(KillContext kill)
+    {
+        var player = kill.Player;
+        if (player.Closed || player.LeavingArea || !companions.TryGetValue(player, out var comp) || comp.Closed) return;
+        var m = comp.Monster;
+        if (m.Dead || m.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), m)) return;
+        if (DirectCompanionKills.TryGetValue(kill.Monster, out var direct) && ReferenceEquals(direct, comp)) return;
+        double now = AreaTime(player);
+        if (m.Effects[Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou] == 0
+            || Dist(m.Walk.Position(now), kill.At) > CompanionGravebindRadius) return;
+        int legacyChance = m.Effects[Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance];
+        if (legacyChance > 0) TryTriggerLegacyOfFuryBurnLocked(player, kill.Monster, legacyChance, now);
     }
 
     static void RefreshAllyBuffRecipientsOutsideLock(HashSet<Player>? recipients, Player? directPlayer = null)
@@ -6821,6 +6869,9 @@ public sealed partial class MercenaryModule
             onKill: () =>
             {
                 if (m.Dead || comp.Closed) return;
+                DirectCompanionKills.AddOrUpdate(target, comp);
+                int legacyChance = effects[Stat.ScorchedEnemiesExplodeOnDeathFor8PctLifeAsFireDegenChance];
+                if (legacyChance > 0) TryTriggerLegacyOfFuryBurnLocked(player, target, legacyChance, now);
                 comp.HitRecovery.Killed(player, comp.EntityId, m, comp.ShieldPool, comp.Mercenary.Level,
                     target, effects, offence.SkillStats, rng, now);
                 if (m.Life == 0)
@@ -7172,13 +7223,13 @@ public sealed partial class MercenaryModule
             allyRefresh = null;
         }
 
-        bool hadFloorAura = player.Companion?.EntityId == comp.EntityId && player.Companion.ActionSpeedFloorAura;
+        bool hadAllyAura = HasCompanionAllyAura(player.Companion, comp.EntityId, out bool hadKingmaker);
         if (player.Companion is { } deadActive && deadActive.EntityId == comp.EntityId)
         {
             ClearCompanionBootEffectsLocked(deadActive);
             player.Companion = null;
         }
-        if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
+        if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
 
         byte key = comp.Mercenary.Key;
         if (comp.Mercenary.IsPermanent)

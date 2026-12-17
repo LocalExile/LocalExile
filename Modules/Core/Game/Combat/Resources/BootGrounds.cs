@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     static readonly RuleTable<ActiveCompanion, HashSet<SpawnedMonster>> CompanionScorchContacts = new();
+    static readonly RuleTable<GolemState.Golem, HashSet<SpawnedMonster>> GuardianScorchContacts = new();
 
     public static void ClearCompanionBootEffectsLocked(ActiveCompanion companion)
     {
@@ -14,6 +15,32 @@ public static partial class Game
         }
         CompanionBootTrails.Remove(companion);
         CompanionDeathWalkSteps.Remove(companion);
+    }
+
+    public static void ClearGuardianBootEffectsLocked(GolemState.Golem guardian)
+    {
+        if (GuardianScorchContacts.TryGetValue(guardian, out var previous))
+        {
+            int kind = (int)AlternateKind.Scorch;
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, guardian.Id);
+            GuardianScorchContacts.Remove(guardian);
+        }
+    }
+
+    public static void TickGuardianBootScorchLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        GuardianScorchContacts.TryGetValue(guardian, out var previous);
+        var monster = guardian.Monster;
+        bool active = !monster.Dead && monster.Life > 0
+            && guardian.Equipment.GetValueOrDefault(PlayerInventories.Boots) is { } boots
+            && ItemModStats.LocalAuraParameter(boots, ItemsFor(player).Mods, LegacyOfFuryBuffTemplate,
+                Stat.LocalDisplayNearbyEnemiesScorched) != 0;
+        if (!active && previous is null) return;
+        var nearby = RefreshNearbyBootScorchLocked(player, guardian.Id, monster.Walk.Position(now), now,
+            active ? monster.Effects.Stats : null, previous);
+        if (nearby.Count == 0) GuardianScorchContacts.Remove(guardian);
+        else GuardianScorchContacts.AddOrUpdate(guardian, nearby);
     }
 
     public static void TickCompanionBootScorchLocked(Player player, ActiveCompanion companion, double now)

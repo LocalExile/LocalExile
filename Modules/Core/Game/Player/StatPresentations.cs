@@ -45,7 +45,7 @@ public static partial class Game
     // movement), a blocker was added, and with the stat presentations (a stat change moves radii and grants).
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
-        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
+        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, SendPerquilsToe, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
         SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 

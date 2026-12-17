@@ -281,8 +281,11 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
-        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
-            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+        if (g.Definition.Kind == "AnimatedGuardian")
+        {
+            if (!m.Ailments.Idle) PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
+            TickGuardianBootScorchLocked(player, g, now);
+        }
         _ = MinionFortificationAt(player, g, now);
         uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
