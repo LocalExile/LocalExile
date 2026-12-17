@@ -20,8 +20,8 @@ public static class SkillArtBase
     /// <summary>A worn effect takes precedence over a contributed skill stat. Without a worn effect, a nonzero stat
     /// keeps its original meaning as a final index, except Holy Sweep where it remains an offset.
     /// Arc validates that index against its known range; Ground Slam and Sunder reject known missing art.
-    /// Zero bases without a known bound retain the supplied value:
-    /// the named variant lists are not bounds on existing cosmetic and stat mappings. For positive bases,
+    /// Zero bases respect named ranges except for signed or sparse values linked to the gem's cosmetics.
+    /// Without a known bound they retain the supplied value. For positive bases,
     /// invalid offsets normally keep the skill's own art. An authored base outside its known range falls back to zero.
     /// Xoph Molten Shell and Tul Tornado retain their authored animated art with no offset and otherwise use the offset directly.</summary>
     public static int Variation(SkillCatalog skills, int effectRow, int? worn, int stat = 0) =>
@@ -53,9 +53,12 @@ public static class SkillArtBase
         _ => default,
     };
 
-    static int Fallback(string? id, int value)
+    static int Fallback(SkillCatalog skills, int effectRow, int value, int? count)
     {
+        string? id = skills.EffectId(effectRow);
         int limit = ShippedArt(id).Count;
+        if (limit == 0 && count is not null
+            && (value < 0 || value >= count) && !skills.HasGemArt(effectRow, value)) return 0;
         return Reserved(id, value) || limit > 0 && (value < 0 || value >= limit) ? 0 : value;
     }
 
@@ -82,7 +85,7 @@ public static class SkillArtBase
         if (Reserved(id, own)) own = sunder && (count is null or > 5) ? 5 : 0;
         if (shipped.Count > 0)
         {
-            if (own == 0) return proxy ? null : Fallback(id, offset);
+            if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
             if (count is null && IsFirestorm(id))
                 return shipped.Base;
             if (own >= shipped.Count) return proxy ? null : shipped.Base;
@@ -108,7 +111,7 @@ public static class SkillArtBase
         }
         if (count is null)
             return proxy ? null : own == 0 ? (Reserved(id, offset) ? 0 : offset) : own;
-        if (own == 0) return proxy ? null : Reserved(id, offset) ? 0 : offset;
+        if (own == 0) return proxy ? null : Fallback(skills, effectRow, offset, count);
         if (contributed && !sweep)
         {
             // A final index outside a positive-base skill's named range has no art on the client.
@@ -124,11 +127,11 @@ public static class SkillArtBase
     }
 
     /// <summary>Carry resolved art to a separate actor only where the positive base gives it a known range.
-    /// Else keep the actor's original stat unless it selects a known missing slot. In particular, zero-base player cosmetics may be sparse or signed.</summary>
+    /// Else check the actor's original stat against the same bounds and reserved slots. In particular, zero-base player cosmetics may be sparse or signed.</summary>
     public static int ProxyVariation(SkillCatalog skills, int effectRow, int resolved, int original)
     {
         if (Resolve(skills, effectRow, 0, proxy: true) is not int own || own <= 0)
-            return Fallback(skills.EffectId(effectRow), original);
+            return Fallback(skills, effectRow, original, skills.ArtVariation(effectRow) == 0 ? skills.ArtVariantCount(effectRow) : null);
         // Check the candidate through the same range and sparse-slot rules used for a worn offset.
         return resolved >= 0 && Resolve(skills, effectRow, resolved - own, proxy: true) == resolved ? resolved : own;
     }

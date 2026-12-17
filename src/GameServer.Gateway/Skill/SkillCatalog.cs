@@ -1124,7 +1124,9 @@ public sealed class SkillCatalog
     private readonly SkillArt _skillArt;
 
     /// <summary>Reads one optional list of art row links, ignoring malformed cells independently.</summary>
-    public static int[] ReadSkillArtLinks(ClientRow row, string field)
+    public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false);
+
+    static int[] ReadArtIntegers(ClientRow row, string field, bool signed)
     {
         try
         {
@@ -1133,7 +1135,7 @@ public sealed class SkillCatalog
             for (int i = 0; i < ids.Length; i++)
             {
                 int link = checked((int)ids[i]);
-                if (link < 0 || link != ids[i]) throw new InvalidCastException("Expected a nonnegative integral row ID");
+                if ((!signed && link < 0) || link != ids[i]) throw new InvalidCastException("Invalid art integer");
                 links[i] = link;
             }
             return links;
@@ -1143,6 +1145,45 @@ public sealed class SkillCatalog
             Console.WriteLine($"[gateway] {row.Table.Name} row {row.Index}, {field}: {ex.Message}; ignoring this field");
             return [];
         }
+    }
+
+    // Names omit some actual gem cosmetics, including signed aura art and Stygian Scourge Arrow.
+    readonly HashSet<(int Effect, int Value)> _gemArt = LoadGemArt();
+
+    internal bool HasGemArt(int effect, int value) => _gemArt.Contains((effect, value));
+
+    static HashSet<(int, int)> LoadGemArt()
+    {
+        HashSet<(int, int)> result = [];
+        if (!ClientTables.Has("ItemisedVisualEffect") || !ClientTables.Has("SkillGems") || !ClientTables.Has("GemEffects"))
+            return result;
+        var byBase = new Dictionary<int, HashSet<int>>();
+        foreach (var row in ClientTables.Table("ItemisedVisualEffect"))
+        {
+            int at = Array.IndexOf(ReadSkillArtLinks(row, "Stats"), (int)Stat.SkillArtVariation - 1);
+            if (at < 0) continue;
+            var values = ReadArtIntegers(row, "__col7", signed: true);
+            if (at >= values.Length) continue;
+            foreach (int item in ReadSkillArtLinks(row, "BaseItemTypes"))
+            {
+                if (!byBase.TryGetValue(item, out var art)) byBase[item] = art = [];
+                art.Add(values[at]);
+            }
+        }
+        var effects = ClientTables.Table("GemEffects");
+        string[] columns = ["GrantedEffect", "GrantedEffect2", "GrantedEffectHardmode", "GrantedEffect2Hardmode"];
+        foreach (var gem in ClientTables.Table("SkillGems"))
+        {
+            if (gem.IntOrNull("BaseItemTypesKey") is not int item || !byBase.TryGetValue(item, out var art)) continue;
+            foreach (int variant in ReadSkillArtLinks(gem, "GemVariants"))
+            {
+                if (variant >= effects.Count) continue;
+                foreach (string column in columns)
+                    if (effects[variant].IntOrNull(column) is int effect && effect >= 0)
+                        foreach (int value in art) result.Add((effect, value));
+            }
+        }
+        return result;
     }
 
     SkillArt LoadSkillArt()

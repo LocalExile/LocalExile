@@ -253,13 +253,14 @@ looks up `barrage_bow` directly and keeps the stock arrow when that family has n
 add, so the skill list sends it plus the worn effect's value. Arc's is 10 (`arc`: … WithCurve at 10), and Celestial Arc
 Effect's -2 lands on Celestial (8); sent alone, "index 0 of skill art data (arc:-2, )" crashed the client (live
 2026-12-11). Others: Leap Slam 19 (NewLeapSlam), Ice Spear 3, Sunder 5 (DefaultPlayer), Firestorm 30. Aura gems have
-none; zero bases preserve the supplied index, including negative aura indices into `global_auras`. The named list
-can omit shipped indices, e.g. Stygian Scourge Arrow (3). Ice Nova and Stormbind
+none. Zero-base skills use the named range when available, with exceptions for values linked to the gem by
+`ItemisedVisualEffect`, including negative aura indices into `global_auras` and Stygian Scourge Arrow (3). Ice Nova and Stormbind
 have no variant list; use their known skin offsets. For a positive base within its known range, an invalid offset
 normally keeps the skill's own art; a base outside that range falls back to zero unless a shipped exception applies.
 Without a worn effect, a nonzero stat contributed by a mod still means the final index, except Holy Sweep retains
 its legacy offset behavior. A skill with a positive base keeps its own art for a contributed index outside its named
-range (Arc uses its shipped range); a zero-base skill sends the index as given. Ground Slam's missing Blood
+range (Arc uses its shipped range). On zero-base skills both sources fall back to 0 outside the supported
+values (Fireball accepts 0 through 27). Shipped limits and reserved slots still apply. Ground Slam's missing Blood
 art and Sunder's reserved indices 2–4 fall back to safe art from either source.
 The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
 Ground Slam falls back to its own art for Blood Slam (1), whose ancestral impact and cluster rows are missing.
@@ -272,7 +273,8 @@ when the offset is nonzero. Ice Spear's projectile draws the
 same variation; its speed still comes from the server's combat definition before the art swap (`ProjectileRelease`).
 Unparented suspended mirages and Mirage Warriors copy resolved art
 when the skill has a positive base and the valid variants are known, including Ice Nova's explicit choices without a
-named list. Otherwise they retain their original skill stat.
+named list. Otherwise they retain their original skill stat subject to the same zero-base bounds,
+shipped limits and reserved slots.
 
 Holy Sweep's (`sweep`: Default, NoEffect, Holy, Zana, Sirius, Abyssal) is 2: its hammer
 (`sweep_hammer_fall`) has rows only at 2–5, and its effects' values (Originator's 1, Awakener's 2, Abyssal 3) land on
