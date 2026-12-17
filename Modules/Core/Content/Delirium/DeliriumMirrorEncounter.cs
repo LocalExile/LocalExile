@@ -99,6 +99,8 @@ public sealed class DeliriumMirrorEncounter
         public bool IsDeliriousMap { get; set; }
         /// <summary>The one kind of Touch this encounter's monsters carry (<see cref="DeliriumTouches"/>).</summary>
         public int? Touch { get; set; }
+        /// <summary>Whether Vengeful Blast is among the modifiers of this encounter's monsters.</summary>
+        public bool? Blasts { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
@@ -1278,6 +1280,7 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
+            DeliriumTouches.OnKill(kill, state);
             if (_deliriousMercenaryVarieties.Contains(kill.VarietyId) && state.IsCellInFog(kill.At.X, kill.At.Y))
             {
                 var instance = kill.Player.Instance;

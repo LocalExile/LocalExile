@@ -372,6 +372,13 @@ fog-spawned monster did. Such a monster shows buff row 390 with visual 1310. Its
 debuff (BuffDefinitions 1496 to 1499, at most ten, three seconds), which goes when the encounter ends. The debuff
 itself was not recorded: its time comes from the 3.10.0c notes.
 
+Vengeful Blast (Mods row 22742, the light is visual 1306) was in two of those five areas, there on 16 of 837 Normal and
+7 of 103 Magic monsters, never beside a Touch. The death creates `AfflictionFlameblastOnDeathDaemon` on the spot in the
+same frame. Six frames of 33 ms later it uses `AfflictionOnDeathFlameblast` on its own cell, carries
+`charged_blast_counter` from 1 to 10 (4.5 frames a stage), bursts once 49 frames after the use and is gone 12 frames
+after that (18 recorded blasts, all alike). The burst hit totems and minions too. The radius is the skill's own:
+Flameblast's 20 less its 20%.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

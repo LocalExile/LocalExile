@@ -5,18 +5,20 @@ using static Program;
 namespace GameServer.Modules.Delirium;
 
 /// <summary>
-/// The Touch modifiers of the fog. A few of the map's own Normal and Magic monsters in it carry one (Mods
-/// <c>MonsterAfflictionMagicRewardDebuff*</c>) and their hits put the matching debuff on a Delirious player
-/// (BuffDefinitions 1496-1499). Monsters that the fog spawned never carry one.
-/// <para>Measured in the official recordings (5 areas): 15 of 2045 Normal and 15 of 256 Magic monsters, no Rare or
-/// Unique one, and one kind in each area. The time is the wiki's (three seconds since 3.10.0c), the limit the buff's.</para>
+/// The modifiers of the fog. A few of the map's own Normal and Magic monsters in it carry one, never two: a Touch (Mods
+/// <c>MonsterAfflictionMagicRewardDebuff*</c>), whose hits put the matching debuff on a Delirious player
+/// (BuffDefinitions 1496-1499), or Vengeful Blast (<see cref="DeliriumDeathBlast"/>). Monsters that the fog spawned never
+/// carry one.
+/// <para>Measured in the official recordings (5 areas): a Touch on 15 of 2045 Normal and 15 of 256 Magic monsters, no Rare
+/// or Unique one, and one kind in each area; Vengeful Blast in 2 of the 5 areas, there on 16 of 837 Normal and 7 of 103
+/// Magic monsters. The Touch's time is the wiki's (three seconds since 3.10.0c), the limit the buff's.</para>
 /// </summary>
 static class DeliriumTouches
 {
-    sealed record Kind(ModCatalog.Mod Mod, ushort Debuff);
+    sealed record Kind(ModCatalog.Mod Mod, ushort Debuff, ushort Light);
 
     const double DebuffSeconds = 3;
-    const ushort LightVisual = 1310, LightTag = 1496;
+    const ushort TouchLight = 1310, BlastLight = 1306, LightTag = 1496;
 
     static readonly (string Mod, string Debuff)[] Names =
     [
@@ -38,6 +40,7 @@ static class DeliriumTouches
     };
 
     static Kind[] kinds = [];
+    static Kind? blast;
     static ushort light;
     // Each monster is rolled once, when the fog first reaches it. One that carries a modifier shows it itself.
     static readonly ConditionalWeakTable<SpawnedMonster, object> Rolled = [];
@@ -46,14 +49,18 @@ static class DeliriumTouches
     {
         light = BuffRows.Find("visual_display_buff_not_hidden");
         kinds = [.. Names.Select(name => (Mod: Items.Mods.ById(name.Mod), Debuff: BuffRows.Find(name.Debuff)))
-            .Where(found => found.Mod is not null && found.Debuff != 0).Select(found => new Kind(found.Mod!, found.Debuff))];
+            .Where(found => found.Mod is not null && found.Debuff != 0).Select(found => new Kind(found.Mod!, found.Debuff, TouchLight))];
+        blast = Items.Mods.ById("MonsterAfflictionFlameblastOnDeath") is { } mod ? new(mod, 0, BlastLight) : null;
     }
 
     static (Kind Kind, ItemMod Mod)? Of(SpawnedMonster monster)
     {
         foreach (var mod in monster.Mods.Mods)
+        {
             foreach (var kind in kinds)
                 if (mod.Hash == kind.Mod.Hash) return (kind, mod);
+            if (blast is not null && mod.Hash == blast.Mod.Hash) return (blast, mod);
+        }
         return null;
     }
 
@@ -71,18 +78,22 @@ static class DeliriumTouches
         var area = player.Area;
         var random = AreaRng(player);
         int chosen = (state.Touch ??= random.Next(kinds.Length)) % kinds.Length;
+        bool blasts = (state.Blasts ??= random.Next(5) < 2) && blast is not null;
         foreach (var (id, monster) in area.Monsters)
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0, Rarity: MonsterRarity.Normal or MonsterRarity.Magic }) continue;
-            bool touched = Of(monster) is not null;
-            if (!touched)
+            var carried = Of(monster)?.Kind;
+            if (carried is null)
             {
                 if (Rolled.TryGetValue(monster, out _) || fogBorn(monster) || !InFog(state, monster, now)) continue;
                 Rolled.Add(monster, Rolled);
-                if (random.Next(monster.Rarity == MonsterRarity.Magic ? 256 : 2045) >= 15) continue;
-                Give(player, id, monster, kinds[chosen].Mod.Roll(ModSection.Explicit, random));
+                bool magic = monster.Rarity == MonsterRarity.Magic;
+                if (random.Next(magic ? 256 : 2045) < 15) carried = kinds[chosen];
+                else if (blasts && random.Next(magic ? 103 : 837) < (magic ? 7 : 16)) carried = blast!;
+                else continue;
+                Give(player, id, monster, carried.Mod.Roll(ModSection.Explicit, random));
             }
-            if (InFog(state, monster, now)) area.Buffs.Keep(id, new(light, id, Visual: LightVisual, Tag: LightTag));
+            if (InFog(state, monster, now)) area.Buffs.Keep(id, new(light, id, Visual: carried.Light, Tag: LightTag));
             else if (area.Buffs.Has(id, light, id, tag: LightTag)) area.Buffs.Clear(id, light, id, tag: LightTag);
         }
     }
@@ -97,17 +108,25 @@ static class DeliriumTouches
         var magic = new BlobWriter();
         MagicProperties.Write(magic, (byte)monster.Rarity, identified: true, monster.Mods.Mods, monster.Mods.NameWords, origin.Object.Name);
         magic.U8(0);
-        player.Area.Delta.Add(id, InstanceEntities.ComponentUpdate(id, 2, magic.ToArray()), $"Delirium touch on monster 0x{id:x}");
+        player.Area.Delta.Add(id, InstanceEntities.ComponentUpdate(id, 2, magic.ToArray()), $"Delirium modifier on monster 0x{id:x}");
     }
 
     /// <summary>A hit that landed and was not blocked adds one to the player's debuff and starts its time again.</summary>
     public static void OnHit(Player player, DeliriumMirrorEncounter.MirrorState state, SpawnedMonster monster)
     {
-        if (Of(monster) is not var (kind, mod) || !InFog(state, monster, AreaTime(player))) return;
+        if (Of(monster) is not var (kind, mod) || kind.Debuff == 0 || !InFog(state, monster, AreaTime(player))) return;
         var stats = new Dictionary<uint, int>();
         for (int i = 0; i < kind.Mod.Stats.Count && i < mod.Values.Count; i++)
             if (OnPlayer.TryGetValue(kind.Mod.Stats[i].Id, out var to)) stats[to.Stat] = mod.Values[i] * to.Sign;
         Observe(AddCountedPlayerDebuff(player, kind.Debuff, monster.ObjectId, stats, DebuffSeconds));
+    }
+
+    /// <summary>A monster that dies in the fog with Vengeful Blast leaves its daemon there, whoever killed it.</summary>
+    public static void OnKill(KillContext kill, DeliriumMirrorEncounter.MirrorState state)
+    {
+        if (blast is null || kill.Monster.CreatedAsCorpse || !state.IsCellInFog(kill.At.X, kill.At.Y)
+            || Of(kill.Monster)?.Kind != blast) return;
+        kill.Later(() => DeliriumDeathBlast.Leave(kill.Player, state, kill.Monster.Level, kill.At));
     }
 
     /// <summary>The encounter is over: the monsters stop shining. Under the area's frame.</summary>
