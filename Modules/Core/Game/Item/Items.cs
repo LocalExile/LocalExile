@@ -2235,7 +2235,7 @@ public static partial class Game
             return Result(await UseSkillBook(player, items, r, item, type), rowInvId, use.ItemId);
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
         {
-            var (ok, leftId) = await UseOrbOfUnmaking(player, items, r, item, type);
+            var (ok, leftId) = await UseOrbOfUnmakingWithLeftId(player, items, r, item, type);
             return Result(ok, rowInvId, leftId);
         }
         if (IsStackedOpen(type))
@@ -2280,7 +2280,7 @@ public static partial class Game
         if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
-        if (type.Id == Regret) await SendRespecLine(player, RegretLine);
+        if (type.Id == Regret) await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);
     }
@@ -2290,20 +2290,23 @@ public static partial class Game
     // Orbs of Regret and Unmaking repeat like a Stacked Deck while Ctrl + right-click is held: the client allows it for
     // CurrencyItems rows with CurrencyUseType 1 and __col21 set (0x1402de7c0), and fires each repeat once the remaining
     // stack has a new id, so every use gives the leftover stack a fresh id and the 0x0174 flash names that id.
-    public static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmaking(Player player,
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmakingWithLeftId(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type)
     {
-        PlayerInventories.Consumption? taken;
-        ushort respec;
-        respec = AtlasRespecPoints(player);
-        if (respec == ushort.MaxValue)
+        var consumed = Saves.Atomically<(PlayerInventories.Consumption? Taken, ushort Respec, bool AtCap)>(() =>
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: Atlas respec points are already at the maximum");
+            ushort respec = AtlasRespecPoints(player);
+            if (respec == ushort.MaxValue) return (null, respec, true);
+            if (items.ConsumeOne(row, item.Id, freshId: true) is not { } taken) return (null, respec, false);
+            SetAtlasRespecPoints(player, ++respec);
+            return (taken, respec, false);
+        });
+        if (consumed.Taken is not { } taken)
+        {
+            if (consumed.AtCap)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: Atlas respec points are already at the maximum");
             return (false, null);
         }
-        if (items.ConsumeOne(row, item.Id, freshId: true) is not { } consumed) return (false, null);
-        taken = consumed;
-        SetAtlasRespecPoints(player, ++respec);
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player,
             InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
@@ -2311,10 +2314,15 @@ public static partial class Game
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
-        await SendRespecLine(player, UnmakingLine);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedAtlasRespecPoint1, type.Name);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {consumed.Respec} Atlas respec point(s)");
         return (true, taken.Left?.Id);
     }
+
+    // Kept with its earlier signature for compiled mods.
+    public static async Task<bool> UseOrbOfUnmaking(Player player,
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type) =>
+        (await UseOrbOfUnmakingWithLeftId(player, items, row, item, type)).Ok;
 
     static async Task<(bool Ok, uint? LeftId)> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
@@ -2350,7 +2358,7 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
-        await SendRespecLine(player, RegretLine);
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return (true, consumed.Left?.Id);
     }
@@ -2384,16 +2392,16 @@ public static partial class Game
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
-        await SendRespecLine(player, UnmakingLine);
+        await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedAtlasRespecPoint1, type.Name);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
         return (true, consumed.Left?.Id);
     }
 
-    // One plain chat line (no sender, so the client prints it alone in white) for every Orb of Regret or Unmaking used,
-    // single or held repeat (the user's request, 2026-12-16).
-    const string RegretLine = "You have received a Passive Respec point";
-    const string UnmakingLine = "You have received an Atlas Passive Respec point";
-    static Task SendRespecLine(Player player, string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 {text}");
+    // S→C 0x0018 BackendErrors ReceivedRespecPoint1 / ReceivedAtlasRespecPoint1: the localized chat line for every Orb
+    // of Regret or Unmaking used, single or held repeat.
+    static Task SendRespecNotice(Player player, ushort notice, string name) =>
+        Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, notice),
+            $"0x0018 {name} respec point received");
 
     public const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
     // Veiled Scarab (CurrencyItems action create_random_scarab, "Right Click to reveal a random Scarab"): opened like a
@@ -3417,8 +3425,8 @@ public static partial class Game
         // Jeweller's Orb: the held repeat stops once the item has as many sockets as it can roll.
         if (currency == CurrencyEffects.JewellersOrb) return result.Sockets.Count < max;
         // Orb of Fusing: it stops only at a full five- or six-link on a body armour or weapon; anything
-        // else is relinked for as long as the button is held (the user's rule, 2026-12-16). Keeping the item id
-        // ends the client's repeat without refusing a single use.
+        // else is relinked for as long as the button is held. Keeping the item id ends the client's repeat
+        // without refusing a single use.
         int abyss = result.Sockets.Count(s => s.Colour == SocketColour.Abyss);
         bool fullyLinked = (result.Links?.Count ?? result.Sockets.Count) - abyss < 2;
         return !(fullyLinked && result.Sockets.Count >= 5 && (type.Class == "Body Armour" || type.Tags.Contains("weapon")));
