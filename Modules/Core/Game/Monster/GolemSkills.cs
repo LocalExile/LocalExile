@@ -833,6 +833,12 @@ public static partial class Game
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, DamageType element) =>
         GolemAbilities(player, variety, level, golem, playerStats, at: null, prismatic: element);
 
+    // The signature before randomAddedElement was added, kept so mods compiled against it (spectremanager) still bind.
+    public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
+        GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at,
+        GolemOwnerResistances? ownerResistances, DamageType prismatic) =>
+        GolemAbilities(player, variety, level, golem, playerStats, at, ownerResistances, prismatic, randomAddedElement: null);
+
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
