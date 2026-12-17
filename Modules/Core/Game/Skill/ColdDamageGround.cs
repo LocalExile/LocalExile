@@ -191,9 +191,7 @@ public static partial class Game
             double dps = new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: false, mine: false, trap: false), duration)).DamagePerSecond;
             int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var br ? br : 16;
-            int radius = SkillArea.Radius(baseRadius, Get, spell: false);
-            PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+            int radius = Own(Stat.DisplayFixedArea) != 0 ? baseRadius : SkillArea.Radius(baseRadius, Get, spell: false);
             PlaceTypedDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
                 chillStats: area, loot: KillLootSupport.Read(own), coldKind: ColdGroundKind.Katabasis);
         }
