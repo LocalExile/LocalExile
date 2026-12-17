@@ -37,6 +37,18 @@ public static partial class Game
         public double NextFlaskCharge = -1;
         public readonly List<(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) Where, MonsterModSet Mods, bool Rewards)> Rising = [];
         public readonly HashSet<uint> Risen = [];
+
+        public void MarkRisen(uint id, SpawnedMonster monster)
+        {
+            lock (Risen) Risen.Add(id);
+        }
+
+        public void MarkRestlessDead(uint id, SpawnedMonster monster)
+        {
+            monster.NoRewards = true;
+            MarkRisen(id, monster);
+        }
+
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
         // A boss with a descent intro: when its grace ends (NaN until a player first comes near, 0 once over), by object id.
@@ -137,14 +149,8 @@ public static partial class Game
                 }
                 foreach (var r in due)
                 {
-                    uint id = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (!r.Rewards
-                            && (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived)))
-                            revived.NoRewards = true;
-                        lock (state.Risen) state.Risen.Add(id);
-                    }
+                    await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
+                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead);
                 }
             }
             if (state.Allies.Count > 0)
