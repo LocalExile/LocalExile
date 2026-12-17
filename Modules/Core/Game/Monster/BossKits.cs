@@ -2056,10 +2056,9 @@ public static class BossKits
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = volley,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, volley) };
         }
-        if (effectId is ("OfferingOfJudgement" or "OfferingOfJudgementChaos")
-            && groundSpec is not null
+        if (groundSpec is { Type: "FireOfferingOfJudgement" or "ChaosOfferingOfJudgement" }
             && catalog.Projectile("Metadata/Projectiles/OfferingOfJudgementProjectile"
-                + (effectId == "OfferingOfJudgement" ? "Fire" : "Chaos")) is { } offering)
+                + (groundSpec.Type == "FireOfferingOfJudgement" ? "Fire" : "Chaos")) is { } offering)
         {
             var offeringShot = new SkillCatalog.MonsterProjectileInfo(offering.Id, offering.Speed, true, 2);
             return attack with { Ranged = true, Projectile = offeringShot, ReleaseEffect = effect,
@@ -2320,7 +2319,8 @@ public static class BossKits
         "SlaveCatcherNetThrow" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "FireElementalMeteor" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
         "OfferingOfJudgement" => new("FireOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
-        "OfferingOfJudgementChaos" => new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
+        "OfferingOfJudgementChaos" or "OfferingOfJudgementChaosMercenary" =>
+            new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
         "CGEThaumaturgistDesecratedGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
         _ => kind?.Ground,
     };
