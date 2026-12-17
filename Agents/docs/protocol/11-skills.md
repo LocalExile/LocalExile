@@ -3445,7 +3445,8 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   `ri_fire/player.epk`, the burning hands). The self-burn is 90% of maximum Life plus 70% of maximum Energy Shield per
   second (nonlethal, stopping at 1 Life); the enemy burn is 70% of maximum Life plus Energy Shield per second
   (GrantedEffectStatSets 719, in percent per minute). A hostile monster within its radius plus its size carries
-  `righteous_fire_aura`. It ends at death; casting it again does nothing. RF has no
+  `righteous_fire_aura`. It ends at death or on leaving the area (the kept instance's ring object and the monsters'
+  marks are removed); casting it again does nothing. RF has no
   `spell_damage_modifiers_apply_to_skill_dot`, so the enemy burn takes increased area, fire, elemental and DoT damage but
   not spell damage (as PoB); DoT multipliers add together, and linked supports' more factors multiply. Lifetap and
   Inspiration count only for the part of a tick while their buff or charges are active. Nothing outgoing scales the self-burn.
