@@ -579,29 +579,40 @@ public static class Arakaali
                     && webs.Any(w => now < w.Until && CampaignBossHelpers.Distance(p.Walk.Position(now), w.At) <= w.Radius);
                 if (inWeb)
                 {
-                    webAffected.Add(p);
+                    lock (webAffected) webAffected.Add(p);
                     await HoldPlayerDebuff(p, webHolder, WebBuffRow, id, WebSlowStats);
                 }
-                else if (webAffected.Remove(p))
+                else
                 {
-                    await ReleasePlayerDebuff(p, webHolder);
+                    bool removed;
+                    lock (webAffected) removed = webAffected.Remove(p);
+                    if (removed)
+                        await ReleasePlayerDebuff(p, webHolder);
                 }
             }
         }
 
         async Task ClearWebDebuffs()
         {
-            foreach (var p in webAffected.ToArray())
+            Player[] held;
+            lock (webAffected) { held = [.. webAffected]; webAffected.Clear(); }
+            foreach (var p in held)
                 await ReleasePlayerDebuff(p, webHolder);
-            webAffected.Clear();
+        }
+
+        static async Task ReleaseWebOnUnload(Player p, object holder)
+        {
+            try { await ReleasePlayerDebuff(p, holder); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] Arakaali: web debuff release on unload failed: {ex.Message}"); }
         }
 
         public void Stop()
         {
             stopped = true;
-            foreach (var p in webAffected.ToArray())
-                _ = ReleasePlayerDebuff(p, webHolder);
-            webAffected.Clear();
+            Player[] held;
+            lock (webAffected) { held = [.. webAffected]; webAffected.Clear(); }
+            foreach (var p in held)
+                _ = p.Frames.Run(() => ReleaseWebOnUnload(p, webHolder));
             void Retire(GameArea current)
             {
                 CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);

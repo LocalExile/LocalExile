@@ -701,10 +701,16 @@ static class KitavaActFive
                     }
                     finally
                     {
-                        bool wasFrozen;
-                        lock (frozen) wasFrozen = frozen.Remove(p);
-                        if (wasFrozen && !p.Closed && !p.LeavingArea)
-                            await Send(p, InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Kitava A5 Sin rescue");
+                        try
+                        {
+                            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, targetArea))
+                                await PlayerOf(p).Send(InstanceProtocol.FreezeActions(false),
+                                    "0x00bb unfreeze actions after Kitava A5 Sin rescue");
+                        }
+                        finally
+                        {
+                            lock (frozen) frozen.Remove(p);
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }

@@ -479,9 +479,9 @@ public static class SolarisLunaris
         public void Stop()
         {
             stopped = true;
-            celestial?.Stop();
             void Retire(GameArea current)
             {
+                celestial?.Stop();
                 pendingHits.Clear();
                 foreach (var fx in effects)
                     current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));

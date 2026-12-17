@@ -295,7 +295,8 @@ internal sealed class TolmanEncounter : IEncounter
             {
                 nextBlastAt = now + 5.5;
                 if (await CastAction(runner, tolmanId, tolman, DelayedBlastEffect, aim,
-                    CastSeconds(runner, DelayedBlastEffect), now, "[Tolman] Delayed Blast") is { } gen)
+                    Math.Max(CastSeconds(runner, DelayedBlastEffect), 1.80 + runner.LockstepActionTail),
+                    now, "[Tolman] Delayed Blast") is { } gen)
                 {
                     var rng = Rng;
                     var atk = HybridAttack(tolman, DamageType.Fire, 0.45, 0.95, 11, spell: true);
@@ -334,7 +335,8 @@ internal sealed class TolmanEncounter : IEncounter
                     (int)Math.Round(pos.X + Math.Cos(angle) * 10),
                     (int)Math.Round(pos.Y + Math.Sin(angle) * 10)));
                 if (await CastAction(runner, tolmanId, tolman, CreepingFireEffect, firstSpot,
-                    CastSeconds(runner, CreepingFireEffect), now, "[Tolman] Creeping Fire") is { } gen)
+                    Math.Max(CastSeconds(runner, CreepingFireEffect), 1.85 + runner.LockstepActionTail),
+                    now, "[Tolman] Creeping Fire") is { } gen)
                 {
                     var atk = ElementalSpellAttack(tolman, DamageType.Fire, 1.1, 10.5);
                     for (int s = 1; s <= 3; s++)

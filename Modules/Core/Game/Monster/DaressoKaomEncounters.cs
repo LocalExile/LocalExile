@@ -723,15 +723,11 @@ public static class DaressoKaomEncounters
                 Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
             }
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
-            if (target is not null && !daressoLocked)
-            {
-                var targetPos = target.Walk.Position(now);
-                bool inside = daressoArenaBounds.Count > 0
-                    ? InAnyBox(daressoArenaBounds, targetPos.X, targetPos.Y, margin: 0)
-                    : Distance(targetPos, pos) <= 120;
-                if (!inside) target = null;
-            }
+            bool InDaressoArena((int X, int Y) at) => daressoArenaBounds.Count > 0
+                ? InAnyBox(daressoArenaBounds, at.X, at.Y, margin: 0)
+                : Distance(at, pos) <= 120;
+            var target = MonsterPerception.NearestLiving(runner, runner.Frames.Players(), pos, now, maxRange: 240,
+                p => MonsterShown(p, bossId) && !MonsterAsleep(p, bossId) && InDaressoArena(p.Walk.Position(now)));
             if (target is null)
             {
                 await SetDaressoLocked(runner, false);
