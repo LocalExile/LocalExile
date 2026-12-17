@@ -130,6 +130,11 @@ public static partial class Game
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
+            increased += DamageStats.SpellIncrease(Get);
+            more *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Fire);
+        }
         foreach (uint key in SearingBondDamageMore)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)

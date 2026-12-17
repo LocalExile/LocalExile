@@ -88,8 +88,12 @@ public static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
-        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+        {
+            increased += DamageStats.SpellIncrease(Get);
+            more *= PlayerHitDamage.SpellDamageMore(Get, DamageTypeHistory.Fire);
+        }
         foreach (uint key in SearingBondDamageMore)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
         more *= pact * FocusedChannelMore(elapsed, Get(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
