@@ -190,6 +190,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadEssenceAurasData();
         Rules.LoadEssenceSummonsData();
         Rules.LoadEssenceProjectiles();
+        global::DominusEncounter.LoadProjectileOverrides();
         Rules.LoadRemnantAuraData();
         Rules.LoadSelfBuffSkillsData();
         Rules.LoadPactConditionData();

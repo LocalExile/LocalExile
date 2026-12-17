@@ -1562,6 +1562,20 @@ public static class MonsterCombos
                             eventOrigin.Y + (int)Math.Round(Math.Sin(facingAngle) * 100));
                         customOrigin = eventOrigin;
                     }
+                    else if (step.ChildEffect is MonsterCandidateCues.TentacleProjLeftAhead or MonsterCandidateCues.TentacleProjRightAhead)
+                    {
+                        // GeometryProjectiles[21/22] rotate the forward Tentacle Miscreation / Kali shots by ±20 degrees.
+                        double offset = step.ChildEffect == MonsterCandidateCues.TentacleProjLeftAhead
+                            ? 20 * Math.PI / 180 : -20 * Math.PI / 180;
+                        double angle = facingAngle + offset;
+                        stepAim = (eventOrigin.X + (int)Math.Round(Math.Cos(angle) * 60),
+                            eventOrigin.Y + (int)Math.Round(Math.Sin(angle) * 60));
+                        customOrigin = eventOrigin;
+                    }
+                    else if (step.ChildEffect is MonsterCandidateCues.TentacleProjLeft or MonsterCandidateCues.TentacleProjRight)
+                    {
+                        customOrigin = eventOrigin;
+                    }
                     LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);
                 }
                 else if (child.AreaRadius > 0)

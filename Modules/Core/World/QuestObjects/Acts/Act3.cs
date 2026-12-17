@@ -300,11 +300,11 @@ sealed class Act3 : Act
                 On.Object(ImperialGardens, Act3Objects.EpicDoor, "a3q9-UsedTowerKey"),
                 On.Blocker(ImperialGardens, Act3Objects.EpicDoorBlocker, 4, "a3q9-UsedTowerKey"),
                 On.Exit(ImperialGardens, SceptreOfGod, "a3q9-UsedTowerKey"),
-                // The three tower legionnaires precede the three miscreations, then Dominus forms at mapboss2.
+                // The three tower legionnaires precede the three miscreations; Dominus starts on his balcony at mapboss2
+                // in Transitionable state 1 (untargetable) and descends when the miscreations fall (DominusEncounter).
                 On.Forms(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires, Act3Monsters.Alal, "mapboss3"),
                 On.Forms(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires, Act3Monsters.Kali, "mapboss4"),
                 On.Forms(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires, Act3Monsters.Orcus, "mapboss5"),
-                On.Forms(UpperSceptreOfGod, Act3Monsters.DominusMiscreations, Act3Monsters.Dominus, "mapboss2"),
                 On.Seen(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires[0], "a3q10-DominusFightStarted"),
                 On.Seen(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires[1], "a3q10-DominusFightStarted"),
                 On.Seen(UpperSceptreOfGod, Act3Monsters.DominusLegionnaires[2], "a3q10-DominusFightStarted"),

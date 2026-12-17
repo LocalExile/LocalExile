@@ -34,6 +34,7 @@ public static partial class Game
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
         bool deferLifeLoss = false)
     {
+        m.LastHitBy = player;
         var result = deferLifeLoss ? TakeDamageLocked(m, damage, player.Area)
             : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
