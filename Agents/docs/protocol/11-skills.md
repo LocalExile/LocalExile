@@ -3056,7 +3056,8 @@ making the golem controller retire their still-equipped sources.
 
 Golem native skill ids follow the variety's full GrantedEffects order (`0x4000 + index`), including conditional skills.
 Monster spell stat rows are selected by `PlayerLevelReq` at the minion's actor level, not by treating that level as
-`GemLevel`; float interpolation 3 uses the effectiveness constants in `GameConstants`.
+`GemLevel`; float interpolation 3 uses the effectiveness constants in `GameConstants`, and an additional stat with
+interpolation 2 grows evenly with that level from the row's value to the next row's.
 Recovery buffs have extra packet fields: Safeguarding's `rock_golem_alt_buff` (592) needs `u82` and one recovery value;
 Withered (506) needs `u82` and two. Omitting these misaligns the next packet and crashes the native parser.
 Holy Relic regeneration (1181) and Reaper consumption (1870) have `IsRecovery=false`: omit recovery values even
