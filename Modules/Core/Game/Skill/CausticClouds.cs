@@ -58,6 +58,7 @@ public static partial class Game
             * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1) * LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
         if (spellDamageApplies)
         {
+            more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportControlledDestructionSpellDamagePlusPctFinal) / 100d);
             int surgeMore = own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
             if (surgeMore != 0 && ArcaneSurgeActive(player, ProjectileWorldTime(player)))
                 more *= Math.Max(0, 1 + surgeMore / 100d);
