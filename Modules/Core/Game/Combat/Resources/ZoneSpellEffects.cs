@@ -479,8 +479,73 @@ public static partial class Game
         if (value != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
     }
 
+    sealed class EnemySigil(SpawnedMonster source, (int X, int Y) centre, double at, MonsterSkillUse use)
+    {
+        public readonly SpawnedMonster Source = source;
+        public readonly double Until = at + use.Seconds;
+        public readonly IReadOnlyDictionary<uint, int> Stats = use.Stats;
+        public int Stage = 1;
+        public long Mana;
+        public double Next = at + 1;
+        public bool Full => Stage >= Stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages, 4);
+        public bool Contains((int X, int Y) cell, double now)
+        {
+            double dx = cell.X - centre.X, dy = cell.Y - centre.Y;
+            return now < Until && !Source.Dead && Source.Life > 0 && dx * dx + dy * dy <= use.Radius * use.Radius;
+        }
+    }
+
+    static readonly RuleTable<GameArea, List<EnemySigil>> EnemySigils = new();
+
+    internal static async Task PlaceEnemySigil(Player player, SpawnedMonster source, MonsterSkillUse use)
+    {
+        double now = AreaTime(player);
+        var centre = source.Walk.Position(now);
+        var zones = EnemySigils.GetValue(player.Area, _ => new());
+        zones.RemoveAll(z => z.Until <= now || z.Source == source);
+        var zone = new EnemySigil(source, centre, now, use);
+        zones.Add(zone);
+        uint id = player.TakeObjectId();
+        var visual = new EffectObject(centre.X, centre.Y, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao");
+        var instance = player.Instance;
+        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob()), null, wake: true, awaitBirth: false);
+        _ = AreaFrames.Start(async () =>
+        {
+            await AreaDelay(player, use.Seconds);
+            zones.Remove(zone);
+            if (LiveAreaPlayer(player, instance) is { } peer) await SendWorldRemoval(peer, id, null);
+        });
+    }
+
+    static DamagePacket EnemySigilBonus(Player player, SpawnedMonster attacker, DamagePacket hit, double now)
+    {
+        if (!attacker.Hostile || !EnemySigils.TryGetValue(player.Area, out var zones)) return hit;
+        int min = 0, max = 0;
+        foreach (var zone in zones)
+        {
+            if (!zone.Source.CanFight(player) || !zone.Contains(attacker.Walk.Position(now), now)) continue;
+            int high = zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
+            if (high <= max) continue;
+            max = high;
+            min = zone.Stage * zone.Stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
+        }
+        return max > 0 ? hit.Add(DamagePacket.Of(DamageType.Lightning, min, max)) : hit;
+    }
+
     static void SigilManaSpent(Player player, uint amount, double now)
     {
+        if (amount > 0 && EnemySigils.TryGetValue(player.Area, out var zones))
+            foreach (var zone in zones)
+            {
+                if (zone.Full || !zone.Source.CanFight(player) || !zone.Contains(player.Walk.Position(now), now)) continue;
+                int cost = Math.Max(1, zone.Stats.GetValueOrDefault(Stat.BaseCircleOfPowerManaSpendPerUpgrade));
+                zone.Mana += amount;
+                if (zone.Mana < cost || now < zone.Next) continue;
+                zone.Mana -= cost;
+                zone.Stage++;
+                zone.Next = now + 1;
+            }
         if (amount == 0 || !TryZoneSpellArea(player, out var area)) return;
         if (area.Sigils.TryGetValue(player, out var own)) Charge(own);
         foreach (var companion in area.CompanionSigils.Values) Charge(companion);

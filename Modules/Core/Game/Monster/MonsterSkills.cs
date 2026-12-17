@@ -143,6 +143,8 @@ public static partial class MonsterSkills
     /// <summary>Its use, with its stats at the monster's level and its look; null when the skill is a plain hit.</summary>
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
     {
+        if (effect == 11461)
+            return new(MonsterSkillShape.Self, 0, 8, GolemData.Skill(skills, effect, level).Stats, Radius: 30);
         if (effect == TrialmasterTether.Effect) return TrialmasterTether.Use(skills, level);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (ShapeOf(skills, effect) is not { } shape) return null;

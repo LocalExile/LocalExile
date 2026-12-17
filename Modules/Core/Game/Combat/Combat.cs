@@ -4737,6 +4737,20 @@ public static partial class Game
                 breakdown = breakdown?.Scale(multiplier / 100d);
             }
         }
+        if (playerSource && allyAt is null && (ownHit ?? true) && EnemySigils.TryGetValue(player.Area, out var zones))
+        {
+            int less = 0;
+            foreach (var zone in zones)
+                if (zone.Full && zone.Source.CanFight(player) && zone.Contains(player.Walk.Position(hitNow), hitNow))
+                    less = Math.Min(less, zone.Stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages));
+            if (less < 0)
+            {
+                double scale = Math.Max(0, 1 + less / 100d);
+                damage = (int)(damage * scale);
+                chaosDamage = (int)(chaosDamage * scale);
+                breakdown = breakdown?.Scale(scale);
+            }
+        }
         int initialChaosDamage = chaosDamage;
         uint shieldBefore = dot
             ? CaptureMonsterShieldForDotLocked(player.Area, m)
