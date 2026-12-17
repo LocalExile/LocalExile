@@ -224,14 +224,16 @@ static partial class KitavaActTen
             var present = Present.ToArray();
             if (present.FirstOrDefault() is { } first && first.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                 first.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = body.States } };
+            bool sent = false;
             if (present.FirstOrDefault(Awake) is { } awake
                 && body.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine") is int component and >= 0)
             {
                 await SendWorldRecord(awake, id, InstanceEntities.StateMachineUpdate(id, (byte)component, body.States), null);
+                sent = true;
             }
             foreach (var p in present)
             {
-                if (shown) BossBars(p).Add(id); else BossBars(p).Remove(id);
+                if (shown && sent && Awake(p)) BossBars(p).Add(id); else BossBars(p).Remove(id);
             }
         }
         async Task<uint> Ally(Player c, string type, (int X, int Y) at)
@@ -294,7 +296,7 @@ static partial class KitavaActTen
                 initialized = true;
                 if (stage == 0)
                 {
-                    if (!Present.Any(p => p.Character.HasQuestFlag(Started))) { initialized = false; return; }
+                    if (target is null || !Present.Any(p => p.Character.HasQuestFlag(Started))) { initialized = false; return; }
                     c.Instance.SetState(Flag("Started")); body.EntranceGrace = true;
                     foreach (var p in Present) { await UpdateQuestNpcs(p, "Kitava fight begins"); }
                     await Allies(c, now); await Bar(false); await Basic(c, id, 16641, now, 4.833);
@@ -319,6 +321,7 @@ static partial class KitavaActTen
             {
                 if (body.LifePhases!.Begin(body.Life, body.MaxLife)) { await Expose(c, now); return; }
                 if (target is null) return;
+                if (body.BossBarShown && !BossBars(target).Contains(id)) await Bar(true);
                 await Combat(target, now); return;
             }
             if (stage == 3 && now >= deadline)
@@ -378,8 +381,16 @@ static partial class KitavaActTen
                 if (now >= guardAt && guardStep < (Round == 2 ? 3 : 2))
                 {
                     string kind = guardStep == 0 ? "KitavaMinionBoss2" : guardStep == 1 ? "KitavaMinionBoss1" : "KitavaMinionBoss6";
-                    await Guard(c, Root + kind, guardStep, MonsterRarity.Unique);
-                    c.Instance.SetState(Flag($"Guard-{Round}-{guardStep}")); guardStep++; guardAt = now + 8;
+                    if (await Guard(c, Root + kind, guardStep, MonsterRarity.Unique))
+                    {
+                        c.Instance.SetState(Flag($"Guard-{Round}-{guardStep}"));
+                        guardStep++;
+                        guardAt = now + 8;
+                    }
+                    else
+                    {
+                        guardAt = now + 2;
+                    }
                 }
                 return;
             }
@@ -454,13 +465,13 @@ static partial class KitavaActTen
             await Basic(c, id, 5828, now, 5); stage = 3; deadline = now + 5;
             SyncInvulnerability(c);
         }
-        async Task Guard(Player c, string type, int ordinal, MonsterRarity rarity)
+        async Task<bool> Guard(Player c, string type, int ordinal, MonsterRarity rarity)
         {
             var v = Monsters.Find(type);
             if (v is not { Supported: true } || v.Id != type)
             {
                 Console.WriteLine($"[Kitava A10] unsupported Kitava guard {type}");
-                return;
+                return false;
             }
             double a = ordinal * 2.1;
             var at = c.Layout.Near((heartAt.X + (int)(Math.Cos(a) * 23), heartAt.Y + (int)(Math.Sin(a) * 23)));
@@ -468,7 +479,12 @@ static partial class KitavaActTen
                 instanceOwned: true,
                 owned: (obj, m) => { m.SummonerId = id; m.NoRewards = true; m.Aggro = true; guards.Add(obj); },
                 ownedCurrent: () => !stopped);
-            if (spawned == 0) Console.WriteLine($"[Kitava A10] failed to spawn guard {type}");
+            if (spawned == 0)
+            {
+                Console.WriteLine($"[Kitava A10] failed to spawn guard {type}");
+                return false;
+            }
+            return true;
         }
         async Task Wave(Player c, double now)
         {

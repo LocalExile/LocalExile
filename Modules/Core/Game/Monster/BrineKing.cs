@@ -400,42 +400,64 @@ public static class BrineKing
             if (!boss.Aggro && hasTarget) boss.Aggro = true;
             if (boss.EntranceGrace)
             {
-                if (graceAt == 0) graceAt = now;
-                if (now - graceAt > 60)
+                bool introStarted = dialogueUntil > 0 || !double.IsNaN(emergeUntil);
+                if (introStarted)
                 {
-                    // Watchdog: a leaked intro/grace hold must still end with the boss targetable and in combat.
-                    boss.EntranceGrace = false;
-                    CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
-                    CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
-                    boss.States = boss.States?.Set("rock_mode", 1);
-                    nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
-                    graceAt = 0;
-                    Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
+                    if (graceAt == 0) graceAt = now;
+                    if (now - graceAt > 60)
+                    {
+                        // Watchdog: a leaked intro/grace hold must still end with the boss targetable and in combat.
+                        if (hasTarget) await State(player, "rock_mode", 1);
+                        else boss.States = boss.States?.Set("rock_mode", 1);
+                        boss.EntranceGrace = false;
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
+                        CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                        nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
+                        graceAt = 0;
+                        if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
+                        {
+                            boss.BossBarShown = true;
+                            if (hasTarget)
+                            {
+                                BossBars(player).Add(id);
+                                await ShowBossLifeBar(id, boss, player);
+                            }
+                            SyncOriginStates(player);
+                        }
+                        Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
+                        return;
+                    }
                 }
                 else
                 {
-                    // The mermaid is already attached to the disguised boss. Hold that pose for her line.
-                    if (dialogueUntil == 0 && !runner.Instance.HasState(IntroKey))
-                    {
-                        if (!hasTarget || Distance(pos, playerAt) > 45) return;
-                        runner.Instance.SetState(IntroKey);
-                        dialogueUntil = now + DialogueSeconds;
-                        await NessaIntro();
-                    }
-                    if (now < dialogueUntil) return;
-                    if (double.IsNaN(emergeUntil))
-                    {
-                        // BrineKingBody/rig.amd: the native Emerge clip lasts 3333 ms.
-                        emergeUntil = now + 3.333;
-                        await Basic(player, "Emerge", now);
-                        var impact = Attack(player, boss.Variety!, boss.Level, 6670);
-                        hits.Add(new(now + 2.566, pos, 24, impact, boss.ActionGeneration));
-                    }
-                    if (now < emergeUntil) return;
-                    await State(player, "rock_mode", 1);
-                    boss.EntranceGrace = false;
                     graceAt = 0;
-                    CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                }
+
+                // The mermaid is already attached to the disguised boss. Hold that pose for her line.
+                if (dialogueUntil == 0 && !runner.Instance.HasState(IntroKey))
+                {
+                    if (!hasTarget || Distance(pos, playerAt) > 45) return;
+                    runner.Instance.SetState(IntroKey);
+                    dialogueUntil = now + DialogueSeconds;
+                    graceAt = now;
+                    await NessaIntro();
+                }
+                if (now < dialogueUntil) return;
+                if (double.IsNaN(emergeUntil))
+                {
+                    if (dialogueUntil == 0 && !hasTarget) return;
+                    if (graceAt == 0) graceAt = now;
+                    // BrineKingBody/rig.amd: the native Emerge clip lasts 3333 ms.
+                    emergeUntil = now + 3.333;
+                    await Basic(player, "Emerge", now);
+                    var impact = Attack(player, boss.Variety!, boss.Level, 6670);
+                    hits.Add(new(now + 2.566, pos, 24, impact, boss.ActionGeneration));
+                }
+                if (now < emergeUntil) return;
+                await State(player, "rock_mode", 1);
+                boss.EntranceGrace = false;
+                graceAt = 0;
+                CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
                 // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
                 // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
                 nextSlam = now + 1.2;
@@ -449,7 +471,6 @@ public static class BrineKing
                     SyncOriginStates(player);
                 }
                 return;
-                }
             }
             if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
             {

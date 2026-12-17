@@ -159,8 +159,10 @@ public static class PietyLunarisEncounter
             }
 
             var pos = boss.Walk.Position(now);
+            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (!initialized)
             {
+                if (target is null) return;
                 initialized = true;
                 nextTransformAt = now + 10;
                 InitPortalSlots(runner, pos);
@@ -177,10 +179,9 @@ public static class PietyLunarisEncounter
                 }
             }
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
-
             if (form == Form.Normal)
             {
+                if (target is null) return;
                 await EnsurePortalsSpawned(runner, boss, now, initial: false);
                 if (now >= nextTransformAt)
                 {
@@ -203,6 +204,8 @@ public static class PietyLunarisEncounter
                 RevertToNormal(runner, boss, now);
                 return;
             }
+
+            if (target is null) return;
 
             if (now >= nextFormActionAt)
             {

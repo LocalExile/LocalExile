@@ -216,7 +216,7 @@ public static class DaressoKaomEncounters
             if (!initialized)
             {
                 initialized = true;
-                nextEruptionAt = now + 6;
+                nextEruptionAt = 0;
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
                 Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes)");
@@ -269,6 +269,7 @@ public static class DaressoKaomEncounters
                 return;
             }
 
+            if (nextEruptionAt == 0) nextEruptionAt = now + 6;
             if (now >= nextEruptionAt)
             {
                 nextEruptionAt = now + 10;
@@ -718,6 +719,14 @@ public static class DaressoKaomEncounters
             }
 
             var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
+            if (target is not null && !daressoLocked)
+            {
+                var targetPos = target.Walk.Position(now);
+                bool inside = daressoArenaBounds.Count > 0
+                    ? InAnyBox(daressoArenaBounds, targetPos.X, targetPos.Y, margin: 0)
+                    : Distance(targetPos, pos) <= 120;
+                if (!inside) target = null;
+            }
             if (target is null)
             {
                 await SetDaressoLocked(runner, false);
