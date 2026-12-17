@@ -69,6 +69,7 @@ public static partial class Game
             if (length <= 0 || limit <= 0 || duration <= 0) return null;
             double secondaryDuration = Seconds(Stat.BaseSecondarySkillEffectDuration);
             var stats = SkillAreaStats(Player, own, effect, caster);
+            double now = ProjectileWorldTime(Player);
             double Burn(uint stat, double seconds) =>
                 FireSpellGroundDps(Player, own, caster, stats, seconds, own.GetValueOrDefault(stat));
             var addedFire = new DamageRange(own.GetValueOrDefault(Stat.FlameWallMinimumAddedFireDamage),

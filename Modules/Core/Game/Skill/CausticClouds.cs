@@ -54,7 +54,7 @@ public static partial class Game
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1);
+            * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1) * LifetapDamageOverTimeMore(player, ProjectileWorldTime(player), own.GetValueOrDefault);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         if (mine || trap)
         {
