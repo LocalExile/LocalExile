@@ -6297,8 +6297,8 @@ public static partial class Game
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
         ushort hitFlags = MonsterHitFlags(blocked, monsterCritical);
         byte hitKind = 0x03, hitAngle = HitAngle(here.X - from.X, here.Y - from.Y);
-        var knockback = a.Effect == MonsterSkills.MercenaryCyclone && !blocked && !damageSuppressed && life > 0
-            ? MercenaryCyclonePullLocked(player, m, here, from, stats, now) : null;
+        var knockback = !blocked && !damageSuppressed && life > 0
+            ? MercenaryHitKnockbackLocked(player, m, a, here, from, stats, now) : null;
         var direction = a.KnockbackDirection;
         bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
         if (mercenaryLeapSlam) direction ??= GroundSlamWave.Direction(from, here);
