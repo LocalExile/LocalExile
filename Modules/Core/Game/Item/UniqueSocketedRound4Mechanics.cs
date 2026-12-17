@@ -172,7 +172,7 @@ public static partial class Game
         public readonly double Radius = radius;
         public readonly double Until = until;
         public readonly int BaseMagnitude = baseMagnitude;
-        public readonly IReadOnlyDictionary<uint, int> AttackerStats = attackerStats;
+        public readonly Func<uint, int> AttackerStat = attackerStat;
         public HashSet<SpawnedMonster> Contacts = [];
         public HashSet<SpawnedMonster> Scratch = [];
         public ulong AuraSource => (2UL << 32) | ObjectId;
@@ -270,9 +270,9 @@ public static partial class Game
                 continue;
 
             int Target(uint stat) => monster.Effects[stat];
-            if (MonsterElementalAilments.CannotInflict("shock", ground.AttackerStats.GetValueOrDefault)) continue;
+            if (MonsterElementalAilments.CannotInflict("shock", ground.AttackerStat)) continue;
             monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
-                remaining, now, ground.AttackerStats.GetValueOrDefault, Target, stated: ground.BaseMagnitude,
+                remaining, now, ground.AttackerStat, Target, stated: ground.BaseMagnitude,
                 coldTakenFromChill: false, owner: ground.OwnerId);
             standing.Add(monster);
         }
@@ -303,7 +303,9 @@ public static partial class Game
             ? shockGround.ArtCells : DefaultShockedGroundRadius;
         double speed = Math.Max(1.0, use.Profile.Speed);
 
-        var spec = new TrapShockedGroundSpec(player, radius, duration, baseMagnitude, casterStats);
+        int AttackerStat(uint stat) => ActorScale.Saturate((long)casterStats.GetValueOrDefault(stat)
+            + PanelStats.Of(stat, skillStats.GetValueOrDefault));
+        var spec = new TrapShockedGroundSpec(player, radius, duration, baseMagnitude, AttackerStat);
         TrapShockedGroundCallbacks.AddOrUpdate(use.Payload, spec);
 
         // Emit periodic ground markers along flight while keeping the primary projectile payload intact.
