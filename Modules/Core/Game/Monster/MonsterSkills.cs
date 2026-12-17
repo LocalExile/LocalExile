@@ -102,12 +102,14 @@ public static partial class MonsterSkills
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
         if (effect == Game.MercenaryVaalArcticArmour) return MonsterSkillShape.Self;
-        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect or MercenaryChargedDash or MercenarySmokeMine) return null;
+        if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect
+            or MercenaryChargedDash or MercenarySmokeMine or MercenaryLightningWarpTrap or MercenaryElementalTornado) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
-        if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
+        if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect) || IsMercenaryOffering(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
+        if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (IsMercenaryArrowClone(effect)) return null;
@@ -147,6 +149,8 @@ public static partial class MonsterSkills
     /// <summary>Its use, with its stats at the monster's level and its look; null when the skill is a plain hit.</summary>
     public static MonsterSkillUse? UseOf(SkillCatalog skills, int effect, byte level)
     {
+        if (effect == 11461)
+            return new(MonsterSkillShape.Self, 0, 8, GolemData.Skill(skills, effect, level).Stats, Radius: 30);
         if (effect == TrialmasterTether.Effect) return TrialmasterTether.Use(skills, level);
         if (effect is MercenaryTrarthusBladefall or MercenarySpiderAspect)
             return new(MonsterSkillShape.Self, 0, double.PositiveInfinity, GolemData.Skill(skills, effect, level).Stats);
@@ -171,7 +175,7 @@ public static partial class MonsterSkills
             return new(shape, 0, 0, raise, OnCorpse: true, Radius: FleshrendMassRaiseRadius,
                 Corpses: effect == FleshrendMassRaiseWindup ? cap : 1);
         }
-        if (effect is MercenaryCallOfSteel or MercenaryFrostShield)
+        if (effect is MercenaryWitheringStep or MercenaryMoltenShell or MercenaryCallOfSteel or MercenaryFrostShield)
             return new(shape, 0, 0, GolemData.Skill(skills, effect, level).Stats);
         var (stats, seconds) = StatsOf(skills, effect, level);
         if (Game.IsMonsterAegis(effect)) return new(shape, 0, double.PositiveInfinity, stats);
@@ -297,8 +301,9 @@ public static partial class MonsterSkills
     // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
     public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
 
-    // ExileCorpseWarp has both corpse and living-enemy target types.
-    const int ExileCorpseWarp = 8874;
+    const int MercenaryBodyswap = 8868, ExileCorpseWarp = 8874;
+
+    static bool CanSwapToLivingTarget(int? effect) => effect is MercenaryBodyswap or ExileCorpseWarp;
 
     static HashSet<int> CorpseSkills = default!;
 
@@ -396,6 +401,7 @@ public static partial class MonsterSkills
         && !Game.IsMonsterAegis(a.Effect)
         && BramblebackSkillReady(m, a.Effect, now)
         && (a.Effect != MercenaryTempestShield || ActiveSkillBuff(m, MercenaryTempestShield, now) is null)
+        && (a.Effect != MercenaryWitheringStep || m.Effects[Stat.AffectedByElusive] == 0)
         && (a.Effect != MercenaryTrarthusBladefall || MercenaryTrarthusReady(m, now))
         && (a.Effect != MercenarySpiderAspect || !MonsterSpiderAspectActive(m))
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
@@ -408,7 +414,8 @@ public static partial class MonsterSkills
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (!IsMercenaryOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
-        && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
+        && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
+            || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
             || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
@@ -612,6 +619,31 @@ public static partial class MonsterSkills
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
     }
 
+    static async Task MercenaryBodyswapHits(Player player, uint id, SpawnedMonster monster, int action, ushort sequence,
+        MonsterAttack attack, (int X, int Y) from, (int X, int Y) target, uint? corpseLife = null)
+    {
+        var skills = SkillsFor(player);
+        var stats = GolemData.Skill(skills, MercenaryBodyswap, monster.Level).Stats;
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        int basis = Get(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        double more = corpseLife.HasValue
+            ? Math.Max(0, 1 + Get(Stat.CorpseWarpAreaOfEffectPlusPctFinalWhenConsumingCorpse) / 100d) : 1;
+        double radius = SkillArea.Radius(basis > 0 ? basis : CorpseBodyswapBaseRadius, Get, spell: true, more)
+            * monster.Effects.AreaScaleFactor;
+        var hit = attack with { Use = null, AreaHitsAllPlayers = true };
+        if (!hit.Damage.IsZero)
+        {
+            await MonsterAreaHit(player, id, monster, hit, action, from, radius, sequence);
+            await MonsterAreaHit(player, id, monster, hit, action, target, radius, sequence);
+        }
+        if (corpseLife is not uint life) return;
+        var damage = CorpseExplosionDamage(skills, MercenaryBodyswap, monster.Level, monster.Effects,
+            life, DamagePacket.Empty, attack.SkillPhysicalToCold);
+        if (!damage.IsZero)
+            await MonsterAreaHit(player, id, monster, hit with { Damage = damage, Secondary = true },
+                action, target, radius, sequence);
+    }
+
     /// <summary>The auras a monster's skills keep up: their stats together and the BuffDefinitions rows that draw them.</summary>
     public static (Dictionary<uint, int> Stats, List<ushort> Rows) Auras(SkillCatalog skills, MonsterCatalog.Variety variety, byte level) =>
         Auras(skills, variety, level, -1);
@@ -755,7 +787,7 @@ public static partial class MonsterSkills
         SpawnedMonster m, int action, MonsterAttack a, MonsterSkillUse use, bool trialmasterTether)
     {
         bool blackguardStrike = m.Variety?.Row == 5219 && a.Effect == BlackguardTeleportStrike;
-        bool corpseWarp = a.Effect == ExileCorpseWarp;
+        bool corpseWarp = CanSwapToLivingTarget(a.Effect);
         if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
         bool isShieldCharge = use.Shape == MonsterSkillShape.Travel
@@ -979,7 +1011,9 @@ public static partial class MonsterSkills
                 }
                 else if (!a.Damage.IsZero)
                 {
-                    if (corpseWarp)
+                    if (a.Effect == MercenaryBodyswap)
+                        await MercenaryBodyswapHits(player, id, m, action, seq, a, from, target);
+                    else if (corpseWarp)
                     {
                         await HitFrom(player, id, m, action, seq, a, from, use.Reach);
                         await HitFrom(player, id, m, action, seq, a, target, use.Reach);
@@ -1020,7 +1054,20 @@ public static partial class MonsterSkills
                         await SyntheteVolatiles.Execute(player, id, m, action, volatileEffect);
                     return;
                 }
-                if (a.Effect == MercenaryAbyssalCryEffect)
+                if (a.Effect == 11461)
+                {
+                    await PlaceEnemySigil(player, m, use);
+                    break;
+                }
+                if (a.Effect == MercenaryWitheringStep)
+                {
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryWitheringStep(player, id, m, a, use.Stats);
+                        return null;
+                    }, null);
+                }
+                else if (a.Effect == MercenaryAbyssalCryEffect)
                     await AbyssalCry(player, id, m, use, mercenary: true);
                 else if (a.Effect == MercenaryFlameLink && recipient is { } linked)
                     await SendMonsterAction(player, id, m, action, () =>
@@ -1042,6 +1089,20 @@ public static partial class MonsterSkills
                     if (!selected.Monster.Dead && selected.Monster.Life > 0 && MonsterPresent(player, selected.Id, selected.Monster))
                         ApplyBuff(player, selected.Id, selected.Monster, id, use, a.Effect);
                 }
+                else if (a.Effect == MercenaryMoltenShell)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        StartMercenaryMoltenShell(player, id, m, a.SkillId, use.Stats);
+                        return null;
+                    }, null);
+                else if (a.Effect == MercenaryIntimidatingCry)
+                    await ApplyMercenaryIntimidatingCry(player, id, m, action);
+                else if (a.Effect == MercenaryRallyingCry)
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        ApplyMercenaryRallyingCry(player, id, m);
+                        return null;
+                    });
                 else if (a.Effect == MercenaryCallOfSteel)
                     await CallMercenarySteel(player, id, m, action, use);
                 else if (a.Effect == MercenaryTrarthusBladefall)
@@ -1392,6 +1453,11 @@ public static partial class MonsterSkills
         {
             m.Walk.Teleport(corpseAt.X, corpseAt.Y, AreaTime(player));
             await LayMonsterBoilingBlood(player, id, m, a, origin, corpseAt);
+            if (a.Effect == MercenaryBodyswap)
+            {
+                await MercenaryBodyswapHits(player, id, m, action, seq, a, origin, corpseAt, corpses[0].MaxLife);
+                return true;
+            }
             var travelHit = AttackForCorpse(corpses[0].MaxLife);
             if (!travelHit.Damage.IsZero)
             {

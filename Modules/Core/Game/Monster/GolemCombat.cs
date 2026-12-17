@@ -434,14 +434,17 @@ public static partial class Game
         double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange)
             : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
         var targetOrigin = GolemStat(g.Own, Stat.MinionTargetingUseParentLocation) != 0 ? owner : here;
+        var taunter = MercenaryCryTaunter(m, now);
         var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (MonsterFlight.IsMeleeReachable(p.Value) || g.Abilities.Any(a => GolemUsable(g, a)
                     && GolemReady(g, a, now) && MinionAbilityCanReach(player, p.Value, a)))
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
-            .Where(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
+            .Where(t => t.M == taunter || !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
                 && (!(follows || defensive) || Dist(t.At, owner) <= ownerRange))
-            .OrderByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now)).ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
+            .OrderByDescending(t => t.M == taunter)
+            .ThenByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now))
+            .ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
         if (target.M is null) { if (follows) GolemFollowLocked(player, g, owner, now); return; }
         g.Target = target.Key;
         double distance = Dist(target.At, here);
