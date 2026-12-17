@@ -1640,8 +1640,19 @@ public static partial class BreachGenesisTree
 
             if (roll < wGem && drops.GemDrop(ilvl, rng) is { } gem)
             {
-                byte q = (byte)Math.Clamp(rng.Next(10, 21), 0, 20);
-                results.Add(gem.Item with { Quality = q });
+                var item = gem.Item with { Quality = (byte)rng.Next(10, 21) };
+                if (catalog.Gem(gem.Type) is { Thresholds.Count: > 1 } definition)
+                {
+                    int maxLevel = definition.MaxLevel;
+                    int effect = definition.Variant(item.GemVariant).Effect;
+                    while (effect >= 0 && maxLevel > 1 && SkillsFor(player).PlayerLevelReq(effect, maxLevel) > ilvl)
+                        maxLevel--;
+
+                    // ESTIMATED: the retail gem-level distribution is unpublished; use the upper levels until sampled.
+                    int gemLevel = rng.Next(Math.Min(15, maxLevel), maxLevel + 1);
+                    item = item with { GemExperience = definition.ExperienceFor(gemLevel) };
+                }
+                results.Add(item);
                 continue;
             }
 
