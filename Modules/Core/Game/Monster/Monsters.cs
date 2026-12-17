@@ -2188,6 +2188,8 @@ public static partial class Game
     {
         MonsterAiPlan plan;
         await ExpireSummonedMonsters(player);
+        TickMercenaryOfferings(player.Area, AreaTime(player));
+        MonsterSkills.TickHostileFlameLinks(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
         await HostileGroundsTick(player);

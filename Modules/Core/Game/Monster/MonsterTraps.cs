@@ -35,6 +35,7 @@ public static partial class Game
     }
 
     const int ExileDesecrateTrap = 3286;
+    internal const int MercenaryDesecrate = 3255;
     const int FleshrendDesecrate = 3275;
     static readonly RuleTable<SpawnedMonster, Queue<uint>> DesecratedMonsterCorpses = new();
 

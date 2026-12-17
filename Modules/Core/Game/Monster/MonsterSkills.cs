@@ -103,7 +103,7 @@ public static partial class MonsterSkills
         if (effect is MercenaryBaneEffect or MercenaryBlightEffect or MercenaryBladeVortexEffect or MercenaryStaticBallEffect or MercenaryChargedDash or MercenarySmokeMine) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
+        if (IsFleshrendRaise(effect) || IsMercenaryOffering(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
@@ -325,6 +325,7 @@ public static partial class MonsterSkills
         double near = Dist(here, playerAt);
         bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
+        bool offering = IsMercenaryOffering(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
         for (int i = 0; i < dead.Count; i++)
@@ -335,10 +336,10 @@ public static partial class MonsterSkills
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || fromPlayer <= use.Reach);
-            double priority = eats ? fromMonster : fromPlayer;
-            if (!fits || priority >= bestDistance) continue;
-            (best, bestDistance) = ((id, corpse, at), priority);
+                : fromMonster <= a.Range && (raises || offering || fromPlayer <= use.Reach);
+            double distance = offering ? fromMonster : fromPlayer;
+            if (!fits || distance >= bestDistance) continue;
+            (best, bestDistance) = ((id, corpse, at), distance);
         }
         return best;
     }
@@ -376,6 +377,7 @@ public static partial class MonsterSkills
             || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
+        && (!IsMercenaryOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
@@ -523,6 +525,7 @@ public static partial class MonsterSkills
     static async Task<List<((int X, int Y) At, uint MaxLife)>> Consume(Player player, uint corpseId, MonsterSkillUse use,
         Func<SpawnedMonster, bool>? canTake = null, bool offering = false)
     {
+        bool Usable(SpawnedMonster corpse) => offering ? MercenaryOfferingCorpse(corpse) : IsCorpse(corpse);
         List<(uint Id, string Label, (int X, int Y) At, uint MaxLife)> taken = [];
         using (ProjectileMutation(player))
         {
@@ -537,11 +540,12 @@ public static partial class MonsterSkills
                 taken.Add((corpseId, first.Label, centre, first.MaxLife));
             }
             else foreach (var (id, corpse) in player.Area.Monsters.ToArray()
-                .Where(p => IsCorpse(p.Value) && (p.Key == corpseId || Dist(p.Value.Walk.Position(now), centre) <= use.Radius))
-                .OrderBy(p => p.Key == corpseId ? 0 : 1).Take(use.Corpses))
+                .Where(p => Usable(p.Value) && (p.Key == corpseId || Dist(p.Value.Walk.Position(now), centre) <= use.Radius))
+                .OrderBy(p => p.Key == corpseId ? 0 : 1).ThenBy(p => offering ? Dist(p.Value.Walk.Position(now), centre) : 0).Take(use.Corpses))
             {
                 corpse.CorpseConsumed = true;
                 player.Area.Monsters.Remove(id);
+                    player.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 taken.Add((id, corpse.Label, corpse.Walk.Position(now), corpse.MaxLife));
             }
         }
@@ -1248,11 +1252,20 @@ public static partial class MonsterSkills
             await FleshrendRaise(player, id, m, action, corpseId, use);
             return true;
         }
+        bool offering = IsMercenaryOffering(a.Effect);
+        if (offering && !MercenaryOfferingHasSummons(player.Area, id, cached: false)) return true;
+        var area = player.Area;
         var corpses = await Consume(player, corpseId, use, a.Effect == BirdmanConsumeCorpse
             ? corpse => MonsterActionCurrent(player, id, m, action) && UsableHostileCorpse(corpse)
                 && Dist(m.Walk.Position(AreaTime(player)), corpse.Walk.Position(AreaTime(player))) <= use.Reach
             : null, offering);
         if (corpses.Count == 0) return true;
+        if (offering)
+        {
+            if (ReferenceEquals(player.Area, area) && MonsterPresent(player, id, m))
+                GrantMercenaryOffering(area, id, m, a.Effect!.Value, use, corpses.Count, AreaTime(player));
+            return true;
+        }
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);

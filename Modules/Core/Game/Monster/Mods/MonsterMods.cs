@@ -370,8 +370,6 @@ public static partial class Game
         int maximum = MonsterMaximumResistance(m, type);
         if (type == DamageType.Lightning && e[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
             return new(0, maximum, 0);
-        int ColdVsChilledPen() => type == DamageType.Cold
-            && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0;
         if ((type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
             || (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
                 && zeroResistance[(int)type] > now)
@@ -380,7 +378,7 @@ public static partial class Game
             {
                 Value = 0,
                 Maximum = maximum,
-                Penetration = pen.Of(type) + ColdVsChilledPen(),
+                Penetration = penetration,
             };
         // Multiple sources (including Doryani's Prototype) use the lowest active resistance.
         if ((type == DamageType.Lightning && m.HasSourceValues) || m.Effects[SharedResistanceMarker] != 0)
@@ -401,7 +399,7 @@ public static partial class Game
                 {
                     Value = ownResist,
                     Maximum = maximum,
-                    Penetration = pen.Of(type) + ColdVsChilledPen(),
+                    Penetration = penetration,
                 };
         }
         int fixedValue = type switch
@@ -411,7 +409,7 @@ public static partial class Game
             DamageType.Lightning => e[Stat.LightningDamageResistanceIsPct],
             _ => 0,
         };
-        if (fixedValue != 0) return new(fixedValue, maximum, pen.Of(type) + ColdVsChilledPen());
+        if (fixedValue != 0) return new(fixedValue, maximum, penetration);
 
         // Add conditional points to uncapped resistance before scaling it. Penetration is hit-only.
         long conditional = 0;
@@ -442,7 +440,7 @@ public static partial class Game
         total = ScaleMonsterResistance(m.Effects, type, total, eye);
         if (type == DamageType.Chaos && e[Stat.ChaosDamageResistanceIsDoubled] != 0)
             total = ActorScale.Saturate(2L * total);
-        return new(total, maximum, pen.Of(type) + ColdVsChilledPen());
+        return new(total, maximum, penetration);
     }
 
     readonly record struct ElementalHitResistanceSample(DamageModel.ResistanceValue Fire, DamageModel.ResistanceValue Cold,
@@ -833,6 +831,7 @@ public static partial class Game
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         chance *= Math.Max(0, 100 - swordReduce) / 100d;
         if (chance <= 0 || (swordReduce == 0 ? random.Next(100) : random.NextDouble() * 100) >= chance) return false;
+        m.LastBlockedAt = now;
         if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
             && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
@@ -1307,6 +1306,7 @@ public static partial class Game
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
+            if (now - m.LastBlockedAt is >= 0 and <= 4) perMinute += effects[Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently];
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);

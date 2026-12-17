@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int DesecrateBaseRadius = 20;
+
     static bool IsDesecrateEffect(string? effect) => effect is "Desecrate" or "DesecrateRoyale";
 
     public static async Task<bool> Desecrate(Player player,
