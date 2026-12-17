@@ -330,8 +330,15 @@ public sealed class CosmeticEffects
     // The same eligibility fields the client checks in 0x1424b2cb0. In particular a record from a stale picker
     // must not attach A's art to B merely because it is an owned record.
     public bool FitsSkill(uint hash, ItemCatalog.BaseType gem, byte slotType) =>
-        Of(hash)?.Skill is { } skill && skill.SlotType == slotType
-        && (skill.Gems.Count == 0 || skill.Gems.Contains(gem.Row))
+        Of(hash)?.Skill is { } skill && skill.SlotType == slotType && FitsGem(skill, gem);
+
+    // Recheck the saved slot against the current catalog without deleting a temporarily invalid pick.
+    internal Effect? SavedSkill(uint hash, ItemCatalog.BaseType? gem, string key) =>
+        gem is not null && Of(hash) is { Skill: { } skill } effect && skill.SlotType is >= 0 and <= byte.MaxValue
+        && key == CharacterSaves.SkillCosmeticKey(gem.Hash, (byte)skill.SlotType) && FitsGem(skill, gem) ? effect : null;
+
+    static bool FitsGem(SkillRestriction skill, ItemCatalog.BaseType gem) =>
+        (skill.Gems.Count == 0 || skill.Gems.Contains(gem.Row))
         && (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow));
 
     /// <summary>A Cosmetics tab slot: its name and the model slot it dresses (null: none).</summary>

@@ -1137,7 +1137,8 @@ public sealed class SkillCatalog
     public static int[] ReadSkillArtLinks(ClientRow row, string field) => ReadArtIntegers(row, field, signed: false) ?? [];
 
     // An empty restriction allows any gem. A malformed restriction must disable the pick.
-    public static int[]? ReadSkillGemRestriction(ClientRow row) => ReadArtIntegers(row, "BaseItemTypes", signed: false);
+    public static int[]? ReadSkillGemRestriction(ClientRow row) =>
+        row.Has("BaseItemTypes") ? ReadArtIntegers(row, "BaseItemTypes", signed: false) : null;
 
     public static int[] ReadCosmeticValues(ClientRow row) => ReadArtIntegers(row, "__col7", signed: true) ?? [];
 

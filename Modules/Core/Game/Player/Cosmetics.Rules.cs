@@ -256,7 +256,7 @@ public static partial class Game
                 var record = GameEvents.OwnedCosmetics.Any
                     ? (owned ??= new(GameEvents.CosmeticsOwnedBy(player, Mtx.Owned))).Resolve(w)
                     : Mtx.Resolve(w);
-                if (record is not null)
+                if (record is not null && ItemsFor(player).ByHash(place.Gem) is { } gem && MtxEffects.FitsSkill(record.MtxTypeHash, gem, place.SlotType))
                     slot = slot with { RecordId = record.Id, MtxTypeHash = record.MtxTypeHash };
             }
             slots.Add(slot);
