@@ -15,22 +15,31 @@ public static partial class Game
         int action, ushort sequence, double startedAt, double interval, (int X, int Y) origin, (int X, int Y) aim)
     {
         var own = GolemData.Skill(SkillsFor(player), MercenaryBlightEffect, monster.Level).Stats;
-        int Get(uint key) => own.GetValueOrDefault(key);
+        int Own(uint key) => own.GetValueOrDefault(key);
         var effects = monster.Effects;
-        double duration = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), key => effects[key], Get);
-        double hinder = SkillDurationModifiers.Seconds(Get(Stat.BaseSecondarySkillEffectDuration), key => effects[key],
-            Get, SkillDurationModifiers.Kinds.Secondary);
-        int limit = Get(Stat.DisplayMaxBlightStacks);
+        var merged = MergeSkillStats(effects.Stats, own);
+        int Get(uint key) => merged.GetValueOrDefault(key);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => effects[key], Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), key => effects[key],
+            Own, SkillDurationModifiers.Kinds.Secondary);
+        int limit = Own(Stat.DisplayMaxBlightStacks);
         double radius = attack.AreaRadius * effects.AreaScaleFactor;
         var direction = ((long)aim.X - origin.X, (long)aim.Y - origin.Y);
         var area = player.Area;
-        int increased = Get(Stat.SpellDamagePlusPct) + effects[Stat.SpellDamagePlusPct]
-            + Get(Stat.AreaDamagePlusPct) + effects[Stat.AreaDamagePlusPct];
-        int perMinute = (int)Math.Clamp(effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased),
-            0, int.MaxValue);
+        int increased = (int)Math.Round(DamageStats.GlobalDamageIncrease(Own) + Own(Stat.ChaosDamagePlusPct)
+            + Own(Stat.DamageOverTimePlusPct) + Own(Stat.ChaosDamageOverTimePlusPct)
+            + (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0)
+            + Get(Stat.DamageOverTimePlusPctWithSpells));
+        double perMinuteRaw = effects.OverTime(Own(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased)
+            * OverTimeDotCorrection(effects, DamageType.Chaos,
+                (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells));
+        perMinuteRaw = new SkillDamageContext(SkillHitKind.Spell, merged)
+            .OverTime(new(DamageType.Chaos, perMinuteRaw, duration)).DamagePerSecond;
+        int perMinute = (int)Math.Clamp(Math.Round(perMinuteRaw), 0, int.MaxValue);
         var damage = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = perMinute };
         var noDamage = new Dictionary<uint, int>();
-        var slow = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Get(Stat.BaseMovementVelocityPlusPct), [Stat.IsHindered] = 1 };
+        var slow = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct), [Stat.IsHindered] = 1 };
         System.Diagnostics.Debug.Assert(duration > 0 && hinder > 0 && limit > 0);
 
         for (int pulse = 1; pulse <= MercenaryBlightPulses; pulse++)
@@ -62,7 +71,11 @@ public static partial class Game
         async Task Apply(Player target)
         {
             if (limit <= 0 || !ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;
-            if (!HasPlayerDebuff(target, BlightBuffRow))
+            double now = AreaTime(target);
+            bool casterHinder = DebuffsOf.TryGetValue(target, out var set)
+                && ReferenceEquals(set.Area, target.Layout)
+                && set.Active.Any(debuff => debuff.Row == HinderedBuffRow && debuff.Caster == id && debuff.Until > now);
+            if (!casterHinder)
                 await AddPlayerDebuff(target, HinderedBuffRow, id, slow, hinder, endsOnDeath: true);
             if (!ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;
             await ApplyPlayerDebuff(target, BlightBuffRow, id,
@@ -83,8 +96,10 @@ public static partial class Game
             }
         if (count > 0)
         {
-            set.BlightShownSource ??= caster;
-            player.Area.Buffs.Keep(player.Id, new(BlightBuffRow, set.BlightShownSource.Value, Stacks: (ushort)count));
+            if (set.BlightShownSource is uint previous && previous != caster)
+                player.Area.Buffs.Clear(player.Id, BlightBuffRow, previous);
+            set.BlightShownSource = caster;
+            player.Area.Buffs.Keep(player.Id, new(BlightBuffRow, caster, Stacks: (ushort)count));
         }
         else if (set.BlightShownSource is uint previous)
         {
