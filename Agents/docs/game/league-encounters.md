@@ -379,6 +379,13 @@ same frame. Six frames of 33 ms later it uses `AfflictionOnDeathFlameblast` on i
 after that (18 recorded blasts, all alike). The burst hit totems and minions too. The radius is the skill's own:
 Flameblast's 20 less its 20%.
 
+Vengeful Grip (Mods row 22744, the light is visual 1305) was in four of the five areas, there on 4 of 1426 Normal and 7 of
+191 Magic monsters. The death creates `AfflictionAnomalyOnDeathDaemon_` and, in the same frame on the same cell, a ground
+object with GroundEffects row 163 (TemporalAnomaly, art variation 2), 4.0 seconds left and a scale of 1.449, which is 20
+cells for that art. Whoever stands in it has buff row 1033 until they leave it or it ends (the player, minions and totems
+in 7 recorded grounds). The slow is the stat `action_speed_-%` of `AfflictionTemporalAnomaly`, 25 at level 1 and 75 at
+level 83. The daemon uses no skill.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,

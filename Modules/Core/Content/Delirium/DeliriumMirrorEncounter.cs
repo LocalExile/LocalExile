@@ -101,6 +101,8 @@ public sealed class DeliriumMirrorEncounter
         public int? Touch { get; set; }
         /// <summary>Whether Vengeful Blast is among the modifiers of this encounter's monsters.</summary>
         public bool? Blasts { get; set; }
+        /// <summary>Whether Vengeful Grip is among them.</summary>
+        public bool? Grips { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
