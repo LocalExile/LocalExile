@@ -21,6 +21,7 @@ public static partial class MonsterSkills
 {
     const int MercenaryArcticArmour = 2335, HailrakeArcticArmour = 2337, DrenchedArcticArmour = 2339;
     public const int MercenaryLeapSlam = 110, MercenaryFireSlam = 8910;
+    static bool LeavesArcticTrail(int? effect) => effect is MercenaryArcticArmour or HailrakeArcticArmour;
     internal const int MercenaryCyclone = 2529;
     internal const int Brambleback = 8557, BramblebackEnrage = 8153, BramblebackEnragedLeap = 871;
     const int BramblebackLeap = 870;
@@ -1720,7 +1721,7 @@ public static partial class MonsterSkills
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
         buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
-        if (effect == HailrakeArcticArmour)
+        if (LeavesArcticTrail(effect))
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
             buffs.TrailUntil = until;
