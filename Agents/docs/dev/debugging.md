@@ -79,6 +79,11 @@ call; with the probe off each measuring point is one check. Times are millisecon
 | `[slow-lock]`, `[slow-send]` | one hold or wait of 50 ms or more, as it happens |
 | `[cold]` | the first item-stat build of the process: one-time loads, not a steady cost |
 
+`LockstepResponse` appears in `[latency-totals]` only with the lag probe or verbose latency trace (`Game_TRACE=lag` or
+`latency`): it times the latest lockstep request batch's read time to the action record queued for this player
+(S→C `0x1ab`, `0x1ad`, `0x1ae`, `0x1b7`), with the response id as the operation; an ordinary server pays one static
+check and records nothing.
+
 Set it in the PowerShell session before `live.ps1`, for example `$env:Game_TRACE = 'move,packets'`.
 
 ## Client crashes
