@@ -3270,7 +3270,7 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        if (rayTotem || a.Effect is MercenaryFlameblastEffect or MercenaryBlightEffect)
+        if (totemChannel || a.Effect is MercenaryFlameblastEffect or MercenaryBlightEffect)
         {
             // These channels send their own finish packet at the actual release time.
         }
@@ -3285,7 +3285,7 @@ public static partial class Game
                     return [.. InstanceProtocol.ChannelFinished(id, seq), .. InstanceProtocol.ActionEnded(id)];
                 }));
         }
-        else if (a.Effect != MercenaryDivineIreEffect && a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
+        else if (!totemChannel && a.Effect is not (MercenaryDivineIreEffect or MercenaryChargedDash) && a.Summon is null && ((a.Effect == TempleScholarIncinerate || BestiaryFireSpray.Handles(m.Variety, a.Effect)) && a.Projectile is not null
             || BossKits.EffectOf(m, a) is int channelEffect && channelEffect >= 0 && SkillsFor(player).IsChannelled(channelEffect)))
         {
             double remaining = Math.Max(0, startedAt + seconds - AreaTime(player));
@@ -5294,7 +5294,7 @@ public static partial class Game
                 return null;
             }
             // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast aim as well.
-            if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
+            if (hammerAim is { } centre && a.Effect is int hammer && hammer != MercenaryVaalGlacialHammerEffect && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);

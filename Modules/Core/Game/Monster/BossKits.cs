@@ -213,6 +213,8 @@ public static class BossKits
         if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (IsTravelSpin(variety, effect)) return true;
         if (variety.Row == 4557 && effect == 4256) return true;
+        if (effect is MercenaryChargedDash or MercenarySmokeMine or MercenarySummonSkitterbots)
+            return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         if (effect == ExileFrostWallEffect) return true;
         if (effect == MonsterSkills.MonsterSmokeMineEffect) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -221,7 +223,7 @@ public static class BossKits
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
-            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
+            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
             // must never be admitted as repeatable ranged spells in a summon or boss kit.
             || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
@@ -394,7 +396,7 @@ public static class BossKits
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
                     && !Game.IsAttackHitSpell(catalog, effect) && !Game.IsCycloneSpell(catalog, effect)
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
-                    && (!IsUnsafeGenericTarget(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
+                    && (!IsUnsafeGenericTarget(effect) || MonsterSkills.TargetsMonsterAlly(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
                     && !(MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect)))
                     && IsDamageTakenTrigger(catalog, effect) == trigger
@@ -1455,6 +1457,17 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == MercenaryMoltenWell)
+        {
+            var ground = SkillGround(kind, new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
+                ActionClasses.GroundAt.Landing, Get, names, radius: null, spell: false);
+            if (ground is null || ground.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute) <= 0) return null;
+            return attack with
+            {
+                Ranged = true, Damage = DamagePacket.Empty, Projectile = null, Ground = ground,
+                AreaRadius = ground.Radius, Release = null, ReleaseEffect = null,
+            };
+        }
         if (effect == 1530 && catalog.MonsterProjectile(effect) is { } dragonFireball)
             return attack with
             {
@@ -2619,7 +2632,7 @@ public static class BossKits
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
         bool stationarySummon = summon is not null
             && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect
-                or ParasiteTreeSummonEffect or MassSummonBloodRavensEffect;
+                or ParasiteTreeSummonEffect or MassSummonBloodRavensEffect or MercenarySummonSkitterbots;
         if (effect == ParasiteTreeSummonEffect && summon is not null) reach = Math.Min(variety.AggroRange, 45);
         if (stationarySummon) damage = DamagePacket.Empty;
         if (effect == CarrionQueenSpawnEffect && summon is not null) reach = Math.Max(reach, variety.AggroRange);
