@@ -10,8 +10,7 @@ public sealed partial class DeliriumModule
     static void LoadRewardData() => BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
         .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
 
-    static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
-        "The Front Line", "The Interrogation", "Natural Affinity"];
+    static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy"];
 
     /// <summary>The pools a reward roll draws from, built once for a batch of payouts (the item catalog is large).</summary>
     sealed class RewardRolls(Player player, byte level)
