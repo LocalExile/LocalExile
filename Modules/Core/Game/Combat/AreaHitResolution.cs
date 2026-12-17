@@ -1195,7 +1195,8 @@ public static partial class Game
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
                     maceChillDamage: profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
-                        mitigated, fireBeforeHallow, hallowFire));
+                        mitigated, fireBeforeHallow, hallowFire),
+                    hallowHandledByMelee: snap.IsMeleeSkill);
                 if (state.OwnerContact)
                     MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, state.Spell, !state.Spell, at, AreaRng(player));
                 if (state.OwnerContact && critical && state.HitPlan.Kind == SkillHitKind.Attack)
@@ -1299,7 +1300,7 @@ public static partial class Game
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                     CombatRushOnHit(player, skillStats, at, playerStats);
-                    HallowOnMeleeHit(player, m, skillStats, at, playerStats);
+                    HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,

@@ -115,8 +115,9 @@ public static class Flasks
         public bool CopyManaToLife { get; set; }
         public uint ItemId { get; init; }
         public int RecoverLifeAtEndPct { get; init; }
-        /// <summary>The part of <see cref="LifePerSecond"/> its holder gets (1: all of it). What the allies nearby have
-        /// instead runs as effects of their own; this one keeps its time, its queue and what counts as a life flask.</summary>
+        /// <summary>The part of this effect's life recovery its holder gets (1: all of it), including the
+        /// <see cref="LifePerSecond"/> and any mana it copies to life. What the allies nearby have instead runs as
+        /// effects of their own; this one keeps its time, its queue and what counts as a life flask.</summary>
         public double LifeShare { get; init; } = 1;
         public bool RestoresMana => ManaPerSecond > 0 || ManaAtEnd > 0;
 

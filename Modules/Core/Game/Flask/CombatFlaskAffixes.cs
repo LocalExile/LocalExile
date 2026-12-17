@@ -26,17 +26,22 @@ public static partial class Game
     /// <summary>Applies <see cref="Stat.RecoverPctMaximumLifeOnManaFlaskUse"/> when the player uses a Mana Flask,
     /// respecting Vaal Pact (<see cref="LifeRecovery.NonLeechBlocked"/>) and Petrified Blood's non-flask cap.
     /// Returns the amount of Life recovered.</summary>
-    public static uint ApplyRecoverMaxLifeOnManaFlaskUseLocked(Player player, bool isManaFlask, Func<uint, int> character)
+    public static uint ApplyRecoverMaxLifeOnManaFlaskUseLocked(Player player, bool isManaFlask, Func<uint, int> character) =>
+        ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, isManaFlask, character, 1);
+
+    /// <summary>As above, with <paramref name="lifeShare"/> the part kept by the user after The Druggery's share.</summary>
+    static uint ApplyRecoverMaxLifeOnManaFlaskUseLocked(Player player, bool isManaFlask, Func<uint, int> character,
+        double lifeShare)
     {
         if (!isManaFlask || player.PlayerLife == 0 || player.PlayerMaxLife == 0
-            || LifeRecovery.NonLeechBlocked(character))
+            || LifeRecovery.NonLeechBlocked(character) || lifeShare <= 0)
             return 0;
         int pct = character(Stat.RecoverPctMaximumLifeOnManaFlaskUse);
         if (pct <= 0) return 0;
         double carry = 0;
         uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
-            player.PlayerMaxLife * (pct / 100d), ref carry);
+            player.PlayerMaxLife * (pct / 100d) * lifeShare, ref carry);
         return player.PlayerLife > before ? player.PlayerLife - before : 0;
     }
 

@@ -356,7 +356,9 @@ public static partial class Game
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null);
             var local = attackSource.LocalSources;
             bool offHand = hand == AttackHand.Off;
-            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand, weaponClass: attackSource.ItemClass);
+            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand,
+                otherWeapon: hand == AttackHand.Both ? OffhandWeaponFor(player)?.LocalSources : null,
+                weaponClass: attackSource.ItemClass);
             var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
             bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);
@@ -568,7 +570,7 @@ public static partial class Game
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                    weaponAllDamageChills: allDamageChills);
+                    weaponAllDamageChills: allDamageChills, hallowHandledByMelee: true);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
@@ -612,7 +614,7 @@ public static partial class Game
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
                 CombatRushOnHit(player, skillStats, now, playerStats);
-                HallowOnMeleeHit(player, m, skillStats, now, playerStats);
+                HallowOnMeleeHit(player, m, ailmentStats, now, playerStats);
                 ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
                 {
