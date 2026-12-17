@@ -100,12 +100,21 @@ public static partial class Game
         }
     }
 
+    // Targets that the shared AreaHitLocked contact path can actually hit, with the same eligibility filters as
+    // MonsterPeerAreaHit: paused/immune/transferring peers must not consume a nearest-target or chain slot, and observed
+    // friendly NPCs are yielded because AreaHitLocked hits them for their owner. Totems are only touched by projectiles
+    // (HostileHit/TotemTakeHitLocked), so beam/area callers exclude them by default; Frost Blades projectile aim keeps them.
     static IEnumerable<(uint Id, (int X, int Y) Position)> MercenaryCombatTargets(IEnumerable<Player> peers,
-        GameArea area, SpawnedMonster source, double now)
+        GameArea area, SpawnedMonster source, double now, bool includeTotems = false) =>
+        MercenaryCombatTargetsCore(peers, area, source, now, includeTotems).DistinctBy(target => target.Id);
+
+    static IEnumerable<(uint Id, (int X, int Y) Position)> MercenaryCombatTargetsCore(IEnumerable<Player> peers,
+        GameArea area, SpawnedMonster source, double now, bool includeTotems)
     {
         foreach (var peer in peers)
         {
-            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area) || !source.CanFight(peer)
+            if (peer.Closed || peer.LeavingArea || peer.Paused || peer.Immune || peer.PendingTransfer is not null
+                || !ReferenceEquals(peer.Area, area) || !peer.Connection.PlayerSent || !source.CanFight(peer)
                 || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
             yield return (peer.Id, peer.Walk.Position(now));
             foreach (var golem in peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values).Concat(peer.Summons.Fighters.Values))
@@ -114,8 +123,12 @@ public static partial class Game
                 yield return (effigy.Id, effigy.Body.Walk.Position(now));
             if (peer.Companion is { } comp && CompanionAliveInArea(peer, comp))
                 yield return (comp.EntityId, comp.Monster.Walk.Position(now));
-            foreach (var totem in peer.Totems.All)
-                if (totem.Alive(now)) yield return (totem.Id, totem.At);
+            foreach (var entry in ObservedAllies(peer).ToArray())
+                if (entry.TryGetTarget(out var ally) && ReferenceEquals(ally.Owner, peer) && ally.Current(peer))
+                    yield return (ally.Id, ally.Body.Walk.Position(now));
+            if (includeTotems)
+                foreach (var totem in peer.Totems.All)
+                    if (totem.Alive(now)) yield return (totem.Id, totem.At);
         }
     }
 

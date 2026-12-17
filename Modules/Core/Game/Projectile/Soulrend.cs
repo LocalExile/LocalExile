@@ -82,13 +82,16 @@ public static partial class Game
     }
 
     static (ProjectileProfile Profile, MonsterDebuffSpec? Debuff) MercenarySoulrendTravel(
-        ProjectileProfile profile, SpawnedMonster source, Func<uint, int> own)
+        ProjectileProfile profile, SpawnedMonster source, Func<uint, int> own, double now)
     {
+        if (MonsterDamageSuppressed(source, now)) return (profile, null);
         var effects = source.Effects;
         int AreaStat(uint key) => ActorScale.Saturate((long)own(key) + effects[key]);
         double radius = SkillArea.Radius(SoulrendRadius, AreaStat, spell: true) * effects.AreaScaleFactor;
         double seconds = SkillDurationModifiers.Seconds(own(Stat.BaseSkillEffectDuration), key => effects[key], own);
-        int increased = AreaStat(Stat.ChaosDamageOverTimePlusPct)
+        // effects.OverTime already adds effects' chaos_damage_over_time_+% and generic DoT stats; only the skill's own
+        // non-overlapping stats and the effects' non-DoT stats belong in the extra increased term.
+        int increased = own(Stat.ChaosDamageOverTimePlusPct)
             + AreaStat(Stat.DamageOverTimePlusPctWithSpells) + AreaStat(Stat.SoulrendDamagePlusPct);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += AreaStat(Stat.SpellDamagePlusPct);
         double perMinute = effects.OverTime(own(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos, increased);
@@ -109,7 +112,9 @@ public static partial class Game
         if (target != player.Id || shot.TravelDebuff is not { } debuff || player.PlayerLife == 0 || InGracePeriod(player))
             return ProjectileHitResult.Miss;
         var area = player.Area;
-        session.Enqueue(() => session.Active && !player.Paused && ReferenceEquals(player.Area, area) && shot.Monster.CanFight(player)
+        session.Enqueue(() => session.Active && !player.Paused && ReferenceEquals(player.Area, area)
+            && MonsterPresent(player, shot.MonsterId, shot.Monster) && shot.Monster.CanFight(player)
+            && !MonsterDamageSuppressed(shot.Monster, AreaTime(player))
             ? AddPlayerDebuff(player, debuff.Row, shot.MonsterId, debuff.Stats, debuff.Seconds, endsOnDeath: true)
             : Task.CompletedTask);
         return ProjectileHitResult.Hit;
