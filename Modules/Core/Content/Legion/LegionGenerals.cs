@@ -329,8 +329,14 @@ static class LegionGenerals
     {
         var entry = LegionStasis.FighterOf(player, mount.Id, remove: true);
         int[]? rewards = entry?.Rewards is { Length: > 0 } r ? r : null;
-        MonsterModSet? scaled = mount.LifeScale > 1.001
-            ? MonsterModSet.None with { Effects = MonsterModEffects.None.Plus(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((mount.LifeScale - 1) * 100)) }
+        int astrolabe = LegionStasis.AstrolabeTier(player);
+        MonsterModSet? scaled = mount.LifeScale > 1.001 || astrolabe > 0
+            ? MonsterModSet.None with
+            {
+                Effects = MonsterModEffects.None
+                    .Plus(MonsterModCatalog.EncounterLifeStat, (int)Math.Round((mount.LifeScale - 1) * 100))
+                    .Plus(Stat.DamagePlusPct, astrolabe * 20),
+            }
             : null;
         // Fighting as the woken mount was (LegionStasis.Wake): present, broken out, activated, its monolith.
         uint id = await SpawnMonster(player, foot, mount.Level, (MonsterRarity)mount.Rarity, mount.X, mount.Y,

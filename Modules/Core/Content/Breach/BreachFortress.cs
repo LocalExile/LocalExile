@@ -147,7 +147,10 @@ public sealed class BreachFortress
         /// <summary>Kills and spawns of the current wave (see <see cref="BreachHive.HiveState.WaveKills"/>).</summary>
         public int WaveKills { get; set; }
         public int WaveSpawned { get; set; }
-        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).</summary>
+        /// <summary>The kills' Hiveblood, paid only once the players escape (3.29: no Hiveblood or Wombgifts on failure).
+        /// The Fortress keeps banking per-kill Hiveblood on top of its completion reward (unlike the Hive's fixed
+        /// <see cref="BreachAtlas.DefenceHiveblood"/> payout, whose <see cref="BreachHive.HiveState.PendingHiveblood"/>
+        /// is now legacy-only).</summary>
         public int PendingHiveblood { get; set; }
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -999,12 +1002,12 @@ public sealed class BreachFortress
     }
 
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
-    /// completion Hiveblood, two Wombgifts, the Hivebrain Gland and a body-part roll, dropped where each player stands.</summary>
+    /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
     static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
-        int baseBlood = 280 + state.Wave * 30;
+        int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
         int banked = state.PendingHiveblood;
         state.PendingHiveblood = 0;
         foreach (var m in members)
@@ -1018,9 +1021,10 @@ public sealed class BreachFortress
                 if (MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }
-            if (MakeHivebrainGland(m, level) is { } gland)
+            // ESTIMATED: estimated Gland chance until observed drop rates are available.
+            if (rng.NextDouble() < 0.30 && MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, at, gland, "Hive Fortress Hivebrain Gland");
-            if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Fortress) is { } bodyPart)
             {
                 await DropGroundItem(m, at, bodyPart, "Hive Fortress quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
@@ -1404,6 +1408,7 @@ public sealed class BreachFortress
         }
         if (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending) return;
         if (!owned) return;
+        AtlasOf(drop.Player, state).ApplyAstrolabeReward(drop);
         drop.AddPlacing(drops =>
         {
             lock (state.HeldLoot)

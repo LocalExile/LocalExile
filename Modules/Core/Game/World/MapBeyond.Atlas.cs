@@ -250,7 +250,8 @@ public static partial class MapBeyond
         {
             // shortcut: server estimate — poewiki confirms Beyond bosses guarantee multiple Tainted currency drops,
             // but GGG does not publish exact drop-count bounds.
-            double expected = rng.Next(2, 5) * taintedFactor;
+            var (areaQuantity, _) = AreaQuantityRarityPct(MapModsOf(player), player.Instance);
+            double expected = rng.Next(2, 5) * taintedFactor * Math.Max(0, 100.0 + areaQuantity) / 100.0;
             int rolls = (int)expected + (rng.NextDouble() < expected - (int)expected ? 1 : 0);
             if (taintedFactor > 0) rolls = Math.Max(1, rolls);
             for (int i = 0; i < rolls; i++)

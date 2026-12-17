@@ -43,6 +43,9 @@ public static partial class MapStrongboxes
         /// before a summon wave the daemons still owe. The drop still waits for every guard to die. 0 for a box whose
         /// mods do not delay the drop (<c>chest_delay_drops_until_daemons_finish</c>).</summary>
         public long DropAtTicks { get; init; }
+        /// <summary>Area time until which opening this box pauses the Delirium fog (an estimated five seconds); unlike
+        /// DropAtTicks it uses the area clock, so a paused arena or disconnected player does not consume the window.</summary>
+        public double PauseUntilTime { get; init; }
         /// <summary>A unique box's UniqueChests Id (<see cref="StrongboxCatalog.Uniques"/>); its mods are in <see cref="Mods"/>.</summary>
         public string? Unique { get; init; }
         /// <summary>Only the map owner can open or modify this box. Its guards and drops stay shared.</summary>
@@ -1034,6 +1037,7 @@ public static partial class MapStrongboxes
         }
         bool first = area.Boxes!.All(b => StrongboxCatalog.IsFixedUniqueMapChest(b.Unique) || b.Phase == 0 && b.Cycle == 0);
         var now = DateTime.UtcNow;
+        double pauseNow = AreaTime(player);
         var waves = StrongboxCatalog.Find(box.Type) is { } type
             ? SummonWaves(player, type, box, now, new Random(unchecked((int)player.Seed ^ box.Index * 7349 ^ box.Cycle * 13)))
             : [];
@@ -1060,7 +1064,7 @@ public static partial class MapStrongboxes
             dropAt = Math.Max(now.AddSeconds(DropFrames(Daemons(player, dropType, box).Select(d => d.Daemon)) / FramesPerSecond).Ticks,
                 waves.Select(w => w.AtTicks).DefaultIfEmpty(0).Max());
         }
-        box = ReleaseWaves(box with { Phase = 1, SpawningStarted = true, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
+        box = ReleaseWaves(box with { Phase = 1, SpawningStarted = true, PauseUntilTime = pauseNow + 5, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
         RecordOpenedChest(player, strongbox: true);

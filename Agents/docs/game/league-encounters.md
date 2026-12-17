@@ -274,9 +274,11 @@ then the lowest-level non-red fillers [ESTIMATE: filler order].
 Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
 `ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
-50% nearby-party capture roll are local approximations. The official
+party capture share chance are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
-chance and guaranteed instance-owner credit, but does not publish its exact constant. Nearby non-owners use 250 cells.
+chance and guaranteed instance-owner credit, but does not publish its exact constant. A missing owner falls back to
+the capturer; nearby party members within 250 cells roll the party quantity bonus as their share chance. Restored
+imprinted beasts also record their species.
 
 Sulphite retains the shipped resource curve and existing party yield formula, with owner-only scarab bonuses,
 map quantity, mined-sulphite modifiers and equipment capacity. The three deposits have a shared single-use claim.

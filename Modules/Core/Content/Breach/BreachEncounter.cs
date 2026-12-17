@@ -739,6 +739,7 @@ public sealed class BreachEncounter
         var atlas = AtlasOf(player, encounter);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
+        atlas.ApplyAstrolabeReward(drop);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.MonsterUniqueItemDropChancePct / 200.0);
         // League monsters drop fewer maps: Mods LeagueDropPenalty, map_related_item_drop_chance_+%_final_from_league -50.
@@ -1293,7 +1294,7 @@ public sealed class BreachEncounter
                         if (MakeWombgift(member, giftId, level, rng) is { } gift)
                             await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
                     }
-                    if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
+                    if (BreachHub.TryRollBodyPart(member, level, rng, BreachHub.BodyPartSource.Unstable) is { } bodyPart)
                     {
                         await DropGroundItem(member, member.Walk.Position(AreaTime(member)), bodyPart, "Breach quest body part");
                         await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);

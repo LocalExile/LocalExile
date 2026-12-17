@@ -10,6 +10,7 @@ public static class BestiaryCaptures
 {
     public const string StorageKey = "Bestiary/CapturedBeasts";
     public const int Capacity = 1000;
+    const string SpeciesKey = "Bestiary/CapturedSpecies";
 
     public sealed record Beast(ulong Id, string Capture, int CapturableRow, ushort Variety, byte Level,
         bool Red, MonsterRarity Rarity, IReadOnlyList<ItemMod> Mods, IReadOnlyList<uint> NameWords);
@@ -18,6 +19,29 @@ public static class BestiaryCaptures
     static Store Read(string? text) => string.IsNullOrWhiteSpace(text) ? new(1, []) : JsonSerializer.Deserialize<Store>(text) ?? new(1, []);
 
     public static IReadOnlyList<Beast> Load(ISavedData account) => Read(account.Get(StorageKey)).Beasts;
+
+    static AccountStash SpeciesStore(Player player) =>
+        AccountStash.For(player.Character.Account ?? CharacterName(player), Program.Items);
+
+    static HashSet<int> ReadSpecies(string? raw) =>
+        raw is null ? [] : JsonSerializer.Deserialize<HashSet<int>>(raw) ?? [];
+
+    internal static IReadOnlyCollection<int> Species(Player player) =>
+        ReadSpecies(SpeciesStore(player).ModuleData(SpeciesKey));
+
+    internal static bool RememberSpecies(Player player, IEnumerable<Beast> beasts)
+    {
+        var rows = beasts.Where(b => b.CapturableRow is >= 0 and < InstanceBestiary.MaxCapturableRows)
+            .Select(b => b.CapturableRow).ToArray();
+        if (rows.Length == 0) return false;
+        return SpeciesStore(player).ChangeModuleData(SpeciesKey, raw =>
+        {
+            var history = ReadSpecies(raw);
+            int before = history.Count;
+            history.UnionWith(rows);
+            return history.Count == before ? null : JsonSerializer.Serialize(history.Order());
+        });
+    }
 
     /// <summary>The beast's id in the client's list (u16, 0xffff meaning none there): stable for as long as the beast is kept.</summary>
     public static ushort WireId(ulong id) => (ushort)(1 + (id - 1) % 0xfffe);

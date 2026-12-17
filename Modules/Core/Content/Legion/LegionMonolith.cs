@@ -209,16 +209,7 @@ static partial class LegionMonolith
             foreach (var (m, _) in Holds) { m.OnNonLethalZero = null; m.EntranceGrace = true; }
             Encounters.Clear(); Holds.Clear(); LegionStasis.ClearFighters();
         }));
-        module.Lifetime.Own(RegisterDeliriumPauseSource(p =>
-        {
-            if (p.Instance is not { } instance || !Encounters.TryGetValue(instance, out var list)) return false;
-            for (int i = 0; i < list.Length; i++)
-            {
-                var e = list[i];
-                lock (e) if (e.Phase is Phase.Charging or Phase.Running or Phase.Frozen or Phase.Battle) return true;
-            }
-            return false;
-        }));
+        module.Lifetime.Own(RegisterDeliriumPauseSource(PausesDelirium));
         GameEvents.Drops.Add(id, drop => LegionRewards.Drops(drop));
         GameEvents.MonsterKilled.Add(id, LegionRewards.Killed);
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
@@ -229,6 +220,39 @@ static partial class LegionMonolith
         GameEvents.PlayerLeaving.Add(id, (player, _) => LegionStasis.KeepFighters(player));
         GameEvents.AreaTick.Add(id, player => HasLocator(player) ? (p, _) => Tick(module, p) : null);
         GameEvents.ObjectUse.Add(id, (player, use, requestedAt) => Use(module, player, use, requestedAt));
+    }
+
+    static bool PausesDelirium(Player player)
+    {
+        if (player.Instance is not { } instance || !Encounters.TryGetValue(instance, out var encounters)) return false;
+        double now = AreaTime(player);
+        foreach (var encounter in encounters)
+            lock (encounter)
+            {
+                if (encounter.Phase is not (Phase.Charging or Phase.Running or Phase.Frozen or Phase.Battle)) continue;
+                // ESTIMATED: use the spawned army's reveal radius plus interaction reach until the official pause radius is measured.
+                double radius = PulseRadiusCells * encounter.PulseScale + Reach;
+                bool anyLiving = false, allWithin = true;
+                foreach (var member in instance.PlayersSnapshot)
+                {
+                    if (member.Closed || member.LeavingArea || !member.Connection.PlayerSent
+                        || !member.HasClient || member.PlayerLife <= 0) continue;
+                    anyLiving = true;
+                    if (!WithinEncounter(member.Walk.Position(now), encounter.X, encounter.Y, radius))
+                    {
+                        allWithin = false;
+                        break;
+                    }
+                }
+                if (anyLiving && allWithin) return true;
+            }
+        return false;
+    }
+
+    static bool WithinEncounter((int X, int Y) position, int x, int y, double radius)
+    {
+        double dx = position.X - x, dy = position.Y - y;
+        return dx * dx + dy * dy <= radius * radius;
     }
 
     internal static bool HasLocator(Player player) => player.Layout.Level?.RoomObjects.Any(o => LocatorTypes.Contains(o.Type)) == true;

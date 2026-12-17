@@ -564,8 +564,7 @@ public static class ExpeditionLocker
             return new(true, (byte)region.X);
         }
         var shape = ShapeOf(it.Item) ?? new(1, 1, "");
-        bool stackable = shape.MaxStack > 1;
-        int maxStack = stackable ? ushort.MaxValue : 1;
+        int maxStack = Math.Max(1, (int)shape.MaxStack);
         var changed = new List<InventoryItem>();
         InventoryItem? placed = null;
         InventoryItem? left = null;
@@ -575,7 +574,7 @@ public static class ExpeditionLocker
             var live = items.Items(from).FirstOrDefault(i => i.Id == it.Id);
             if (live is null || items.IsOffered(live.Id)) return;
             int count = live.Item.StackSize;
-            if (stackable)
+            if (maxStack > 1)
             {
                 foreach (var stack in items.Items(LockerRow)
                     .Where(s => s.Item.TypeHash == live.Item.TypeHash && s.Item.StackSize < maxStack
@@ -592,12 +591,21 @@ public static class ExpeditionLocker
                     }
                 }
             }
-            if (count > 0 && FreeCell(items, region, shape) is { } cell && items.Remove(from, live.Id) is { } taken)
+            if (count > 0 && FreeCell(items, region, shape) is { } cell)
             {
-                placed = items.Put(LockerRow, taken with { X = cell.X, Y = cell.Y, Item = taken.Item with { StackSize = (ushort)count } });
+                int put = Math.Min(count, maxStack);
+                if (put == live.Item.StackSize)
+                {
+                    if (items.Remove(from, live.Id) is not { } taken) return;
+                    placed = items.Put(LockerRow, taken with { X = cell.X, Y = cell.Y });
+                    cellX = placed.X;
+                    return;
+                }
+                placed = items.Add(LockerRow, cell.X, cell.Y, live.Item with { StackSize = (ushort)put });
                 cellX = placed.X;
+                count -= put;
             }
-            else if (count == 0)
+            if (count == 0)
             {
                 if (items.Remove(from, live.Id) is null)
                     throw new InvalidOperationException($"expedition locker store refused to remove source item {live.Id}");
