@@ -653,6 +653,9 @@ public static partial class MonsterSkills
     {
         if (effectId == "ExilePhysicalDamageAura") return AuraCatalog.PrideBuffRow;
         if (effectId == "WrathMercenaryEncounter") return AuraCatalog.BuffRow("Wrath");
+        if (shape == MonsterSkillShape.Curse && effectId.EndsWith("Mercenary", StringComparison.Ordinal)
+            && effectId[..^"Mercenary".Length] is { } curse && CurseCatalog.All.ContainsKey(curse))
+            return CurseCatalog.All[curse].Buff;
         string family = Family(effectId);
         if (AuraCatalog.Supported(family)) return AuraCatalog.BuffRow(family);
         string snake = Snake(family);
